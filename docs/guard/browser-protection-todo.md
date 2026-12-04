@@ -659,13 +659,17 @@ transcript in the pull request (after BP-T052).
     Progress: the computer-use profile's `computer` tool is served too, with reviewed screenshot,
     click and type rows and a saved-exact screenshot allow. It drives a whole desktop and names no
     page, so no site grant can cover it and its six routine grant rows stay as gaps.
+    Progress: the harness built-in browser tools (`browser`, `browser_action`, `open_url`,
+    `visit_url`) have hook rows: a reviewed row per action family and protect rows for a key
+    upload, a `javascript:` open and a `file:` visit. Their allow-under-grant gaps stay until site
+    grants cover harness built-ins, which today reach only MCP browser calls.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).
 
 ## Phase 2: sessions, sites, grants
 
-- [ ] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_schema`
+- [x] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_native_schema`
   chain, with session digest, harness, driver identity hash, profile mode, first and last seen, known
   debugging ports, current origin. Module `rust/crates/guard-runtime/src/browser_session_store.rs`.
   Sessions expire with the harness session or after an idle bound.
@@ -675,8 +679,11 @@ transcript in the pull request (after BP-T052).
   - Landed: expiry when the harness session ends. Claude Code installs a `SessionEnd` hook, and both
     the direct hook lane and the daemon's lifecycle route drop that harness session's browser
     sessions, so its recorded debugging ports stop counting as held.
-  - Open: moving the schema step into the native `ensure_schema` op, which does not exist yet, and a
-    session-end signal for harnesses that send none (they keep the idle bound).
+  - Landed: the native schema chain. `ensure_native_schema` (`guard_store_native_schema.rs`) runs
+    the browser session and provider integration steps as one routed store write, and the daemon
+    runs it once on the home's store when it starts, off its ready path. Each step still runs before
+    its own writes, so a store the chain has not seen keeps working. Harnesses that send no
+    session-end signal keep the two-hour idle bound, which is the item's other expiry route.
 - [x] **BP-T060** Add targets `site-category`, `site`, `site-group`, `session-site` and duration
   `session` to `rust/crates/guard-runtime/src/temporary_mcp_grant.rs` with the selectors in PRD 5.5.
   Extend `guard_store_temporary_mcp.rs` (`covers`, `covered_request_ids`, `resolve_covered`) with
@@ -1303,10 +1310,15 @@ transcript in the pull request (after BP-T052).
     no cached answer and an earlier `danger` left stale, unavailable, rate limited, key refused or
     disabled. A companion test checks the same harness counts the rows a fresh `danger` reviews, so
     a decide step that reviews on `unknown` fails it.
-- [ ] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
+- [x] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
   author its manifest, run BP-T150 to BP-T152 against a recorded-response fixture, and list every
   place the declarative contract was not enough. Each gap becomes either a contract change or an
   adapter proposal.
+  Landed: [provider-onboarding-dry-run.md](provider-onboarding-dry-run.md). URLhaus and Safe
+  Browsing manifests pass all five conformance checks on 3.62.0a53 only after changes that no
+  longer match the real requests. Nine gaps: seven contract changes (form bodies, nested bodies, a
+  host fact, path syntax, absent-means-ok, strongest-of-array verdicts, single-string reason
+  codes) and two tooling fixes. None needs an adapter.
 
 ## Phase 4: protocol layer
 
@@ -1419,13 +1431,28 @@ transcript in the pull request (after BP-T052).
     guides; the extension contribution guide lists browser driver profiles; and the browser
     protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
     0019 and both contribution guides.
-- [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
+- [x] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
   - Found on 3.62.0a47: `HOL_GUARD_PROVIDER_INTEGRATIONS=off` reaches the daemon's provider routes,
     but nothing read `HOL_GUARD_BROWSER_PROTECTION`, so `browser explain` answered the same with
     and without `legacy`.
   - Landed: the browser switch is wired. Under `legacy` the classifier skips the driver profile
     tables and uses the pattern tables alone, and no site grant is offered, recorded or matched, so
     only `exact`, `category` and `server` grants apply. Confirm on the next released alpha.
+  - Landed: confirmed on the released 3.62.0a53 CLI. `hol-guard browser explain --driver
+    browser.browserbase --tool browserbase_stagehand_get_url` answers `browser.inspect` with risk
+    `browser_inspection` and a grant that can cover it; under `HOL_GUARD_BROWSER_PROTECTION=legacy`
+    the same call has no risk category from the profile tables and no temporary browser grant can
+    cover it. A Playwright navigation, which the pattern tables already know, answers the same in
+    both modes.
+  - The provider switch on the same released 3.62.0a53 CLI, with a connected provider. A daemon
+    started with `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN` set to a loopback provider stub serves the two
+    fixture providers in a release build, and `provider.fixture-shield` was connected with its
+    fixture key in an isolated home. Without the switch, `integrations list` shows it `connected`,
+    `integrations status` shows its share set and effect, and `integrations test` sends one origin
+    lookup that the stub records. With the daemon restarted under
+    `HOL_GUARD_PROVIDER_INTEGRATIONS=off`, `list`, `status` and `test` all answer
+    `provider_capability_unavailable`, and the stub records no request. With no provider set up,
+    `integrations list` answers no providers either way.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
   - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
@@ -1452,6 +1479,14 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.
+  - Landed: `docs/guard/browser-false-positive-ledger.json` lists the seven classes fixed during
+    this work (#8626, #9135, #9181, #9270, #9274, #9280, #9297). Six have a gate row and a live case.
+    The three hook-route classes share the `browser-playwright-navigate-site-grant` gate row: the
+    gate cannot model a server's launch line, so the wrapper and package-name parts are held by Rust
+    tests and the Cursor and Codex lanes of `browser-quiet-site-grant-navigate`.
+    `ci/gauntlet/known_gaps.json` has no entries.
+  - Open: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has no gate
+    row, because the benign gate's MCP rows cannot seed a provider answer yet.
 - [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
   manifest from the released CLI, and the calibration report is attached for every provider marked
   `verified`.

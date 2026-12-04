@@ -14,9 +14,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tempfile
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
@@ -27,6 +25,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_projects import host_tool_path
+from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
     GATE_DOCUMENT,
@@ -76,7 +75,7 @@ def replay_environment(
     # macOS pytest temp dirs sit under /private/var, which real sessions never use for sibling
     # worktrees; root the fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
-        Path(tempfile.mkdtemp(prefix=f"gauntlet-replay-{request.param}-", dir="/tmp")).resolve()
+        claim_fixture_root(f"gauntlet-replay-{request.param}-")
         if sys.platform == "darwin"
         else tmp_path_factory.mktemp(f"gauntlet-replay-{request.param}")
     )
@@ -113,6 +112,8 @@ def replay_environment(
         patch.undo()
         fixture.cleanup()
         if sys.platform == "darwin":
+            # Anything worker.close() missed must not outlive the run.
+            stop_processes_naming(root)
             shutil.rmtree(root, ignore_errors=True)
 
 

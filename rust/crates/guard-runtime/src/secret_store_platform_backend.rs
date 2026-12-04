@@ -1,53 +1,12 @@
-//! Keychain reads never open a dialog that nobody is there to answer.
-//!
-//! On macOS a read of a locked login keychain, or of an item whose access list
-//! does not name the calling binary, asks SecurityAgent to show a dialog and
-//! holds one securityd thread until someone answers it. Guard's background
-//! processes (the daemon, residents, hooks, relays and test runtimes) read
-//! secure state many times a minute. With a locked keychain every read left
-//! another dialog queued, and once securityd reached its thread limit every
-//! keychain client on the Mac stalled, Guard included.
-//!
-//! Before its first keychain call a process therefore decides once whether a
-//! person can answer a dialog: only when both standard input and standard error
-//! are a terminal. Every other process turns keychain interaction off, so a
-//! read that would need a dialog fails at once with
-//! `native_approval_secure_state_unavailable`, which every caller already
-//! treats as fail-closed. Nothing is allowed that was not allowed before; a
-//! command a person runs in a terminal still gets the usual prompt.
+//! Platform secure-state store. Every macOS keychain call first settles
+//! keychain interaction through `guard_command::keychain_interaction`, so a
+//! background process never queues a dialog nobody can answer.
 
-/// Whether this process may let the keychain show a dialog.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-pub(crate) fn keychain_dialogs_allowed(stdin_is_terminal: bool, stderr_is_terminal: bool) -> bool {
-    stdin_is_terminal && stderr_is_terminal
-}
-
-/// Turn keychain interaction off for the rest of this process unless a person
-/// can answer a dialog. Decided once per process. A background process whose
-/// interaction could not be turned off never reaches the keychain, so it fails
-/// closed rather than risk a dialog.
+/// The per-process keychain interaction decision, as this store's fail-closed
+/// error when the keychain must not be used.
 #[cfg(target_os = "macos")]
 fn settle_keychain_interaction() -> Result<(), String> {
-    use std::io::IsTerminal;
-    static KEYCHAIN_USABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let usable = *KEYCHAIN_USABLE.get_or_init(|| {
-        if keychain_dialogs_allowed(
-            std::io::stdin().is_terminal(),
-            std::io::stderr().is_terminal(),
-        ) {
-            return true;
-        }
-        match security_framework::os::macos::keychain::SecKeychain::disable_user_interaction() {
-            Ok(interaction_off) => {
-                // The guard turns interaction back on when dropped; keep it
-                // off until the process exits.
-                std::mem::forget(interaction_off);
-                true
-            }
-            Err(_) => false,
-        }
-    });
-    if usable {
+    if guard_command::keychain_interaction::settle_keychain_interaction() {
         Ok(())
     } else {
         Err("native_approval_secure_state_unavailable".to_owned())
@@ -195,22 +154,6 @@ pub(crate) fn write_platform_secret_with_service(
         Ok(())
     } else {
         Err(super::SECURE_STATE_UNAVAILABLE.to_owned())
-    }
-}
-
-#[cfg(test)]
-mod dialog_tests {
-    use super::keychain_dialogs_allowed;
-
-    #[test]
-    fn only_a_terminal_session_may_show_a_keychain_dialog() {
-        assert!(keychain_dialogs_allowed(true, true));
-        // Hooks get their payload on piped stdin.
-        assert!(!keychain_dialogs_allowed(false, true));
-        // Daemons, residents and relays have no terminal at all.
-        assert!(!keychain_dialogs_allowed(false, false));
-        // Output captured by an agent or a log file.
-        assert!(!keychain_dialogs_allowed(true, false));
     }
 }
 

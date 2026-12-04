@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         "--native-route",
         metavar="PROVIDER/MODEL",
-        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2)",
+        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2 or mistral/devstral-latest)",
     )
     run.add_argument("--sdk-root", type=Path, help="Pinned SDK directory for --native-luna-route (default: from omp)")
     run.add_argument("--case", action="append", dest="cases", help="Targeted runs are never full-profile qualification")

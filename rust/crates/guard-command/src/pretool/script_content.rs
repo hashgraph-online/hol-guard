@@ -23,6 +23,7 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod pure_urllib;
 mod python_path_entries;
 mod workspace_imports;
 mod workspace_modules;
@@ -92,6 +93,8 @@ static PYTHON_ASYNC_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn python_network(code: &str) -> bool {
+    let code = pure_urllib::set_aside(code);
+    let code = code.as_ref();
     PYTHON_NETWORK.is_match(code)
         || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
         || PYTHON_ASYNC_NETWORK.is_match(code)
