@@ -99,9 +99,10 @@ The following implementation evidence is recorded without checking the end-to-en
   responses, no redirects, no query credentials, typed capabilities, health, lease, revoke, and disconnect.
 - [ ] **RM-T031** Define a typed adapter interface for metadata, resolve, version, lease, revoke, health, and
   purge. Prohibit shell, arbitrary binaries, arbitrary URLs, and provider-supplied policy code.
-- [ ] **RM-T032** Add `hol-guard extensions generate --secret-provider` and `validate --secret-provider`.
-  Generate the manifest, trust binding, synthetic server fixture, privacy statement, docs skeleton, and
-  conformance test from one provider template.
+- [x] **RM-T032** Add `hol-guard extensions generate --secret-provider` and `validate --secret-provider`.
+  PR #9106 merged the default-off synthetic manifest generator, native conformance route, bounded privacy and
+  transport declarations, contributor documentation, and focused tests. Keep RM-T030, RM-T031, RM-T033 and later
+  provider runtime work open because the generator does not connect or resolve a provider.
 - [ ] **RM-T033** Wire the existing synthetic Vault-style adapter through the real broker with a local HTTPS
   fixture. Disabled means zero network calls. Enabled means a resident-only value and metadata-only receipt.
 - [ ] **RM-T034** Implement a first real Vault KV v2 connection using short-lived OIDC or JWT workload
