@@ -659,6 +659,10 @@ transcript in the pull request (after BP-T052).
     Progress: the computer-use profile's `computer` tool is served too, with reviewed screenshot,
     click and type rows and a saved-exact screenshot allow. It drives a whole desktop and names no
     page, so no site grant can cover it and its six routine grant rows stay as gaps.
+    Progress: the stand-in serves every tool of the Playwright and Chrome DevTools profiles, and
+    the Chrome DevTools driver answers its `list_pages` page probe. Each tool has a reviewed row,
+    and each verb has a granted allow row (a site grant for routine verbs, an exact saved
+    approval for the rest), so neither profile has a baseline gap left.
     Progress: the harness built-in browser tools (`browser`, `browser_action`, `open_url`,
     `visit_url`) have hook rows: a reviewed row per action family and protect rows for a key
     upload, a `javascript:` open and a `file:` visit. Their allow-under-grant gaps stay until site
