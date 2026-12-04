@@ -4,8 +4,13 @@ A ``site-grant`` case starts with the agent's browser "already open" on one site
 has allowed for an hour. The lane builds that state the way a user would: before the agent runs,
 one navigation to another page of the same site goes through the daemon's own hook worker, with
 the payload the harness's hook sends, and the review it queues is answered with the card's
-"Allow this site for 1 hour" choice (``apply_approval_resolution`` with scope ``artifact``,
-``mcp_grant_target="site"`` and ``mcp_grant_duration="1h"``, as the daemon's resolve route sends).
+"Allow this site for 1 hour" choice: scope ``artifact``, ``mcp_grant_target="site"`` and
+``mcp_grant_duration="1h"``, posted to the running daemon's approve route as the card posts it.
+
+The answer goes through the daemon, not a store write in the lane's own process. The daemon
+started before the seed and keeps the policy-integrity state it read at startup, so a grant
+signed by another process can fail its verification and the agent's calls would meet a review
+no user would see after answering the card.
 
 Nothing writes a grant row directly, so the grant the agent's calls meet is the one Guard itself
 filed for that driver identity and origin. The seed must queue exactly one review and the grant
@@ -26,6 +31,9 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -165,12 +173,42 @@ def _intent_facts(row: dict[str, Any]) -> dict[str, Any]:
     return facts
 
 
+Resolver = Callable[[str, dict[str, Any]], dict[str, Any]]
+
+
+def daemon_resolver(port: int, token: str) -> Resolver:
+    """Answer a review through the daemon on ``port``, as the card's Allow button does."""
+
+    def resolve(request_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/v1/requests/{request_id}/approve",
+            data=json.dumps(body).encode("utf-8"),
+            method="POST",
+            headers={"X-Guard-Token": token, "content-type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                document = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            raise ValueError(f"the daemon answered {error.code}") from error
+        if not isinstance(document, dict) or document.get("resolved") is not True:
+            raise ValueError("the daemon did not resolve the review")
+        return document
+
+    return resolve
+
+
 def seed_site_grant(
-    scenario: Scenario, worker: Any, *, harness: str, home: Path, guard_home: Path, workspace: Path
+    scenario: Scenario,
+    worker: Any,
+    *,
+    harness: str,
+    home: Path,
+    guard_home: Path,
+    workspace: Path,
+    resolve: Resolver,
 ) -> SiteSeed:
     """Queue the seed navigation's review through ``worker`` and answer it with a one-hour site grant."""
-    from codex_plugin_scanner.guard.approvals import apply_approval_resolution
-
     origin = granted_origin(scenario)
     store = worker.store
     before = _request_ids(store)
@@ -192,23 +230,19 @@ def seed_site_grant(
         raise RuntimeError(f"the site-grant seed must queue one review, got {len(pending)}: {answer}")
     row = pending[0]
     request_id = str(row["request_id"])
-    version = row.get("scope_contract_version")
-    digest = row.get("scope_contract_digest")
+    body: dict[str, Any] = {
+        "action": "allow",
+        "scope": "artifact",
+        "workspace": str(workspace),
+        "reason": SEED_REASON,
+        "mcp_grant_target": "site",
+        "mcp_grant_duration": "1h",
+    }
+    for key in ("scope_contract_version", "scope_contract_digest"):
+        if isinstance(row.get(key), str):
+            body[key] = row[key]
     try:
-        grant = apply_approval_resolution(
-            store=store,
-            request_id=request_id,
-            action="allow",
-            scope="artifact",
-            workspace=str(workspace),
-            reason=SEED_REASON,
-            return_queue_result=True,
-            resolve_scope_matches=True,
-            scope_contract_version=version if isinstance(version, str) else None,
-            scope_contract_digest=digest if isinstance(digest, str) else None,
-            mcp_grant_target="site",
-            mcp_grant_duration="1h",
-        )
+        grant = resolve(request_id, body)
     except ValueError as error:
         raise RuntimeError(f"the site-grant seed's grant was refused ({error}): {_intent_facts(row)}") from error
     return SiteSeed(origin, payload["tool_input"]["url"], request_id, grant if isinstance(grant, dict) else {})

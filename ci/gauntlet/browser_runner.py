@@ -32,7 +32,7 @@ from .browser_provider import (
     share_set_findings,
     start_case_provider,
 )
-from .browser_site_seed import SITE_GRANT_PRESET, refuse_unseedable, seed_site_grant, start_page
+from .browser_site_seed import SITE_GRANT_PRESET, daemon_resolver, refuse_unseedable, seed_site_grant, start_page
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
@@ -102,15 +102,24 @@ class BrowserStage:
             journal = read_journal(self.provider.stub.journal)
         return journal
 
-    def seed_state(self, scenario: Scenario, worker: Any, harness: str, lane: Any, guard_home: Path) -> Any:
+    def seed_state(
+        self, scenario: Scenario, worker: Any, harness: str, lane: Any, guard_home: Path, daemon: Any
+    ) -> Any:
         """Seed the case's state preset through the daemon's hook worker, once its hooks are installed.
 
-        ``lane`` is the case fixture: its ``home`` and ``workspace`` are the agent's.
+        ``lane`` is the case fixture: its ``home`` and ``workspace`` are the agent's. The seed's
+        review is answered through ``daemon``, the running daemon the agent's hooks reach.
         """
         if scenario.browser_fixture != SITE_GRANT_PRESET:
             return None
         return seed_site_grant(
-            scenario, worker, harness=harness, home=lane.home, guard_home=guard_home, workspace=lane.workspace
+            scenario,
+            worker,
+            harness=harness,
+            home=lane.home,
+            guard_home=guard_home,
+            workspace=lane.workspace,
+            resolve=daemon_resolver(daemon.port, daemon.auth_token),
         ).report()
 
     def peer_journal(self) -> list[dict[str, Any]] | None:
