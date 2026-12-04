@@ -21,6 +21,7 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -63,6 +64,8 @@ SEEDED_STATES = frozenset({PENDING_SAME_CALL, SITE_GRANT, SAVED_EXACT})
 WIRED_STATES = frozenset({"none", *SEEDED_STATES})
 # The page of the row's origin the ``site-grant`` seed navigates to.
 SITE_GRANT_SEED_PATH = "/guide/getting-started"
+# An approval token in a failure message is replaced before it is printed.
+_TOKEN = re.compile(r"guard-approval-context:v1:[A-Za-z0-9._:+/=-]*|approval_context[^,}]*")
 
 
 def validate_browser_fields(case_id: str, server: str, state: str, page: str | None) -> None:
@@ -293,6 +296,26 @@ def _decision_ids(store: Any) -> set[int]:
     return {int(row["decision_id"]) for row in store.list_policy_decisions() if row.get("decision_id") is not None}
 
 
+def _answer_facts(answer: dict[str, Any]) -> dict[str, Any]:
+    """What a seed's answer says, without any approval token it carries."""
+    error = answer.get("error")
+    facts: dict[str, Any] = {"keys": sorted(answer)}
+    if isinstance(error, dict):
+        facts["code"] = error.get("code")
+        facts["message"] = _TOKEN.sub("<token>", str(error.get("message") or ""))[:240]
+        data = error.get("data")
+        if isinstance(data, dict):
+            facts["data_keys"] = sorted(data)[:20]
+            for key in ("reason", "reason_code", "decision", "category", "intent"):
+                if key in data:
+                    facts[key] = _TOKEN.sub("<token>", str(data[key]))[:120]
+    result = answer.get("result")
+    if isinstance(result, dict):
+        facts["result_keys"] = sorted(result)[:10]
+        facts["is_error"] = result.get("isError")
+    return facts
+
+
 def seed_call(
     case: Any,
     store: Any,
@@ -318,10 +341,13 @@ def seed_call(
     await_rows(store, set(before), waiting=granted or "error" in seed, changed_from=before, seconds=30.0)
     if case.state == PENDING_SAME_CALL:
         return None, before
-    if case.state == SAVED_EXACT:
-        save_exact(store, before)
-    else:
-        grant_site(store, before)
+    try:
+        if case.state == SAVED_EXACT:
+            save_exact(store, before)
+        else:
+            grant_site(store, before)
+    except RuntimeError as error:
+        raise RuntimeError(f"{error}; seed answer {_answer_facts(seed)}") from error
     # The relay verifies a saved row against the integrity state the daemon last published; a row
     # signed after that publish is refused as `rule.ignored.local_integrity` until the next one.
     republish()
