@@ -105,7 +105,74 @@ pub(super) fn safe_resolved_path_arguments(
                 // the spelled and the resolved path, so a link into a
                 // credential store keeps its review.
                 || super::home_program_metadata::home_program_metadata(operand, context)
+                || windows_root_relative_missing(operand, context)
         })
+}
+
+/// Top-level names under the Git for Windows install, which its shell and
+/// programs read as `/NAME`, plus the `/cygdrive` mount.
+const MSYS_ROOT_ENTRIES: [&str; 17] = [
+    "bin",
+    "clang64",
+    "clangarm64",
+    "cmd",
+    "cygdrive",
+    "dev",
+    "etc",
+    "home",
+    "lib",
+    "mingw32",
+    "mingw64",
+    "mnt",
+    "opt",
+    "proc",
+    "tmp",
+    "ucrt64",
+    "usr",
+];
+
+/// A root-relative operand with nothing at it, on Windows.
+///
+/// `realpath -m /missing/notes.txt` prints a name; on macOS and Linux the
+/// missing absolute path passes the ordinary read proof. On Windows `/missing`
+/// has a root but no drive, so it is not absolute and that proof never applies.
+/// The `realpath` and `readlink` that run there come from Git for Windows,
+/// which reads `/NAME` from its own install folder, and PowerShell or cmd would
+/// read it from the root of the current drive. So the operand passes only when
+/// its first folder is not one of Git's own top-level folders and not a
+/// one-letter drive mount (`/c/Users/...` is drive C), and nothing is at the
+/// path on the working directory's drive, where it takes every screen a missing
+/// absolute path takes. Whatever Git's install folder holds under another
+/// name, the program prints a path inside that folder and reads no bytes.
+fn windows_root_relative_missing(operand: &str, context: super::PathContext<'_>) -> bool {
+    use std::path::{Component, Path};
+    if cfg!(unix) || !context.creates_nothing {
+        return false;
+    }
+    let path = Path::new(operand);
+    let mut components = path.components();
+    if components.next() != Some(Component::RootDir) {
+        return false;
+    }
+    let Some(Component::Normal(first)) = components.next() else {
+        return false;
+    };
+    let Some(first) = first.to_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    if first.chars().count() == 1 || MSYS_ROOT_ENTRIES.contains(&first.as_str()) {
+        return false;
+    }
+    let Some(cwd) = context.cwd.filter(|cwd| Path::new(cwd).is_absolute()) else {
+        return false;
+    };
+    Path::new(cwd).join(path).to_str().is_some_and(|on_drive| {
+        super::read_paths::bounded_missing_absolute_read_target(
+            on_drive,
+            context.home_dir,
+            context.cwd,
+        )
+    })
 }
 
 /// The hidden directories a package manager writes inside a `node_modules`

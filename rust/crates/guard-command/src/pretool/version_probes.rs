@@ -78,8 +78,16 @@ pub(super) fn lone_probe_segment(segment: &crate::CommandSegmentV1) -> bool {
 fn single_flag_probe(basename: &str, flag: &str) -> bool {
     let long = flag == "--version";
     match basename {
-        "uv" | "pip" | "pip3" | "ruff" => long || flag == "-V",
-        "npm" | "bun" | "deno" | "docker" => long || flag == "-v",
+        "pip" | "pip3" | "ruff" => long || flag == "-V",
+        // A lone `-v` is uv's verbose flag with no command named, so uv
+        // prints its usage and exits before it reads a project or settings
+        // file. It is the same inspection agents mean by `-V`.
+        "uv" => long || flag == "-V" || flag == "-v",
+        // `npx` is npm's own launcher; a lone version flag prints npm's
+        // banner from the same option pass as `npm -v`, before any package
+        // is resolved. A second word can name a package, and never reaches
+        // this arm.
+        "npm" | "npx" | "bun" | "deno" | "docker" => long || flag == "-v",
         "gh" | "jq" | "rg" | "fd" | "tsc" | "black" | "mypy" | "pipx" => long,
         "curl" | "wget" | "ssh" => long || flag == "-V",
         "scp" | "sftp" | "rsync" | "psql" | "redis-cli" | "cp" | "chown" => long,
@@ -117,6 +125,9 @@ mod tests {
             ("uv", "--version"),
             ("uv", "-V"),
             ("npm", "-v"),
+            ("npx", "-v"),
+            ("npx", "--version"),
+            ("uv", "-v"),
             ("bun", "--version"),
             ("deno", "--version"),
             ("helm", "version"),
@@ -199,6 +210,10 @@ mod tests {
             ("go", vec!["--version"]),
             ("rg", vec!["-V"]),
             ("npm", vec![]),
+            ("npx", vec!["-v", "left-pad"]),
+            ("npx", vec!["--no-install", "-v"]),
+            ("uv", vec!["add", "-v"]),
+            ("uv", vec!["-vv"]),
             // The banner is printed by the startup that reads the option
             // files, so it can carry what those files set.
             ("mysql", vec!["--version"]),

@@ -205,3 +205,28 @@ fn a_hidden_component_outside_a_package_tree_is_not_admitted() {
         assert!(!package_tree_path(std::path::Path::new(path)), "{path}");
     }
 }
+
+/// On Windows a `/NAME` operand has no drive. Git for Windows reads `/c/...`
+/// as drive C and `/usr/...`, `/tmp/...` from its own install folder, so those
+/// keep their review; a missing name elsewhere resolves the same as on macOS.
+#[cfg(windows)]
+#[test]
+fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
+    for command in [
+        "realpath -m /nonexistent-guard-sample/notes.txt",
+        "readlink -m /nonexistent-guard-sample/nested/notes.txt",
+    ] {
+        assert!(allowed(command), "{command}");
+    }
+    for command in [
+        "realpath -m /c/Users/someone/.ssh/id_rsa",
+        "realpath -m /usr/bin/missing-tool",
+        "realpath -m /tmp/missing-note.txt",
+        "realpath -m /cygdrive/c/missing.txt",
+        "realpath -m /nonexistent-guard-sample/../Windows/notes.txt",
+        "realpath -m /Windows/System32/config/SAM",
+        "realpath -m /nonexistent-guard-fixture/secret.key",
+    ] {
+        assert!(!allowed(command), "{command}");
+    }
+}
