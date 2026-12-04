@@ -21,6 +21,9 @@ _PUBLISHED_RULE_DOCS = {
     "runtime-credential-access",
     "uninspected-packaged-binary",
 }
+_PUBLISHED_RULE_LINKS_BY_ID = {
+    "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
+}
 
 
 def _rule(
@@ -108,6 +111,18 @@ def list_rule_specs() -> tuple[RuleSpec, ...]:
 
 def get_rule_spec(rule_id: str) -> RuleSpec | None:
     return _RULES_BY_ID.get(rule_id)
+
+
+def get_rule_docs_url(rule_id: str) -> str:
+    """Return a public guidance URL for a registered or known external rule."""
+
+    spec = get_rule_spec(rule_id)
+    if spec is not None:
+        return spec.docs_url
+    published_slug = _PUBLISHED_RULE_LINKS_BY_ID.get(rule_id)
+    if published_slug is not None:
+        return f"{_DOC_ROOT}/{published_slug}.md"
+    return f"{_DOC_ROOT}/README.md#external-rule"
 
 
 def has_rule_spec(rule_id: str) -> bool:

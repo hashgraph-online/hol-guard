@@ -6,6 +6,10 @@ to run an integration. Review the evidence and apply the remediation before ship
 
 ## Manifest
 
+### readme-missing
+The project has no README describing the integration. Add setup, permissions, and safe-use instructions for
+maintainers and users.
+
 ### plugin-json-missing
 The portable plugin manifest is missing. Add a valid root manifest that names the integration and its supported
 surfaces.
@@ -107,6 +111,10 @@ GitHub Action dependency updates are absent. Enable update coverage for workflow
 The package has no lockfile. Commit the ecosystem lockfile so releases are reproducible.
 
 ## Skills and external analyzers
+
+### external-rule
+This finding came from an analyzer that does not yet have a dedicated scanner rule page. Use the finding's evidence
+location and remediation, then report missing guidance to the scanner maintainers.
 
 ### codexignore-missing
 The project has no ignore policy for local scanner artifacts. Add one when local files must stay out of reports.

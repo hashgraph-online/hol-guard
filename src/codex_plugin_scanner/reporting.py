@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime
 
 from .contributor_review import build_contributor_review, contributor_review_lines
 from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity, severity_from_value
-from .rules import get_rule_spec
+from .rules import get_rule_docs_url, get_rule_spec
 from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
@@ -24,12 +23,7 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     """Attach stable, public remediation context to every serialized finding."""
 
     spec = get_rule_spec(finding.rule_id)
-    safe_rule_slug = re.sub(r"[^a-z0-9-]+", "-", finding.rule_id.lower().replace("_", "-")).strip("-") or "unknown"
-    docs_url = (
-        spec.docs_url
-        if spec is not None
-        else (f"https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules/README.md#external-{safe_rule_slug}")
-    )
+    docs_url = get_rule_docs_url(finding.rule_id)
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
     location: dict[str, object] = {}
     if finding.file_path:
