@@ -68,8 +68,11 @@ pub(super) fn loop_stage(
     Some(LoopStage::Plain)
 }
 
+/// One step's stages, each a list of word spans.
+type Stages = Vec<Vec<(usize, usize)>>;
+
 /// Whether any step of the command is a `for` header.
-pub(super) fn has_loop<T>(list: &[(Vec<Vec<(usize, usize)>>, T)], chars: &[char]) -> bool {
+pub(super) fn has_loop<T>(list: &[(Stages, T)], chars: &[char]) -> bool {
     list.iter().flat_map(|(stages, _)| stages).any(|stage| {
         stage
             .first()
