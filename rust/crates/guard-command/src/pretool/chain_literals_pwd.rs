@@ -235,7 +235,18 @@ fn project_found(
                 .count();
             let leading = match loops::loop_stage(stage, leading, &projected_chars, name)? {
                 loops::LoopStage::Header | loops::LoopStage::Done => continue,
-                loops::LoopStage::Body(offset) => leading + offset,
+                // `do X=1 cd /etc` still runs `cd`: skip the body's own
+                // assignments before reading its command word.
+                loops::LoopStage::Body(offset) => {
+                    leading
+                        + offset
+                        + stage[leading + offset..]
+                            .iter()
+                            .take_while(|&&(from, to)| {
+                                assignment(&projected_chars[from..to]).is_some()
+                            })
+                            .count()
+                }
                 loops::LoopStage::Plain => leading,
             };
             // The lexer keeps redirections as words, so one before the

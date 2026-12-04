@@ -32,6 +32,23 @@ fn home() -> PathBuf {
         )
         .unwrap();
     }
+    for (page, markup) in [
+        (
+            "scripted",
+            "<script>location.replace('file:///etc/passwd')</script>",
+        ),
+        (
+            "handler",
+            "<img src=x onerror = \"location='file:///etc/passwd'\">",
+        ),
+        (
+            "refresh",
+            "<meta http-equiv=refresh content='0;url=file:///etc/passwd'>",
+        ),
+        ("framed", "<IFRAME src=file:///etc/passwd></IFRAME>"),
+    ] {
+        std::fs::write(project.join(format!("public/{page}.html")), markup).unwrap();
+    }
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     std::fs::write(home.join(".ssh/page.html"), "<title>key</title>\n").unwrap();
     std::fs::canonicalize(home).unwrap()
@@ -172,6 +189,10 @@ fn a_file_page_outside_a_plain_readable_html_file_keeps_review() {
         "for PWD in /etc; do chromium --headless --dump-dom file://$PWD/public/index.html; done",
         "for f in $(ls); do chromium --headless --dump-dom file://$PWD/public/$f.html; done",
         "while true; do chromium --headless --dump-dom file://$PWD/public/index.html; done",
+        "chromium --headless --dump-dom file://$PWD/public/scripted.html",
+        "chromium --headless --dump-dom file://$PWD/public/handler.html",
+        "chromium --headless --dump-dom file://$PWD/public/refresh.html",
+        "chromium --headless --dump-dom file://$PWD/public/framed.html",
         "chromium --headless --dump-dom file://$PWD/public/about.html > public/index.html; chromium --headless --dump-dom file://$PWD/public/index.html",
     ] {
         assert_ne!(shell(&home, command), "allow", "{command}");

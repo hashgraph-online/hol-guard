@@ -474,6 +474,8 @@ fn a_plain_for_loop_takes_the_working_directory_unless_it_changes_it() {
     for command in [
         "for f in index about; do cd sub; cat $PWD/$f.html; done",
         "for f in a b; do cat $PWD/$f; cd sub; done",
+        "for f in a b; do X=1 cd sub; cat $PWD/$f; done",
+        "for f in a b; do X=1 Y=2 pushd sub; cat $PWD/$f; done",
         "for PWD in /etc; do cat $PWD/hosts; done",
         "for f in $(ls); do cat $PWD/$f; done",
         "while true; do cat $PWD/a; done",

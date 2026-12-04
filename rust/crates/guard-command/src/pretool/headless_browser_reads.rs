@@ -39,6 +39,14 @@
 //! read another file without `--allow-file-access-from-files`, which is not
 //! on the list. A loopback address still needs the named profile.
 //!
+//! The page itself must be inert, because a script or a refresh can move the
+//! top-level page to another `file://` path, such as a protected file, before
+//! the DOM is printed. A page up to 1 MiB with no script, no event handler
+//! attribute, no `javascript:` URL, no `http-equiv`, no frame, object or
+//! embed, and no NUL, escape or byte-order-mark bytes that would make the
+//! browser decode it differently from this byte scan is admitted; any other
+//! page keeps the review.
+//!
 //! The browser must print rather than write: `--dump-dom` is required, and
 //! `--screenshot` and `--print-to-pdf`, which write a file, are not admitted.
 //! A Chromium switch takes its value after `=` only; a value in the next word
@@ -177,6 +185,76 @@ fn file_page(path: &str, context: super::PathContext<'_>) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte))
         && super::read_paths::existing_regular_read_target(path, context.home_dir, context.cwd)
+        && inert_page(std::path::Path::new(path))
+}
+
+/// The largest page the inert scan reads.
+const INERT_PAGE_LIMIT: u64 = 1 << 20;
+
+/// Markup that runs code, navigates, or loads another document.
+const ACTIVE_MARKUP: [&str; 8] = [
+    "<script",
+    "javascript:",
+    "http-equiv",
+    "srcdoc",
+    "<iframe",
+    "<frame",
+    "<object",
+    "<embed",
+];
+
+/// Whether the page holds no markup that could move the browser elsewhere.
+fn inert_page(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut bytes = Vec::new();
+    if file
+        .take(INERT_PAGE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() as u64 > INERT_PAGE_LIMIT
+    {
+        return false;
+    }
+    inert_markup(&bytes)
+}
+
+fn inert_markup(bytes: &[u8]) -> bool {
+    if bytes.starts_with(&[0xfe, 0xff])
+        || bytes.starts_with(&[0xff, 0xfe])
+        || bytes.iter().any(|byte| matches!(byte, 0 | 0x1b))
+    {
+        return false;
+    }
+    let text = bytes.to_ascii_lowercase();
+    let holds = |needle: &str| text.windows(needle.len()).any(|w| w == needle.as_bytes());
+    !ACTIVE_MARKUP.iter().any(|needle| holds(needle)) && !event_handler(&text)
+}
+
+/// An `on...=` attribute: `on` after a space, quote or `/`, then letters and
+/// an `=` after optional spaces.
+fn event_handler(text: &[u8]) -> bool {
+    (1..text.len()).any(|at| {
+        if !text[at..].starts_with(b"on")
+            || !matches!(
+                text[at - 1],
+                b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'/' | b'"' | b'\''
+            )
+        {
+            return false;
+        }
+        let letters = text[at + 2..]
+            .iter()
+            .take_while(|b| b.is_ascii_alphabetic())
+            .count();
+        letters > 0
+            && text[at + 2 + letters..]
+                .iter()
+                .find(|b| !b.is_ascii_whitespace())
+                .is_some_and(|b| *b == b'=')
+    })
 }
 
 /// A named directory under the shared temporary directory.
