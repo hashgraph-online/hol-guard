@@ -462,9 +462,16 @@ pub(super) fn observe(
         // The parser says whether it read the words as `-e`/`--regexp`
         // values; a literal `-e` another option took as its value, as in
         // `rg -g -e <word>`, supplies no pattern.
-        let (pattern_words, from_options) = crate::pretool::search_patterns(&executable, arguments)
-            .map(|patterns| (patterns.words, patterns.from_options))
-            .unwrap_or_default();
+        let (mut pattern_words, from_options) =
+            crate::pretool::search_patterns(&executable, arguments)
+                .map(|patterns| (patterns.words, patterns.from_options))
+                .unwrap_or_default();
+        // A pytest `-k` value is an expression over test names, not a file
+        // pytest opens: `pytest -k password 2>&1` runs the tests named so.
+        pattern_words.extend(crate::pretool::pytest_keyword_expressions(
+            &executable,
+            arguments,
+        ));
         let patterns = pattern_words
             .into_iter()
             .filter(|pattern| {
