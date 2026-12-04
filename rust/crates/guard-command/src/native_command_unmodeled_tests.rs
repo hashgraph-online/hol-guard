@@ -103,6 +103,18 @@ fn unmodeled_commands_with_literal_redirects_are_reviewable() {
     ] {
         assert_eq!(decision(&controls, command).0, "review", "{command}");
     }
+    // A handler or an evaluated string written before the link maker can
+    // write after it, so the whole text is read.
+    for command in [
+        "gh pr view 12 > a.json; trap 'gh pr view 12 > w/l/policy.json' EXIT; git checkout links",
+        "gh pr view 12 > a.json; eval 'gh pr view 12 > w/l/p.json'; git checkout links",
+    ] {
+        assert_eq!(
+            decision(&controls, command).1,
+            "native_command_extension_evaluation_failed",
+            "{command}"
+        );
+    }
     // No link can retarget `/dev/null`, so link makers keep the review path.
     for command in [
         "git checkout main 2>/dev/null && gh pr view 12",

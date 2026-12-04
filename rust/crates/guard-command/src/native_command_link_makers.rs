@@ -99,8 +99,10 @@ pub(crate) fn may_leave_a_link(text: &str) -> bool {
 /// approval left to give it, while `git status` in the same place reached
 /// review. A pipeline or a background job runs its parts at the same time and
 /// a loop or a function can run its text again, so any of those keeps reading
-/// the whole text. Every `>` counts as a write here, quoted or not, so the
-/// part read can only grow.
+/// the whole text. So does a word that runs text later than where it is
+/// written (`trap`, `eval`, `source`, `.`, `coproc`): a `trap` handler written
+/// before `git checkout` writes after it. Every `>` counts as a write here,
+/// quoted or not, so the part read can only grow.
 pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
     if !creates_links(literal) {
         return false;
@@ -115,7 +117,17 @@ pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
             .any(|word| {
                 matches!(
                     word,
-                    "for" | "while" | "until" | "select" | "function" | "do"
+                    "for"
+                        | "while"
+                        | "until"
+                        | "select"
+                        | "function"
+                        | "do"
+                        | "trap"
+                        | "eval"
+                        | "source"
+                        | "."
+                        | "coproc"
                 )
             });
     let Some(last_write) = text.rfind('>') else {
