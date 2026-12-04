@@ -350,16 +350,27 @@ fn selected_url(line: &str) -> Option<&str> {
     Some(url).filter(|url| !url.is_empty())
 }
 
-/// Whether `text` opens with `<scheme>:` followed by anything but whitespace,
-/// the way a URL does and a title such as `Docs: Setup` does not.
+/// Whether `text` opens with `<scheme>:` the way a URL does and a title such
+/// as `Docs: Setup` does not. A known opaque scheme counts even when a space
+/// follows its colon, since an opaque path keeps interior spaces
+/// (`data: ,x` or `javascript: void(0)`).
 fn opens_with_scheme(text: &str) -> bool {
     let Some((scheme, rest)) = text.split_once(':') else {
         return false;
     };
     let mut bytes = scheme.bytes();
-    bytes.next().is_some_and(|first| first.is_ascii_alphabetic())
-        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-        && !rest.starts_with(char::is_whitespace)
+    let well_formed = bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'));
+    well_formed && (!rest.starts_with(char::is_whitespace) || is_opaque_scheme(scheme))
+}
+
+fn is_opaque_scheme(scheme: &str) -> bool {
+    const OPAQUE: [&str; 4] = ["blob", "data", "javascript", "vbscript"];
+    OPAQUE
+        .iter()
+        .any(|opaque| scheme.eq_ignore_ascii_case(opaque))
 }
 
 #[cfg(test)]

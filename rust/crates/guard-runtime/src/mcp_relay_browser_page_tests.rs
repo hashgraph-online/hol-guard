@@ -78,6 +78,9 @@ fn an_opaque_page_url_holding_a_parenthesised_url_names_no_page() {
     for line in [
         "0: data:text/html, (https://bank.example.test/) [selected]",
         "0: javascript: (https://bank.example.test/) [selected]",
+        "0: javascript: void(0) (https://bank.example.test/) [selected]",
+        "0: data: ,<b>x (https://bank.example.test/) [selected]",
+        "0: DATA: ,x (https://bank.example.test/) [selected]",
         "0: about:blank#x (https://bank.example.test/) [selected]",
         "0: https://shop.example.test/a b (https://bank.example.test/) [selected]",
     ] {
