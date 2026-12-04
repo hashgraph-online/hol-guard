@@ -1377,6 +1377,20 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
+  - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
+    `hol-guard browser explain --driver browser.playwright-mcp` answers:
+    - `browser_navigate` to an external docs page: `browser.navigation`, default `warn
+      (configuration_stricter)`, risks `browser_navigation` and `browser_external_domain`, and a
+      temporary browser grant can cover it.
+    - `browser_navigate` to a localhost page: `browser.navigation`, risk `browser_navigation` only,
+      grant-coverable.
+    - `browser_snapshot`: `browser.inspect`, risk `browser_inspection`, grant-coverable.
+    - `browser_evaluate` reading `document.cookie`: `browser.privileged` with the `script_eval`
+      surface, default `review (risk)`, and no temporary browser grant can cover it.
+  - Open: the testkit provider connect flow. The released CLI answers "This Guard ships no provider
+    integrations", because the testkit provider is built only behind the `testkit` feature. Its
+    connect, test and disconnect routes run in CI through `provider_integration_acceptance_tests.rs`
+    (BP-T150). The installed check follows once a provider manifest ships.
 - [ ] **BP-T204** Release-gate evidence (PRD 8.5, 8.7): core qualification `qualified: true` and
   `independent_verifier: true`; the full-task discover run on three harnesses with no new browser
   class in any `false-positives.json`; the `browser` and `approval-retry` profiles on Claude Code,
