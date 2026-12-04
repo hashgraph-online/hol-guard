@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import shutil
+import stat
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -222,6 +224,118 @@ def _read_step(step: Mapping[str, object], *, root: Path) -> int:
     return status if filtered is None else filtered.ended(status)
 
 
+def _is_link(entry: Path) -> bool | None:
+    """Whether `entry` is a link or reparse point; `None` when unreadable."""
+    try:
+        details = entry.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return stat.S_ISLNK(details.st_mode) or bool(getattr(details, "st_file_attributes", 0) & reparse)
+
+
+def _git_name(name: str) -> bool:
+    """Windows drops trailing dots and spaces and compares without case."""
+    return name.rstrip(". ").lower() == ".git"
+
+
+def _plain_tree(directory: Path) -> bool:
+    """A tree with no Git directory and no link or reparse point inside."""
+    for current, names, files in os.walk(directory, followlinks=False, onerror=_raise):
+        for name in [*names, *files]:
+            if _git_name(name) or _is_link(Path(current) / name) is not False:
+                return False
+    return True
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _writable(path: str) -> None:
+    """Clear the read-only attribute, which Windows keeps from removing a file.
+
+    Windows keeps one attribute for every name of a file, so clearing it on an
+    entry with another hard link would make that other name writable too. Such
+    an entry keeps its attribute and its removal fails as `rm` would.
+    """
+    status = os.lstat(path)
+    if not stat.S_ISDIR(status.st_mode) and status.st_nlink > 1:
+        raise PermissionError(f"cannot remove {path}: the file has other hard links")
+    os.chmod(path, status.st_mode | stat.S_IWRITE)
+
+
+def _retry_read_only(function: Callable[..., object], path: str, _error: object) -> None:
+    """Retry a file or folder removal that a read-only attribute refused."""
+    if function not in (os.unlink, os.rmdir, os.remove):
+        raise OSError(f"cannot remove {path}")
+    _writable(path)
+    function(path)
+
+
+def _remove_tree(directory: Path) -> None:
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(directory, onexc=_retry_read_only)
+    else:
+        shutil.rmtree(directory, onerror=_retry_read_only)
+
+
+def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
+    """Remove entries inside the root the way `rm [-r] [-f]` does."""
+    paths = step.get("paths")
+    recursive, force = step.get("recursive"), step.get("force")
+    if not isinstance(paths, list) or not paths or not isinstance(recursive, bool) or not isinstance(force, bool):
+        raise _reject("Invalid workspace sandbox plan.")
+    base = root.resolve()
+    status = 0
+    for raw in paths:
+        named = Path(str(raw))
+        # The planner read each entry; one that has since moved outside the
+        # root, become the root itself or turned into a link is refused
+        # rather than followed.
+        parent = named.parent.resolve()
+        entry = parent / named.name
+        if not named.name or not parent.is_relative_to(base) or entry == base:
+            raise _reject("Invalid workspace sandbox plan.")
+        if any(_git_name(part) for part in entry.relative_to(base).parts):
+            raise _reject("Invalid workspace sandbox plan.")
+        linked = _is_link(entry)
+        if linked is None:
+            sys.stderr.write(f"rm: cannot remove '{entry}': Permission denied\n")
+            status = 1
+            continue
+        if linked:
+            raise _reject("Invalid workspace sandbox plan.")
+        try:
+            if entry.is_dir():
+                if not recursive:
+                    sys.stderr.write(f"rm: cannot remove '{entry}': Is a directory\n")
+                    status = 1
+                    continue
+                # A nested repository or a link inside the tree was not
+                # there when the planner read it; it is never taken.
+                if not _plain_tree(entry):
+                    raise _reject("Invalid workspace sandbox plan.")
+                _remove_tree(entry)
+            else:
+                # POSIX `rm` removes a write-protected file when it does not
+                # ask; Windows refuses one with the read-only attribute.
+                if not os.access(entry, os.W_OK):
+                    _writable(str(entry))
+                entry.unlink()
+        except FileNotFoundError:
+            if not force:
+                sys.stderr.write(f"rm: cannot remove '{entry}': No such file or directory\n")
+                status = 1
+        except OSError as error:
+            sys.stderr.write(f"rm: cannot remove '{entry}': {error.strerror or 'failed'}\n")
+            status = 1
+    sys.stderr.flush()
+    return status
+
+
 def run_windows_chain(
     payload: dict[str, object],
     *,
@@ -287,6 +401,8 @@ def run_windows_chain(
             status = 0
         elif kind == "list":
             status = _list_step(step, root=Path(str(planned["root"])))
+        elif kind == "remove":
+            status = _remove_step(step, root=Path(str(planned["root"])))
         elif kind == "run":
             status = _run_step(step, timeout_seconds=timeout_seconds)
         elif kind == "read":

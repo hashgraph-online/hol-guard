@@ -539,6 +539,14 @@
    "body": "586e43330142"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows only: a `/NAME` operand has no drive, and Git for Windows reads `/c/...` as a drive and `/usr`, `/tmp`, `/etc` and similar names from its own install folder. The arm admits only a missing path of plain name components outside those names, which prints a path and reads no bytes; Unix returns false and keeps its absolute-path rules. Proven by the Windows-only test in `tests_path_word_reads.rs`, which also refuses `..`, drive, install-folder and secret-shaped operands.",
+   "file": "rust/crates/guard-command/src/pretool/path_word_reads.rs",
+   "item": "fn windows_root_relative_missing -- cfg! expression",
+   "cfg": "unix",
+   "body": "0d130fa9560c"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/process_probes.rs",
    "item": "fn trusted_postgres_socket -- non-Unix block",
    "verdict": "windows-permissive",

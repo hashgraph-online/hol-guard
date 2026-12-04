@@ -267,6 +267,17 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                     "output": output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
                 })
             }
+            Action::Remove {
+                paths,
+                recursive,
+                force,
+            } => json!({
+                "link": link(step.link),
+                "kind": "remove",
+                "paths": paths,
+                "recursive": recursive,
+                "force": force,
+            }),
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",

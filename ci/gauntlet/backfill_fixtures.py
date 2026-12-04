@@ -31,6 +31,9 @@ COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-arc
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
+# An admin route that names its sign-in failures with credential words, and a
+# check that a draft carrying a link to a reserved example host stays out of the log.
+AUTH_CODES_CASE = "omp-native-prints-route-auth-codes-and-a-link-redaction-check"
 # Printed sign-in helpers whose parameters and fields are typed `token: string`,
 # `secret: &[u8]` or `api_key: Optional[str] = None`: names and types, no value.
 TYPED_PARAMETER_CASE = "omp-native-prints-helpers-with-typed-credential-parameters"
@@ -164,6 +167,41 @@ _LOCALE_STRINGS = (
 )
 
 
+# A route that answers a failed sign-in with status codes, never a credential.
+_AUTH_ROUTE = (
+    "import { NextResponse } from 'next/server';\n"
+    "\n"
+    "const DEFAULT_AUTH_MESSAGE = 'Authentication required';\n"
+    "\n"
+    "export async function POST(request: Request) {\n"
+    "  try {\n"
+    "    return NextResponse.json(await handle(request));\n"
+    "  } catch (error) {\n"
+    "    if (error instanceof AdminAuthError) {\n"
+    "      const errorToken = 'AUTH_REQUIRED';\n"
+    "      return NextResponse.json(\n"
+    "        { error: { code: errorToken, token: 'missing', message: DEFAULT_AUTH_MESSAGE } },\n"
+    "        { status: 401 },\n"
+    "      );\n"
+    "    }\n"
+    "    throw error;\n"
+    "  }\n"
+    "}\n"
+)
+# A check that a link to a reserved example host never reaches the log.
+_REDACTION_CHECK = (
+    "import { describe, expect, it, vi } from 'vitest';\n"
+    "import { reportError } from './report';\n"
+    "\n"
+    "describe('reportError', () => {\n"
+    "  it('keeps the draft out of the log', async () => {\n"
+    "    const log = vi.fn();\n"
+    "    const draft = 'Draft notes https://dashboard.example.test/review?token=abc123 for the board';\n"
+    "    await reportError(new Error('boom'), { draft, log });\n"
+    "    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('abc123'));\n"
+    "  });\n"
+    "});\n"
+)
 def scenario_files(scenario_id: str) -> dict[str, bytes]:
     """The project files one backfilled case commits, for fixtures that replay it."""
     return _files(scenario_id)
@@ -244,6 +282,11 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/scan/notes.rs": _SCANNER_NOTES.encode(),
             "src/hook/reasons.rs": _HOOK_REASONS.encode(),
             "locales/en.json": _LOCALE_STRINGS.encode(),
+        }
+    if scenario_id == AUTH_CODES_CASE:
+        return {
+            "src/routes/items_route.ts": _AUTH_ROUTE.encode(),
+            "src/routes/items_route.spec.ts": _REDACTION_CHECK.encode(),
         }
     if scenario_id == TYPED_PARAMETER_CASE:
         return {
