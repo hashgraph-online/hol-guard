@@ -62,3 +62,18 @@ fn a_body_the_shell_could_change_is_left_as_written() {
         assert_eq!(quoted(raw), None, "{raw}");
     }
 }
+
+#[test]
+fn a_shift_in_arithmetic_is_not_read_as_a_heredoc() {
+    // In each of these `<<` is a shift, so `cmd` runs as a command rather
+    // than being read as a heredoc body.
+    for raw in [
+        "echo $[ 1 << X ]\ncmd\nX",
+        "echo ${a:1 << X }\ncmd\nX",
+        "a[1 << X ]=3\ncmd\nX",
+        "(( a = 1 << X ))\ncmd\nX",
+        "echo $(( 1 << X ))\ncmd\nX",
+    ] {
+        assert_eq!(quoted(raw), None, "{raw}");
+    }
+}
