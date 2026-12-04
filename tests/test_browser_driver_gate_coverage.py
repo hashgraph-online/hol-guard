@@ -127,8 +127,9 @@ def verb_class_gaps(profile: dict[str, Any], rows: list[Row]) -> list[str]:
             for row in rows
             if row["server"] in servers and row["tool"] in tools and row_verb(profile, row) in {verb, None}
         ]
-        granted = GRANT_STATES if verb in ROUTINE_VERBS else GRANT_STATES | {SAVED_EXACT}
-        granted |= {HARNESS_DEFAULT}
+        # A harness default allow stands in for a grant only on a routine verb; a nonroutine verb
+        # still needs a grant or an exact saved approval.
+        granted = GRANT_STATES | {HARNESS_DEFAULT} if verb in ROUTINE_VERBS else GRANT_STATES | {SAVED_EXACT}
         if not any(row["expect"] == "allow" and row.get("state", "none") in granted for row in mapped):
             gaps.append(f"{verb}: no allow row under a grant")
         if not any(row["expect"] != "allow" for row in mapped):
@@ -337,3 +338,29 @@ def test_a_harness_row_counts_only_for_the_verb_its_case_names() -> None:
         "Click: no allow row under a grant",
         "Click: no row that is not allow",
     ]
+
+
+def test_a_harness_default_allow_does_not_grant_a_nonroutine_verb() -> None:
+    profile = {
+        "id": "browser.example-harness",
+        "match": {"mcpServerNames": [], "packages": [], "toolNamespaces": [], "harnessTools": ["browse"]},
+        "tools": [
+            {
+                "name": "browse",
+                "discriminator": "action",
+                "cases": {"open": {"verb": "Navigate"}, "send": {"verb": "Upload"}},
+            }
+        ],
+    }
+
+    def harness(row_id: str, expect: str, action: str) -> Row:
+        return _row(row_id, HARNESS_SERVER, "browse", expect, state=HARNESS_DEFAULT, arguments={"action": action})
+
+    rows = [
+        harness("harness-open", "allow", "open"),
+        harness("neg-harness-open", "review", "open"),
+        harness("harness-send", "allow", "send"),
+        harness("neg-harness-send", "review", "send"),
+    ]
+    # Upload needs a grant or an exact saved approval; the hook's default allow is neither.
+    assert verb_class_gaps(profile, rows) == ["Upload: no allow row under a grant"]
