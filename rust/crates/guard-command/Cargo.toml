@@ -55,6 +55,10 @@ nix = { workspace = true, features = ["user"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+guard-seatbelt = { path = "../guard-seatbelt" }
+security-framework = "3.7.0"
+
 [build-dependencies]
 serde_json.workspace = true
 sha2.workspace = true

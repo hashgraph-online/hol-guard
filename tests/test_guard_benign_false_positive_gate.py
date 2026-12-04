@@ -20,7 +20,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +42,7 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_projects import host_tool_path
+from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     cursor_grep_input,
     cursor_hook_fields,
@@ -250,9 +250,7 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     # lives and where Guard reviews reads it allows under a real home. Root the
     # fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
-        Path(tempfile.mkdtemp(prefix="benign-fp-gate-", dir="/tmp")).resolve()
-        if sys.platform == "darwin"
-        else tmp_path_factory.mktemp("benign-fp-gate")
+        claim_fixture_root("benign-fp-gate-") if sys.platform == "darwin" else tmp_path_factory.mktemp("benign-fp-gate")
     )
     fixture = build_fixture(root)
     patch = pytest.MonkeyPatch()
@@ -301,6 +299,8 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
         patch.undo()
         fixture.cleanup()
         if sys.platform == "darwin":
+            # Anything worker.close() missed must not outlive the run.
+            stop_processes_naming(root)
             shutil.rmtree(root, ignore_errors=True)
 
 

@@ -169,9 +169,35 @@ fn utf16le_text(raw: &[u8]) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
+/// Whether `/usr/bin/security` may read the record. With the login keychain
+/// locked that tool asks SecurityAgent for a password dialog and holds a
+/// securityd thread until someone answers; Guard's background callers have
+/// nobody to answer it, and enough queued dialogs stall every keychain client
+/// on the Mac. So the tool runs only when a person at a terminal can answer,
+/// or when the keychain is known to be unlocked. A locked or unreadable state
+/// is no record, and the managed transport fails closed as it does for any
+/// missing record.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn keychain_tool_may_run(dialogs_allowed: bool, keychain_unlocked: Option<bool>) -> bool {
+    dialogs_allowed || keychain_unlocked == Some(true)
+}
+
 /// `/usr/bin/security find-generic-password -s <service> -a <account> -w`.
+/// The tool, not Security.framework, reads the record: an administrator who
+/// files it with `security add-generic-password` leaves an access list that
+/// trusts only that tool, and Guard's own binary path changes with every
+/// update.
 #[cfg(target_os = "macos")]
 fn read_keychain(account: &str) -> Option<Vec<u8>> {
+    use std::io::IsTerminal;
+
+    let dialogs_allowed = crate::keychain_interaction::keychain_dialogs_allowed(
+        std::io::stdin().is_terminal(),
+        std::io::stderr().is_terminal(),
+    );
+    if !keychain_tool_may_run(dialogs_allowed, guard_seatbelt::default_keychain_unlocked()) {
+        return None;
+    }
     let raw = probe_output(
         OsStr::new("/usr/bin/security"),
         &[
