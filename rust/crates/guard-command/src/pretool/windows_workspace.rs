@@ -101,6 +101,10 @@ pub struct Host {
     pub text: String,
 }
 
+// A chain holds a handful of steps, built once per command, and almost every
+// step is a `Run`; boxing it would add an allocation to the common case to
+// shrink the rare ones.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     /// `cd <directory>`: only moves the directory the later steps run in.
