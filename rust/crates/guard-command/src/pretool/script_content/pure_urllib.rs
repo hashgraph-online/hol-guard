@@ -24,16 +24,63 @@ static PURE_FROM: LazyLock<Regex> = LazyLock::new(|| {
 static URLLIB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\burllib\b").unwrap());
 
 /// Ways to reach a module without naming it in an import: `__import__` of
-/// `urllib.parse` returns the `urllib` package itself, and a module table or
-/// namespace lookup can fetch `urllib.request` once another module loaded it,
-/// and `runpy` or `pkgutil.resolve_name` run or return a module named by a
-/// computed string. Any builtin function's `__self__` is the `builtins`
-/// module, so that name counts too, as do the other ways to fetch an
-/// attribute by a computed name (`__getattribute__`, `attrgetter`,
-/// `getmembers`) or walk to another object's namespace.
+/// `urllib.parse` returns the `urllib` package itself, a module table or
+/// namespace lookup can fetch `urllib.request` once another module loaded
+/// it, `runpy`, `pkgutil.resolve_name` or `pydoc.locate` run or return a
+/// module named by a computed string, a lookup by computed name
+/// (`getattr`, `getattr_static`, `attrgetter`, `getmembers`) can fetch the
+/// package from a module that holds it, and a deserializer (`pickle`,
+/// `marshal`) can import any module its bytes name. Names that merely start
+/// with a listed lookup (`getattr_static`, `getmembers_static`) count too.
 static DYNAMIC_REACH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:__import__|import_module|importlib|runpy|pkgutil|resolve_name|getattr|__getattribute__|__getattr__|attrgetter|methodcaller|getmembers|getmodule|__globals__|__subclasses__|__mro__|__bases__|__base__|__loader__|__spec__|globals|locals|vars|modules|__dict__|__self__|__builtins__|builtins|eval|exec|compile)\b").unwrap()
+    Regex::new(r"\b(?:import_module|importlib|runpy|pkgutil|resolve_name|pydoc|locate|getattr\w*|attrgetter|methodcaller|getmembers\w*|getmodule|inspect|operator|globals|locals|vars|modules|builtins|eval|exec|compile|pickle|cPickle|cloudpickle|dill|marshal|shelve|copyreg|joblib|ctypes|gc)\b").unwrap()
 });
+
+/// Any double-underscore name is an attribute walk (`__self__`, `__dict__`,
+/// `__globals__`, `__subclasses__`) or a hook (`__import__`,
+/// `__getattribute__`) unless it is one of these ordinary module and class
+/// names. Listing the safe names instead of the reaching ones keeps a name
+/// this list forgot on the conservative side.
+const PLAIN_DUNDERS: &[&str] = &[
+    "__name__",
+    "__main__",
+    "__file__",
+    "__init__",
+    "__all__",
+    "__version__",
+    "__doc__",
+    "__future__",
+    "__author__",
+    "__repr__",
+    "__str__",
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__le__",
+    "__gt__",
+    "__ge__",
+    "__hash__",
+    "__len__",
+    "__iter__",
+    "__next__",
+    "__enter__",
+    "__exit__",
+    "__call__",
+    "__contains__",
+    "__getitem__",
+    "__setitem__",
+    "__delitem__",
+    "__post_init__",
+    "__slots__",
+    "__bool__",
+    "__new__",
+    "__del__",
+    "__add__",
+    "__sub__",
+    "__mul__",
+];
+
+static DUNDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"__\w+?__").unwrap());
 
 /// `re.compile` builds a pattern, not code, so it alone is set aside before
 /// the builtin `compile` is looked for. Any other dotted `compile` still
@@ -43,6 +90,9 @@ static RE_COMPILE: LazyLock<Regex> =
 
 fn reaches_dynamically(code: &str) -> bool {
     DYNAMIC_REACH.is_match(&RE_COMPILE.replace_all(code, "${1}re.pattern"))
+        || DUNDER
+            .find_iter(code)
+            .any(|name| !PLAIN_DUNDERS.contains(&name.as_str()))
 }
 
 const MAX_PASSES: usize = 8;

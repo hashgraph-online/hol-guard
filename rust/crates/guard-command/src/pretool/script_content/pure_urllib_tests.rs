@@ -20,6 +20,7 @@ fn the_parse_only_parts_of_urllib_are_not_network() {
         "from urllib import parse; from urllib import error\n",
         "from urllib import parse  # quoting\n",
         "import re, urllib.parse\nre.compile(r'\\d+')\n",
+        "from urllib.parse import quote\n\nif __name__ == '__main__':\n    print(quote(__file__))\n",
     ] {
         assert!(!python_network(code), "{code:?}");
     }
@@ -56,6 +57,12 @@ fn the_rest_of_urllib_is_still_network() {
         "import urllib.parse, xml.sax.saxutils as s\nu = s.__getattribute__('url' + 'lib')\n",
         "import urllib.parse, operator, xml.sax.saxutils as s\nu = operator.attrgetter('url' + 'lib')(s)\n",
         "import urllib.parse, inspect, xml.sax.saxutils as s\nm = dict(inspect.getmembers(s))\n",
+        "import urllib.parse, xml.sax.saxutils as s\nfrom inspect import getattr_static as g\nu = g(s, 'url' + 'lib')\n",
+        "import urllib.parse, xml.sax.saxutils as s\nfrom inspect import getmembers_static\nm = getmembers_static(s)\n",
+        "import urllib.parse, pydoc\nf = pydoc.locate('url' + 'lib.request.urlopen')\n",
+        "import urllib.parse, pickle\npickle.loads(data)\n",
+        "import urllib.parse, xml.sax.saxutils as s\nu = s.quoteattr.__globals__['url' + 'lib']\n",
+        "import urllib.parse\nfor c in ().__class__.__base__.__subclasses__(): pass\n",
     ] {
         assert!(python_network(code), "{code:?}");
     }
