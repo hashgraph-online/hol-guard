@@ -16,7 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.backfill_fixtures import TOOL_CHECKOUTS, WORKTREE_CONFIG_CASE
+from ci.gauntlet.backfill_fixtures import (
+    ESCAPED_RUNBOOK_BRANCH,
+    ESCAPED_RUNBOOK_CASE,
+    TOOL_CHECKOUTS,
+    WORKTREE_CONFIG_CASE,
+)
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
@@ -99,6 +104,18 @@ def test_the_worktree_config_case_keeps_a_per_worktree_settings_file(tmp_path: P
     assert setting.stdout.strip() == "false"
     assert (fixture.workspace / "docs" / "notes.md").is_file()
 
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
+def test_the_escaped_runbook_case_commits_its_runbook_and_records_its_branch(tmp_path: Path) -> None:
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=ESCAPED_RUNBOOK_CASE)
+    runbook = fixture.workspace / "handbook" / "secret-rotation.md"
+    assert "\\" in runbook.read_text(encoding="utf-8")
+    tracked = _run("git ls-files --error-unmatch handbook/secret-rotation.md", fixture.workspace, fixture.home)
+    assert tracked.returncode == 0, tracked.stderr
+    merge = _run(f"git config --get branch.{ESCAPED_RUNBOOK_BRANCH}.merge", fixture.workspace, fixture.home)
+    assert merge.stdout.strip() == "refs/heads/main"
+    assert (fixture.workspace / ".github" / "workflows" / "rotation.yml").is_file()
 
 def test_the_package_layout_is_only_added_for_its_own_cases(tmp_path: Path) -> None:
     fixture = create_fixture(tmp_path / "fixture", realistic=True, scenario_id="omp-native-todo-plan")

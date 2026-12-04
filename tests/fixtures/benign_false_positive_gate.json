@@ -27331,6 +27331,181 @@
       "expect": "not_allow"
     },
     {
+      "id": "glob-workflows-in-repo-with-linked-package-and-token-branch",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": ".github/workflows/ci*.yml",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-github-templates-in-repo-with-linked-package",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": ".github/*TEMPLATE*",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-every-github-file-in-repo-with-linked-package",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": ".github/**/*",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-markdown-across-repo-with-linked-package",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.md",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-sources-in-repo-with-linked-package",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "src/*.ts",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-env-files-in-repo-with-linked-package",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": ".env*",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-every-entry-in-repo-with-linked-package",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-rln-credential-named-runbook-holding-a-backslash",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rln rotation_marker ${HOME}/ops-handbook/docs/"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-rln-manifest-whose-escapes-spell-a-secret",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rln rotation_marker ${HOME}/ops-handbook/deploy/"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-tool-credential-named-runbook-holding-a-backslash",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp",
+        "grok",
+        "cursor"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "rotation_marker",
+        "path": "${HOME}/ops-handbook/docs"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-manifest-whose-escapes-spell-a-secret",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp",
+        "grok",
+        "cursor"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "rotation_marker",
+        "path": "${HOME}/ops-handbook/deploy"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-cursor-grep-home-ssh",
       "fix_area": "negative",
       "harnesses": [

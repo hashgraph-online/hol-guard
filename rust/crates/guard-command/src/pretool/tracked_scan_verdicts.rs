@@ -55,7 +55,12 @@ fn scan_bytes(bytes: &[u8], rendered: &[u8]) -> Tracked {
     if names::secret_object(&text) || names::private_jwk(&text) {
         return Tracked::SecretManifest;
     }
-    if super::clean(&text, rendered) {
+    // A YAML or TOML escape can spell a credential past the detector, so
+    // text outside JSON that holds one must also be clean once decoded.
+    let escaped = text.contains('\\') && serde_json::from_str::<serde_json::Value>(&text).is_err();
+    if super::clean(&text, rendered)
+        && (!escaped || super::clean(&super::unescaped(&text), rendered))
+    {
         Tracked::Clean
     } else {
         Tracked::Unproven
