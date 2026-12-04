@@ -25,9 +25,12 @@ static URLLIB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\burllib\b").unwr
 
 /// Ways to reach a module without naming it in an import: `__import__` of
 /// `urllib.parse` returns the `urllib` package itself, and a module table or
-/// namespace lookup can fetch `urllib.request` once another module loaded it.
+/// namespace lookup can fetch `urllib.request` once another module loaded it,
+/// and `runpy` or `pkgutil.resolve_name` run or return a module named by a
+/// computed string. The builtin `compile` counts only when called on its own:
+/// a method such as `re.compile` builds no code.
 static DYNAMIC_REACH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:__import__|import_module|importlib|getattr|globals|locals|vars|modules|__dict__|__builtins__|builtins|eval|exec|compile)\b").unwrap()
+    Regex::new(r"\b(?:__import__|import_module|importlib|runpy|pkgutil|resolve_name|getattr|globals|locals|vars|modules|__dict__|__builtins__|builtins|eval|exec)\b|(?:^|[^.\w])compile\b").unwrap()
 });
 
 const MAX_PASSES: usize = 8;

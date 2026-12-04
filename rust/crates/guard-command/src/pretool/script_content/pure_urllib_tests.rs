@@ -19,6 +19,7 @@ fn the_parse_only_parts_of_urllib_are_not_network() {
         "if True: from urllib import parse\n",
         "from urllib import parse; from urllib import error\n",
         "from urllib import parse  # quoting\n",
+        "import re, urllib.parse\nre.compile(r'\\d+')\n",
     ] {
         assert!(!python_network(code), "{code:?}");
     }
@@ -47,6 +48,9 @@ fn the_rest_of_urllib_is_still_network() {
         "import urllib.parse as p\nm = vars(p)\n",
         "from urllib import (\n    parse,\n    request,\n)\n",
         "if True: from urllib import parse, request\n",
+        "import urllib.parse, runpy\nrunpy.run_module('url' + 'lib.request')\n",
+        "import urllib.parse, pkgutil\npkgutil.resolve_name('url' + 'lib.request')\n",
+        "import urllib.parse\nc = compile('import url' + 'lib.request', 'x', 'exec')\n",
     ] {
         assert!(python_network(code), "{code:?}");
     }
