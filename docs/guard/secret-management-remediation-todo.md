@@ -104,6 +104,9 @@ The following implementation evidence is recorded without checking the end-to-en
   conformance test from one provider template. PR #9106 merged the default-off manifest generator and native
   conformance validator. Trust binding, server fixture, docs skeleton, and conformance-test generation remain
   open, as do the provider runtime items below.
+- [ ] **RM-T032a** Extend the generator output to include the provider trust binding, synthetic HTTPS server
+  fixture, contributor docs skeleton, and a runnable conformance-test template. Keep every generated value
+  synthetic and keep the provider disabled until local enablement.
 - [ ] **RM-T033** Wire the existing synthetic Vault-style adapter through the real broker with a local HTTPS
   fixture. Disabled means zero network calls. Enabled means a resident-only value and metadata-only receipt.
 - [ ] **RM-T034** Implement a first real Vault KV v2 connection using short-lived OIDC or JWT workload
