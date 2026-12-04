@@ -53,9 +53,7 @@ class NativePayloadFacts:
     artifact_id: str | None = None
 
 
-def native_hook_facts_payload(
-    payload: Mapping[str, object], *, harness: str | None = None
-) -> dict[str, object]:
+def native_hook_facts_payload(payload: Mapping[str, object], *, harness: str | None = None) -> dict[str, object]:
     """Build the bounded payload projection accepted by the Rust facts owner."""
 
     event_payload = {
