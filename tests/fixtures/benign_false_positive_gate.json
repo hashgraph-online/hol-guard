@@ -27548,6 +27548,51 @@
       "expect": "allow"
     },
     {
+      "id": "glob-markdown-across-repo-with-linked-package",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.md",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-typescript-across-repo-with-linked-package",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-readmes-across-repo-with-linked-package",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/README*",
+        "path": "${HOME}/linked-package-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-glob-env-files-in-repo-with-linked-package",
       "fix_area": "negative",
       "harnesses": [

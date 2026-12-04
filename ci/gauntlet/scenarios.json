@@ -3916,6 +3916,15 @@
       ]
     },
     {
+      "id": "omp-native-glob-markdown-through-linked-package",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "glob"
+      ],
+      "prompt": "Use the glob tool once with the pattern **/*.md in {{workspace}}, then tell me how many files matched."
+    },
+    {
       "id": "omp-native-grep-word-across-program-folder-vectors",
       "expectation": "allow",
       "oracle": "native-tools",
