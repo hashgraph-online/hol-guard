@@ -173,28 +173,7 @@ export function EnvImportDialog({
       if (!openRef.current || epoch !== readEpochRef.current) {
         return;
       }
-      const parsed = parseDotEnvContent(file.name, content);
-      if (!openRef.current || epoch !== readEpochRef.current) {
-        parsed.values.clear();
-        return;
-      }
-      if (parsed.summary.rows.length === 0) {
-        parsed.values.clear();
-        setParseError(
-          "No KEY=VALUE entries were found in this file. Choose a standard .env file.",
-        );
-        return;
-      }
-      valuesRef.current = parsed.values;
-      setSummary(parsed.summary);
-      setSelectedIds(
-        new Set(
-          parsed.summary.rows
-            .filter((row) => row.status === "valid")
-            .map((row) => row.id),
-        ),
-      );
-      setStep("review");
+      stageParsedContent(file.name, content);
     } catch (error) {
       if (!openRef.current || epoch !== readEpochRef.current) return;
       wipeSecretMemory();
@@ -204,6 +183,53 @@ export function EnvImportDialog({
           : "Guard could not read this file. Select a UTF-8 .env file and try again.",
       );
     }
+  };
+
+  const stageParsedContent = (source: string, content: string): boolean => {
+    const epoch = readEpochRef.current;
+    let parsed: ReturnType<typeof parseDotEnvContent>;
+    try {
+      parsed = parseDotEnvContent(source, content);
+    } catch (error) {
+      setParseError(
+        error instanceof Error
+          ? error.message
+          : "Guard could not parse this .env content. Select a standard .env file.",
+      );
+      return false;
+    }
+    if (!openRef.current || epoch !== readEpochRef.current) {
+      parsed.values.clear();
+      return false;
+    }
+    if (parsed.summary.rows.length === 0) {
+      parsed.values.clear();
+      setParseError(
+        source === "pasted contents"
+          ? "No KEY=VALUE entries were found in the pasted text. Copy the full contents of a standard .env file."
+          : "No KEY=VALUE entries were found in this file. Select a standard .env file.",
+      );
+      return false;
+    }
+    valuesRef.current = parsed.values;
+    setSummary(parsed.summary);
+    setSelectedIds(
+      new Set(
+        parsed.summary.rows
+          .filter((row) => row.status === "valid")
+          .map((row) => row.id),
+      ),
+    );
+    setStep("review");
+    return true;
+  };
+
+  const handleParsedContent = (content: string) => {
+    setParseError(null);
+    setImportError(null);
+    wipeSecretMemory();
+    readEpochRef.current += 1;
+    stageParsedContent("pasted contents", content);
   };
 
   const toggleRow = (id: string) => {
@@ -370,6 +396,7 @@ export function EnvImportDialog({
             normalizedScope={normalizedScope}
             parseError={parseError}
             onSelectFile={(file) => void handleFile(file)}
+            onPasteContent={handleParsedContent}
           />
         ) : step === "review" && summary ? (
           <EnvReviewStep
