@@ -40,5 +40,5 @@ fn a_shell_home_spelled_with_a_space_is_not_the_declared_home() {
 #[test]
 fn a_shell_started_without_home_has_no_tilde_home_outside_windows() {
     let lookup = |name: &str| (name == "USERPROFILE").then(|| "/home/dev".to_owned());
-    assert_eq!(PathContext::shell_home_from(lookup), None);
+    assert_eq!(super::home_variable::shell_home_from(lookup), None);
 }

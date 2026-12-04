@@ -55,11 +55,11 @@ fn a_shell_started_without_home_expands_the_tilde_to_the_user_profile() {
         }
     };
     assert_eq!(
-        PathContext::shell_home_from(lookup(None)).as_deref(),
+        super::home_variable::shell_home_from(lookup(None)).as_deref(),
         Some(r"C:\Users\dev")
     );
     assert_eq!(
-        PathContext::shell_home_from(lookup(Some(r"D:\home"))).as_deref(),
+        super::home_variable::shell_home_from(lookup(Some(r"D:\home"))).as_deref(),
         Some(r"D:\home")
     );
 }
