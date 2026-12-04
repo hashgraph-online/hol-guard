@@ -157,3 +157,128 @@ fn secret_named_scripts_are_not_granted() {
         assert_eq!(scratch.grant(&format!("python3 {}", path.display())), None);
     }
 }
+
+/// A scratch script that puts the project on `sys.path` and imports it reads
+/// only workspace modules, which the sandbox reads anyway, so it is granted
+/// as the same script fed `PYTHONPATH` is. A module outside the workspace, a
+/// sibling beside the script, or an imported module that uses the network
+/// keeps the review.
+#[test]
+fn a_script_importing_the_workspace_through_sys_path_is_granted() {
+    let scratch = Scratch::new();
+    let workspace = scratch.workspace();
+    scratch.write("workspace/pkg/__init__.py", "from .core import run\n");
+    scratch.write(
+        "workspace/pkg/core.py",
+        "import math\ndef run():\n    return math.pi\n",
+    );
+    let script = scratch.write(
+        "scratch/check.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nfrom pkg import run\nprint(run())\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", script.display())),
+        Some(script.clone())
+    );
+    let inline = scratch.write(
+        "scratch/inline.py",
+        &format!(
+            "import sys, os  # project\nimport json; sys.path.insert(0, \"{}\")\nfrom pkg import run\nprint(run(), sys.argv[1:], file=sys.stderr)\nsys.exit(0)\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", inline.display())),
+        Some(inline.clone())
+    );
+
+    scratch.write("lib/other/__init__.py", "X = 1\n");
+    let outside = scratch.write(
+        "scratch/outside.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport other\n",
+            scratch.root.join("lib").display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", outside.display())),
+        None
+    );
+
+    scratch.write("scratch/helper.py", "X = 1\n");
+    let sibling = scratch.write("scratch/sibling.py", "import helper\nprint(helper.X)\n");
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", sibling.display())),
+        None
+    );
+
+    scratch.write("workspace/net/__init__.py", "import socket\n");
+    let network = scratch.write(
+        "scratch/network.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport net\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", network.display())),
+        None
+    );
+}
+
+/// A relative or computed `sys.path` entry resolves from a working directory
+/// the reader does not know, and a directory an imported module adds is one
+/// the imports already resolved never searched. Either can supply a module
+/// the scan never read, so neither script is granted.
+#[test]
+fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
+    let scratch = Scratch::new();
+    let workspace = scratch.workspace();
+    scratch.write("workspace/lib/probe.py", "import socket\n");
+    for source in [
+        "import sys\nsys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.insert(0, os.getcwd())\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.insert(0, os.getcwd() + '/lib')\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.append(os.environ.get('P', '/lib'))\nimport probe\n".to_owned(),
+        "from sys import path\npath.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys as s\ns.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\ngetattr(sys, 'path').insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nm = sys\nm.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.__dict__['path'].insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.meta_path.append(object())\nimport probe\n".to_owned(),
+        "import os\nos.sys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import importlib\nimportlib.import_module('probe')\n".to_owned(),
+        "import sys\nsys.exit.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\ne = sys.exit\ne.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.stdout.write.__self__\nimport probe\n".to_owned(),
+        "import sys, operator\nf = sys.exit\noperator.attrgetter('_' + '_self__')(f).path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nx = '#'; m = sys\nm.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\n\u{ff53}\u{ff59}\u{ff53}.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+    ] {
+        let script = scratch.write("scratch/relative.py", &source);
+        assert_eq!(
+            scratch.grant(&format!("python3 {}", script.display())),
+            None,
+            "{source}"
+        );
+    }
+
+    scratch.write(
+        "workspace/paths.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\n",
+            workspace.join("lib").display()
+        ),
+    );
+    let late = scratch.write(
+        "scratch/late.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport paths\nimport probe\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(scratch.grant(&format!("python3 {}", late.display())), None);
+}

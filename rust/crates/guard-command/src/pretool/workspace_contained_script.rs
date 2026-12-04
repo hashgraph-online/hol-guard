@@ -23,7 +23,8 @@ pub(super) fn outside_script(
 ) -> Option<(String, PathBuf)> {
     let (language, operand) = script_content::launched_script(segment)?;
     let canonical = grantable(language, operand, workspace)?;
-    script_content::standalone_clean(language, &canonical).then(|| (operand.to_owned(), canonical))
+    script_content::clean_within(language, &canonical, workspace)
+        .then(|| (operand.to_owned(), canonical))
 }
 
 fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<PathBuf> {
