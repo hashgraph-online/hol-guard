@@ -205,6 +205,8 @@ fn a_literal_that_climbs_is_never_read_as_inside_the_checkout() {
     for code in [
         "open('/root/src/app/config/../shadow').read()",
         "open('/root/src/app/lib/../x').read()",
+        r"open('/root/src/app/\x2e\x2e/\x2e\x2e/.ssh/id_rsa').read()",
+        r"open('/root/src/app/\056\056/x').read()",
     ] {
         assert!(names_system_file_outside(code, local), "{code}");
     }

@@ -120,8 +120,10 @@ fn names_system_file_outside(code: &str, local: Option<&str>) -> bool {
         let path = &lexical(raw);
         let path = path.as_str();
         // A `..` after a link climbs from the link's target, not from the
-        // checkout, so a literal that spells one is never read as local.
-        let climbs = raw.split('/').any(|part| part == "..");
+        // checkout, so a literal that spells one is never read as local. An
+        // escape such as `\x2e\x2e` decodes to `..` when the program runs, so
+        // a literal with any backslash is not read as local either.
+        let climbs = raw.contains('\\') || raw.split('/').any(|part| part == "..");
         let inside = !climbs
             && local.is_some_and(|local| {
                 path == local
