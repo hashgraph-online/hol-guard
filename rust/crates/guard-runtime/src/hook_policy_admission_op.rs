@@ -164,7 +164,6 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     validate_request(&request)?;
     Ok(json!({
         "schema": RESULT_SCHEMA,
-        "request_id": request.request_id,
         "result": admission_result(&request),
     }))
 }
