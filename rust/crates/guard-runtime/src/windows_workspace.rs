@@ -169,6 +169,17 @@ fn run_plan(
     }))
 }
 
+/// The folder a read step runs from, in the form the plan's root has.
+///
+/// The check still canonicalizes both and refuses a folder outside the root,
+/// but the step keeps the planned spelling. `canonical` drops the `\\?\`
+/// prefix the root keeps, and the sink compares the step's folder with the
+/// root, so a shortened folder would never sit inside the root there.
+fn read_cwd(root: &Path, cwd: &Path) -> Result<PathBuf, RestrictedPytestError> {
+    workspace_and_cwd(root, cwd)?;
+    Ok(cwd.to_path_buf())
+}
+
 fn link(link: Link) -> &'static str {
     match link {
         Link::First => "first",
@@ -257,7 +268,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 output,
                 ..
             }) => {
-                let (_, cwd) = workspace_and_cwd(&chain.root, cwd)?;
+                let cwd = read_cwd(&chain.root, cwd)?;
                 json!({
                     "link": link(step.link),
                     "kind": "read",
@@ -295,5 +306,28 @@ pub(crate) fn prepare(input: &Value) -> Value {
     match plan(input) {
         Ok(plan) => json!({ "value": plan }),
         Err(error) => json!({ "reason_code": error.reason_code, "message": error.message }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_cwd;
+
+    #[test]
+    fn a_read_step_keeps_the_root_spelling_of_its_folder() {
+        let base = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(base.path()).unwrap();
+        assert!(root.to_string_lossy().starts_with(r"\\?\"), "{root:?}");
+        let inner = root.join("src");
+        std::fs::create_dir(&inner).unwrap();
+        for cwd in [root.clone(), inner] {
+            let planned = read_cwd(&root, &cwd).unwrap();
+            assert_eq!(planned, cwd);
+            assert!(planned.starts_with(&root), "{planned:?}");
+        }
+        let outside = tempfile::tempdir().unwrap();
+        let outside = std::fs::canonicalize(outside.path()).unwrap();
+        assert!(read_cwd(&root, &outside).is_err());
+        assert!(read_cwd(&root, &root.join("missing")).is_err());
     }
 }
