@@ -299,6 +299,7 @@ pub(crate) use script_content::{argv_script, ArgvScript};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
+pub(crate) use name_pattern_text::pytest_keyword_expressions;
 pub(crate) mod regular_file;
 mod search;
 pub(crate) use search::search_patterns;
