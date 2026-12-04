@@ -304,7 +304,12 @@ fn sort(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
     if flags.contains('r') {
         all.reverse();
     }
-    if flags.contains('u') {
+    // `-u` keeps the first of each run of equal keys; with `-n` the key is
+    // the leading number alone, so `1 a` and `1 b` are one line, as GNU sort
+    // prints them.
+    if flags.contains('u') && numeric {
+        all.dedup_by(|a, b| leading_number(a) == leading_number(b));
+    } else if flags.contains('u') {
         all.dedup_by(|a, b| key(a) == key(b));
     }
     for line in all {

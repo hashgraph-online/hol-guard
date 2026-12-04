@@ -6,6 +6,13 @@ use regex::bytes::{Regex as Bytes, RegexBuilder};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 
+#[path = "windows_workspace_read_find.rs"]
+mod find;
+#[path = "windows_workspace_read_rg.rs"]
+mod rg;
+pub(super) use find::find;
+pub(super) use rg::rg;
+
 /// A shell or gitignore glob as an anchored regex. In gitignore mode `*`
 /// and `?` stop at `/`, `**` crosses folders and `{a,b}` picks one of its
 /// parts; otherwise `*` matches any text, as `fnmatch` does without
@@ -248,15 +255,21 @@ struct Print {
 
 impl Print {
     /// Search `bytes` and print what the mode asks for; the number of
-    /// selected lines.
+    /// selected lines. `name` is the input's name (`None` for standard
+    /// input); `prefixed` says whether matching lines carry it. A listing
+    /// (`-l`, `-L`) always prints the name, as the tools do for one file.
     fn search(
         &self,
         matcher: &Matcher,
         name: Option<&str>,
+        prefixed: bool,
         bytes: &[u8],
         output: &mut Output,
     ) -> usize {
-        let prefix = name.map(|name| format!("{name}:")).unwrap_or_default();
+        let prefix = name
+            .filter(|_| prefixed)
+            .map(|name| format!("{name}:"))
+            .unwrap_or_default();
         let mut selected = 0;
         for (index, line) in lines(bytes).into_iter().enumerate() {
             if self.max.is_some_and(|max| selected >= max) {
@@ -397,7 +410,7 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
     let mut selected = false;
     let mut listed = false;
     let mut failed = false;
-    let mut search = |name: Option<&str>, bytes: &[u8], output: &mut Output| {
+    let mut search = |name: Option<&str>, prefixed: bool, bytes: &[u8], output: &mut Output| {
         if binary(bytes) && has('I') {
             return;
         }
@@ -408,7 +421,7 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
                 quiet: true,
                 ..print
             }
-            .search(&matcher, name, bytes, &mut hidden);
+            .search(&matcher, name, prefixed, bytes, &mut hidden);
             if found > 0 && !print.quiet {
                 output.error(&format!(
                     "grep: {}: binary file matches",
@@ -417,13 +430,13 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
             }
             found
         } else {
-            print.search(&matcher, name, bytes, output)
+            print.search(&matcher, name, prefixed, bytes, output)
         };
         selected |= count > 0;
         listed |= print.without && count == 0;
     };
     if operands.is_empty() && !recursive {
-        search(None, stdin, &mut output);
+        search(None, false, stdin, &mut output);
     } else {
         let implicit = operands.is_empty();
         if implicit {
@@ -443,7 +456,7 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
             let named = has('H') || (!has('h') && (many || (recursive && kind == Kind::Dir)));
             match kind {
                 Kind::File => match ctx.fs.read(&path) {
-                    Ok(bytes) => search(named.then_some(operand.as_str()), &bytes, &mut output),
+                    Ok(bytes) => search(Some(operand.as_str()), named, &bytes, &mut output),
                     Err(reason) => {
                         if !has('s') {
                             output.error(&format!("grep: {operand}: {reason}"));
@@ -475,9 +488,7 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
                     });
                     for (shown, path) in files {
                         match ctx.fs.read(&path) {
-                            Ok(bytes) => {
-                                search(named.then_some(shown.as_str()), &bytes, &mut output)
-                            }
+                            Ok(bytes) => search(Some(shown.as_str()), named, &bytes, &mut output),
                             Err(reason) => {
                                 if !has('s') {
                                     output.error(&format!("grep: {shown}: {reason}"));
@@ -504,601 +515,5 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
     } else {
         1
     };
-    output
-}
-
-/// One rule of a `.gitignore`, `.ignore` or `.rgignore` file.
-struct Rule {
-    regex: Regex,
-    negate: bool,
-    dir_only: bool,
-    anchored: bool,
-}
-
-fn rules(text: &str) -> Vec<Rule> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim_end();
-            if line.is_empty() || line.starts_with('#') {
-                return None;
-            }
-            let (negate, line) = match line.strip_prefix('!') {
-                Some(rest) => (true, rest),
-                None => (false, line.strip_prefix('\\').unwrap_or(line)),
-            };
-            let (dir_only, line) = match line.strip_suffix('/') {
-                Some(rest) => (true, rest),
-                None => (false, line),
-            };
-            let anchored = line.contains('/');
-            let line = line.strip_prefix('/').unwrap_or(line);
-            Some(Rule {
-                regex: glob(line, true, false)?,
-                negate,
-                dir_only,
-                anchored,
-            })
-        })
-        .collect()
-}
-
-/// `Some(true)` to keep, `Some(false)` to skip, `None` when no rule names
-/// the entry; the last matching rule wins.
-fn judge(rules: &[Rule], relative: &str, kind: Kind) -> Option<bool> {
-    let name = base(relative);
-    let mut verdict = None;
-    for rule in rules {
-        if rule.dir_only && kind != Kind::Dir {
-            continue;
-        }
-        let subject = if rule.anchored { relative } else { name };
-        if rule.regex.is_match(subject) {
-            verdict = Some(rule.negate);
-        }
-    }
-    verdict
-}
-
-/// A folder's ignore rules, kept while the walk is below it.
-struct Level {
-    dir: PathBuf,
-    rules: Vec<Rule>,
-}
-
-struct Walker<'a> {
-    ctx: &'a Ctx<'a>,
-    hidden: bool,
-    ignore: bool,
-    git: bool,
-    overrides: Vec<(Regex, bool, bool)>,
-    whitelists: bool,
-    levels: Vec<Level>,
-}
-
-impl Walker<'_> {
-    fn load(&mut self, dir: &Path) {
-        if !self.ignore {
-            return;
-        }
-        let mut text = String::new();
-        let names: &[&str] = if self.git {
-            &[".gitignore", ".ignore", ".rgignore"]
-        } else {
-            &[".ignore", ".rgignore"]
-        };
-        for name in names {
-            if let Ok(bytes) = self.ctx.fs.read(&dir.join(name)) {
-                text.push_str(&String::from_utf8_lossy(&bytes));
-                text.push('\n');
-            }
-        }
-        self.levels.push(Level {
-            dir: dir.to_path_buf(),
-            rules: rules(&text),
-        });
-    }
-
-    /// Whether the walk keeps `shown` (its path from where rg runs).
-    fn keep(&self, shown: &str, path: &Path, kind: Kind) -> bool {
-        let relative = shown.trim_start_matches("./");
-        let mut verdict = None;
-        for (regex, keep, anchored) in &self.overrides {
-            let subject = if *anchored { relative } else { base(relative) };
-            if regex.is_match(subject) {
-                verdict = Some(*keep);
-            }
-        }
-        if let Some(keep) = verdict {
-            return keep;
-        }
-        if self.whitelists && kind == Kind::File {
-            return false;
-        }
-        for level in self.levels.iter().rev() {
-            let Ok(inner) = path.strip_prefix(&level.dir) else {
-                continue;
-            };
-            let inner = inner
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
-            if let Some(keep) = judge(&level.rules, &inner, kind) {
-                return keep;
-            }
-        }
-        self.hidden || !base(relative).starts_with('.')
-    }
-
-    fn files(
-        &mut self,
-        display: &str,
-        dir: &Path,
-        found: &mut Vec<(String, PathBuf)>,
-    ) -> Result<(), String> {
-        self.load(dir);
-        for (name, kind) in self.ctx.fs.list(dir)? {
-            let shown = join(display, &name);
-            let path = dir.join(&name);
-            if !self.keep(&shown, &path, kind) {
-                continue;
-            }
-            match kind {
-                Kind::File => found.push((shown, path)),
-                Kind::Dir => self.files(&shown, &path, found)?,
-            }
-        }
-        self.levels.pop();
-        Ok(())
-    }
-}
-
-/// Whether `dir` or a folder above it inside the root holds `.git`.
-fn in_repository(ctx: &Ctx<'_>, dir: &Path) -> bool {
-    let mut current = Some(dir);
-    while let Some(folder) = current {
-        if !folder.starts_with(&ctx.fs.root) {
-            break;
-        }
-        if std::fs::symlink_metadata(folder.join(".git")).is_ok() {
-            return true;
-        }
-        current = folder.parent();
-    }
-    false
-}
-
-/// ripgrep with the flags the reader grammar admits, as it prints to a pipe:
-/// no heading, and line numbers only with `-n`.
-pub(super) fn rg(words: &[String], _stdin: &[u8], ctx: &Ctx<'_>) -> Output {
-    let mut output = Output::default();
-    let mut flags = String::new();
-    let mut patterns = Vec::new();
-    let mut operands = Vec::new();
-    let mut globs = Vec::new();
-    let mut max = None;
-    let mut list_files = false;
-    let mut iter = words.iter();
-    while let Some(word) = iter.next() {
-        if let Some(value) = word.strip_prefix("--glob=") {
-            globs.push(value.to_owned());
-            continue;
-        }
-        match word.as_str() {
-            "--files" => list_files = true,
-            "--hidden" => flags.push('.'),
-            "--no-ignore" => flags.push('u'),
-            "--no-heading" => {}
-            "--with-filename" => flags.push('H'),
-            "--line-number" => flags.push('n'),
-            "--ignore-case" => flags.push('i'),
-            "--smart-case" => flags.push('S'),
-            "--fixed-strings" => flags.push('F'),
-            "--files-with-matches" => flags.push('l'),
-            "--count" => flags.push('c'),
-            "--word-regexp" => flags.push('w'),
-            "-g" | "--glob" => globs.extend(iter.next().cloned()),
-            "-e" | "--regexp" => patterns.extend(iter.next().cloned()),
-            "-m" | "--max-count" => max = iter.next().and_then(|count| count.parse().ok()),
-            flag if flag.starts_with('-') && flag.len() > 1 && !flag.starts_with("--") => {
-                flags.push_str(&flag[1..])
-            }
-            _ if patterns.is_empty() && !list_files && !flags.contains('e') => {
-                patterns.push(word.clone());
-                flags.push('e');
-            }
-            _ => operands.push(word.clone()),
-        }
-    }
-    let has = |flag: char| flags.contains(flag);
-    let unrestricted = flags.matches('u').count();
-    let nocase = has('i')
-        || (has('S')
-            && !patterns
-                .iter()
-                .any(|pattern| pattern.chars().any(char::is_uppercase)));
-    let converted: Vec<String> = patterns
-        .iter()
-        .map(|pattern| {
-            if has('F') {
-                regex::escape(pattern)
-            } else {
-                pattern.clone()
-            }
-        })
-        .collect();
-    let matcher = if list_files {
-        None
-    } else {
-        match Matcher::new(&converted, false, has('w'), nocase) {
-            Some(matcher) => Some(matcher),
-            None => {
-                output.error("rg: the pattern is not one Guard's reader can run");
-                output.status = 2;
-                return output;
-            }
-        }
-    };
-    let overrides: Vec<(Regex, bool, bool)> = globs
-        .iter()
-        .filter_map(|text| {
-            let (keep, text) = match text.strip_prefix('!') {
-                Some(rest) => (false, rest),
-                None => (true, text.as_str()),
-            };
-            let text = text.trim_end_matches('/');
-            let anchored = text.contains('/');
-            let text = text.strip_prefix('/').unwrap_or(text);
-            Some((glob(text, true, false)?, keep, anchored))
-        })
-        .collect();
-    let whitelists = overrides.iter().any(|(_, keep, _)| *keep);
-    let implicit = operands.is_empty();
-    if implicit {
-        operands.push(".".to_owned());
-    }
-    let mut failed = false;
-    let mut found = Vec::new();
-    let mut single_file = operands.len() == 1;
-    for operand in &operands {
-        let path = ctx.fs.resolve(ctx.cwd, operand);
-        let kind = path.as_deref().and_then(|path| ctx.fs.kind(path));
-        let (Some(path), Some(kind)) = (path, kind) else {
-            output.error(&format!(
-                "rg: {operand}: No such file or directory (os error 2)"
-            ));
-            failed = true;
-            continue;
-        };
-        match kind {
-            Kind::File => found.push((operand.clone(), path)),
-            Kind::Dir => {
-                single_file = false;
-                let mut walker = Walker {
-                    ctx,
-                    hidden: has('.') || unrestricted >= 2,
-                    ignore: unrestricted == 0,
-                    git: in_repository(ctx, &path),
-                    overrides: overrides.clone(),
-                    whitelists,
-                    levels: Vec::new(),
-                };
-                let display = if implicit { "" } else { operand.as_str() };
-                if let Err(reason) = walker.files(display, &path, &mut found) {
-                    output.error(&format!("rg: {operand}: {reason}"));
-                    failed = true;
-                }
-            }
-        }
-    }
-    let mut matched = false;
-    if let Some(matcher) = matcher {
-        let print = Print {
-            number: has('n') && !has('N'),
-            only: false,
-            invert: false,
-            count: has('c'),
-            files: has('l'),
-            without: false,
-            quiet: false,
-            max,
-        };
-        let named = has('H') || !single_file;
-        for (shown, path) in found {
-            let Ok(bytes) = ctx.fs.read(&path) else {
-                output.error(&format!("rg: {shown}: Permission denied (os error 5)"));
-                failed = true;
-                continue;
-            };
-            if binary(&bytes) && !has('a') && unrestricted < 3 {
-                continue;
-            }
-            let mut part = Output::default();
-            let count = print.search(&matcher, named.then_some(shown.as_str()), &bytes, &mut part);
-            if count > 0 {
-                matched = true;
-                output.out(&part.stdout);
-            }
-        }
-    } else {
-        for (shown, _) in &found {
-            output.line(shown);
-        }
-        matched = !found.is_empty();
-    }
-    output.status = if failed {
-        2
-    } else if matched {
-        0
-    } else {
-        1
-    };
-    output
-}
-
-/// A `find` expression.
-enum Expr {
-    And(Box<Expr>, Box<Expr>),
-    Or(Box<Expr>, Box<Expr>),
-    Not(Box<Expr>),
-    Name(Regex),
-    Path(Regex),
-    Type(Kind),
-    Empty,
-    Print,
-    True,
-    Exec(Vec<String>, bool),
-}
-
-struct Parser<'a> {
-    words: &'a [String],
-    at: usize,
-    max: Option<usize>,
-    min: usize,
-    acts: bool,
-}
-
-impl Parser<'_> {
-    fn peek(&self) -> Option<&str> {
-        self.words.get(self.at).map(String::as_str)
-    }
-
-    fn take(&mut self) -> Option<String> {
-        let word = self.words.get(self.at).cloned();
-        self.at += 1;
-        word
-    }
-
-    fn or(&mut self) -> Result<Expr, String> {
-        let mut left = self.and()?;
-        while matches!(self.peek(), Some("-o") | Some("-or")) {
-            self.at += 1;
-            left = Expr::Or(Box::new(left), Box::new(self.and()?));
-        }
-        Ok(left)
-    }
-
-    fn and(&mut self) -> Result<Expr, String> {
-        let mut left = self.not()?;
-        loop {
-            match self.peek() {
-                None | Some("-o") | Some("-or") | Some(")") => return Ok(left),
-                Some("-a") | Some("-and") => self.at += 1,
-                _ => {}
-            }
-            left = Expr::And(Box::new(left), Box::new(self.not()?));
-        }
-    }
-
-    fn not(&mut self) -> Result<Expr, String> {
-        if matches!(self.peek(), Some("!") | Some("-not")) {
-            self.at += 1;
-            return Ok(Expr::Not(Box::new(self.not()?)));
-        }
-        self.primary()
-    }
-
-    fn primary(&mut self) -> Result<Expr, String> {
-        let word = self.take().ok_or("find: expected an expression")?;
-        let mut argument = || {
-            self.take()
-                .ok_or(format!("find: missing argument to `{word}'"))
-        };
-        Ok(match word.as_str() {
-            "(" => {
-                let inner = self.or()?;
-                if self.take().as_deref() != Some(")") {
-                    return Err("find: invalid expression; expected `)'".to_owned());
-                }
-                inner
-            }
-            "-maxdepth" => {
-                self.max = argument()?.parse().ok();
-                Expr::True
-            }
-            "-mindepth" => {
-                self.min = argument()?.parse().unwrap_or(0);
-                Expr::True
-            }
-            "-name" | "-iname" => {
-                let nocase = word == "-iname";
-                Expr::Name(glob(&argument()?, false, nocase).ok_or("find: invalid pattern")?)
-            }
-            "-path" | "-ipath" => {
-                let nocase = word == "-ipath";
-                Expr::Path(glob(&argument()?, false, nocase).ok_or("find: invalid pattern")?)
-            }
-            "-type" => match argument()?.as_str() {
-                "f" => Expr::Type(Kind::File),
-                "d" => Expr::Type(Kind::Dir),
-                other => return Err(format!("find: Unknown argument to -type: {other}")),
-            },
-            "-empty" => Expr::Empty,
-            "-print" => {
-                self.acts = true;
-                Expr::Print
-            }
-            "-exec" => {
-                self.acts = true;
-                let mut command = Vec::new();
-                loop {
-                    let part = self.take().ok_or("find: missing argument to `-exec'")?;
-                    if part == ";" {
-                        break Expr::Exec(command, false);
-                    }
-                    if part == "+" && command.last().is_some_and(|last| last == "{}") {
-                        command.pop();
-                        break Expr::Exec(command, true);
-                    }
-                    command.push(part);
-                }
-            }
-            other => return Err(format!("find: unknown predicate `{other}'")),
-        })
-    }
-}
-
-struct Finder<'a> {
-    ctx: &'a Ctx<'a>,
-    output: Output,
-    batches: Vec<(Vec<String>, Vec<String>)>,
-}
-
-impl Finder<'_> {
-    fn eval(&mut self, expr: &Expr, shown: &str, path: &Path, kind: Kind) -> bool {
-        match expr {
-            Expr::And(left, right) => {
-                self.eval(left, shown, path, kind) && self.eval(right, shown, path, kind)
-            }
-            Expr::Or(left, right) => {
-                self.eval(left, shown, path, kind) || self.eval(right, shown, path, kind)
-            }
-            Expr::Not(inner) => !self.eval(inner, shown, path, kind),
-            Expr::Name(regex) => regex.is_match(base(shown)),
-            Expr::Path(regex) => regex.is_match(shown),
-            Expr::Type(want) => *want == kind,
-            Expr::Empty => match kind {
-                Kind::File => std::fs::symlink_metadata(path).is_ok_and(|meta| meta.len() == 0),
-                Kind::Dir => self
-                    .ctx
-                    .fs
-                    .list(path)
-                    .is_ok_and(|entries| entries.is_empty()),
-            },
-            Expr::Print => {
-                self.output.line(shown);
-                true
-            }
-            Expr::True => true,
-            Expr::Exec(command, false) => {
-                let argv: Vec<String> = command
-                    .iter()
-                    .map(|word| word.replace("{}", shown))
-                    .collect();
-                let run = tool(&argv, b"", self.ctx);
-                self.output.out(&run.stdout);
-                self.output.stderr.extend_from_slice(&run.stderr);
-                run.status == 0
-            }
-            Expr::Exec(command, true) => {
-                match self.batches.iter_mut().find(|(argv, _)| argv == command) {
-                    Some((_, names)) => names.push(shown.to_owned()),
-                    None => self.batches.push((command.clone(), vec![shown.to_owned()])),
-                }
-                true
-            }
-        }
-    }
-}
-
-/// GNU `find` with the tests and actions the reader grammar admits.
-pub(super) fn find(words: &[String], ctx: &Ctx<'_>) -> Output {
-    let start = words
-        .iter()
-        .position(|word| word.starts_with('-') || word == "(" || word == "!")
-        .unwrap_or(words.len());
-    let mut starts: Vec<String> = words[..start].to_vec();
-    if starts.is_empty() {
-        starts.push(".".to_owned());
-    }
-    let mut parser = Parser {
-        words: &words[start..],
-        at: 0,
-        max: None,
-        min: 0,
-        acts: false,
-    };
-    let parsed = if words.len() == start {
-        Ok(Expr::True)
-    } else {
-        parser.or().and_then(|expr| {
-            if parser.at < parser.words.len() {
-                Err(format!(
-                    "find: paths must precede expression: `{}'",
-                    parser.words[parser.at]
-                ))
-            } else {
-                Ok(expr)
-            }
-        })
-    };
-    let expr = match parsed {
-        Ok(expr) if parser.acts => expr,
-        Ok(expr) => Expr::And(Box::new(expr), Box::new(Expr::Print)),
-        Err(message) => {
-            let mut output = Output::default();
-            output.error(&message);
-            output.status = 1;
-            return output;
-        }
-    };
-    let (max, min) = (parser.max, parser.min);
-    let mut finder = Finder {
-        ctx,
-        output: Output::default(),
-        batches: Vec::new(),
-    };
-    let mut failed = false;
-    for start in &starts {
-        let path = ctx.fs.resolve(ctx.cwd, start);
-        let kind = path.as_deref().and_then(|path| ctx.fs.kind(path));
-        let (Some(path), Some(kind)) = (path, kind) else {
-            finder
-                .output
-                .error(&format!("find: '{start}': No such file or directory"));
-            failed = true;
-            continue;
-        };
-        let shown = if start.len() > 1 {
-            start.trim_end_matches('/').to_owned()
-        } else {
-            start.clone()
-        };
-        if min == 0 {
-            finder.eval(&expr, &shown, &path, kind);
-        }
-        if kind == Kind::Dir && max != Some(0) {
-            let walked = walk(ctx, &shown, &path, 0, &mut |shown, path, kind, depth| {
-                if depth >= min {
-                    finder.eval(&expr, shown, path, kind);
-                }
-                Ok(max.is_none_or(|max| depth < max))
-            });
-            if let Err(reason) = walked {
-                finder.output.error(&format!("find: '{shown}': {reason}"));
-                failed = true;
-            }
-        }
-    }
-    for (command, names) in std::mem::take(&mut finder.batches) {
-        let mut argv = command.clone();
-        argv.extend(names);
-        let run = tool(&argv, b"", ctx);
-        finder.output.out(&run.stdout);
-        finder.output.stderr.extend_from_slice(&run.stderr);
-        failed |= run.status != 0;
-    }
-    let mut output = finder.output;
-    output.status = i32::from(failed);
     output
 }

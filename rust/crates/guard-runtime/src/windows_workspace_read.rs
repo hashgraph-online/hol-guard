@@ -31,6 +31,9 @@ const MAX_ENTRIES: usize = 200_000;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// Output one stage may print before the rest is cut off.
 const MAX_OUTPUT: usize = 8 * 1024 * 1024;
+/// File bytes one stage may hold at once across all the files it names.
+const MAX_INPUT_TOTAL: usize = 64 * 1024 * 1024;
+const TOO_LARGE: &str = "the output is larger than Guard reads in one step";
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// What one stage printed and how it ended.
@@ -39,11 +42,15 @@ pub(crate) struct Output {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub status: i32,
+    /// Set when more was printed than [`MAX_OUTPUT`] keeps; the plan then
+    /// fails rather than hand a cut-off answer to the next stage.
+    pub overflow: bool,
 }
 
 impl Output {
     fn out(&mut self, bytes: &[u8]) {
         let room = MAX_OUTPUT.saturating_sub(self.stdout.len());
+        self.overflow |= bytes.len() > room;
         self.stdout
             .extend_from_slice(&bytes[..bytes.len().min(room)]);
     }
@@ -66,6 +73,10 @@ pub(crate) enum Kind {
 /// The workspace as the reader sees it.
 pub(crate) struct Fs {
     root: PathBuf,
+    /// The root as the file system names it: long names, no links. A path
+    /// Windows resolved (an 8.3 short name, or a file swapped for a link after
+    /// the check) is judged against this one.
+    canonical_root: PathBuf,
     patterns: Vec<Regex>,
     visited: Cell<usize>,
     deadline: Instant,
@@ -78,8 +89,11 @@ impl Fs {
             .map(|pattern| Regex::new(pattern))
             .collect::<Result<_, _>>()
             .map_err(|_| "Credential patterns are unavailable.".to_owned())?;
+        let canonical_root = std::fs::canonicalize(root)
+            .map_err(|_| "The workspace is not a directory.".to_owned())?;
         Ok(Self {
             root: root.to_path_buf(),
+            canonical_root,
             patterns,
             visited: Cell::new(0),
             deadline: Instant::now() + DEADLINE,
@@ -106,21 +120,13 @@ impl Fs {
 
     /// Whether the sandbox copy would leave `path` out.
     fn withheld(&self, path: &Path) -> bool {
-        let Ok(relative) = path.strip_prefix(&self.root) else {
-            return true;
-        };
-        if relative
-            .components()
-            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
-        {
-            return true;
-        }
-        let text = relative
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        self.patterns.iter().any(|pattern| pattern.is_match(&text))
+        withheld_under(path, &self.root, &self.patterns)
+    }
+
+    /// Whether a path the file system resolved (long names, links followed)
+    /// is one the sandbox copy would leave out, or lies outside the root.
+    pub(crate) fn withheld_resolved(&self, path: &Path) -> bool {
+        withheld_under(path, &self.canonical_root, &self.patterns)
     }
 
     /// Stop a walk that ran past its budget.
@@ -152,6 +158,16 @@ impl Fs {
             {
                 return None;
             }
+        }
+        // The spelling can name a withheld entry by another name (an 8.3 short
+        // name such as `GIT~1`, or a stream such as `.env::$DATA`), so the
+        // name the file system resolves is checked too. Names a walk lists are
+        // already long names, so only a spelling that could be an alias pays
+        // for the lookup.
+        if may_be_alias(path.strip_prefix(&self.root).unwrap_or(path))
+            && self.withheld_resolved(&std::fs::canonicalize(path).ok()?)
+        {
+            return None;
         }
         let metadata = std::fs::symlink_metadata(path).ok()?;
         if metadata.is_dir() {
@@ -199,21 +215,58 @@ impl Fs {
             Some(Kind::Dir) => return Err("Is a directory".to_owned()),
             None => return Err("No such file or directory".to_owned()),
         }
-        let bytes = open_read(path, &self.root).map_err(|_| "Permission denied".to_owned())?;
+        let bytes = open_read(path, self).map_err(|_| "Permission denied".to_owned())?;
         Ok(bytes)
     }
+}
+
+/// Whether a name in `path` could be another spelling of a different entry:
+/// an 8.3 short name holds `~`, and a stream name holds `:`.
+fn may_be_alias(path: &Path) -> bool {
+    path.components().any(|part| match part {
+        Component::Normal(name) => {
+            let name = name.to_string_lossy();
+            name.contains('~') || name.contains(':')
+        }
+        _ => false,
+    })
+}
+
+/// Whether `path`, under `root`, is one the sandbox copy would leave out:
+/// anything outside the root, Git metadata, or a credential file.
+fn withheld_under(path: &Path, root: &Path, patterns: &[Regex]) -> bool {
+    let Ok(relative) = path.strip_prefix(root) else {
+        return true;
+    };
+    if relative
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+    {
+        return true;
+    }
+    let text = relative
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    patterns.iter().any(|pattern| pattern.is_match(&text))
 }
 
 /// Open by a path whose every folder holds no link, refuse a file with a
 /// second hard link, and check the handle still lands inside the root.
 #[cfg(windows)]
-fn open_read(path: &Path, root: &Path) -> std::io::Result<Vec<u8>> {
+fn open_read(path: &Path, fs: &Fs) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    // Both the resolved name and the opened handle's own name are checked:
+    // the file may have been swapped for a link to a withheld one after
+    // `Fs::kind` looked at it, or be spelled by its 8.3 short name.
     let canonical = std::fs::canonicalize(path)?;
-    let root = std::fs::canonicalize(root)?;
+    if fs.withheld_resolved(&canonical) {
+        return Err(denied());
+    }
     let file = guard_runtime_windows_process::open_bound_regular_file(&canonical)?;
-    if !guard_runtime_windows_process::handle_final_path(&file)?.starts_with(&root) {
+    if fs.withheld_resolved(&guard_runtime_windows_process::handle_final_path(&file)?) {
         return Err(denied());
     }
     if file.metadata()?.len() > MAX_FILE_BYTES {
@@ -227,7 +280,7 @@ fn open_read(path: &Path, root: &Path) -> std::io::Result<Vec<u8>> {
 /// Open without following a final link and refuse a file with a second hard
 /// link; folders above were checked by [`Fs::kind`].
 #[cfg(unix)]
-fn open_read(path: &Path, _root: &Path) -> std::io::Result<Vec<u8>> {
+fn open_read(path: &Path, _fs: &Fs) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let file = std::fs::OpenOptions::new()
@@ -263,7 +316,13 @@ impl Ctx<'_> {
             return vec![(String::new(), stdin.to_vec())];
         }
         let mut read = Vec::new();
+        let mut held = 0usize;
         for word in files {
+            if held > MAX_INPUT_TOTAL {
+                output.error(&format!("{program}: {word}: {TOO_LARGE}"));
+                output.status = 1;
+                break;
+            }
             let result = if word == "-" {
                 Ok(stdin.to_vec())
             } else {
@@ -273,7 +332,10 @@ impl Ctx<'_> {
                 }
             };
             match result {
-                Ok(bytes) => read.push((word.clone(), bytes)),
+                Ok(bytes) => {
+                    held += bytes.len();
+                    read.push((word.clone(), bytes));
+                }
                 Err(reason) => {
                     output.error(&format!("{program}: {word}: {reason}"));
                     output.status = 1;
@@ -359,6 +421,7 @@ fn xargs(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
 }
 
 fn merge(mut output: Output, run: Output) -> Output {
+    output.overflow |= run.overflow;
     output.out(&run.stdout);
     output.stderr.extend_from_slice(&run.stderr);
     // GNU xargs ends 123 when any run ends 1 to 125.
@@ -382,6 +445,14 @@ pub(crate) fn run(stages: &[Vec<String>], cwd: &Path, root: &Path) -> Result<Out
         result.stderr.extend_from_slice(&output.stderr);
         result.status = output.status;
         stdin = output.stdout;
+        if output.overflow {
+            let program = stage.first().map_or("", String::as_str);
+            result
+                .stderr
+                .extend_from_slice(format!("{program}: {TOO_LARGE}\n").as_bytes());
+            result.status = 1;
+            break;
+        }
     }
     result.stdout = stdin;
     Ok(result)

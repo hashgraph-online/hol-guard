@@ -149,3 +149,89 @@ fn a_plan_that_leaves_the_root_or_the_grammar_is_refused() {
         &json!({"stages": [["cat", "notes.md"]], "root": base})
     )));
 }
+
+#[test]
+fn a_listing_of_one_named_file_prints_its_name() {
+    let root = tree();
+    let base = root.path();
+    for program in ["grep", "rg"] {
+        let (out, _, status) = printed(&run(base, base, &[&[program, "-l", "two", "notes.md"]]));
+        assert_eq!((out.as_str(), status), ("notes.md\n", 0), "{program}");
+    }
+    let (out, _, _) = printed(&run(base, base, &[&["grep", "-n", "two", "notes.md"]]));
+    assert_eq!(out, "2:two\n");
+}
+
+#[test]
+fn a_numeric_unique_sort_keeps_one_line_per_number() {
+    let root = tree();
+    let base = root.path();
+    fs::write(base.join("n.txt"), "2 b\n1 a\n1 b\n10 c\n").unwrap();
+    let (out, _, status) = printed(&run(base, base, &[&["sort", "-nu", "n.txt"]]));
+    assert_eq!((out.as_str(), status), ("1 a\n2 b\n10 c\n", 0));
+}
+
+#[test]
+fn output_past_the_limit_fails_instead_of_being_cut() {
+    let root = tree();
+    let base = root.path();
+    fs::write(base.join("big.log"), "x".repeat(9 * 1024 * 1024)).unwrap();
+    let (_, err, status) = printed(&run(
+        base,
+        base,
+        &[&["cat", "big.log"], &["tail", "-n", "1"]],
+    ));
+    assert_eq!(status, 1);
+    assert!(err.contains("larger than Guard reads"), "{err}");
+}
+
+/// A name the file system resolved (an 8.3 short name's long form, or the
+/// target of a file swapped for a link) is judged by the same rules.
+#[test]
+fn a_resolved_name_of_a_withheld_file_stays_withheld() {
+    let root = tree();
+    let canonical = fs::canonicalize(root.path()).unwrap();
+    let fs_view = super::Fs::new(root.path()).unwrap();
+    for withheld in [".env", ".git/config", "src/.env.local"] {
+        assert!(
+            fs_view.withheld_resolved(&canonical.join(withheld)),
+            "{withheld}"
+        );
+    }
+    assert!(!fs_view.withheld_resolved(&canonical.join("src/a.ts")));
+    let outside = tempfile::tempdir().unwrap();
+    assert!(fs_view.withheld_resolved(&fs::canonicalize(outside.path()).unwrap().join("a")));
+}
+
+#[test]
+fn a_short_name_or_a_stream_is_resolved_before_it_is_trusted() {
+    for alias in ["GIT~1/config", "src/ENV~1.LOC", ".env::$DATA"] {
+        assert!(super::may_be_alias(Path::new(alias)), "{alias}");
+    }
+    for plain in ["src/a.ts", "notes.md", "src/nested"] {
+        assert!(!super::may_be_alias(Path::new(plain)), "{plain}");
+    }
+}
+
+#[test]
+fn a_parent_ignore_rule_applies_to_a_subfolder_search() {
+    let root = tree();
+    let base = root.path();
+    fs::create_dir_all(base.join(".git")).unwrap();
+    fs::write(base.join(".gitignore"), "*.gen.ts\n").unwrap();
+    fs::write(base.join("src/nested/c.gen.ts"), "marker generated\n").unwrap();
+    let (out, _, status) = printed(&run(base, &base.join("src"), &[&["rg", "-l", "marker"]]));
+    assert_eq!(status, 0);
+    let mut lines: Vec<_> = out.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(lines, ["a.ts", "nested/b.ts"]);
+    let (out, _, _) = printed(&run(base, base, &[&["rg", "-l", "marker", "src/nested"]]));
+    assert_eq!(out, "src/nested/b.ts\n");
+    // `--no-ignore` still finds it.
+    let (out, _, _) = printed(&run(
+        base,
+        base,
+        &[&["rg", "-l", "--no-ignore", "marker", "src/nested"]],
+    ));
+    assert!(out.contains("c.gen.ts"), "{out}");
+}
