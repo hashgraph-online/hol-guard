@@ -186,7 +186,7 @@ fn a_script_importing_the_workspace_through_sys_path_is_granted() {
     let inline = scratch.write(
         "scratch/inline.py",
         &format!(
-            "import sys, os; sys.path.insert(0, \"{}\")  # project\nfrom pkg import run\nprint(run(), sys.argv[1:], file=sys.stderr)\nsys.exit(0)\n",
+            "import sys, os  # project\nimport json; sys.path.insert(0, \"{}\")\nfrom pkg import run\nprint(run(), sys.argv[1:], file=sys.stderr)\nsys.exit(0)\n",
             workspace.display()
         ),
     );
@@ -254,6 +254,8 @@ fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
         "import sys\nsys.exit.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
         "import sys\ne = sys.exit\ne.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
         "import sys\nsys.stdout.write.__self__\nimport probe\n".to_owned(),
+        "import sys, operator\nf = sys.exit\noperator.attrgetter('_' + '_self__')(f).path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nx = '#'; m = sys\nm.path.insert(0, 'lib')\nimport probe\n".to_owned(),
         "import sys\n\u{ff53}\u{ff59}\u{ff53}.path.insert(0, 'lib')\nimport probe\n".to_owned(),
     ] {
         let script = scratch.write("scratch/relative.py", &source);

@@ -44,7 +44,7 @@ static ABSOLUTE_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
 /// `sys` named in a string, a lookup or evaluation by computed name, or a
 /// frame, whose globals hold `sys` again.
 static OTHER_PATH_REACH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:importlib|__import__|runpy|pkgutil|zipimport|imp|getattr\w*|setattr|delattr|vars|globals|locals|eval|exec|compile|inspect|gc|f_globals|f_locals|f_builtins|f_back|tb_frame|gi_frame|cr_frame)\b|['"]sys['"]"#).unwrap()
+    Regex::new(r#"\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:importlib|__import__|runpy|pkgutil|zipimport|imp|getattr\w*|setattr|delattr|operator|attrgetter|methodcaller|functools|vars|globals|locals|eval|exec|compile|inspect|gc|f_globals|f_locals|f_builtins|f_back|tb_frame|gi_frame|cr_frame)\b|['"]sys['"]"#).unwrap()
 });
 
 /// A statement that only imports `sys`, alone or among other modules.
@@ -54,12 +54,13 @@ static IMPORT_SYS: LazyLock<Regex> = LazyLock::new(|| {
 
 static SYS_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsys\b").unwrap());
 
-/// `sys` attributes that read arguments, streams or interpreter facts and
-/// cannot change where imports come from, not followed by a further
-/// attribute: `sys.exit.__self__` is `sys` again. The standard streams may be
-/// written to and flushed.
+/// `sys` values that hold arguments, streams or interpreter facts, which
+/// lead nowhere else, and `sys` functions, which must be called on the spot:
+/// a function value bound or passed on (`f = sys.exit`) leads back to `sys`
+/// through its `__self__`, however that name is spelled at run time. The
+/// standard streams may also have their read and write methods called.
 static PLAIN_SYS_USE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\.(?:(?:argv|exit|version|version_info|platform|executable|maxsize|byteorder|getrecursionlimit|setrecursionlimit|getsizeof|getdefaultencoding|getfilesystemencoding|implementation|hexversion)|(?:stdin|stdout|stderr)(?:\.(?:write|flush|read|readline|readlines|isatty|fileno))?)\b\s*(?:$|[^\w.\s])").unwrap()
+    Regex::new(r"^\.(?:(?:argv|version|version_info|platform|executable|maxsize|byteorder|implementation|hexversion|stdin|stdout|stderr)\b\s*(?:$|[^\w.\s(])|(?:exit|getrecursionlimit|setrecursionlimit|getsizeof|getdefaultencoding|getfilesystemencoding|(?:stdin|stdout|stderr)\.(?:write|flush|read|readline|readlines|isatty|fileno))\s*\()").unwrap()
 });
 
 static DUNDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"__\w+?__").unwrap());
@@ -100,6 +101,7 @@ fn plain_dunder(code: &str, name: regex::Match<'_>) -> bool {
 /// Python folds `ｓｙｓ` to `sys`, which no ASCII pattern here would see.
 pub(super) fn only_absolute(code: &str) -> bool {
     code.is_ascii()
+        && code.lines().all(comment_start_is_plain)
         && !OTHER_PATH_REACH.is_match(code)
         && DUNDER.find_iter(code).all(|name| plain_dunder(code, name))
         && code
@@ -112,6 +114,13 @@ pub(super) fn only_absolute(code: &str) -> bool {
                     || IMPORT_SYS.is_match(statement)
                     || only_plain_sys_use(statement)
             })
+}
+
+/// A `#` after a quote on the same line may sit inside a string, so the
+/// split below could cut off a real statement; such a line keeps the review.
+fn comment_start_is_plain(line: &str) -> bool {
+    line.find('#')
+        .is_none_or(|hash| !line[..hash].contains(['\'', '"']))
 }
 
 fn only_plain_sys_use(statement: &str) -> bool {
