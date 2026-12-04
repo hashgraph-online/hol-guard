@@ -6,6 +6,7 @@ committed the way a cloned project holds it.
 
 from __future__ import annotations
 
+import gzip
 import subprocess
 import zlib
 from pathlib import Path
@@ -14,6 +15,8 @@ from pathlib import Path
 SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
 # A project script whose output names passing checks.
 REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
+# `grep` over a tool whose code sits in folders named for the feature.
+PROGRAM_FOLDER_SEARCH_CASE = "omp-native-grep-vault-tool-program-folders"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
@@ -21,6 +24,19 @@ PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
 # Printed code kept one line per string: a rendered template and a notebook.
 STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
+# A grep over a folder that commits scanner vectors in a credential-named file.
+COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
+# A grep over a folder that commits a gzip token stream named for its tokens.
+COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
+# Printed source whose placeholder values, code-span settings and labelled
+# sentences only look like credentials.
+PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
+# An admin route that names its sign-in failures with credential words, and a
+# check that a draft carrying a link to a reserved example host stays out of the log.
+AUTH_CODES_CASE = "omp-native-prints-route-auth-codes-and-a-link-redaction-check"
+# Printed sign-in helpers whose parameters and fields are typed `token: string`,
+# `secret: &[u8]` or `api_key: Optional[str] = None`: names and types, no value.
+TYPED_PARAMETER_CASE = "omp-native-prints-helpers-with-typed-credential-parameters"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -28,6 +44,11 @@ WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
 HIDDEN_SCRIPT_CASE = "omp-native-cat-hidden-project-script-in-sibling-checkout"
 # The sibling checkout that case reads, below the fixture home.
 HIDDEN_SCRIPT_CHECKOUT = ("Code", "acme-platform")
+# A grep over a committed runbook named for what it rotates whose text holds a
+# backslash, then a glob over `.github` in a checkout with a branch named for it.
+ESCAPED_RUNBOOK_CASE = "omp-native-grep-escaped-runbook-then-glob-workflows"
+# That branch, recorded in `.git/config` the way `git push -u` leaves it.
+ESCAPED_RUNBOOK_BRANCH = "fix/rotate-token-cache"
 # Reads of committed files in checkouts tools keep in hidden home folders.
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
 # Each checkout below the fixture home and the files it commits.
@@ -106,6 +127,100 @@ def _capture(pixel_bytes: int) -> bytes:
     )
 
 
+# A test that writes a stand-in `.env` value, never a real one.
+_PLACEHOLDER_TEST_SOURCE = (
+    "use std::fs;\n"
+    "\n"
+    "#[test]\n"
+    "fn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n"
+    '    let workspace = std::env::temp_dir().join("readonly-sandbox");\n'
+    "    fs::create_dir_all(&workspace).unwrap();\n"
+    '    fs::write(workspace.join(".env"), "TOKEN=withheld-sentinel").unwrap();\n'
+    '    assert!(workspace.join(".env").exists());\n'
+    "}\n"
+)
+# Doc comments that quote a workflow setting and a prose answer in code spans.
+_SCANNER_NOTES = (
+    "//! Notes on what the scanner reads as a value.\n"
+    "//!\n"
+    "//! A reply such as `Token: No.` answers a question rather than setting a value.\n"
+    "\n"
+    "/// `NPM_TOKEN: ${{ secrets.NPM_TOKEN }}` in a publish workflow names where the token comes from.\n"
+    "pub fn note() -> &'static str {\n"
+    '    "notes"\n'
+    "}\n"
+)
+# Match arms that map credential file labels to the sentence shown for them.
+_HOOK_REASONS = (
+    "pub fn reason(family: &str) -> &'static str {\n"
+    "    match family {\n"
+    '        "npm registry credentials" => "Guard treats .npmrc as sensitive'
+    ' because it may contain registry tokens.",\n'
+    '        "Python package credentials" => "Guard treats .pypirc as sensitive'
+    ' because it may contain package credentials.",\n'
+    '        "netrc credentials" => "Guard treats .netrc as sensitive because it may contain login secrets.",\n'
+    '        _ => "Guard treats this file as sensitive.",\n'
+    "    }\n"
+    "}\n"
+)
+# A locale table whose password label maps to an instruction.
+_LOCALE_STRINGS = (
+    "{\n"
+    '  "Reset your password": "Click the link we sent to reset your password.",\n'
+    '  "Sign in": "Sign in to continue."\n'
+    "}\n"
+)
+
+
+# A route that answers a failed sign-in with status codes, never a credential.
+_AUTH_ROUTE = (
+    "import { NextResponse } from 'next/server';\n"
+    "\n"
+    "const DEFAULT_AUTH_MESSAGE = 'Authentication required';\n"
+    "\n"
+    "export async function POST(request: Request) {\n"
+    "  try {\n"
+    "    return NextResponse.json(await handle(request));\n"
+    "  } catch (error) {\n"
+    "    if (error instanceof AdminAuthError) {\n"
+    "      const errorToken = 'AUTH_REQUIRED';\n"
+    "      return NextResponse.json(\n"
+    "        { error: { code: errorToken, token: 'missing', message: DEFAULT_AUTH_MESSAGE } },\n"
+    "        { status: 401 },\n"
+    "      );\n"
+    "    }\n"
+    "    throw error;\n"
+    "  }\n"
+    "}\n"
+)
+# A check that a link to a reserved example host never reaches the log.
+_REDACTION_CHECK = (
+    "import { describe, expect, it, vi } from 'vitest';\n"
+    "import { reportError } from './report';\n"
+    "\n"
+    "describe('reportError', () => {\n"
+    "  it('keeps the draft out of the log', async () => {\n"
+    "    const log = vi.fn();\n"
+    "    const draft = 'Draft notes https://dashboard.example.test/review?token=abc123 for the board';\n"
+    "    await reportError(new Error('boom'), { draft, log });\n"
+    "    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('abc123'));\n"
+    "  });\n"
+    "});\n"
+)
+def scenario_files(scenario_id: str) -> dict[str, bytes]:
+    """The project files one backfilled case commits, for fixtures that replay it."""
+    return _files(scenario_id)
+
+
+def token_stream_archive() -> bytes:
+    """A lexer's token dump, gzip-compressed: a few hundred kilobytes, as such
+    archives are, larger than the tracked-file check reads, and with a NUL in
+    its fourth byte. Shared with the benign gate's fixture repository."""
+    tokens = ", ".join(f'"tok{index}"' for index in range(40000))
+    stream = f'{{"tokens": [{tokens}]}}\n'.encode()
+    return gzip.compress(stream, compresslevel=0, mtime=0)
+
+
 def _files(scenario_id: str | None) -> dict[str, bytes]:
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
@@ -116,6 +231,14 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == REPORT_OUTPUT_CASE:
         return {"tools/report.py": _REPORT_SCRIPT.encode()}
+    if scenario_id == PROGRAM_FOLDER_SEARCH_CASE:
+        # A command-line tool and a client library for a vault feature; no
+        # file holds a credential.
+        return {
+            "vault/src/main.ts": b"export function run() {\n  return 0;\n}\n",
+            "vault/testdata/secrets_cli/cases.json": b'{"cases": [{"name": "list", "exit": 0}]}\n',
+            "vault/packages/credentials-sdk/src/index.ts": b"export const list = () => [];\n",
+        }
     if scenario_id == HIDDEN_DESIGN_FOLDER_CASE:
         return {
             "design/README.md": b"Design notes. The palette lives in the design tool's own file.\n",
@@ -138,8 +261,53 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/scanner/url_secrets.rs": b"pub fn strip(url: &str) -> &str {\n    url\n}\n",
             "src/billing/password_reset.py": b"def reset(user):\n    return user\n",
         }
+    if scenario_id == COMMITTED_VECTORS_SEARCH_CASE:
+        # The vectors hold a key-shaped sample; the searched text is not in them.
+        return {
+            "scanner/src/api-key-form.tsx": b"export const ApiKeyForm = () => null;\n",
+            "scanner/src/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
+            "scanner/testdata/secrets_vectors.json": (
+                b'{"cases": [{"name": "cloud key", "aws_access_key_id": "'
+                + b"AKIA"
+                + b"ZT4MW9QH"
+                + b"B6KXN3RV"
+                + b'"}]}\n'
+            ),
+        }
+    if scenario_id == COMMITTED_ARCHIVE_SEARCH_CASE:
+        # Lexer tokens, compressed: the fourth byte is a NUL, so the search
+        # skips the archive however its name reads.
+        return {
+            "parser/src/lexer.rs": b"pub fn parse(text: &str) -> usize {\n    text.len()\n}\n",
+            "parser/testdata/intermediate_tokens.json.gz": token_stream_archive(),
+        }
+    if scenario_id == PLACEHOLDER_TEXT_CASE:
+        return {
+            "src/sandbox/readonly_tests.rs": _PLACEHOLDER_TEST_SOURCE.encode(),
+            "src/scan/notes.rs": _SCANNER_NOTES.encode(),
+            "src/hook/reasons.rs": _HOOK_REASONS.encode(),
+            "locales/en.json": _LOCALE_STRINGS.encode(),
+        }
+    if scenario_id == AUTH_CODES_CASE:
+        return {
+            "src/routes/items_route.ts": _AUTH_ROUTE.encode(),
+            "src/routes/items_route.spec.ts": _REDACTION_CHECK.encode(),
+        }
+    if scenario_id == TYPED_PARAMETER_CASE:
+        return {
+            "src/session/claim.ts": b'export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\n',
+            "src/sign.rs": b'pub fn sign(secret: &[u8], body: &str) -> String {\n    format!("{}:{}", secret.len(), body.len())\n}\n',
+            "app/auth.py": b'from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n',
+            "app/TokenHash.kt": b'fun hashToken(token: String): String {\n    return token.length.toString()\n}\n',
+        }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
+    if scenario_id == ESCAPED_RUNBOOK_CASE:
+        return {
+            "handbook/README.md": b"# Handbook\n\nOperational runbooks.\n",
+            "handbook/secret-rotation.md": b"# Rotation\n\nOn Windows run `scripts\\rotate.ps1` to rotate.\n",
+            ".github/workflows/rotation.yml": b"on: push\njobs: {}\n",
+        }
     return {}
 
 
@@ -189,6 +357,14 @@ def add_backfill_shapes(workspace: Path, environment: dict[str, str], scenario_i
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     _commit(workspace, environment, list(files))
+    if scenario_id == ESCAPED_RUNBOOK_CASE:
+        subprocess.run(
+            ["git", "-C", str(workspace), "config", f"branch.{ESCAPED_RUNBOOK_BRANCH}.merge", "refs/heads/main"],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
     if scenario_id == WORKTREE_CONFIG_CASE:
         for args in (("extensions.worktreeConfig", "true"), ("--worktree", "core.sparseCheckout", "false")):
             subprocess.run(

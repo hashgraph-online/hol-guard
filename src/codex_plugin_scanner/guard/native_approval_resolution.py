@@ -110,6 +110,7 @@ def _browser_intent(value: object) -> dict[str, object] | None:
         "intent": _text(value.get("intent")),
         "operation": _text(value.get("operation")),
         "target_origin": _text(value.get("target_origin")),
+        "origin_source": _text(value.get("origin_source")),
         "target_path_prefix": _text(value.get("target_path_prefix")),
         "profile_mode": _text(value.get("profile_mode")),
         "mcp_server_identity_hash": _text(value.get("mcp_server_identity_hash")),

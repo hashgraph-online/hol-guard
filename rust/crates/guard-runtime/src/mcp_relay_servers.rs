@@ -110,13 +110,14 @@ pub(crate) fn report(
     servers: &RelayServers,
     guard_home: &Path,
 ) -> Result<Vec<u8>, String> {
-    let recorded = servers.record(&request.server);
-    crate::browser_grant_scope::record_catalog(
+    let catalog_recorded = crate::browser_grant_scope::record_catalog(
         guard_home,
         &request.server.server_name,
         &request.server.identity_hash,
         &request.tools,
-    );
+    )
+    .is_some();
+    let recorded = catalog_recorded && servers.record(&request.server);
     serde_json::to_vec(&json!({"schema": REPORT_SCHEMA, "recorded": recorded}))
         .map_err(|_| "mcp_relay_server_report_encoding_failed".to_owned())
 }

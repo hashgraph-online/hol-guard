@@ -19,7 +19,9 @@
 //!   cannot read, unless it imports a constant name (`constant_import`);
 //! - a string that names a path outside the workspace, on its own or as a
 //!   word of a command line: an absolute path other than the shared temporary
-//!   directory and the standard streams, the root directory, a relative path
+//!   directory and the standard streams (a `sys.path` entry naming the
+//!   admitted workspace reads as relative, see `host_reach_workspace`), the
+//!   root directory, a relative path
 //!   that climbs above where it starts, or a home-directory path;
 //! - a string that names a path inside a `.git` directory, wherever it is;
 //! - a command line, as one string or as an argument list, with a command
@@ -54,6 +56,8 @@ mod literals;
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
+#[path = "host_reach_workspace.rs"]
+mod workspace;
 
 use super::system_files::lexical;
 use super::{code_lines, Language};
@@ -434,6 +438,9 @@ pub(in crate::pretool) struct Graph {
     /// No source may rebind an import function
     /// (`constant_import::unshadowed`).
     imports_unshadowed: bool,
+    /// The absolute spellings of the admitted workspace, read as `.`
+    /// (`host_reach_workspace`). Empty unless [`Graph::within`] set them.
+    workspace: Vec<String>,
 }
 
 impl Graph {
@@ -442,7 +449,16 @@ impl Graph {
         Self {
             docstrings_read: super::docstrings::read_any(sources),
             imports_unshadowed: super::constant_import::unshadowed(sources),
+            workspace: Vec::new(),
         }
+    }
+
+    /// The same facts for a program the sandbox runs in `workspace`, the
+    /// admitted canonical directory, whose absolute spelling then names what
+    /// `.` names.
+    pub(in crate::pretool) fn within(mut self, workspace: Option<&std::path::Path>) -> Self {
+        self.workspace = workspace::spellings(workspace);
+        self
     }
 }
 
@@ -450,7 +466,8 @@ impl Graph {
 /// sandbox does not take away, given what `graph` says about the sources
 /// the program loads.
 pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bool {
-    let code = code_lines(Language::Python, source);
+    let source = workspace::localize(source, &graph.workspace);
+    let code = code_lines(Language::Python, &source);
     HOST_MODULE.is_match(&code)
         || super::constant_import::held(&code, |imports| HOST_MODULE.is_match(imports))
         || signals_processes(&code)

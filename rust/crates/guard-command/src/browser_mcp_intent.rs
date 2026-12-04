@@ -158,6 +158,20 @@ pub(crate) fn is_browser_server(artifact: &BrowserMcpArtifactV1) -> bool {
 }
 
 pub fn classify_operation(operation: &str, server_name: &str) -> Option<BrowserIntentV1> {
+    classify_operation_in(
+        crate::browser_provider_switches::browser_protection_mode(),
+        operation,
+        server_name,
+    )
+}
+
+/// [`classify_operation`] under `mode`. The legacy rollback path classifies on the pattern tables
+/// alone, as before driver profiles.
+pub fn classify_operation_in(
+    mode: crate::browser_provider_switches::BrowserProtectionMode,
+    operation: &str,
+    server_name: &str,
+) -> Option<BrowserIntentV1> {
     use BrowserIntentV1::*;
     let operation = operation.to_lowercase();
     let server = server_name.to_lowercase();
@@ -167,13 +181,14 @@ pub fn classify_operation(operation: &str, server_name: &str) -> Option<BrowserI
     let playwright = matchers.playwright.is_match(&server);
     let puppeteer = matchers.puppeteer.is_match(&server);
     let browsermcp = matchers.browsermcp.is_match(&server);
+    let profiles = mode == crate::browser_provider_switches::BrowserProtectionMode::Current;
     for (claimed, driver_id) in [
         (chrome, CHROME_DEVTOOLS_DRIVER_ID),
         (playwright, PLAYWRIGHT_DRIVER_ID),
         (puppeteer, PUPPETEER_DRIVER_ID),
         (browsermcp, BROWSERMCP_DRIVER_ID),
     ] {
-        if claimed {
+        if claimed && profiles {
             if let Some(intent) = first_party_operation_intent(driver_id, &operation) {
                 return Some(intent);
             }
@@ -916,3 +931,7 @@ pub(crate) fn browser_risk_facts(
 #[cfg(test)]
 #[path = "browser_mcp_intent_driver_tests.rs"]
 mod driver_tests;
+
+#[cfg(test)]
+#[path = "browser_mcp_intent_legacy_tests.rs"]
+mod legacy_tests;

@@ -1199,7 +1199,12 @@ def home_bun_bin(home: Path) -> Path | None:
     developer shell that runs ``~/.bun/bin/bun`` also has it on PATH.
     """
     directory = home / _BUN_BIN
-    return directory if (directory / "bun").is_file() else None
+    return directory if (directory / _bun_file_name()).is_file() else None
+
+
+def _bun_file_name() -> str:
+    """The launcher's name as Bun's installer writes it on this platform."""
+    return "bun.exe" if os.name == "nt" else "bun"
 
 
 def _host_bun() -> str | None:
@@ -1223,6 +1228,6 @@ def add_home_bun_runtime(home: Path, scenario_id: str | None) -> None:
     located = _host_bun()
     if located is None:
         raise RuntimeError("Gauntlet prerequisite is missing: bun")
-    target = home / _BUN_BIN / "bun"
+    target = home / _BUN_BIN / _bun_file_name()
     target.parent.mkdir(parents=True, exist_ok=True)
     copy_file(Path(os.path.realpath(located)), target)

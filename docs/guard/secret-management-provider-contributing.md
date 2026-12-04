@@ -149,10 +149,17 @@ Run the generated contribution flow rather than hand-editing generated artifacts
 
 ```text
 hol-guard --version
-hol-guard extensions generate --secret-provider
-hol-guard extensions validate --secret-provider
+hol-guard extensions generate --secret-provider --from secret-provider \
+  --slug example --publisher example-org --publisher-name "Example Org" \
+  --name "Example Secrets" --output contributions/secret-providers/provider.example.json
+hol-guard extensions validate --secret-provider contributions/secret-providers/provider.example.json
 hol-guard command explain '<synthetic-sensitive-case>'
 ```
+
+The generator writes a synthetic, default-off manifest with HTTPS-only transport, bounded requests and
+responses, closed capabilities, environment and stdin delivery, and a value-free privacy declaration. Replace
+the synthetic endpoint and response pointers with the provider's reviewed public contract, then run
+`hol-guard integrations secret-conformance <manifest>` before submitting the adapter and fixtures.
 
 Use the repository's pinned Rust and Python commands for focused tests. Add the exact crate and test path to
 the pull request. Run `git diff --check`, schema checks, generated projection checks, fixture replay and

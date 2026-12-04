@@ -466,3 +466,28 @@ fn a_bun_from_the_workspace_or_another_profile_is_refused() {
         );
     }
 }
+
+/// An outside environment is copied with only what an environment holds at
+/// its root, and without the caches the workspace copy also leaves out.
+#[test]
+fn an_outside_environment_keeps_only_its_own_root_entries() {
+    let patterns = Vec::new();
+    let withhold = outside_environment_withheld(&patterns);
+    for kept in [
+        "pyvenv.cfg",
+        r"Lib\site-packages\pkg\mod.py",
+        r"Scripts\python.exe",
+        r"lib\x",
+    ] {
+        assert!(!withhold(Path::new(kept)), "{kept}");
+    }
+    for left_out in [
+        "private_notes.txt",
+        r"Projects\notes.md",
+        r"Lib\site-packages\pkg\__pycache__\mod.cpython-312.pyc",
+        r"Lib\site-packages\.git\config",
+        r"share\node_modules\x.js",
+    ] {
+        assert!(withhold(Path::new(left_out)), "{left_out}");
+    }
+}

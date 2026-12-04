@@ -260,9 +260,10 @@ fn claude_glob_over_a_clean_workspace_is_a_names_only_listing() {
         "Glob",
         json!({"pattern": "*.ts", "path": c})
     ));
-    // Credential files reachable below the target keep the review.
+    // A glob lists names only, so a project that holds credential files is
+    // listed like any other workspace folder.
     let p = f.project.to_str().unwrap();
-    assert!(!allowed(
+    assert!(allowed(
         &f,
         "claude-code",
         "Glob",

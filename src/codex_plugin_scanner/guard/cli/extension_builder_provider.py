@@ -102,10 +102,7 @@ def validate_provider_manifest(
 
 def emit_provider_summary(command: str, result: dict[str, object], output: TextIO) -> None:
     if command == "generate":
-        print(
-            f"Drafted {result['recordings']} recorded responses for {result['providerId']} in {result['output']}.",
-            file=output,
-        )
+        print("Drafted provider recordings.", file=output)
         print(
             "Replace each placeholder body with a real response from the provider, keep the expectations "
             "honest, save the file as tests/fixtures/provider_integrations/<slug>/recordings.json, "
@@ -114,15 +111,5 @@ def emit_provider_summary(command: str, result: dict[str, object], output: TextI
         )
         return
     verdict = "passes" if result["passed"] else "fails"
-    print(
-        f"{result['providerId'] or 'The manifest'} {verdict} conformance "
-        f"({result['recordings']} recordings, {result['corpusRows']} benign browser rows).",
-        file=output,
-    )
-    for check in result["checks"] if isinstance(result["checks"], list) else []:
-        if not isinstance(check, dict):
-            continue
-        print(f"  {'pass' if check.get('passed') is True else 'FAIL'}  {check.get('id')}", file=output)
-        problems = check.get("problems")
-        for problem in problems if isinstance(problems, list) else []:
-            print(f"        {problem}", file=output)
+    print(f"The provider manifest {verdict} conformance.", file=output)
+    print("Use --json for bounded conformance diagnostics.", file=output)

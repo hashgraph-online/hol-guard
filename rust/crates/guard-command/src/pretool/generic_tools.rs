@@ -437,7 +437,10 @@ pub(super) fn infer_action_type(
     if is_network_tool(tool) || !signals.url_values.is_empty() {
         return (PreToolActionTypeV1::Network, PreToolOperationV1::Request);
     }
-    if signals.command.is_some() && (tool.is_empty() || is_command_tool(tool)) {
+    // Claude Code's and Qoder's `Monitor` runs its `command` in the shell
+    // and streams the output back, so the command is judged as one.
+    if signals.command.is_some() && (tool.is_empty() || tool == "Monitor" || is_command_tool(tool))
+    {
         return (PreToolActionTypeV1::Command, PreToolOperationV1::Execute);
     }
     if event_compact.contains("beforeshellexecution") {

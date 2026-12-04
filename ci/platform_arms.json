@@ -539,6 +539,14 @@
    "body": "586e43330142"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows only: a `/NAME` operand has no drive, and Git for Windows reads `/c/...` as a drive and `/usr`, `/tmp`, `/etc` and similar names from its own install folder. The arm admits only a missing path of plain name components outside those names, which prints a path and reads no bytes; Unix returns false and keeps its absolute-path rules. Proven by the Windows-only test in `tests_path_word_reads.rs`, which also refuses `..`, drive, install-folder and secret-shaped operands.",
+   "file": "rust/crates/guard-command/src/pretool/path_word_reads.rs",
+   "item": "fn windows_root_relative_missing -- cfg! expression",
+   "cfg": "unix",
+   "body": "0d130fa9560c"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/process_probes.rs",
    "item": "fn trusted_postgres_socket -- non-Unix block",
    "verdict": "windows-permissive",
@@ -737,6 +745,22 @@
    "note": "Checks only that the leaf is not a symlink. The Unix arm walks the chain of parents with a hop bound, so an aliasing component above the destination is not caught here. Junctions report as symlinks to `file_type`, so the leaf check does hold for them.",
    "cfg": "not(unix)",
    "body": "9b9d25eda431"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows grants no system text tools to a contained test run; with no link ownership to check, every chain reads as unsealed and the tool is left out, so the run sees the same failure it saw before.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/system_tools.rs",
+   "item": "fn sealed_links(_spelled: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "6b5d81c4f301"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows grants no system text tools to a contained test run; with no root ownership or mode bits to check, no program reads as sealed and none is added to the plan.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/system_tools.rs",
+   "item": "fn sealed_program(_path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "132e74539ba7"
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",

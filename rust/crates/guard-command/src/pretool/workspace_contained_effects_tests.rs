@@ -183,6 +183,16 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
     ] {
         assert_ne!(reason(command), CONTAINED, "{command}");
     }
+    // A file added with `--force` inside the ignored tree is still work Git
+    // tracks, so the tree keeps its review.
+    std::fs::write(repo.join("dist/keep.js"), "1").unwrap();
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", "dist/keep.js"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("rm -rf dist"), CONTAINED);
     let _ = std::fs::remove_dir_all(&root);
 }
 
