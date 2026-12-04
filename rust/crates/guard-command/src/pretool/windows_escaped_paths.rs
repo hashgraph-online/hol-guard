@@ -67,7 +67,8 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
         match value {
             '\'' | '"' => quote = Some(value),
             _ if value.is_whitespace() => word_start = index + 1,
-            '\\' if matches!(chars.get(index + 1), Some('[' | '('))
+            '\\' if (chars.get(index + 1) == Some(&'[')
+                || (chars.get(index + 1) == Some(&'(') && index > word_start))
                 && crate::command_tokens::windows_backslash_escapes(&chars, index) =>
             {
                 if !each(&chars[word_start..index], &chars[index + 1..]) {
@@ -171,6 +172,27 @@ mod tests {
         ] {
             assert!(native_spellings_absent(text, cwd), "{text}");
         }
+    }
+
+    #[test]
+    fn standalone_find_groups_are_not_windows_path_components() {
+        let root = tree();
+        let cwd = root.path().to_str();
+        for text in [
+            r"find src \( -name '*.ts' -o -name '*.tsx' \) -print",
+            r"find . \( -name '*.py' -o -name '*.rst' \) -print",
+        ] {
+            assert!(native_spellings_absent(text, cwd), "{text}");
+            assert!(escapes_hold(text, cwd, || false), "{text}");
+        }
+        assert!(native_spellings_absent(
+            r"nl app/\(group\)/blog/\[slug\]/page.tsx",
+            cwd
+        ));
+        assert!(!native_spellings_absent(
+            r"find src \( -name x \) app/other/\[id\]/page.tsx",
+            cwd
+        ));
     }
 
     #[test]
