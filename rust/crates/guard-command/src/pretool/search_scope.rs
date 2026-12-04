@@ -18,7 +18,9 @@ use serde_json::{Map, Value};
 
 #[path = "search_scope_claude.rs"]
 mod claude;
-pub(super) use claude::{claude_glob_scope_proven, claude_grep_directory_scope_proven};
+pub(super) use claude::{
+    claude_glob_scope_proven, claude_grep_directory_scope_proven, glob_selector_names_proven,
+};
 #[path = "search_scope_devin.rs"]
 mod devin;
 use devin::{devin_glob_scope_proven, devin_grep_directory_scope_proven};
@@ -28,6 +30,9 @@ use grok::grok_grep_directory_scope_proven;
 #[path = "search_scope_cursor.rs"]
 mod cursor;
 use cursor::cursor_grep_directory_scope_proven;
+#[path = "search_scope_absent.rs"]
+mod absent;
+pub(super) use absent::absent_search_root;
 #[path = "search_scope_grep_include.rs"]
 mod grep_include;
 pub(super) use grep_include::{
@@ -168,12 +173,12 @@ fn filtered_content_search_scope_proven(
     cwd: Option<&str>,
     clearance: Option<&PatternClearance>,
 ) -> bool {
-    unfiltered_directory_root(target, home_dir, cwd).is_some_and(|root| {
-        (!super::read_paths::inside_agent_state_tree(&root, home_dir)
-            || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
-            && walk_scope_cleared(&root, filter, Ignores::None, clearance, home_dir, &mut None)
-                .is_ok()
-    })
+    let Some(root) = unfiltered_directory_root(target, home_dir, cwd) else {
+        return absent_search_root(target, home_dir, cwd);
+    };
+    (!super::read_paths::inside_agent_state_tree(&root, home_dir)
+        || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
+        && walk_scope_cleared(&root, filter, Ignores::None, clearance, home_dir, &mut None).is_ok()
 }
 
 /// Host-neutral variant for hosts whose search semantics are not modeled
@@ -185,8 +190,10 @@ pub(super) fn unfiltered_directory_scope_proven(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
-    unfiltered_directory_root(target, home_dir, cwd)
-        .is_some_and(|root| unfiltered_walk_proven(&root, home_dir))
+    match unfiltered_directory_root(target, home_dir, cwd) {
+        Some(root) => unfiltered_walk_proven(&root, home_dir),
+        None => absent_search_root(target, home_dir, cwd),
+    }
 }
 
 /// The first sensitive file an unfiltered content search of `target` would

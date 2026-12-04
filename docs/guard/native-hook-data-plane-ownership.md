@@ -759,3 +759,10 @@ insertion, retries, restarts, busy/locked/corrupt storage, writer crashes, and
 queue saturation cannot alter the returned action or wait on the deadline.
 `decision_id` provides deterministic deduplication; aggregate degraded metrics
 make evidence loss visible without creating a fallback authority.
+### Offline secret-provider manifest authoring
+
+`extensions generate --secret-provider` is an offline contribution-authoring path. Python owns argument
+parsing, synthetic manifest construction, create-only file output and terminal rendering because this path
+does not make runtime decisions, read credentials, contact a provider or handle secret values. The native
+runtime owns conformance validation once a manifest is submitted. A provider cannot gain runtime authority by
+changing the generated authoring code or its output metadata.

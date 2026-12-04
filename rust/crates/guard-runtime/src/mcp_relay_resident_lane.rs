@@ -156,6 +156,17 @@ impl ResidentRelayAuthority {
         }
     }
 
+    /// Let a catalog report in flight land before a call is decided; a
+    /// recorded report is done.
+    pub(super) fn await_report(&mut self) {
+        let Some(report) = self.report.as_mut() else {
+            return;
+        };
+        if report.await_flight() == Progress::Recorded {
+            self.report = None;
+        }
+    }
+
     /// Whether a call deferred with `output` is decided again: the lane
     /// deferred it for a reason the daemon can clear, and either the daemon
     /// took the request to prepare the workspace, or it took one within the

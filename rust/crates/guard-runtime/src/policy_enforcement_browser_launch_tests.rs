@@ -359,3 +359,89 @@ fn the_home_the_hook_reports_wins_over_the_resident_home() {
         );
     }
 }
+
+/// Guard's installer wrapping `playwright` in the relay, launched by `runtime`.
+fn relayed(runtime: &str, relay_args: &[&str]) -> Value {
+    let mut args = vec![
+        "mcp-relay",
+        "python3",
+        "-m",
+        "codex_plugin_scanner.cli",
+        "guard",
+        "codex-mcp-proxy",
+        "--guard-home",
+        "/guard-home",
+        "--server-name",
+        "playwright",
+        "--config-path",
+        "/config.toml",
+    ];
+    args.extend_from_slice(relay_args);
+    json!({"command": runtime, "args": args})
+}
+
+fn relayed_packages(entry: &Value) -> Option<Vec<String>> {
+    let fixture = Fixture::new(entry);
+    let session = fixture.session();
+    set_test_home(Some(fixture.home.path().to_path_buf()));
+    let found = server_launches(
+        "codex",
+        LaunchLookup::Server("playwright"),
+        Some(&session),
+        None,
+    );
+    set_test_home(None);
+    found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
+}
+
+#[test]
+fn guard_relay_launched_by_this_runtime_is_read_as_the_launch_it_wraps() {
+    let own = std::env::current_exe().expect("test executable");
+    let own = own.to_str().expect("printable");
+    let wrapped = relayed(
+        own,
+        &["--command", "npx", "--arg=-y", "--arg=@playwright/mcp"],
+    );
+    // The fixture's home holds the session directory, so the user config is also its project
+    // layer and the entry is read twice.
+    assert_eq!(
+        relayed_packages(&wrapped),
+        Some(vec!["@playwright/mcp".to_owned(); 2])
+    );
+    // The wrapped launch is checked as any other: an attach variable it passes through, a value
+    // the harness may expand or a driver configuration file keeps the review.
+    for extra in [
+        vec!["--server-env-key", "PLAYWRIGHT_CDP_ENDPOINT"],
+        vec!["--arg=$PROFILE"],
+        vec!["--arg=--config", "--arg=c.json"],
+    ] {
+        let mut args = vec!["--command", "npx", "--arg=@playwright/mcp"];
+        args.extend(extra.iter().copied());
+        assert_eq!(relayed_packages(&relayed(own, &args)), None, "{extra:?}");
+    }
+    // A relay argv the relay itself refuses keeps the review.
+    assert_eq!(relayed_packages(&relayed(own, &["--unknown", "x"])), None);
+}
+
+#[test]
+fn a_relay_launched_by_any_other_executable_keeps_the_review() {
+    let dir = tempfile::tempdir().expect("other runtime");
+    let other = dir.path().join("hol-guard-runtime");
+    std::fs::write(&other, "#!/bin/sh\n").expect("other runtime");
+    let other = other.to_str().expect("printable");
+    // The launch is read as the other executable's own, or not at all, never as the one it wraps.
+    let wrapped = relayed(other, &["--command", "npx", "--arg=@playwright/mcp"]);
+    let wrapped_package = |entry: &Value| {
+        relayed_packages(entry)
+            .unwrap_or_default()
+            .iter()
+            .any(|package| package == "@playwright/mcp")
+    };
+    assert!(!wrapped_package(&wrapped));
+    // A relative name is never this runtime.
+    let relative = relayed(
+        "hol-guard-runtime",
+        &["--command", "npx", "--arg=@playwright/mcp"],
+    );
+    assert!(!wrapped_package(&relative));
+}

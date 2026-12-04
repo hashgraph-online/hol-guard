@@ -385,13 +385,13 @@ fn repository_root(path: &Path) -> Option<&Path> {
 /// (`SealedSecret`, `ExternalSecret`), in YAML, JSON or TOML spelling. A
 /// manifest's values are often base64 and pass the secret detector, so the
 /// declared kind is the only reliable mark. Outside JSON, which is decoded
-/// here, an escape can spell `kind` or `Secret` past the plain reading, so a
-/// document holding a backslash is not proven either.
+/// here, an escape can spell `kind` or `Secret` past the plain reading, so
+/// the text is also read with every YAML and TOML escape decoded.
 pub(in crate::pretool) fn secret_object(text: &str) -> bool {
     declared_kind(text)
         || match serde_json::from_str::<Value>(text) {
             Ok(value) => json_secret_kind(&value),
-            Err(_) => text.contains('\\'),
+            Err(_) => declared_kind(&super::unescaped(text)),
         }
 }
 
@@ -400,11 +400,11 @@ pub(in crate::pretool) fn secret_object(text: &str) -> bool {
 /// its secret in these one-letter members, which the credential scan does not
 /// read as assignments, so a key-named document holding one, in JSON, YAML,
 /// TOML or a fenced block of Markdown, would otherwise pass as clean. A JSON
-/// document is read again after decoding so an escape cannot spell a member
-/// past the plain reading; outside JSON, [`secret_object`] already refuses a
-/// document that holds a backslash.
+/// document is read again after decoding, and any other text with its YAML
+/// and TOML escapes decoded, so an escape cannot spell a member.
 pub(in crate::pretool) fn private_jwk(text: &str) -> bool {
     plain_private_jwk(text)
+        || plain_private_jwk(&super::unescaped(text))
         || serde_json::from_str::<Value>(text)
             .is_ok_and(|value| plain_private_jwk(&value.to_string()))
 }

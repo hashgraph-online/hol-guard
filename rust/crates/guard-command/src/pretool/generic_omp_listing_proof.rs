@@ -131,6 +131,18 @@ fn listing_target_proven(
     } else {
         target
     };
+    // A folder that does not exist yet lists nothing wherever the shell's
+    // `ls` of it is allowed, whatever the selector below it; a missing
+    // credential store keeps its review.
+    if !signals.sensitive_target
+        && crate::pretool::search_scope::absent_search_root(
+            target,
+            context.path.home_dir,
+            context.path.cwd,
+        )
+    {
+        return true;
+    }
     // A wildcard walks below its literal prefix and, like `find`, returns
     // names only, so the walk from that prefix is held to the same rules.
     // Outside the workspace no sensitive name may be reachable below it.
@@ -157,6 +169,12 @@ fn listing_target_proven(
             context.path.home_dir,
             context.path.cwd,
             gitignore,
+        )
+        && !crate::pretool::search_scope::glob_selector_names_proven(
+            selector,
+            target,
+            context.path.home_dir,
+            context.path.cwd,
         )
     {
         return false;

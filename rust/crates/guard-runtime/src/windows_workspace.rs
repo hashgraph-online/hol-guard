@@ -54,8 +54,22 @@ fn run_plan(
 ) -> Result<Value, RestrictedPytestError> {
     let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
     let staged = dependencies(&workspace, &cwd)?;
+    let named;
     let executable = match &run.program {
-        Program::Bun { .. } => {
+        // The Bun the command named by its home path runs only when it passes
+        // the same checks as the one found on `PATH`.
+        Program::Bun {
+            runtime: Some(runtime),
+            ..
+        } => {
+            named = crate::windows_node_test::bun_executable(
+                runtime,
+                canonical(root).as_deref().unwrap_or(root),
+            )
+            .ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?;
+            named.as_path()
+        }
+        Program::Bun { runtime: None, .. } => {
             bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
         }
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
@@ -83,7 +97,7 @@ fn run_plan(
         Program::Shim { tool } => (Vec::new(), tool_entry(tool, &workspace, &cwd)?),
         // The runner launches a trusted `bun.exe` the same way, with the
         // staged entry and no Node options.
-        Program::Bun { entry } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
+        Program::Bun { entry, .. } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
     };
     if staged_entry(
         &entry,
@@ -145,11 +159,11 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     } else {
         None
     };
-    // Only a list that runs Bun needs it on the path.
+    // Only a list that runs a bare `bun` needs it on the path.
     let bun = chain
         .steps
         .iter()
-        .any(|step| matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. })))
+        .any(|step| matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { runtime: None, .. })))
         .then(|| {
             first_on_path(&["bun.exe".to_owned()], search_path).and_then(|found| {
                 crate::windows_node_test::bun_executable(&found, &canonical(&chain.root)?)
@@ -188,6 +202,17 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "link": link(step.link),
                 "kind": "list",
                 "directory": directory,
+            }),
+            Action::Remove {
+                paths,
+                recursive,
+                force,
+            } => json!({
+                "link": link(step.link),
+                "kind": "remove",
+                "paths": paths,
+                "recursive": recursive,
+                "force": force,
             }),
             Action::Run(run) => json!({
                 "link": link(step.link),

@@ -34,7 +34,6 @@ from codex_plugin_scanner.guard.cli.commands_mcp_relay_launch import RELAY_COMMA
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.mcp_tool_calls import RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import provision_native_verifier_key_for_store
-from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
 from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
 from codex_plugin_scanner.guard.runtime.local_mcp_stdio import McpCatalogResult
@@ -305,7 +304,9 @@ def _session(
                         responses[answer["id"]] = answer
                     if message["id"] in responses:
                         break
-                if message["id"] not in responses:
+                if message["id"] not in responses or _warming(responses[message["id"]]):
+                    # A call the warming resident refused ends the session: a row's call sent after
+                    # its refused lead would be decided, and could file a review, on no page.
                     break
             session.stdin.close()
             exit_status = session.wait(timeout=_SESSION_SECONDS)
@@ -352,79 +353,23 @@ def review_posture(worker: HookWorker) -> Iterator[None]:
         _republish(worker)
 
 
-def _republish(worker: HookWorker) -> None:
+def _republish(worker: HookWorker, key: str = "policy_digest") -> None:
     publisher = worker.policy_snapshot_publisher
-    before = (publisher.current_snapshot_binding() or {}).get("policy_digest")
+    before = (publisher.current_snapshot_binding() or {}).get(key)
     publisher.request_publish()
     deadline = time.monotonic() + _DRAIN_SECONDS
     while time.monotonic() < deadline:
         binding = publisher.current_snapshot_binding() or {}
-        if binding.get("policy_digest") not in (None, before):
+        if binding.get(key) not in (None, before):
             return
         time.sleep(0.05)
 
 
-@contextmanager
-def evidence_drained(worker: HookWorker) -> Iterator[None]:
-    """Bind the gate's lane with its evidence drain, as a daemon host binds it.
-
-    The relay decides only on a lane whose evidence a drain records. The gate's
-    worker has no activity writer, so the lane it publishes names no drain and
-    the relay defers every call; a daemon host always runs one. Run the cases
-    with the resident's writer and its drain, then put the worker back.
-    """
-    publisher = worker.policy_snapshot_publisher
-    started = worker.activity_writer is None
-    if started:
-        # A daemon host records where its approval center listens; the relay
-        # links a setup block's inbox row there and defers without it.
-        now = utc_now()
-        worker.store.upsert_runtime_state(
-            session_id=_GATE_DAEMON_SESSION,
-            daemon_host="127.0.0.1",
-            daemon_port=4781,
-            started_at=now,
-            last_heartbeat_at=now,
-        )
-        worker.activity_writer = ResidentEvidenceClient(store=worker.store)
-        worker._start_direct_evidence_drain()  # pyright: ignore[reportPrivateUsage]
-        publisher.request_publish()
-    deadline = time.monotonic() + _DRAIN_SECONDS
-    while not getattr(publisher, "_direct_lane_evidence_bound", False) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    try:
-        yield
-    finally:
-        if started:
-            worker._stop_direct_evidence_drain()  # pyright: ignore[reportPrivateUsage]
-            worker.activity_writer = None
-            worker.store.clear_runtime_state(session_id=_GATE_DAEMON_SESSION)
-            publisher.request_publish()
-
-
-def drain_report(worker: HookWorker) -> dict[str, object]:
-    """What the evidence drain did, named in a failing case's message."""
-    publisher = worker.policy_snapshot_publisher
-    drain = getattr(worker, "_direct_evidence_drain", None)
-    transport = getattr(publisher, "direct_evidence_transport", None)
-    return {
-        "drain": None
-        if drain is None
-        else {name: getattr(drain, name, None) for name in ("pages", "records", "failures", "last_failure")},
-        "transport": callable(transport) and transport() is not None,
-        "bound": getattr(publisher, "_direct_lane_evidence_bound", None),
-        # Which receipts the drain wrote, so a missing review row names its step.
-        "receipts": [
-            {key: receipt.get(key) for key in ("artifact_name", "policy_decision", "approval_source", "harness")}
-            for receipt in worker.store.list_receipts(limit=5)
-        ],
-    }
-
-
 def replay(
-    case: McpCase, fixture: BenignFixture, store: GuardStore
+    case: McpCase, fixture: BenignFixture, worker: HookWorker
 ) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     """Run one call through the relay: its answer, the approval rows it queued and the server's identity hash."""
+    store = worker.store
     unwired = unwired_state(case.state)
     if unwired is not None:
         return {"unwired_state": unwired}, [], ""
@@ -435,7 +380,13 @@ def replay(
     command = _relay_command(case, fixture)
     before = row_counts(store)
     with start_page(fixture.home, case.page):
-        seed, before = seed_call(case, store, before, lambda seeded: _decide(command, fixture, seeded))
+        seed, before = seed_call(
+            case,
+            store,
+            before,
+            lambda seeded: _decide(command, fixture, seeded),
+            lambda: _republish(worker, "generation"),
+        )
         if seed is not None:
             return seed, [], identity.identity_hash
         response = _decide(command, fixture, case)
@@ -453,22 +404,30 @@ def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[s
     """One decided answer to the case's call.
 
     The first session reports the server's catalog; a call refused while the resident still records
-    it is sent again in a later session.
+    it is sent again in a later session. That holds for a row's lead call too: a lead navigation
+    refused while the resident warms never reaches the driver, so the session ends there and the
+    row's own call is sent only in a session whose lead was decided.
     """
     deadline = time.monotonic() + _WARM_SECONDS
     while True:
         messages = _messages(case)
         responses, defers = _session(command, fixture, messages)
-        last = int(messages[-1]["id"])
-        if last not in responses:
+        calls = [int(message["id"]) for message in messages if message.get("method") == "tools/call"]
+        answered = [responses[call] for call in calls if call in responses]
+        warming = any(_warming(answer) for answer in answered)
+        if not warming and calls[-1] not in responses:
             raise RuntimeError("the MCP relay did not answer tools/call")
-        response = responses[last]
-        if not _warming(response) or time.monotonic() > deadline:
+        response = answered[-1] if answered else {}
+        if not warming or time.monotonic() > deadline:
             break
         time.sleep(0.25)
-    if _warming(response):
+    if warming:
         # Name why the relay never decided, so a failing case says more than the refusal.
         return {**response, "relay_defer": defers}
+    lead_errors = [responses[call]["error"] for call in calls[:-1] if "error" in responses.get(call, {})]
+    if lead_errors:
+        # A refused lead call leaves the row's call on a page it never opened; name it.
+        return {**response, "lead_error": lead_errors}
     return response
 
 
@@ -480,6 +439,8 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
         return str(response["unwired_state"])
     if "relay_defer" in response:
         return f"the relay never decided the call: {response['relay_defer']}"
+    if "lead_error" in response:
+        return f"the row's lead call was refused: {response['lead_error']}"
     if case.expect == "allow":
         if "result" not in response or rows:
             return f"an allowed server was held: {response}"

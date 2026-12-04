@@ -59,8 +59,8 @@ const RG_STARTS: &[&str] = &["--pre", "--search-zip", "--hostname-bin"];
 /// Whether the program in `projected` is Python alone after a `cd` into the
 /// hook's directory or after plain readers, the two chains the projection
 /// hands to the workspace route.
-pub(super) fn python_after_lead(projected: &str) -> bool {
-    super::cd::python_after_cd(projected) || python_beside_readers(projected)
+pub(super) fn python_after_lead(projected: &str, workspace: Option<&std::path::Path>) -> bool {
+    super::cd::python_after_cd(projected, workspace) || python_beside_readers(projected)
 }
 
 /// Whether the lead of `projected` leaves the program where the checks on

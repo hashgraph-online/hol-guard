@@ -27,6 +27,8 @@ use serde_json::{json, Map, Value};
 
 /// Launchers whose first plain word is the package a Cursor server runs.
 const LAUNCHERS: [&str; 4] = ["npx", "bunx", "pnpx", "uvx"];
+/// The file name of Guard's own runtime, which the installer's relay wrapper launches.
+const RELAY_PROGRAM: &str = "hol-guard-runtime";
 
 /// One browser MCP call a hook carries.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +84,21 @@ pub fn hook_browser_decision(call: &HookBrowserMcpCall) -> Option<HookBrowserDec
     Some(HookBrowserDecision::Review(categories))
 }
 
+/// The server name a Cursor `beforeMCPExecution` payload implies: the package its launch command
+/// runs. Cursor names no server, so a reader of a stored payload (the review card, the browser
+/// report) takes the name from here, the way the hook route does.
+pub fn cursor_hook_server(harness: &str, payload: &Value) -> Option<String> {
+    cursor_launched_package(harness, payload.as_object()?)
+}
+
+fn cursor_launched_package(harness: &str, root: &Map<String, Value>) -> Option<String> {
+    let cursor_mcp = harness == "cursor"
+        && root.get("hook_event_name").and_then(Value::as_str) == Some("beforeMCPExecution");
+    cursor_mcp
+        .then(|| launched_package(text(root, &["command"])?))
+        .flatten()
+}
+
 fn artifact(
     harness: &str,
     root: &Map<String, Value>,
@@ -102,10 +119,7 @@ fn artifact(
     if let Some((server, tool)) = tool_name.split_once('/') {
         return (!server.is_empty() && !tool.is_empty()).then(|| named(server, tool));
     }
-    let cursor_mcp = harness == "cursor"
-        && root.get("hook_event_name").and_then(Value::as_str) == Some("beforeMCPExecution");
-    if cursor_mcp {
-        let package = launched_package(text(root, &["command"])?)?;
+    if let Some(package) = cursor_launched_package(harness, root) {
         let mut artifact = named(&package, tool_name);
         artifact.metadata.insert(
             "mcp_server_identity".to_owned(),
@@ -131,10 +145,20 @@ fn flattened(rest: &str) -> Option<BrowserMcpArtifactV1> {
 }
 
 /// The package a launch command runs: `npx -y @scope/name@latest` runs
-/// `@scope/name`. Any other command names no package.
+/// `@scope/name`. The launcher may be named by its path, as Cursor reports a
+/// configured absolute command, and read by its file name the way the launch
+/// reader (`server_launch`) reads it. Any other command names no package.
 fn launched_package(command: &str) -> Option<String> {
+    if let Some(wrapped) = relayed_launch(command) {
+        return launched_package(&wrapped);
+    }
     let mut words = command.split_whitespace();
-    if !LAUNCHERS.contains(&words.next()?) {
+    let program = words.next()?.rsplit(['/', '\\']).next()?;
+    let program = program
+        .strip_suffix(".cmd")
+        .or_else(|| program.strip_suffix(".exe"))
+        .unwrap_or(program);
+    if !LAUNCHERS.contains(&program) {
         return None;
     }
     let spec = words.find(|word| !word.starts_with('-'))?;
@@ -144,6 +168,46 @@ fn launched_package(command: &str) -> Option<String> {
         .find_map(|(index, ch)| (ch == '@').then_some(index));
     let name = version_at.map_or(spec, |index| &spec[..index]);
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Guard's installer wraps a Cursor server in its own relay
+/// (`hol-guard-runtime mcp-relay … guard cursor-mcp-proxy … --command <launcher> --arg=<word>`),
+/// and Cursor reports that wrapper as the server's command. The relay runs the launch it names,
+/// so the package is read from that launch. Whether the wrapper really is this runtime is checked
+/// where the launch is read from the harness configuration (`policy_enforcement_browser_launch.rs`
+/// in the runtime); a wrapper that check refuses keeps the shared-profile risk and every review.
+pub(crate) fn relayed_launch(command: &str) -> Option<String> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let program = words.first()?.rsplit(['/', '\\']).next()?;
+    let program = program.strip_suffix(".exe").unwrap_or(program);
+    if program != RELAY_PROGRAM || words.get(1) != Some(&"mcp-relay") {
+        return None;
+    }
+    let proxy = words
+        .windows(2)
+        .position(|pair| pair[0] == "guard" && pair[1].ends_with("-mcp-proxy"))?;
+    let mut launch: Option<&str> = None;
+    let mut args = Vec::new();
+    let mut rest = words[proxy + 2..].iter();
+    while let Some(token) = rest.next() {
+        let (flag, value) = match token.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, value),
+            _ if token.starts_with("--") => (*token, *rest.next()?),
+            _ => return None,
+        };
+        match flag {
+            "--command" => launch = Some(value),
+            "--arg" => args.push(value),
+            _ => {}
+        }
+    }
+    let launch = launch.filter(|launch| !launch.is_empty())?;
+    Some(
+        std::iter::once(launch)
+            .chain(args)
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }
 
 /// The artifact the relay builds for the same call

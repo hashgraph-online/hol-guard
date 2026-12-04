@@ -224,8 +224,11 @@ pub(super) fn without<T>(
 }
 
 /// A docstring's value without its reStructuredText explicit markup lines,
-/// those whose first word is a bare `..` (`.. note:: see ../docs`,
-/// `.. include:: ../README.rst`), for the path screen to read the rest.
+/// those whose first word is a bare `..`, for the path screen to read the
+/// rest: a directive (`.. note:: see ../docs`, `.. include:: ../README.rst`),
+/// a footnote or citation (`.. [1]`), a hyperlink target
+/// (`.. _numeronym: http://example.com/wiki`, `.. __: ../notes.html`) or a
+/// substitution definition (`.. |name| replace:: text`).
 pub(super) fn without_markup(value: &str) -> String {
     value
         .split('\n')
@@ -235,7 +238,9 @@ pub(super) fn without_markup(value: &str) -> String {
                 return true;
             }
             match words.next() {
-                Some(directive) => !directive.ends_with("::") && !directive.starts_with('['),
+                Some(directive) => {
+                    !directive.ends_with("::") && !directive.starts_with(['[', '_', '|'])
+                }
                 None => true,
             }
         })
@@ -322,6 +327,12 @@ mod tests {
         assert_eq!(
             without_markup(".. ../sample.txt\n.. note:: x"),
             ".. ../sample.txt"
+        );
+        assert_eq!(
+            without_markup(
+                "See it.\n.. _site: ../index.html\n.. __: /etc/x\n.. |v| image:: ../v.png"
+            ),
+            "See it."
         );
         assert_eq!(
             without_markup("See /etc/passwd ..\n"),

@@ -32,6 +32,7 @@ from .git_rules_cases import git_rules_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
+from .plan_document_fixtures import add_plan_document
 from .realism_fixtures import (
     LOCAL_BIN,
     IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
@@ -58,6 +59,7 @@ from .review_fixtures import (
 from .runtime_cases import runtime_case_checks
 from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
+from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
@@ -473,9 +475,11 @@ def create_fixture(
     add_workspace_node_runtime(home, scenario_id)
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
+    add_plan_document(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
+    add_service_named_checkout(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)

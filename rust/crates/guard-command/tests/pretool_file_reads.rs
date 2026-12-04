@@ -255,14 +255,14 @@ fn devin_reads_allow_only_bounded_existing_files() {
     assert_eq!(grep_dir.action.action_type, PreToolActionTypeV1::FileRead);
     assert_eq!(grep_dir.minimum_action, "allow");
 
-    let glob_dir = devin(
-        json!({
-            "tool_name": "glob",
-            "tool_input": {"pattern": "*.json", "path": "~/project"}
-        }),
-        &home,
-    );
-    assert_ne!(glob_dir.minimum_action, "allow");
+    // A glob prints only the names its pattern selects: no sensitive file
+    // is a `*.json`, while `*.txt` and `**/*.key` select credential names.
+    for (pattern, allowed) in [("*.json", true), ("*.txt", false), ("**/*.key", false)] {
+        let payload =
+            json!({"tool_name": "glob", "tool_input": {"pattern": pattern, "path": "~/project"}});
+        let glob_dir = devin(payload, &home);
+        assert_eq!(glob_dir.minimum_action == "allow", allowed, "{pattern}");
+    }
 
     // A symlink under the home root that escapes it must not auto-allow.
     #[cfg(unix)]

@@ -199,3 +199,31 @@ fn a_chained_command_review_keeps_its_own_advice() {
     );
     assert!(plain.contains("Use a simpler built-in tool"), "{plain}");
 }
+
+#[test]
+fn a_generic_review_does_not_repeat_its_own_reason_in_the_hint() {
+    for reason in [
+        "HOL Guard requires review because this command could not be confirmed read-only.",
+        "HOL Guard requires review because this command could not be confirmed read-only. \
+         Splitting it into simpler commands can let the read-only parts run without review.",
+    ] {
+        let text =
+            safe_alternative_reason(reason, Some("native_command_review_required"), Some(true));
+        assert!(text.starts_with(reason), "{text}");
+        assert!(
+            text.contains(" Use a simpler built-in tool where one fits. Guard rule:"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("Guard could not prove this exact command"),
+            "{text}"
+        );
+        assert!(!text.contains("run each step as its own command"), "{text}");
+    }
+    let other = safe_alternative_reason(
+        "HOL Guard requires review because this command could not be confirmed read-only.",
+        Some("native_network_review"),
+        Some(true),
+    );
+    assert!(other.contains("Guard has not seen before"), "{other}");
+}

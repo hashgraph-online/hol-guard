@@ -148,6 +148,12 @@ _READ_REVIEW_PREFIX = "HOL Guard requires review before this file read"
 # helps; the generic "split it" advice would repeat or contradict it.
 _CHAIN_REVIEW_PREFIX = "HOL Guard requires review because this command chains "
 
+# The generic review already says the command could not be confirmed read-only
+# and, for several steps, that splitting it helps; the hint keeps only the
+# advice the reason does not give.
+_UNPROVEN_REVIEW_PREFIX = "HOL Guard requires review because this command could not be confirmed read-only."
+_UNPROVEN_REVIEW_HINT = "Use a simpler built-in tool where one fits."
+
 
 # The native review text offers inbox approval. When no approval can let the
 # action run, that offer contradicts the note that follows, so it is dropped.
@@ -174,7 +180,12 @@ def safe_alternative_reason(
     if reason_code is None and approval_queued is None:
         return f"{reason.strip()} {SAFE_ALTERNATIVE_GUIDANCE}".strip()
     own_text = reason.lstrip().startswith((_BUILD_REVIEW_PREFIX, _READ_REVIEW_PREFIX, _CHAIN_REVIEW_PREFIX))
-    hint = "" if own_text else _REASON_CODE_HINTS.get(reason_code or "", "")
+    if own_text:
+        hint = ""
+    elif reason.lstrip().startswith(_UNPROVEN_REVIEW_PREFIX) and reason_code == "native_command_review_required":
+        hint = _UNPROVEN_REVIEW_HINT
+    else:
+        hint = _REASON_CODE_HINTS.get(reason_code or "", "")
     if not approval_queued:
         wait = _NOT_QUEUED
     elif retry_reuses_approval:

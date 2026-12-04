@@ -83,6 +83,24 @@ fn answer_is_null_without_a_store_and_ignores_other_needs() {
     assert_eq!(answer(None, None, &other), None);
 }
 
+/// Cursor names a server by the package its launch runs and sends no schema,
+/// so the filed intent still reaches the driver and its site selectors.
+#[test]
+fn a_package_named_server_reaches_its_driver_and_site() {
+    let home = tempfile::tempdir().expect("home");
+    let mut cursor = filed("browser_click");
+    cursor["mcp_server_name"] = json!("@playwright/mcp");
+    cursor.as_object_mut().unwrap().remove("mcp_schema_hash");
+    let asked = need("file", cursor.as_object().unwrap()).expect("need");
+    assert_eq!(asked["profile_id"], PLAYWRIGHT_DRIVER_ID);
+    let hash = driver_identity_hash(home.path(), &cursor).expect("identity");
+    let scoped = scoped_intent(&cursor, Some(&hash), &element_arguments(), "cursor", None);
+    assert_eq!(scoped["verb"], "click");
+    assert!(!site_grant_selectors(&scoped, &ROUTINE).is_empty());
+    cursor["mcp_server_name"] = json!("@example/unlisted-mcp");
+    assert!(need("file", cursor.as_object().unwrap()).is_none());
+}
+
 #[test]
 fn full_scope_lists_site_selectors_in_prd_order() {
     let mut scoped = scoped_intent(

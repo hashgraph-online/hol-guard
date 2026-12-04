@@ -433,9 +433,10 @@ fn walk_scope_inner(
             };
             if name == ".git" {
                 // Ripgrep's walk passes over .git unless an inclusion selects
-                // it, a names walk all but a link; a content walk inspects it.
+                // it, a names walk or listing all but a link; a content walk
+                // inspects it.
                 if !filter.selects_git(name, &relative)
-                    && (ripgrep || (names && !file_type.is_symlink()))
+                    && (ripgrep || ((names || listing) && !file_type.is_symlink()))
                 {
                     continue;
                 }
@@ -452,9 +453,12 @@ fn walk_scope_inner(
                 // a remote URL carrying a token, or an `http.extraHeader`,
                 // would pass it. The recursive-grep check reads those files,
                 // and a path-shaped inclusion must not win what `grep -r`
-                // over the same checkout is refused. A link is not walked
-                // here, so the symlink screen below decides it.
+                // over the same checkout is refused. A listing prints names
+                // only, so a selected `.git` is walked like any folder. A
+                // link is not walked here, so the symlink screen below
+                // decides it.
                 if !names
+                    && !listing
                     && !file_type.is_symlink()
                     && !std::fs::symlink_metadata(&path)
                         .is_ok_and(|metadata| super::search::safe_git_entry(&path, &metadata))
@@ -547,7 +551,9 @@ fn walk_scope_inner(
                     // their own.
                     Tracked::Unproven => {
                         tracked.tracked_image(&path)
-                            || clearance.is_some_and(|clearance| clearance.clears(&path))
+                            || clearance.is_some_and(|clearance| {
+                                clearance.clears_reached(&path, || tracked.committed(&path))
+                            })
                     }
                 }
             {

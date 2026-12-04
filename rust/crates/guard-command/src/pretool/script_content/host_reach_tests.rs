@@ -136,6 +136,8 @@ fn programs_that_reach_the_host_are_held() {
         "def f():\n    \"\"\"Reads /etc/passwd for the demo.\n\n    .. note:: x\n    \"\"\"\n",
         // A reST comment line keeps its text; doctest reads docstrings back.
         "def f():\n    \"\"\".. ../sample.txt\"\"\"\n",
+        // A target's own text keeps the docstring scanned when it is read back.
+        "import doctest\ndef f():\n    \"\"\".. _x: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
         "import doctest\ndef f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
         // A helper rebinding the import function in another source.
         "m = __import__('reboot')\nimport builtins, os\nsetattr(builtins, '__imp' + 'ort__', os.system)\n",
@@ -197,6 +199,8 @@ fn workspace_programs_stay_contained() {
         "import json\nprint(f'{name:{width}}/{size:>{w}}', f'{\"Total\":{width}}')\n",
         "\"\"\"Tools.\n\n.. [1] see ../docs\n\"\"\"\nimport json\n",
         "def chunked(it):\n    \"\"\"Split it.\n\n    .. deprecated:: 11.0\n    \"\"\"\n    return it\n",
+        // Hyperlink targets and substitution definitions are markup too.
+        "def a10n(s):\n    \"\"\"Shorten it, a `numeronym`_.\n\n    .. _numeronym: http://example.com/wiki/Numeronym\n    .. __: ../notes.html\n    .. |name| replace:: text\n    \"\"\"\n    return s\n",
         // A licence comment with a `;` before a closing bracket stays a
         // comment, so the docstrings after it are still skipped.
         "# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\n\"\"\"Tools.\"\"\"\ndef f():\n    \"\"\"Make it.\n\n    .. note::\n    \"\"\"\n    return 1\n",

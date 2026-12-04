@@ -70,6 +70,11 @@ FIXED = {
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
     "agent": "Agent",
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "task_get": "TaskGet",
+    "monitor": "Monitor",
     "edit": "edit",
     "goal": "goal",
     # Claude desktop app tools; the case carries the app's `mcp_server` record.

@@ -48,6 +48,7 @@ from pathlib import Path
 
 import pytest
 
+from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, scenario_files
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
@@ -63,6 +64,7 @@ from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, 
 from tests.benign_fp_gate_hooked_clone import hooked_cwds, write_hooked_clone
 from tests.benign_fp_gate_home_tree import write_home_tree
 from tests.benign_fp_gate_linked_sources import build_linked_sources, linked_sources_path
+from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
 from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
@@ -81,6 +83,7 @@ from tests.benign_fp_gate_projects import (
     _vendored_toolchain,
     _write,
 )
+from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens, write_service_checkouts
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
 
 
@@ -170,6 +173,7 @@ class BenignFixture:
             "${LINKED_WORKTREE}": str(self.linked_worktree),
             # Cursor's working-file directory for the session workspace.
             "${CURSOR_PROJECT}": str(cursor_project_path(self.home, self.worktree)),
+            **service_tokens(self.home),
         }
 
     def cwd(self, name: str) -> Path:
@@ -194,6 +198,7 @@ class BenignFixture:
             "org_wt": self.org.parent / "app-portal-fix",
             "org_clone": self.org.parent / "app-portal-clone",
             **hooked_cwds(self.org),
+            **service_checkout_paths(self.home),
             "tmp_org": self.tmp_org,
             "tmp_org_app_alias": self.tmp_org.parent / "org-alias" / "app",
             "org_rebase": self.org.parent / "app-portal-rebase",
@@ -206,6 +211,10 @@ class BenignFixture:
             # A checkout whose tests folder keeps an environment fixture beside its sources.
             "ledger_service": self.home / "Code" / "ledger-service",
             "credential_named_sources": self.home / "Code" / "scanner-kit",
+            # A checkout whose code sits in folders named for a vault feature.
+            "program_folders": self.home / "Code" / "vault-tools",
+            # A checkout that commits gzip test data named for lexer tokens.
+            "binary_data_sources": self.home / "Code" / "parser-lab",
             # A checkout whose Cargo configuration hands `rustc` a codegen backend.
             "cargo_codegen_backend": self.home / "Code" / "codegen-lab",
             "feature_app": feature_app_path(self.home),
@@ -223,6 +232,21 @@ class BenignFixture:
             "linked_worktree": self.linked_worktree,
             "linked_sources": linked_sources_path(self.home),
         }[name]
+
+
+# Mixed case and digits, joined so the source holds no single literal.
+_LIVE_LOOKING_VALUE = "".join(("Kq7v", "R2mX", "9pL4", "wT8z", "Q1sB", "6nYd"))
+
+
+def sandbox_test_source(value: str) -> str:
+    """A Rust unit test that writes `value` into a workspace `.env` file."""
+    return (
+        "use std::fs;\n\n#[test]\nfn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n"
+        '    let workspace = std::env::temp_dir().join("readonly-sandbox");\n'
+        "    fs::create_dir_all(&workspace).unwrap();\n"
+        f'    fs::write(workspace.join(".env"), "TOKEN={value}").unwrap();\n'
+        '    assert!(workspace.join(".env").exists());\n}\n'
+    )
 
 
 def _system_tmp() -> str:
@@ -259,6 +283,10 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(parent / "src" / "report-window.ts", COMMITTED_SOURCE)
     _write(parent / "src" / "password-reset-email.tsx", "export const Email = ({ password }) => <Field password={password} />;\n")
     _write(parent / "src" / "maintenance-auth.ts", MAINTENANCE_AUTH_SOURCE)
+    # A unit test beside the code it checks, which writes a stand-in `.env`
+    # value, and the same test with a live-looking value in its place.
+    _write(parent / "src" / "sandbox" / "readonly_tests.rs", sandbox_test_source("withheld-sentinel"))
+    _write(parent / "src" / "sandbox" / "live_env_tests.rs", sandbox_test_source(_LIVE_LOOKING_VALUE))
     _write(parent / "app" / "items" / "[slug]" / "page.tsx", "export default function Page() { return null; }\n")
     _write(parent / "app" / "(group)" / "blog" / "[slug]" / "page.tsx", "export default function Post() {}\n")
     # An optional catch-all route, which `[.` would read as a collating symbol unquoted.
@@ -301,6 +329,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
     # Project report launched with a date a quoted substitution supplies.
     _write(worktree / "tools" / "report.py", "import sys\nprint('since', sys.argv[2])\n")
+    # A static page a session loads in a headless browser to check what it renders.
+    _write(worktree / "site" / "index.html", "<title>Widgets</title>\n<h1>Widgets 2.0</h1>\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")
     # The application database a session opens with `sqlite3` to read its tables.
@@ -325,6 +355,9 @@ def build_fixture(root: Path) -> BenignFixture:
     # helper) and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
+    # The typed-parameter helpers the live Gauntlet prints with `cat`.
+    for relative, data in scenario_files(TYPED_PARAMETER_CASE).items():
+        _write(worktree / relative, data.decode())
     # A package whose tests keep an environment fixture, searched through `..`
     # from the package's source folder. It is a checkout of its own, so the
     # shared worktree's whole-tree searches never meet the fixture.
@@ -439,6 +472,8 @@ def build_fixture(root: Path) -> BenignFixture:
     write_hooked_clone(org, home, _git)
     # Years-old clones gaining sibling worktrees, one with a post-checkout hook.
     write_long_lived_clones(home, _git)
+    write_linked_package_repos(home, _git)
+    write_service_checkouts(home, _git)
     _signed_checkout(home)
     _tool_checkouts(home)
     _stopped_rebase(org, home, "app-portal-rebase")

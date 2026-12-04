@@ -199,7 +199,6 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
     let other = spelled(&f.other);
     for command in [
         // A program no step reads.
-        "rm -rf node_modules",
         "git status --short",
         "node scripts/build.js",
         "node -e 1",
@@ -400,4 +399,160 @@ fn a_group_the_flat_list_would_misread_is_not_read() {
     ] {
         assert!(chain(&f, command).is_none(), "{command}");
     }
+}
+
+#[test]
+fn a_remove_step_names_entries_inside_the_root() {
+    let f = fixture();
+    touch(&f.app.join("docs/notes.md"));
+    touch(&f.app.join("dashboard/dist/index.html"));
+    let note = chain(&f, "rm docs/notes.md && echo removed").expect("a file removal is read");
+    assert!(matches!(
+        &note.steps[0].action,
+        Action::Remove { paths, recursive: false, force: false } if *paths == [f.app.join("docs/notes.md")]
+    ));
+    assert!(matches!(&note.steps[1].action, Action::Print { .. }));
+    let build = chain(
+        &f,
+        "cd dashboard && rm -rf dist && ./node_modules/.bin/vite build 2>&1 | tail -15",
+    )
+    .expect("an output folder removal before a build is read");
+    assert!(matches!(
+        &build.steps[1].action,
+        Action::Remove { paths, recursive: true, force: true } if *paths == [f.app.join("dashboard/dist")]
+    ));
+    // A missing entry is left to `-f` and the sink.
+    assert!(chain(&f, "rm -f gone.txt").is_some());
+}
+
+#[test]
+fn a_remove_step_never_reaches_past_the_root_git_or_a_link() {
+    let f = fixture();
+    touch(&f.app.join("docs/notes.md"));
+    touch(&f.home.join("outside.md"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&f.other, f.app.join("away")).unwrap();
+    let other = spelled(&f.other.join("package.json"));
+    for command in [
+        "rm ../outside.md",
+        "rm -rf ..",
+        "rm -rf .",
+        "rm -rf docs/..",
+        "rm -rf .git",
+        "rm .git/config",
+        "rm -rf .GIT",
+        "rm -rf .git.",
+        "rm -rf '.git '",
+        "rm -rf .git./config",
+        "rm docs/notes.md/.",
+        "rm -rf docs/.",
+        "rm docs//notes.md",
+        "rm docs",
+        "rm -rf docs/",
+        "rm docs/*.md",
+        "rm docs/notes.md -f",
+        "rm -i docs/notes.md",
+        "rm -- docs/notes.md",
+        "rm C:notes.md",
+        "rm $HOME/x",
+        "rm -rf",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+    assert!(chain(&f, &format!("rm {other}")).is_none());
+    #[cfg(unix)]
+    {
+        assert!(chain(&f, "rm away").is_none());
+        assert!(chain(&f, "rm -rf away/package.json").is_none());
+    }
+    // From inside a sub-folder, the root itself is still refused.
+    assert!(chain(&f, "cd dashboard && rm -rf ..").is_none());
+}
+
+#[test]
+fn a_recursive_remove_never_takes_a_nested_repository() {
+    let f = fixture();
+    touch(&f.app.join("dist/repo/.git/HEAD"));
+    touch(&f.app.join("build/out/app.js"));
+    assert!(chain(&f, "rm -rf dist").is_none());
+    assert!(chain(&f, "rm -rf dist/repo").is_none());
+    assert!(chain(&f, "rm -rf build").is_some());
+}
+
+#[test]
+fn bun_spelled_from_home_runs_the_installed_bun() {
+    let f = fixture();
+    touch(&f.home.join(".bun/bin/bun.exe"));
+    let installed = fs::canonicalize(f.home.join(".bun/bin/bun.exe")).unwrap();
+    for command in [
+        "cd dashboard && ~/.bun/bin/bun node_modules/vite/bin/vite.js build 2>&1 | tail -15",
+        "~/.bun/bin/bun dashboard/node_modules/vite/bin/vite.js build",
+        "cd dashboard; ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+    ] {
+        let chain = chain(&f, command).unwrap_or_else(|| panic!("{command}"));
+        let last = run(chain.steps.last().unwrap());
+        match &last.program {
+            Program::Bun { entry, runtime } => {
+                assert!(entry.ends_with("vite.js"), "{command}");
+                assert_eq!(runtime.as_deref(), Some(installed.as_path()), "{command}");
+            }
+            other => panic!("{command}: {other:?}"),
+        }
+    }
+    // A bare `bun` is still the one on `PATH`.
+    let bare = chain(
+        &f,
+        "cd dashboard && bun node_modules/vite/bin/vite.js build",
+    )
+    .unwrap();
+    assert!(matches!(
+        run(bare.steps.last().unwrap()).program,
+        Program::Bun { runtime: None, .. }
+    ));
+}
+
+#[test]
+fn bun_spelled_from_home_is_read_only_where_the_shell_expands_it() {
+    let f = fixture();
+    touch(&f.home.join(".bun/bin/bun.exe"));
+    for command in [
+        // Quoted, the `~` is a literal directory name.
+        "cd dashboard && '~/.bun/bin/bun' node_modules/vite/bin/vite.js build",
+        "cd dashboard && \"~/.bun/bin/bun\" node_modules/vite/bin/vite.js build",
+        // Not the start of a word, or not a command name.
+        "cd dashboard && x~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+        "echo ~/.bun/bin/bun node_modules/vite/bin/vite.js",
+        "cd dashboard && node node_modules/vite/bin/vite.js '&& ~/.bun/bin/bun x'",
+        // Another launcher under the same directory.
+        "cd dashboard && ~/.bun/bin/bunx node_modules/vite/bin/vite.js build",
+        // The text already holds the character the rewrite uses.
+        "cd dashboard && \u{E000}/.bun/bin/bun node_modules/vite/bin/vite.js build",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+    // No home, or no Bun installed there: nothing to run.
+    let command = "cd dashboard && ~/.bun/bin/bun node_modules/vite/bin/vite.js build";
+    assert!(split(command, &f.app, None).is_none());
+    let empty = fixture();
+    assert!(chain(&empty, command).is_none());
+    // A file named plain `bun` is not an image the planner can launch.
+    touch(&empty.home.join(".bun/bin/bun"));
+    assert!(chain(&empty, command).is_none());
+}
+
+#[test]
+fn bun_spelled_from_home_reads_through_extra_spaces_and_tabs() {
+    let f = fixture();
+    touch(&f.home.join(".bun/bin/bun.exe"));
+    for command in [
+        "cd dashboard &&  ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+        "cd dashboard &&\t~/.bun/bin/bun\tnode_modules/vite/bin/vite.js build",
+        "  ~/.bun/bin/bun  dashboard/node_modules/vite/bin/vite.js build",
+        "cd dashboard ;  ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+    ] {
+        assert!(chain(&f, command).is_some(), "{command:?}");
+    }
+    // Still not a command start without a break after the operator.
+    let command = "cd dashboard &&~/.bun/bin/bun node_modules/vite/bin/vite.js build";
+    assert!(chain(&f, command).is_none(), "{command}");
 }
