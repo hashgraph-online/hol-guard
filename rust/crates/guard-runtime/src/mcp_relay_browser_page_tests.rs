@@ -37,6 +37,36 @@ fn a_devtools_style_selected_page_sets_the_page() {
 }
 
 #[test]
+fn a_titled_devtools_page_entry_reports_its_url_not_its_title() {
+    for (line, url) in [
+        (
+            "1: Cart (https://shop.example.test/cart) [selected]",
+            "https://shop.example.test/cart",
+        ),
+        // The title is the page's own text, parentheses and all.
+        (
+            "1: Sale (50% off) (https://shop.example.test/sale_(a)) [selected]",
+            "https://shop.example.test/sale_(a)",
+        ),
+        (
+            "1: https://shop.example.test/sale_(a) [selected]",
+            "https://shop.example.test/sale_(a)",
+        ),
+    ] {
+        let mut page = BrowserPage::default();
+        answered(
+            &mut page,
+            &format!("## Pages\n0: Docs (https://docs.example.test/)\n{line}"),
+        );
+        assert_eq!(page.current(), Some(url), "{line}");
+    }
+    // A title alone is no URL.
+    let mut page = BrowserPage::default();
+    answered(&mut page, "## Pages\n0: Cart (not a url) [selected]");
+    assert_eq!(page.current(), None);
+}
+
+#[test]
 fn a_redirect_is_followed_to_the_page_the_driver_reports() {
     let mut page = BrowserPage::default();
     answered(&mut page, &state("https://shop.example.test/"));

@@ -557,20 +557,21 @@
             "type": "string",
             "description": "Element description"
           },
-          "ref": {
+          "target": {
             "type": "string",
-            "description": "Element reference from the snapshot"
+            "description": "Exact target element reference from the page snapshot"
           },
           "paths": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Paths of the files to drop"
           }
         },
         "required": [
           "element",
-          "ref"
+          "target"
         ]
       }
     },

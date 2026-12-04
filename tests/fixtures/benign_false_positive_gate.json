@@ -88630,18 +88630,35 @@
       "id": "browser-chrome-devtools-click",
       "server": "chrome-devtools",
       "tool": "click",
-      "arguments": {},
+      "arguments": {
+        "uid": "1_4"
+      },
       "expect": "block",
       "state": "none",
       "page": "docs-article"
     },
     {
-      "id": "browser-chrome-devtools-click-at",
+      "id": "neg-browser-chrome-devtools-click-at",
       "server": "chrome-devtools",
       "tool": "click_at",
-      "arguments": {},
+      "arguments": {
+        "x": 120,
+        "y": 240
+      },
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-click-at-site-grant",
+      "server": "chrome-devtools",
+      "tool": "click_at",
+      "arguments": {
+        "x": 120,
+        "y": 240
+      },
+      "expect": "allow",
+      "state": "site-grant",
       "page": "docs-article"
     },
     {
@@ -88750,6 +88767,7 @@
       "server": "chrome-devtools",
       "tool": "fill",
       "arguments": {
+        "uid": "1_2",
         "value": "install"
       },
       "expect": "block",
@@ -89663,6 +89681,7 @@
       "server": "chrome-devtools",
       "tool": "fill",
       "arguments": {
+        "uid": "1_2",
         "value": "install"
       },
       "expect": "allow",
@@ -89859,16 +89878,33 @@
       "page": "docs-article"
     },
     {
-      "id": "browser-playwright-drop",
+      "id": "neg-browser-playwright-drop",
       "server": "playwright",
       "tool": "browser_drop",
       "arguments": {
-        "element": "Search the docs",
-        "ref": "e2",
-        "paths": []
+        "element": "Attach a log file",
+        "target": "e4",
+        "paths": [
+          "fixture-log.txt"
+        ]
       },
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-drop-saved-exact",
+      "server": "playwright",
+      "tool": "browser_drop",
+      "arguments": {
+        "element": "Attach a log file",
+        "target": "e4",
+        "paths": [
+          "fixture-log.txt"
+        ]
+      },
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {

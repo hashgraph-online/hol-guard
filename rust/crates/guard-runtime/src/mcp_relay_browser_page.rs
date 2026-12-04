@@ -324,14 +324,23 @@ fn labelled_url(line: &str) -> Option<&str> {
     Some(line[PAGE_URL_LABEL.len()..].trim()).filter(|url| !url.is_empty())
 }
 
-/// The URL of a DevTools page list entry `<index>: <url> [selected]`.
+/// The URL of a DevTools page list entry: `<index>: <url> [selected]` for a
+/// page with no title, `<index>: <title> (<url>) [selected]` for one with a
+/// title. A URL holds no whitespace, so the last ` (` starts it, whatever the
+/// page put in its title.
 fn selected_url(line: &str) -> Option<&str> {
     let line = line.trim_start_matches(['-', '*']).trim();
     let entry = line.strip_suffix(SELECTED_MARKER)?.trim_end();
     let (index, url) = entry.split_once(':')?;
-    (!index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| url.trim())
-        .filter(|url| !url.is_empty())
+    if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let url = url.trim();
+    let url = url
+        .strip_suffix(')')
+        .and_then(|titled| titled.rsplit_once(" ("))
+        .map_or(url, |(_, url)| url);
+    Some(url).filter(|url| !url.is_empty())
 }
 
 #[cfg(test)]

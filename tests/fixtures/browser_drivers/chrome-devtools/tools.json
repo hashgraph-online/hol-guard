@@ -40,7 +40,15 @@
       "description": "Click",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "Element uid from the page snapshot"
+          }
+        },
+        "required": [
+          "uid"
+        ]
       }
     },
     {
@@ -48,7 +56,18 @@
       "description": "Click at",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ]
       }
     },
     {
@@ -152,10 +171,18 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "uid": {
+            "type": "string",
+            "description": "Element uid from the page snapshot"
+          },
           "value": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "uid",
+          "value"
+        ]
       }
     },
     {
