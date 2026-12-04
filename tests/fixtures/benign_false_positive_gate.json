@@ -33072,6 +33072,23 @@
       "expect": "allow"
     },
     {
+      "id": "python-heredoc-rest-docstring-beside-a-comment-naming-doc",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 << 'EOF'\nclass Multi(dict):\n    \"\"\"A dict that keeps every value.\n\n    .. warning:: Values are stored as lists.\n    \"\"\"\n\n    def add(self, key, value):\n        # Store a list; the dict() __doc__ describes the plain form.\n        self.setdefault(key, []).append(value)\n\n\nm = Multi()\nm.add('a', 1)\nprint(m)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-heredoc-stdlib-import-probe",
       "fix_area": "shell",
       "harnesses": [

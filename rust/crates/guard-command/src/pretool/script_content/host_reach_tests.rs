@@ -139,6 +139,7 @@ fn programs_that_reach_the_host_are_held() {
         // A target's own text keeps the docstring scanned when it is read back.
         "import doctest\ndef f():\n    \"\"\".. _x: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
         "import doctest\ndef f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
+        "def f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nx = '''\n# '''; print(open(f.__doc__.split()[-1]).read())\n",
         // A helper rebinding the import function in another source.
         "m = __import__('reboot')\nimport builtins, os\nsetattr(builtins, '__imp' + 'ort__', os.system)\n",
     ] {
@@ -175,6 +176,7 @@ fn workspace_programs_stay_contained() {
         "import signal, subprocess\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\np = subprocess.Popen(['sleep', '1'])\np.kill()\n",
         "from importlib import import_module\njson = import_module('json')\n",
         "def f():\n    \"\"\"Read it.\n\n    .. note:: see ../docs\n    \"\"\"\nx = getattr(f, 'name', None)\n",
+        "def f():\n    \"\"\"Read it.\n\n    .. warning:: see ../docs\n    \"\"\"\n# doctest struggles here; the dict() __doc__ form differs\nprint(f.__name__)\n",
         "import json\nprint('see https://example.invalid/docs for more')\n",
         "import json\nprint('it\\'s fine', open('README.md').read())\n",
         "import json\nprint(r'\\d+\\.\\w', 'a\\tb\\n')\n",
