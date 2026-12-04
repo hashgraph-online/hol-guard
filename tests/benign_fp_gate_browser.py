@@ -280,7 +280,10 @@ def seed_call(
     seed = decide(seed_case(case))
     if "relay_defer" in seed:
         return seed, before
-    await_rows(store, set(before), waiting="error" in seed, changed_from=before)
+    # A granted row's seed has to queue its review, so its row is awaited even when the relay's
+    # answer was slow to name the stop; a loaded runner can drain it after the default ten seconds.
+    granted = case.state in (SAVED_EXACT, SITE_GRANT)
+    await_rows(store, set(before), waiting=granted or "error" in seed, changed_from=before, seconds=30.0)
     if case.state == PENDING_SAME_CALL:
         return None, before
     if case.state == SAVED_EXACT:
