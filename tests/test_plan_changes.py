@@ -340,3 +340,15 @@ def test_policy_renamed_to_listing_escalates(repo: Path) -> None:
     result = plan(base, head, root=repo)
     assert result.lanes == [LANE_FULL]
     assert result.data_only is False
+
+
+def test_python_fast_proof_change_is_ordinary_python(repo: Path) -> None:
+    _write(repo, "tests/test_python_fast_proof.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_python_fast_proof.py", "updated")
+    head = _commit(repo, "ordinary Python test change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is False
