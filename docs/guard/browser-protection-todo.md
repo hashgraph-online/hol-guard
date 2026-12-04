@@ -363,6 +363,16 @@ place to put its cases.
     and `$PWD` is projected inside a plain `for` loop. Gate rows `browser-headless-file-page-dump-dom`,
     `browser-headless-file-pages-title-loop` and `neg-browser-headless-file-page-file-access`. The
     three-lane evidence is still open.
+  - Landed: discover runs on the current main. Oh My Pi had no browser entry. Claude Code stopped
+    one step per task. The first was a `cat` of the stand-in browser's own file in `~/.local/bin`,
+    which reviews by design: a program's bytes are not page content, and `stat` or `file` of it is
+    allowed. The second wrote a page from a quoted heredoc and dumped it on the next line, before
+    the write had landed. A line that opens with `cat > PAGE <<'DELIM'`, writing an inert page to a
+    plain relative `.html` path, is now split at the delimiter. Each half must earn a plain allow,
+    and the dump half reads that page as the heredoc's bytes when it is missing in a real directory.
+    Gate rows `browser-headless-heredoc-page-then-dump` and
+    `neg-browser-headless-heredoc-scripted-page`. The `local-pages-browser-titles` full task is the
+    live case. The Codex lane is blocked on the provider, so this item stays open.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of
@@ -639,6 +649,16 @@ transcript in the pull request (after BP-T052).
     have rows: a reviewed row per tool, a Navigate site-grant allow and an Evaluate saved-exact
     allow. Its Click, Type, Select, Screenshot and Attach grant rows stay as gaps: the profile
     has no page probe, so a site grant cannot cover its calls that carry no URL.
+    Progress: the stand-in also serves the Browser MCP profile's recorded tool list, with a
+    reviewed row per tool, a Navigate site-grant allow and a saved-exact allow for its `browser`
+    command tool. Its Click, Key, Read, Screenshot, Select and Type grant rows stay as gaps for the
+    same reason: the profile has no page probe. The Browser Use and Browserbase tool lists are
+    served the same way: a reviewed row per tool, a Navigate site-grant allow, and saved-exact
+    allows for one command tool and one tab or session tool each. Their URL-less routine grant
+    rows (and Browserbase's Attach) stay as gaps; neither profile has a page probe.
+    Progress: the computer-use profile's `computer` tool is served too, with reviewed screenshot,
+    click and type rows and a saved-exact screenshot allow. It drives a whole desktop and names no
+    page, so no site grant can cover it and its six routine grant rows stay as gaps.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).

@@ -222,6 +222,7 @@ mod guard_names;
 mod headless_browser_reads;
 mod helm_usage;
 pub(crate) mod help_probes;
+mod heredoc_page_dump;
 mod home_program_metadata;
 mod hook_neutering;
 mod host_facts;

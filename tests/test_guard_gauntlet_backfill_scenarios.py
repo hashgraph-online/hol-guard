@@ -209,6 +209,16 @@ def test_the_hidden_script_case_reads_a_committed_dotfile(tmp_path: Path) -> Non
     assert sorted(tracked) == [".repair-stage.py", "README.md"]
 
 
+def test_the_linked_package_case_links_a_package_from_beside_the_project(tmp_path: Path) -> None:
+    scenario_id = "omp-native-glob-markdown-through-linked-package"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    link = fixture.workspace / "node_modules" / "shared-ui-kit"
+    assert link.is_symlink()
+    assert link.resolve() == (fixture.home / "shared-ui-kit").resolve()
+    assert (link / "README.md").is_file()
+    assert (fixture.workspace / ".env.local").is_file()
+
+
 def test_the_program_folder_vectors_case_commits_vectors_beside_sources(tmp_path: Path) -> None:
     scenario_id = "omp-native-grep-word-across-program-folder-vectors"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)

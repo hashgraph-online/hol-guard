@@ -198,3 +198,29 @@ fn a_file_page_outside_a_plain_readable_html_file_keeps_review() {
         assert_ne!(shell(&home, command), "allow", "{command}");
     }
 }
+
+#[test]
+fn a_page_written_from_a_quoted_heredoc_is_dumped_on_the_next_line() {
+    let home = home();
+    for command in [
+        "cat > public/about.html <<'E'\n<title>About</title>\nE\nchromium --headless --dump-dom file://$PWD/public/about.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nfor f in index contact; do chromium --headless --dump-dom file://$PWD/public/$f.html | grep -o '<title>.*</title>'; done",
+        "cat >public/contact.html <<\"E\"\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command}");
+    }
+    std::os::unix::fs::symlink(home.join(".ssh"), home.join("project/linked")).unwrap();
+    for command in [
+        "cat > public/contact.html <<E\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<script>location.replace('file:///etc/passwd')</script>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/scripted.html <<'E'\n<title>Fixed</title>\nE\nchromium --headless --dump-dom file://$PWD/public/scripted.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nln -sf ~/.ssh/page.html public/contact.html; chromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\ncd ~/.ssh; chromium --headless --dump-dom file://$PWD/page.html",
+        "cat > linked/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/linked/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --remote-debugging-port=9222 --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/missing.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command}");
+    }
+}

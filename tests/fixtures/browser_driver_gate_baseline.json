@@ -2,113 +2,32 @@
   "_comment": "Coverage gaps of shipped browser driver profiles that the benign gate cannot close yet: the driver stand-in serves only the recorded tool list, so a tool or verb outside it has no row. test_browser_driver_gate_coverage fails on a gap missing from this file and on an entry that is no longer a gap.",
   "profiles": {
     "browser.browser-use": {
-      "missing_tools": [
-        "browser_click",
-        "browser_close_all",
-        "browser_close_session",
-        "browser_close_tab",
-        "browser_exec",
-        "browser_extract_content",
-        "browser_feedback",
-        "browser_get_html",
-        "browser_get_state",
-        "browser_go_back",
-        "browser_list_sessions",
-        "browser_list_tabs",
-        "browser_login",
-        "browser_navigate",
-        "browser_screenshot",
-        "browser_scroll",
-        "browser_switch_tab",
-        "browser_type",
-        "retry_with_browser_use_agent"
-      ],
+      "missing_tools": [],
       "verb_gaps": [
         "Click: no allow row under a grant",
-        "Click: no row that is not allow",
-        "Navigate: no allow row under a grant",
-        "Navigate: no row that is not allow",
-        "Other: no allow row under a grant",
-        "Other: no row that is not allow",
         "Read: no allow row under a grant",
-        "Read: no row that is not allow",
         "Screenshot: no allow row under a grant",
-        "Screenshot: no row that is not allow",
         "Scroll: no allow row under a grant",
-        "Scroll: no row that is not allow",
-        "TabControl: no allow row under a grant",
-        "TabControl: no row that is not allow",
-        "Type: no allow row under a grant",
-        "Type: no row that is not allow"
+        "Type: no allow row under a grant"
       ]
     },
     "browser.browserbase": {
-      "missing_tools": [
-        "act",
-        "browserbase_screenshot",
-        "browserbase_session_close",
-        "browserbase_session_create",
-        "browserbase_stagehand_act",
-        "browserbase_stagehand_agent",
-        "browserbase_stagehand_extract",
-        "browserbase_stagehand_get_url",
-        "browserbase_stagehand_navigate",
-        "browserbase_stagehand_observe",
-        "end",
-        "extract",
-        "navigate",
-        "observe",
-        "start"
-      ],
+      "missing_tools": [],
       "verb_gaps": [
         "Attach: no allow row under a grant",
-        "Attach: no row that is not allow",
-        "Navigate: no allow row under a grant",
-        "Navigate: no row that is not allow",
-        "Other: no allow row under a grant",
-        "Other: no row that is not allow",
         "Read: no allow row under a grant",
-        "Read: no row that is not allow",
-        "Screenshot: no allow row under a grant",
-        "Screenshot: no row that is not allow",
-        "TabControl: no allow row under a grant",
-        "TabControl: no row that is not allow"
+        "Screenshot: no allow row under a grant"
       ]
     },
     "browser.browsermcp": {
-      "missing_tools": [
-        "browser",
-        "browser_click",
-        "browser_drag",
-        "browser_get_console_logs",
-        "browser_go_back",
-        "browser_go_forward",
-        "browser_hover",
-        "browser_navigate",
-        "browser_press_key",
-        "browser_screenshot",
-        "browser_select_option",
-        "browser_snapshot",
-        "browser_type",
-        "browser_wait"
-      ],
+      "missing_tools": [],
       "verb_gaps": [
         "Click: no allow row under a grant",
-        "Click: no row that is not allow",
         "Key: no allow row under a grant",
-        "Key: no row that is not allow",
-        "Navigate: no allow row under a grant",
-        "Navigate: no row that is not allow",
-        "Other: no allow row under a grant",
-        "Other: no row that is not allow",
         "Read: no allow row under a grant",
-        "Read: no row that is not allow",
         "Screenshot: no allow row under a grant",
-        "Screenshot: no row that is not allow",
         "Select: no allow row under a grant",
-        "Select: no row that is not allow",
-        "Type: no allow row under a grant",
-        "Type: no row that is not allow"
+        "Type: no allow row under a grant"
       ]
     },
     "browser.chrome-devtools-mcp": {
@@ -253,22 +172,14 @@
       ]
     },
     "browser.computer-use": {
-      "missing_tools": [
-        "computer"
-      ],
+      "missing_tools": [],
       "verb_gaps": [
         "Click: no allow row under a grant",
-        "Click: no row that is not allow",
         "Key: no allow row under a grant",
-        "Key: no row that is not allow",
         "Read: no allow row under a grant",
-        "Read: no row that is not allow",
         "Screenshot: no allow row under a grant",
-        "Screenshot: no row that is not allow",
         "Scroll: no allow row under a grant",
-        "Scroll: no row that is not allow",
-        "Type: no allow row under a grant",
-        "Type: no row that is not allow"
+        "Type: no allow row under a grant"
       ]
     },
     "browser.harness-builtins": {
