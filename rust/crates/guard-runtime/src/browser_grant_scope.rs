@@ -79,12 +79,7 @@ pub(crate) fn need(phase: &str, intent: &Map<String, Value>) -> Option<Value> {
     let server_name = text(intent, "mcp_server_name")?;
     let tool_name = text(intent, "mcp_tool_name")?;
     let server_identity_hash = text(intent, "mcp_server_identity_hash")?;
-    let call = BrowserToolCallIdentity {
-        harness_tool_name: tool_name,
-        mcp_server_name: Some(server_name),
-        mcp_tool_name: Some(tool_name),
-        package: None,
-    };
+    let call = BrowserToolCallIdentity::named(tool_name, Some(server_name), Some(tool_name));
     let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
     let profile_digest = first_party_profile_digest(&matched.driver.id)?;
     Some(json!({
@@ -296,12 +291,8 @@ fn surface_facts(
     harness: &str,
 ) -> Option<SurfaceFacts> {
     let tool_name = text(intent, "mcp_tool_name")?;
-    let call = BrowserToolCallIdentity {
-        harness_tool_name: tool_name,
-        mcp_server_name: text(intent, "mcp_server_name"),
-        mcp_tool_name: Some(tool_name),
-        package: None,
-    };
+    let call =
+        BrowserToolCallIdentity::named(tool_name, text(intent, "mcp_server_name"), Some(tool_name));
     let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
     let context = BrowserProjectionContext {
         harness,

@@ -28,7 +28,7 @@ fn a_walk_passes_a_secret_manifest_its_pattern_cannot_match() {
     assert_eq!(blocker("export"), None);
     // Words in the manifest, in any letter case, and a pattern the clearance
     // cannot read keep the manifest in the way.
-    for pattern in ["secret", "Mode", "export|cHJv", "export.*"] {
+    for pattern in ["secret", "Mode", "export|cHJv", "(?i)export"] {
         assert_eq!(blocker(pattern), Some(PathBuf::from(manifest)), "{pattern}");
     }
     // A store directory or a secret extension is never cleared by content.
@@ -76,17 +76,18 @@ fn claude_searches_pass_a_secret_manifest_they_cannot_print() {
     };
     assert!(grep("export"));
     assert!(glob("**/*.ts"));
-    for pattern in ["secret", "Mode", "export|cHJv", "export.*"] {
+    for pattern in ["secret", "Mode", "export|cHJv", "(?i)export"] {
         assert!(!grep(pattern), "{pattern}");
     }
-    // Untracked, the manifest is held for its name, as before.
+    // Untracked, the manifest is held for its name, as before, by a listing
+    // that can select it; one that cannot never prints it.
     write_index(&project.join(".git"), &["src/one.ts"]);
     assert!(!grep("export"));
-    assert!(!glob("**/*.ts"));
-    // Committed again, an `.env` beside it still holds the listing.
+    // A glob inside the project prints names only, so neither holds it.
+    assert!(glob("**/*.ts"));
     write_index(&project.join(".git"), &["src/one.ts", manifest]);
     write(&project.join(".env"), "MODE=prod\n");
-    assert!(!glob("**/*.ts"));
+    assert!(glob("**/*.ts"));
     assert!(!grep("mode"));
 }
 
@@ -119,7 +120,7 @@ fn a_walk_passes_a_committed_credential_named_file_its_pattern_cannot_match() {
     write_index(&project.join(".git"), &["src/one.ts", vectors]);
     assert_eq!(blocker("export"), None);
     assert_eq!(blocker("handler|continues_past"), None);
-    for pattern in ["api_key", "Kq7v", "cases|zzz", "export.*"] {
+    for pattern in ["api_key", "Kq7v", "cases|zzz", "(?i)export"] {
         assert_eq!(blocker(pattern), Some(PathBuf::from(vectors)), "{pattern}");
     }
     // Key material and a store directory are never read for clearance, even

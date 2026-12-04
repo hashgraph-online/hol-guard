@@ -48,6 +48,7 @@ from pathlib import Path
 
 import pytest
 
+from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, scenario_files
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
@@ -206,6 +207,10 @@ class BenignFixture:
             # A checkout whose tests folder keeps an environment fixture beside its sources.
             "ledger_service": self.home / "Code" / "ledger-service",
             "credential_named_sources": self.home / "Code" / "scanner-kit",
+            # A checkout whose code sits in folders named for a vault feature.
+            "program_folders": self.home / "Code" / "vault-tools",
+            # A checkout that commits gzip test data named for lexer tokens.
+            "binary_data_sources": self.home / "Code" / "parser-lab",
             # A checkout whose Cargo configuration hands `rustc` a codegen backend.
             "cargo_codegen_backend": self.home / "Code" / "codegen-lab",
             "feature_app": feature_app_path(self.home),
@@ -344,6 +349,9 @@ def build_fixture(root: Path) -> BenignFixture:
     # helper) and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
+    # The typed-parameter helpers the live Gauntlet prints with `cat`.
+    for relative, data in scenario_files(TYPED_PARAMETER_CASE).items():
+        _write(worktree / relative, data.decode())
     # A package whose tests keep an environment fixture, searched through `..`
     # from the package's source folder. It is a checkout of its own, so the
     # shared worktree's whole-tree searches never meet the fixture.

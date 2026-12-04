@@ -13,6 +13,9 @@ mod tests;
 #[cfg(test)]
 #[path = "restricted_test_commands_tsx_tests.rs"]
 mod tsx_tests;
+#[cfg(test)]
+#[path = "restricted_test_commands_unbuffered_tests.rs"]
+mod unbuffered_tests;
 
 use crate::contained_argv::{
     ava_contained_call, borp_contained_call, contained_runner_call, cucumber_contained_call,
@@ -51,7 +54,9 @@ fn python_runtime_name(name: &str) -> bool {
     })
 }
 
-/// Strip capability-reducing isolation flags; anything else ends the prefix.
+/// Strip capability-reducing isolation flags, and `-u`, which only stops
+/// Python buffering its own output; anything else ends the prefix. The sink
+/// reads the same flags (`crate::contained_argv::python_runtime_args`).
 fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
     let mut rest = arguments;
     let mut flags = 0_u8;
@@ -60,6 +65,7 @@ fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
             "-I" => 1,
             "-S" => 2,
             "-IS" | "-SI" => 3,
+            "-u" => 4,
             _ => break,
         };
         if flags & bits != 0 {

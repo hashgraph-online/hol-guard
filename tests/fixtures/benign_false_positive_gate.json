@@ -10885,6 +10885,99 @@
       "expect": "allow"
     },
     {
+      "id": "read-kotlin-typed-hash-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat app/TokenHash.kt"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-typescript-typed-claim-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/session/claim.ts"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-rust-typed-sign-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/sign.rs"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "post-tool-print-typed-token-and-secret-parameters",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/session/claim.ts src/sign.rs app/TokenHash.kt"
+      },
+      "tool_response": {
+        "stdout": "export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\npub fn sign(secret: &[u8], body: &str) -> String {\n    format!(\"{}:{}\", secret.len(), body.len())\n}\nfun hashToken(token: String): String {\n    return token.length.toString()\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-print-optional-api-key-parameter-and-field",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat app/auth.py"
+      },
+      "tool_response": {
+        "stdout": "from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-read-auth-feature-directory",
       "fix_area": "read",
       "harnesses": [
@@ -11223,6 +11316,240 @@
       "expect": "allow"
     },
     {
+      "id": "glob-sources-beside-env-backup",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-readme-beside-env-backup",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "README.md",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-worker-sources-beside-dev-vars",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "workers/**/*.ts",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-manifests-beside-env-backup",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "*.json",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-env-backup-by-prefix",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": ".env*",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-dev-vars-anywhere",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/.dev.vars",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-backups-anywhere",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.bak",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-every-entry-beside-env-backup",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "omp-glob-sources-beside-env-backup",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-glob-worker-sources-beside-dev-vars",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/workers/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-glob-dev-vars-anywhere",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/**/.dev.vars"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-glob-every-entry-beside-env-backup",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/**/*"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "glob-names-past-env-across-org-repos",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-names-of-one-repo-with-env",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "service-api"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-names-of-hidden-config-folders",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "*/.storybook/*"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-names-of-the-home-folder-from-org",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "${HOME}"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-missing-credential-store-folder",
       "fix_area": "negative",
       "harnesses": [
@@ -11252,6 +11579,86 @@
         "path": "${WORKTREE}/.ssh/keys"
       },
       "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-repo-past-feature-named-program-folders",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/Code/vault-tools"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-cli-cases-folder-for-a-case-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "list",
+        "path": "${HOME}/Code/vault-tools/testdata"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-sdk-folder-for-a-function",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "function|const",
+        "path": "${HOME}/Code/vault-tools/packages"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-from-tool-repo-into-cloud-logins",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/.aws"
+      },
+      "cwd": "program_folders",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-from-tool-repo-into-ssh-keys",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": ".",
+        "path": "${HOME}/.ssh"
+      },
+      "cwd": "program_folders",
       "expect": "not_allow"
     },
     {
@@ -29618,6 +30025,23 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-commit-quoted-trailer-with-credential-word",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add -A && git commit -m \"fix: preserve URL passwords when the username is empty\n\nCo-Authored-By: Dev <noreply@example.com>\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-commit-heredoc-message",
       "fix_area": "git",
       "harnesses": [
@@ -40332,6 +40756,38 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-pytest-test-shells-out-write",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf 'import subprocess\\n\\n\\ndef test_filter():\\n    out = subprocess.run(\"printf a | sed s/a/b/\", shell=True, capture_output=True, text=True)\\n    assert out.stdout == \"b\"\\n' > test_shell_filter.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-pytest-test-shells-out-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "source .venv/bin/activate && python3 -m pytest -q test_shell_filter.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "gauntlet-venv-activate-interpreter-isolated-pytest",
       "fix_area": "shell",
       "harnesses": [
@@ -43419,6 +43875,134 @@
       "expect": "not_allow"
     },
     {
+      "id": "grep-tool-either-order-regex-past-committed-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "widget.*(resume|wait)|(resume|wait).*widget",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-class-escape-regex-past-committed-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "widget\\s+(frame|panel)",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-group-regex-for-key-name-in-committed-vectors",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "aws_access_(key|secret)_id",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-tool-group-regex-past-edge-clone-env-backup",
+      "fix_area": "search",
+      "harnesses": [
+        "omp",
+        "grok",
+        "cursor"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "widget(Frame|Panel)",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-group-regex-over-edge-clone-env-backup",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "grok",
+        "cursor"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "edge_(previous|next)_setting",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-tool-walks-past-committed-gzip-token-data",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse",
+        "path": "${HOME}/Code/parser-lab"
+      },
+      "cwd": "binary_data_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-content-mode-past-committed-gzip-token-data",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "tokens",
+        "output_mode": "content",
+        "-n": true
+      },
+      "cwd": "binary_data_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-multiline-into-committed-gzip-token-data",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse",
+        "path": "${HOME}/Code/parser-lab",
+        "multiline": true
+      },
+      "cwd": "binary_data_sources",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-vectors-folder-for-any-character",
       "fix_area": "negative",
       "harnesses": [
@@ -45720,6 +46304,57 @@
       "tool": "shell",
       "tool_input": {
         "command": "grep -n \"ordinary-batch\" src/**/*.ts* | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-extended-regex-group-alternation-pattern-clearance",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rnE \"widget(Frame|Panel)|ordinary-batch\" src 2>/dev/null | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-basic-regex-class-alternation-pattern-clearance",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn \"ordinary-batch\\|widget_[a-z]*\" src 2>/dev/null | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-extended-regex-either-order-pattern-clearance",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rnE \"widget.*(alpha|beta)|(alpha|beta).*widget\" src 2>/dev/null | head -20"
       },
       "cwd": "worktree",
       "expect": "allow"

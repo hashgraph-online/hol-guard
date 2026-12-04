@@ -2,13 +2,15 @@
 
 ``~/Code/org`` holds ``app-portal``, ``service-api`` and ``docs-site``;
 ``~/Code/ignore-rules`` holds checkouts whose ``.gitignore`` re-includes paths;
-``~/Code/ui-kit`` keeps a test TLS key below its test folder.
+``~/Code/ui-kit`` keeps a test TLS key below its test folder;
+``~/Code/parser-lab`` commits a compressed data file named for parser tokens.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from ci.gauntlet.backfill_fixtures import token_stream_archive
 from tests.benign_fp_gate_git import _git
 from tests.benign_fp_gate_projects import _NODE_PACKAGES, _node_toolchain, _sibling_test_runner, _write
 
@@ -158,6 +160,22 @@ def write_ignore_rule_repos(home: Path) -> None:
             _write(repository / ".env", "TOKEN=SYNTHETIC_MARKER_ONLY\n")
     write_test_key_repo(home)
     write_credential_named_source_repo(home)
+    write_program_folder_repo(home)
+    write_binary_data_repo(home)
+
+
+def write_program_folder_repo(home: Path) -> None:
+    # A vault tool whose code sits in folders named for the feature: the
+    # command-line tool's cases in `testdata/secrets_cli/` and a client
+    # library in `packages/credentials-sdk/`. None holds a credential.
+    repository = home / "Code" / "vault-tools"
+    _write(repository / "README.md", "# vault-tools\n")
+    _write(repository / "src" / "main.ts", "export function run() {\n  return 0;\n}\n")
+    _write(repository / "testdata" / "secrets_cli" / "cases.json", '{"cases": [{"name": "list", "exit": 0}]}\n')
+    _write(repository / "packages" / "credentials-sdk" / "src" / "index.ts", "export const list = () => [];\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "vault-tools base", home=home)
 
 
 def write_test_key_repo(home: Path) -> None:
@@ -201,3 +219,22 @@ def write_credential_named_source_repo(home: Path) -> None:
     _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
     _git(repository, "add", "-A", home=home)
     _git(repository, "commit", "--quiet", "-m", "scanner-kit base", home=home)
+
+
+def write_binary_data_repo(home: Path) -> None:
+    """A parser package that commits a compressed token stream as test data.
+
+    "Tokens" here are lexer tokens, but the name screen cannot tell. The file is
+    gzip, so its fourth byte is a NUL and a search that stops at binary data
+    shows nothing past the header.
+    """
+    repository = home / "Code" / "parser-lab"
+    _write(repository / "README.md", "# parser-lab\n")
+    _write(repository / "src" / "lexer.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
+    stream = token_stream_archive()
+    target = repository / "testdata" / "lexer" / "intermediate_tokens.json.gz"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(stream)
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "parser-lab base", home=home)

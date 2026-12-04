@@ -18,7 +18,9 @@ use serde_json::{Map, Value};
 
 #[path = "search_scope_claude.rs"]
 mod claude;
-pub(super) use claude::{claude_glob_scope_proven, claude_grep_directory_scope_proven};
+pub(super) use claude::{
+    claude_glob_scope_proven, claude_grep_directory_scope_proven, glob_selector_names_proven,
+};
 #[path = "search_scope_devin.rs"]
 mod devin;
 use devin::{devin_glob_scope_proven, devin_grep_directory_scope_proven};

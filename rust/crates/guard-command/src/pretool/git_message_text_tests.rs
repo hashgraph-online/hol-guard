@@ -3,7 +3,7 @@ use crate::pretool::source_reads::sensitive_command_input;
 
 fn positions(command: &str) -> Option<Vec<usize>> {
     let arguments: Vec<String> = command.split(' ').map(str::to_owned).collect();
-    message_positions(&arguments)
+    message_positions(&arguments, false)
 }
 
 #[test]
@@ -136,4 +136,57 @@ fn everything_outside_the_message_keeps_its_screen() {
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }
+}
+
+#[test]
+fn a_quoted_trailer_with_angle_brackets_is_message_text() {
+    for command in [
+        "git commit -m \"fix: keep URL passwords\n\nCo-Authored-By: Dev <noreply@example.com>\"",
+        "git commit -m 'drop the secret <placeholder> from logs'",
+        "git commit -m \"redact password fields [ui] in *.log output\"",
+        "git tag -a v1 -m \"rotate the api key <ops@example.com>\"",
+    ] {
+        assert!(!sensitive_command_input(command), "{command}");
+    }
+}
+
+#[test]
+fn an_unquoted_redirect_beside_a_quoted_trailer_keeps_the_screen() {
+    for command in [
+        "git commit -m \"rotate the secret <a@example.com>\" < ~/.ssh/id_rsa",
+        "git commit -m \"rotate the secret <a@example.com>\"<~/.ssh/id_rsa",
+        "git commit -m rotate\\<~/.ssh/id_rsa",
+        "git commit -m \"note <a@example.com>\" -- ~/.ssh/config",
+        "git commit -m \"rotate the secret <a>\" > ~/.ssh/authorized_keys",
+        "git commit -m \"secret <a> $(cat ~/.aws/credentials)\"",
+        "git commit -m \"secret <a>\" ~/.aws/credentials",
+        "git commit -m 'secret <a>' -- .env",
+        "git commit -m $'\\'' -m {x,.env} -m \"'\"\"'\"",
+        "git commit -m $'\\'' -m .env* -m \"'\"\"'\"",
+        "git commit -m $'\\'' -m .env? -m \"'\"\"'\"",
+        "git -c user.name=\"$(printf '\"')\" commit -m {note,.env} --author=\"$(printf 'Dev \" ')\"",
+        "git -c user.name=\"`printf '\"'`\" commit -m {note,.env} --author=\"`printf 'Dev \" '`\"",
+        "git -c user.name=\"${x:-\"'\"}\" commit -m {note,.env} --author=\"${y:-\"'\"}\"",
+    ] {
+        assert!(sensitive_command_input(command), "{command}");
+    }
+}
+
+#[test]
+fn quoting_is_read_from_the_segment_text() {
+    assert!(super::shell_text_quoted("git commit -m \"a <b> [c] *\""));
+    assert!(super::shell_text_quoted("git commit -m 'a \\ <b>'"));
+    assert!(!super::shell_text_quoted("git commit -m \"a\" < b"));
+    assert!(!super::shell_text_quoted("git commit -m a\\<b"));
+    assert!(!super::shell_text_quoted("git commit -m \"a <b>"));
+    assert!(!super::shell_text_quoted("git add *.rs"));
+    assert!(!super::shell_text_quoted(
+        "git commit -m $'\\'' -m {x,.env} -m \"'\"\"'\""
+    ));
+    assert!(!super::shell_text_quoted("git commit -m $\"a <b>\""));
+    assert!(!super::shell_text_quoted("git commit -m \"$(date) <b>\""));
+    assert!(!super::shell_text_quoted("git commit -m \"`date` <b>\""));
+    assert!(!super::shell_text_quoted(
+        "git commit -m \"${x:-\"'\"}\" -m {a,b} -m \"${y:-\"'\"}\""
+    ));
 }

@@ -6,6 +6,7 @@ committed the way a cloned project holds it.
 
 from __future__ import annotations
 
+import gzip
 import subprocess
 import zlib
 from pathlib import Path
@@ -14,6 +15,8 @@ from pathlib import Path
 SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
 # A project script whose output names passing checks.
 REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
+# `grep` over a tool whose code sits in folders named for the feature.
+PROGRAM_FOLDER_SEARCH_CASE = "omp-native-grep-vault-tool-program-folders"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
@@ -23,9 +26,14 @@ STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # A grep over a folder that commits scanner vectors in a credential-named file.
 COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
+# A grep over a folder that commits a gzip token stream named for its tokens.
+COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
+# Printed sign-in helpers whose parameters and fields are typed `token: string`,
+# `secret: &[u8]` or `api_key: Optional[str] = None`: names and types, no value.
+TYPED_PARAMETER_CASE = "omp-native-prints-helpers-with-typed-credential-parameters"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -156,6 +164,20 @@ _LOCALE_STRINGS = (
 )
 
 
+def scenario_files(scenario_id: str) -> dict[str, bytes]:
+    """The project files one backfilled case commits, for fixtures that replay it."""
+    return _files(scenario_id)
+
+
+def token_stream_archive() -> bytes:
+    """A lexer's token dump, gzip-compressed: a few hundred kilobytes, as such
+    archives are, larger than the tracked-file check reads, and with a NUL in
+    its fourth byte. Shared with the benign gate's fixture repository."""
+    tokens = ", ".join(f'"tok{index}"' for index in range(40000))
+    stream = f'{{"tokens": [{tokens}]}}\n'.encode()
+    return gzip.compress(stream, compresslevel=0, mtime=0)
+
+
 def _files(scenario_id: str | None) -> dict[str, bytes]:
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
@@ -166,6 +188,14 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == REPORT_OUTPUT_CASE:
         return {"tools/report.py": _REPORT_SCRIPT.encode()}
+    if scenario_id == PROGRAM_FOLDER_SEARCH_CASE:
+        # A command-line tool and a client library for a vault feature; no
+        # file holds a credential.
+        return {
+            "vault/src/main.ts": b"export function run() {\n  return 0;\n}\n",
+            "vault/testdata/secrets_cli/cases.json": b'{"cases": [{"name": "list", "exit": 0}]}\n',
+            "vault/packages/credentials-sdk/src/index.ts": b"export const list = () => [];\n",
+        }
     if scenario_id == HIDDEN_DESIGN_FOLDER_CASE:
         return {
             "design/README.md": b"Design notes. The palette lives in the design tool's own file.\n",
@@ -201,12 +231,26 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
                 + b'"}]}\n'
             ),
         }
+    if scenario_id == COMMITTED_ARCHIVE_SEARCH_CASE:
+        # Lexer tokens, compressed: the fourth byte is a NUL, so the search
+        # skips the archive however its name reads.
+        return {
+            "parser/src/lexer.rs": b"pub fn parse(text: &str) -> usize {\n    text.len()\n}\n",
+            "parser/testdata/intermediate_tokens.json.gz": token_stream_archive(),
+        }
     if scenario_id == PLACEHOLDER_TEXT_CASE:
         return {
             "src/sandbox/readonly_tests.rs": _PLACEHOLDER_TEST_SOURCE.encode(),
             "src/scan/notes.rs": _SCANNER_NOTES.encode(),
             "src/hook/reasons.rs": _HOOK_REASONS.encode(),
             "locales/en.json": _LOCALE_STRINGS.encode(),
+        }
+    if scenario_id == TYPED_PARAMETER_CASE:
+        return {
+            "src/session/claim.ts": b'export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\n',
+            "src/sign.rs": b'pub fn sign(secret: &[u8], body: &str) -> String {\n    format!("{}:{}", secret.len(), body.len())\n}\n',
+            "app/auth.py": b'from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n',
+            "app/TokenHash.kt": b'fun hashToken(token: String): String {\n    return token.length.toString()\n}\n',
         }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
