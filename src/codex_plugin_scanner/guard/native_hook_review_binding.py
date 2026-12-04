@@ -250,6 +250,42 @@ def native_review_settle(
     return settled if settled in ("blocked", "allowed", "pending") else None
 
 
+def native_review_settle_claimed_payload(
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    workspace: Path | None,
+    identity: str,
+    claimed_saved_allow_hash: str,
+    claimed_approval_request_id: str | None,
+    spend: bool,
+    spend_before_ms: int | None = None,
+) -> str | None:
+    """Transport a claimed retry to Rust, which derives its identity facts."""
+
+    settle = getattr(store, "settle_claimed_native_review_payload", None)
+    if not callable(settle):
+        return None
+    args: dict[str, object] = {
+        "harness": harness,
+        "payload": dict(payload),
+        "workspace": str(workspace) if workspace is not None else None,
+        "identity": identity,
+        "claimed_saved_allow_hash": claimed_saved_allow_hash,
+        "claimed_approval_request_id": claimed_approval_request_id,
+        "claim_saved_approval": spend,
+        "now": datetime.now(tz=timezone.utc).isoformat(),
+    }
+    if spend_before_ms is not None:
+        args["spend_before_ms"] = spend_before_ms
+    try:
+        settled = settle(**args)
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        return None
+    return settled if settled in ("blocked", "allowed", "pending") else None
+
+
 @overload
 def admit_accepted_call(
     store: object, *, harness: str, payload: Mapping[str, object], response: dict[str, object]
@@ -280,4 +316,9 @@ def admit_accepted_call(
     return response
 
 
-__all__ += ["admit_accepted_call", "native_review_policy_binding", "native_review_settle"]
+__all__ += [
+    "admit_accepted_call",
+    "native_review_policy_binding",
+    "native_review_settle",
+    "native_review_settle_claimed_payload",
+]

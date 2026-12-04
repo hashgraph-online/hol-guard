@@ -1,7 +1,7 @@
 //! A claiming retry that reaches the store after its answer-by time.
 
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::guard_store_cmd_vectors_tests::dump;
 use crate::guard_store_native_review_consume_tests::{call, settle_home};
@@ -44,5 +44,35 @@ fn a_late_claim_still_reports_a_block() {
     args["spend_before_ms"] = Value::from(1);
     let reply = call(&home, &args, "settle_claimed_native_review");
     assert_eq!(reply["payload"], "blocked", "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_claimed_payload_uses_the_native_payload_facts_owner() {
+    let (home, mut args) = settle_home("claimed-payload-facts", false);
+    Connection::open(home.join("guard.db"))
+        .unwrap()
+        .execute(
+            "update approval_requests set artifact_id = 'claude-code:native-pretool:Bash' where request_id = 'r1'",
+            [],
+        )
+        .unwrap();
+    let identity = args["artifact_hash"].clone();
+    args.remove("artifact_hash");
+    args.remove("artifact_id");
+    args.remove("artifact_name");
+    args.remove("launch_target");
+    args["claimed_saved_allow_hash"] = identity.clone();
+    args["identity"] = identity;
+    args["payload"] = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "cat .env"}
+    });
+    args["claim_saved_approval"] = Value::Bool(true);
+    args["spend_before_ms"] = Value::from(i64::MAX);
+    let reply = call(&home, &args, "settle_claimed_native_review");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], "allowed", "{reply}");
     std::fs::remove_dir_all(home).unwrap();
 }

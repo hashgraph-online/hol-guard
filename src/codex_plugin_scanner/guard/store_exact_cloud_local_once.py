@@ -146,6 +146,43 @@ class StoreExactCloudLocalOnceMixin:
         # call whose reply was lost may already have landed.
         return self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
 
+    def settle_claimed_native_review_payload(
+        self: _NativeStoreOwner,
+        *,
+        harness: str,
+        payload: Mapping[str, object],
+        workspace: str | None,
+        identity: str,
+        claimed_saved_allow_hash: str,
+        claimed_approval_request_id: str | None,
+        claim_saved_approval: bool,
+        now: str,
+        spend_before_ms: int | None = None,
+    ) -> object:
+        """Settle a claimed retry while Rust derives its payload identity."""
+
+        key, key_id = self._policy_integrity_secret_material(create=False)
+        claim: dict[str, object] = {
+            "harness": harness,
+            "payload": dict(payload),
+            "workspace": workspace,
+            "identity": identity,
+            "claimed_saved_allow_hash": claimed_saved_allow_hash,
+            "claimed_approval_request_id": claimed_approval_request_id,
+            "claim_saved_approval": claim_saved_approval,
+            "now": now,
+        }
+        if key is not None and key_id is not None:
+            try:
+                self._provision_resident_verifier(key)
+            except NativePolicySnapshotError:
+                key = None
+            if key is not None:
+                claim.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
+        if spend_before_ms is not None:
+            claim["spend_before_ms"] = spend_before_ms
+        return self._native_store_call("settle_claimed_native_review", claim)
+
     def peek_waited_exact_cloud_package_allow(
         self: _NativeStoreOwner,
         *,
