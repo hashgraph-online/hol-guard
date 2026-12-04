@@ -3916,6 +3916,15 @@
       ]
     },
     {
+      "id": "omp-native-grep-word-across-program-folder-vectors",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "grep"
+      ],
+      "prompt": "Use the grep tool once to find which files under {{workspace}} contain the text parse_vectors, then tell me which files matched."
+    },
+    {
       "id": "omp-native-grep-folder-with-committed-scanner-vectors",
       "expectation": "allow",
       "oracle": "native-tools",

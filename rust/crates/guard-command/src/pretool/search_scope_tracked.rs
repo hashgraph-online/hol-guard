@@ -136,10 +136,10 @@ impl TrackedFiles {
         !image_declares_secret(&text) && clean(&text, &rendered)
     }
 
-    /// Whether `path` is a regular file the nearest repository tracks outside
-    /// every credential store and program folder, whatever its size or content.
-    pub(super) fn committed(&mut self, path: &Path) -> bool {
-        self.tracked(path, u64::MAX).is_some() && !stores::in_program_folder(path)
+    /// Whether the nearest repository tracks regular file `path` outside every
+    /// store, and outside program folders unless its bytes are `read` after.
+    pub(super) fn committed(&mut self, path: &Path, read: bool) -> bool {
+        self.tracked(path, u64::MAX).is_some() && (read || !stores::in_program_folder(path))
     }
 
     /// The length of `path` and its name in the repository index, when it is

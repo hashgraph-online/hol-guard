@@ -11300,6 +11300,70 @@
       "expect": "allow"
     },
     {
+      "id": "grep-word-across-repo-with-program-folder-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse_vectors",
+        "path": "${HOME}/vector-tool",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-word-in-crates-with-program-folder-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse_vectors",
+        "path": "${HOME}/vector-tool/crates",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-word-in-testdata-with-program-folder-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse_vectors",
+        "path": "${HOME}/vector-tool/crates/tool/testdata",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-text-held-in-program-folder-vectors",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "redacted",
+        "path": "${HOME}/vector-tool",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "glob-missing-folder-in-worktree",
       "fix_area": "shell",
       "harnesses": [
