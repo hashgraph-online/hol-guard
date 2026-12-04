@@ -68,12 +68,13 @@ fn scan_bytes(bytes: &[u8], rendered: &[u8]) -> Tracked {
 }
 
 /// Whether text outside JSON spells a credential only once its YAML and TOML
-/// escapes are decoded, as `"\x67hp_..."` would. The proof a written file is
-/// held to reads both forms, so a body written this way fails it.
-pub(in crate::pretool) fn escaped_credential(text: &str) -> bool {
+/// escapes are decoded, as `"\x67hp_..."` would. The written file is held to
+/// both readings, plain and under its own `name`, which can make the detector
+/// stricter (`.env`), so the decoded body is scanned the same way.
+pub(in crate::pretool) fn escaped_credential(text: &str, name: &str) -> bool {
     text.contains('\\')
         && serde_json::from_str::<serde_json::Value>(text).is_err()
-        && !super::clean(&super::unescaped(text), b"")
+        && !super::clean(&super::unescaped(text), name.as_bytes())
 }
 
 #[cfg(test)]

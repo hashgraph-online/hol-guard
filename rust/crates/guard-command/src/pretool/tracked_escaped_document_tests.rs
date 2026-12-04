@@ -177,9 +177,17 @@ fn a_written_body_whose_escapes_spell_a_credential_is_unproven() {
     use crate::pretool::search_scope_tracked::verdicts::escaped_credential;
     let tail = ["A1b2C3d4E5f6", "G7h8I9j0K1l2", "M3n4O5p6Q7r8"].concat();
     let escaped = format!("token: \"\\x67hp_{tail}\"\n");
-    assert!(escaped_credential(&escaped));
+    assert!(escaped_credential(&escaped, ""));
     assert!(!escaped_credential(
-        "# Rotation\n\nOn Windows run `scripts\\rotate.ps1`.\n"
+        "# Rotation\n\nOn Windows run `scripts\\rotate.ps1`.\n",
+        "docs/rotation.md"
     ));
-    assert!(!escaped_credential("{\"path\": \"C:\\\\tools\"}"));
+    assert!(!escaped_credential(
+        "{\"path\": \"C:\\\\tools\"}",
+        "settings.json"
+    ));
+    // A short value that only the destination's own reading flags.
+    let short = ["\\x41bc9", "Xk2Lm", "7Qp4"].concat();
+    let body = format!("API_TOKEN=\"{short}\"\n");
+    assert!(escaped_credential(&body, "config/.env"));
 }
