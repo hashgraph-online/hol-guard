@@ -1,0 +1,238 @@
+//! `pnpm` and `bun` runs aimed at one workspace project with `--filter`.
+use super::super::{split, Action, Program};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A workspace root named `app` under a temporary home.
+fn root() -> (tempfile::TempDir, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap().join("app");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    (temp, root)
+}
+
+/// A pnpm workspace holding `packages/web` and `packages/app`. Vitest is
+/// installed under `packages/app`, which declares a `test` script running it.
+fn pnpm_workspace() -> (tempfile::TempDir, PathBuf) {
+    let (temp, root) = root();
+    write(&root.join("package.json"), r#"{"name": "synthetic-root"}"#);
+    write(
+        &root.join("pnpm-workspace.yaml"),
+        "packages:\n  # the projects\n  - 'packages/*'\n",
+    );
+    write(
+        &root.join("packages/web/package.json"),
+        r#"{"name": "web", "scripts": {"build": "vite build"}}"#,
+    );
+    let app = root.join("packages/app");
+    write(
+        &app.join("package.json"),
+        r#"{"name": "app", "scripts": {"test": "vitest run", "lint": "eslint . && rm x", "check": "vitest run", "precheck": "echo hi"}}"#,
+    );
+    write(
+        &app.join("node_modules/vitest/package.json"),
+        r#"{"name": "vitest", "bin": {"vitest": "vitest.mjs"}}"#,
+    );
+    write(&app.join("node_modules/vitest/vitest.mjs"), "#!/usr/bin/env node\n");
+    write(&app.join("node_modules/.bin/vitest"), "shim");
+    (temp, root)
+}
+
+fn plan(root: &Path, directory: &str, command: &str) -> Option<Vec<Action>> {
+    let home = root.parent()?.to_str()?;
+    let cwd = root.join(directory);
+    let chain = split(command, &cwd, Some(home))?;
+    Some(chain.steps.into_iter().map(|step| step.action).collect())
+}
+
+fn only_run(actions: Vec<Action>) -> (PathBuf, PathBuf, Vec<String>) {
+    match &actions[..] {
+        [Action::Run(run)] => match &run.program {
+            Program::Node { entry, .. } => (run.cwd.clone(), entry.clone(), run.arguments.clone()),
+            other => panic!("not a Node run: {other:?}"),
+        },
+        other => panic!("not one run: {other:?}"),
+    }
+}
+
+fn reported(actions: &[Action]) -> Option<&str> {
+    match actions {
+        [Action::Print { text }] => Some(text),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_selector_naming_no_project_runs_nothing_and_says_so() {
+    let (_temp, root) = root();
+    write(&root.join("src/main.ts"), "export {};\n");
+    for command in [
+        "pnpm --filter ./packages/web run build",
+        "pnpm --filter app exec vitest run",
+        "pnpm -F app exec vitest run",
+        "pnpm --filter=app run test",
+        "bun --filter app test",
+        "bun --filter ./packages/web run build",
+    ] {
+        let actions = plan(&root, "", command).unwrap_or_else(|| panic!("{command}"));
+        let text = reported(&actions).unwrap_or_else(|| panic!("{command}: {actions:?}"));
+        assert!(text.contains("no project of this workspace matches"), "{command}");
+    }
+}
+
+#[test]
+fn a_selector_naming_a_declared_project_starts_its_own_tool_in_its_directory() {
+    let (_temp, root) = pnpm_workspace();
+    let entry = root
+        .join("packages/app/node_modules/vitest/vitest.mjs")
+        .canonicalize()
+        .unwrap();
+    for (command, arguments) in [
+        ("pnpm --filter app exec vitest run", vec!["run"]),
+        ("pnpm -F app exec vitest run --reporter=dot", vec!["run", "--reporter=dot"]),
+        ("pnpm --filter ./packages/app exec vitest run", vec!["run"]),
+        ("pnpm --filter app run test", vec!["run"]),
+        ("pnpm --filter=app run test src/a.test.ts", vec!["run", "src/a.test.ts"]),
+    ] {
+        let actions = plan(&root, "", command).unwrap_or_else(|| panic!("{command}"));
+        let (cwd, found, got) = only_run(actions);
+        assert_eq!(found, entry, "{command}");
+        assert_eq!(got, arguments, "{command}");
+        assert!(cwd.ends_with("app"), "{command}: {cwd:?}");
+        assert!(cwd.to_string_lossy().contains("packages"), "{command}: {cwd:?}");
+    }
+}
+
+#[test]
+fn verbs_that_may_fetch_a_package_are_not_reported_as_a_no_op() {
+    let (_temp, root) = root();
+    for command in [
+        "pnpm --filter app install",
+        "pnpm --filter app add left-pad",
+        "pnpm --filter nothing dlx left-pad",
+        "pnpm --filter app exec",
+        "pnpm --filter app",
+        "bun --filter app install",
+        "bun --filter app add left-pad",
+        "bun --filter app x left-pad",
+        "bun --filter app build",
+    ] {
+        assert!(plan(&root, "", command).is_none(), "{command}");
+    }
+}
+
+#[test]
+fn a_selected_project_whose_tool_is_not_installed_keeps_its_review() {
+    let (_temp, root) = pnpm_workspace();
+    for command in [
+        "pnpm --filter web run build",
+        "pnpm --filter ./packages/web run build",
+        "pnpm --filter app exec not-installed",
+        "pnpm --filter app exec tsc --noEmit",
+    ] {
+        assert!(plan(&root, "", command).is_none(), "{command}");
+    }
+}
+
+#[test]
+fn selectors_and_verbs_this_reading_cannot_answer_for_keep_their_review() {
+    let (_temp, root) = pnpm_workspace();
+    for command in [
+        // Selectors that fan out or filter further.
+        "pnpm --filter ...app exec vitest run",
+        "pnpm --filter app... exec vitest run",
+        "pnpm --filter ^app exec vitest run",
+        "pnpm --filter !app exec vitest run",
+        "pnpm --filter ap* exec vitest run",
+        "pnpm --filter {./packages/app} exec vitest run",
+        "pnpm --filter [origin/main] exec vitest run",
+        "pnpm --filter app --filter web exec vitest run",
+        "pnpm --filter nothing --filter app exec vitest run",
+        "pnpm --filter nothing -w exec vitest run",
+        "pnpm -r exec vitest run",
+        // A directory that leaves the workspace.
+        "pnpm --filter ../outside exec vitest run",
+        // Verbs that fetch or install, or that this reading does not know.
+        "pnpm --filter app install",
+        "pnpm --filter app add left-pad",
+        "pnpm --filter app dlx vitest run",
+        "pnpm --filter app exec",
+        "pnpm --filter app",
+        "pnpm --filter app test",
+        // Scripts that are more than one local tool.
+        "pnpm --filter app run lint",
+        "pnpm --filter app run check",
+        "pnpm --filter app run missing",
+        // Shell syntax around the manager.
+        "pnpm --filter app exec vitest run > out.txt",
+        "pnpm --filter app exec vitest run | tail -5",
+        "pnpm --filter 'app' exec vitest run",
+    ] {
+        assert!(plan(&root, "", command).is_none(), "{command}");
+    }
+}
+
+#[test]
+fn a_name_that_only_matches_once_a_scope_is_added_keeps_its_review() {
+    let (_temp, root) = pnpm_workspace();
+    write(
+        &root.join("packages/scoped/package.json"),
+        r#"{"name": "@team/zzz"}"#,
+    );
+    // Without the scoped project `zzz` names nothing and the step reports that.
+    assert!(plan(&root, "", "pnpm --filter other exec vitest run")
+        .is_some_and(|actions| reported(&actions).is_some()));
+    // With it, pnpm would match `@team/zzz`, so the answer is not certain.
+    assert!(plan(&root, "", "pnpm --filter zzz exec vitest run").is_none());
+}
+
+#[test]
+fn a_workspace_file_this_reading_does_not_understand_keeps_its_review() {
+    for packages in [
+        "packages:\n  - 'packages/**'\n",
+        "packages:\n  - '!packages/web'\n  - 'packages/*'\n",
+        "catalog:\n  react: 18\npackages:\n  - 'packages/*'\n",
+        "packages: [packages/*]\n",
+    ] {
+        let (_temp, root) = pnpm_workspace();
+        write(&root.join("pnpm-workspace.yaml"), packages);
+        assert!(
+            plan(&root, "", "pnpm --filter app exec vitest run").is_none(),
+            "{packages}"
+        );
+    }
+    let (_temp, root) = pnpm_workspace();
+    write(&root.join("packages/web/package.json"), "{not json");
+    assert!(plan(&root, "", "pnpm --filter app exec vitest run").is_none());
+}
+
+#[test]
+fn bun_selects_only_by_a_declared_workspace_and_never_runs_a_selected_project() {
+    let (_temp, root) = root();
+    write(
+        &root.join("package.json"),
+        r#"{"name": "synthetic-root", "workspaces": ["packages/*"]}"#,
+    );
+    write(&root.join("packages/web/package.json"), r#"{"name": "web"}"#);
+    let actions = plan(&root, "", "bun --filter app test").unwrap();
+    assert!(reported(&actions).is_some());
+    // A selected project would run its script under Bun's own shell.
+    assert!(plan(&root, "", "bun --filter web test").is_none());
+    // A manifest that declares no workspace is not read for Bun.
+    write(&root.join("package.json"), r#"{"name": "app"}"#);
+    assert!(plan(&root, "", "bun --filter app test").is_none());
+}
+
+#[test]
+fn a_selector_naming_a_directory_outside_the_root_is_not_read() {
+    let (_temp, root) = root();
+    write(&root.join("src/main.ts"), "export {};\n");
+    fs::create_dir_all(root.parent().unwrap().join("sibling")).unwrap();
+    assert!(plan(&root, "", "pnpm --filter ../sibling exec vitest run").is_none());
+    assert!(plan(&root, "", "pnpm --filter ../../x exec vitest run").is_none());
+}

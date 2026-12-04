@@ -988,6 +988,9 @@ fn rooted(
                 return None;
             }
             Action::Host(reader(tokens, &current)?)
+        } else if let Some(action) = package::filtered_run(tokens, &current, root) {
+            runs += 1;
+            action
         } else {
             runs += 1;
             Action::Run(run(tokens, &current, root, home)?)
@@ -1175,6 +1178,8 @@ fn enter(
 mod home_bun;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
+#[path = "windows_workspace_package.rs"]
+mod package;
 
 #[path = "windows_workspace_reader.rs"]
 pub mod reader_step;

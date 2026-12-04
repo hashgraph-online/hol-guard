@@ -613,7 +613,7 @@ pub(super) fn convert(
         // Windows runs no shell in its sandbox: only the command lists the
         // planner reads into steps are admitted, and Git steps keep their
         // review.
-        if generic && !git_floor && !package {
+        if generic && !git_floor {
             windows_chain(
                 result,
                 model,
@@ -622,6 +622,7 @@ pub(super) fn convert(
                 cwd,
                 command_text,
                 execution_environment,
+                package,
             );
         }
         return;
@@ -788,6 +789,7 @@ fn windows_chain(
     cwd: &str,
     command_text: Option<&str>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    package: bool,
 ) {
     let Some(text) = command_text else {
         return;
@@ -796,7 +798,26 @@ fn windows_chain(
     else {
         return;
     };
-    if !extensions_contain(result, controls, model, false)
+    // A package-manager command is admitted only as steps that start a tool
+    // the workspace installed under Node, or report that a selector matched no
+    // project. The planner reads no install, one-shot execution or registry
+    // verb, so nothing here fetches a package.
+    if package
+        && !chain.steps.iter().all(|step| match &step.action {
+            super::windows_workspace::Action::Enter { .. }
+            | super::windows_workspace::Action::Print { .. } => true,
+            super::windows_workspace::Action::Run(run) => matches!(
+                run.program,
+                super::windows_workspace::Program::Node { .. }
+                    | super::windows_workspace::Program::Bun { .. }
+                    | super::windows_workspace::Program::Shim { .. }
+            ),
+            _ => false,
+        })
+    {
+        return;
+    }
+    if !extensions_contain(result, controls, model, package)
         || credential_names::names_credential_path(model, &chain.root)
     {
         return;

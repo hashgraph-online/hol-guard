@@ -286,7 +286,7 @@ fn local_runner_words<'a>(first: &str, rest: &'a [&'a str]) -> Option<&'a [&'a s
 /// `node_modules` declares, as long as `node_modules/.bin` holds that bin,
 /// which is where the runner looks first. The entry must be a script Node
 /// runs, inside `root`'s `node_modules`.
-fn local_bin_entry(name: &str, current: &Path, root: &Path) -> Option<PathBuf> {
+pub(super) fn local_bin_entry(name: &str, current: &Path, root: &Path) -> Option<PathBuf> {
     if name.is_empty()
         || name.starts_with(['.', '-'])
         || !name
@@ -446,7 +446,7 @@ fn spelled_modules(spelled: &Path, current: &Path, root: &Path) -> Option<PathBu
 /// An argument naming a path inside `root` as the path from `current`, which
 /// reads the same file in the private copy of the root. Any other argument is
 /// returned as written.
-fn relative_argument(argument: &str, current: &Path, root: &Path) -> String {
+pub(super) fn relative_argument(argument: &str, current: &Path, root: &Path) -> String {
     let (prefix, path) = match argument.split_once('=') {
         Some((option, value)) if option.starts_with('-') => (format!("{option}="), value),
         _ => (String::new(), argument),
