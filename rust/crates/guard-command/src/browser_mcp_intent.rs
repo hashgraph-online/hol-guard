@@ -15,8 +15,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use crate::browser_first_party_drivers::{
-    first_party_operation_intent, first_party_profile_mode, BROWSERMCP_DRIVER_ID,
-    CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
+    first_party_operation_intent, first_party_profile_mode, first_party_server_driver,
+    BROWSERMCP_DRIVER_ID, CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
 };
 use crate::browser_relay_intent::{is_relayed, relayed_call};
 use crate::cloud_audit_sync::{urlparse_path_end, urlsplit, urlunsplit, UrlSplit};
@@ -101,6 +101,14 @@ fn optional_str(value: Option<&Value>) -> Option<&str> {
         .filter(|text| !text.is_empty())
 }
 
+/// The profile claiming `server` by its exact registered name, in the current protection mode.
+fn profile_server(server: &str) -> Option<&'static str> {
+    (crate::browser_provider_switches::browser_protection_mode()
+        == crate::browser_provider_switches::BrowserProtectionMode::Current)
+        .then(|| first_party_server_driver(&server.to_lowercase()))
+        .flatten()
+}
+
 fn scalar_text(value: Option<&Value>) -> Cow<'_, str> {
     match value {
         None => Cow::Borrowed(""),
@@ -116,7 +124,7 @@ pub(crate) fn is_browser_server(artifact: &BrowserMcpArtifactV1) -> bool {
     combined.push(' ');
     combined.extend(artifact.name.chars().flat_map(char::to_lowercase));
     let matchers = patterns();
-    if matchers.server.is_match(&regex_text(&combined)) {
+    if matchers.server.is_match(&regex_text(&combined)) || profile_server(&server).is_some() {
         return true;
     }
     if let Some(identity) = artifact
@@ -182,6 +190,15 @@ pub fn classify_operation_in(
     let puppeteer = matchers.puppeteer.is_match(&server);
     let browsermcp = matchers.browsermcp.is_match(&server);
     let profiles = mode == crate::browser_provider_switches::BrowserProtectionMode::Current;
+    // A server registered under the exact name a profile claims, such as `browser-use`.
+    let named = profiles
+        .then(|| first_party_server_driver(&server_name.to_lowercase()))
+        .flatten();
+    if let Some(intent) =
+        named.and_then(|driver_id| first_party_operation_intent(driver_id, &operation))
+    {
+        return Some(intent);
+    }
     for (claimed, driver_id) in [
         (chrome, CHROME_DEVTOOLS_DRIVER_ID),
         (playwright, PLAYWRIGHT_DRIVER_ID),
@@ -194,7 +211,13 @@ pub fn classify_operation_in(
             }
         }
     }
-    if chrome || playwright || puppeteer || browsermcp || matchers.other_browser.is_match(&server) {
+    if chrome
+        || playwright
+        || puppeteer
+        || browsermcp
+        || named.is_some()
+        || matchers.other_browser.is_match(&server)
+    {
         let operation = regex_text(&operation);
         for (expressions, intent) in [
             (&matchers.navigation, Navigation),
