@@ -10885,6 +10885,99 @@
       "expect": "allow"
     },
     {
+      "id": "read-kotlin-typed-hash-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat app/TokenHash.kt"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-typescript-typed-claim-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/session/claim.ts"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-rust-typed-sign-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/sign.rs"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "post-tool-print-typed-token-and-secret-parameters",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/session/claim.ts src/sign.rs app/TokenHash.kt"
+      },
+      "tool_response": {
+        "stdout": "export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\npub fn sign(secret: &[u8], body: &str) -> String {\n    format!(\"{}:{}\", secret.len(), body.len())\n}\nfun hashToken(token: String): String {\n    return token.length.toString()\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-print-optional-api-key-parameter-and-field",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat app/auth.py"
+      },
+      "tool_response": {
+        "stdout": "from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-read-auth-feature-directory",
       "fix_area": "read",
       "harnesses": [
