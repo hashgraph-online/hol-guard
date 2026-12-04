@@ -29,6 +29,23 @@ pub(super) fn entries(code: &str, root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether every line of `code` that names `sys.path` names only absolute
+/// directories. A relative entry resolves from the working directory, and a
+/// computed one from nothing written here, so a reader that does not know
+/// where the program starts cannot tell which modules it imports.
+pub(super) fn only_absolute(code: &str) -> bool {
+    code.lines()
+        .filter(|line| line.contains("sys.path"))
+        .all(|line| {
+            let mut literals = STRING_LITERAL
+                .captures_iter(line)
+                .filter_map(|capture| capture.get(1).or_else(|| capture.get(2)))
+                .peekable();
+            literals.peek().is_some()
+                && literals.all(|literal| Path::new(literal.as_str()).is_absolute())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::entries;

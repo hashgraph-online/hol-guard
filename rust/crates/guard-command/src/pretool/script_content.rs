@@ -1140,6 +1140,12 @@ fn read_graph_files(
                     let base = launch.unwrap_or(root);
                     for entry in python_path_entries::entries(&code, base) {
                         if !added.contains(&entry) {
+                            // A module read after the program's own text adds
+                            // a directory the imports already resolved never
+                            // searched, so what they load from it is unread.
+                            if !sources.is_empty() {
+                                complete = false;
+                            }
                             added.push(entry);
                         }
                     }
