@@ -299,9 +299,19 @@ fn sort(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
         } else {
             std::cmp::Ordering::Equal
         };
-        order.then_with(|| key(a).cmp(&key(b)))
+        if numeric && flags.contains('u') {
+            // Stable sort retains the first input row for equal numeric keys,
+            // including reverse order; do not use the full line as a tie-break.
+            if flags.contains('r') {
+                order.reverse()
+            } else {
+                order
+            }
+        } else {
+            order.then_with(|| key(a).cmp(&key(b)))
+        }
     });
-    if flags.contains('r') {
+    if flags.contains('r') && !(numeric && flags.contains('u')) {
         all.reverse();
     }
     // `-u` keeps the first of each run of equal keys; with `-n` the key is
