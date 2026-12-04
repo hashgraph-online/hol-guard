@@ -29,21 +29,35 @@ pub(super) fn entries(code: &str, root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether every line of `code` that names `sys.path` names only absolute
-/// directories. A relative entry resolves from the working directory, and a
-/// computed one from nothing written here, so a reader that does not know
-/// where the program starts cannot tell which modules it imports.
+/// `sys.path.insert(0, '/abs')` or `sys.path.append("/abs")`: one statement
+/// whose only argument after the index is a bare absolute literal.
+static ABSOLUTE_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
+    let literal = r#"(?:'/[^'\\]*'|"/[^"\\]*")"#;
+    Regex::new(&format!(
+        r"^\s*sys\.path\.(?:insert\(\s*-?\d+\s*,\s*{literal}\s*\)|append\(\s*{literal}\s*\))\s*$"
+    ))
+    .unwrap()
+});
+
+/// Any other way to reach the import path: an aliased `sys`, `path` imported
+/// by name, `site.addsitedir`, or `sys` fetched by a lookup.
+static OTHER_PATH_REACH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\bimport\s+sys\s+as\b|\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:getattr|setattr|vars)\s*\(\s*sys\b|['"]sys['"]|\bsys\s+\.|\bsys\.\s"#).unwrap()
+});
+
+/// Whether every statement of `code` that names `sys.path` adds one bare
+/// absolute directory, and nothing reaches the import path another way. A
+/// relative entry resolves from the working directory, and a computed one
+/// (`os.getcwd() + '/lib'`) from nothing written here, so a reader that does
+/// not know where the program starts cannot tell which modules it imports.
 pub(super) fn only_absolute(code: &str) -> bool {
-    code.lines()
-        .filter(|line| line.contains("sys.path"))
-        .all(|line| {
-            let mut literals = STRING_LITERAL
-                .captures_iter(line)
-                .filter_map(|capture| capture.get(1).or_else(|| capture.get(2)))
-                .peekable();
-            literals.peek().is_some()
-                && literals.all(|literal| Path::new(literal.as_str()).is_absolute())
-        })
+    !OTHER_PATH_REACH.is_match(code)
+        && code
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(line))
+            .flat_map(|line| line.split(';'))
+            .filter(|statement| statement.contains("sys.path"))
+            .all(|statement| ABSOLUTE_ENTRY.is_match(statement))
 }
 
 #[cfg(test)]
