@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 
 from .contributor_review import build_contributor_review, contributor_review_lines
 from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity, severity_from_value
+from .rules import get_rule_spec
 from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
@@ -16,6 +18,52 @@ from .version import __version__
 
 def _sorted_findings(findings: tuple[Finding, ...]) -> list[Finding]:
     return sorted(findings, key=lambda finding: SEVERITY_ORDER[finding.severity], reverse=True)
+
+
+def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]:
+    """Attach stable, public remediation context to every serialized finding."""
+
+    spec = get_rule_spec(finding.rule_id)
+    safe_rule_slug = re.sub(r"[^a-z0-9-]+", "-", finding.rule_id.lower().replace("_", "-")).strip("-") or "unknown"
+    docs_url = spec.docs_url if spec is not None else (
+        "https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules/" f"{safe_rule_slug}.md"
+    )
+    confidence = "medium" if finding.source.startswith("cisco-") else "high"
+    location: dict[str, object] = {}
+    if finding.file_path:
+        location["filePath"] = finding.file_path
+    if finding.line_number:
+        location["lineNumber"] = finding.line_number
+    return {
+        "stableId": finding.rule_id,
+        "confidence": confidence,
+        "surface": surface,
+        "evidenceLocation": location,
+        "summary": finding.description or finding.title,
+        "safeExample": spec.safe_example if spec is not None else "Remove the reported risk and rerun the scanner.",
+        "dangerousExample": (
+            spec.dangerous_example if spec is not None else "Keep the reported risk enabled without review."
+        ),
+        "docsUrl": docs_url,
+        "fixable": bool(spec and spec.fixable),
+    }
+
+
+def _finding_payload(finding: Finding, *, surface: str, include_category: bool) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "ruleId": finding.rule_id,
+        "severity": finding.severity.value,
+        "title": finding.title,
+        "description": finding.description,
+        "remediation": finding.remediation,
+        "filePath": finding.file_path,
+        "lineNumber": finding.line_number,
+        "source": finding.source,
+        "explanation": _finding_explanation(finding, surface=surface),
+    }
+    if include_category:
+        payload["category"] = finding.category
+    return payload
 
 
 def _serialize_trust(result: ScanResult) -> dict[str, object]:
@@ -148,16 +196,7 @@ def build_json_payload(
                         "maxPoints": check.max_points,
                         "message": check.message,
                         "findings": [
-                            {
-                                "ruleId": finding.rule_id,
-                                "severity": finding.severity.value,
-                                "title": finding.title,
-                                "description": finding.description,
-                                "remediation": finding.remediation,
-                                "filePath": finding.file_path,
-                                "lineNumber": finding.line_number,
-                                "source": finding.source,
-                            }
+                            _finding_payload(finding, surface=result.scope, include_category=False)
                             for finding in check.findings
                         ],
                     }
@@ -167,17 +206,7 @@ def build_json_payload(
             for category in result.categories
         ],
         "findings": [
-            {
-                "ruleId": finding.rule_id,
-                "severity": finding.severity.value,
-                "category": finding.category,
-                "title": finding.title,
-                "description": finding.description,
-                "remediation": finding.remediation,
-                "filePath": finding.file_path,
-                "lineNumber": finding.line_number,
-                "source": finding.source,
-            }
+            _finding_payload(finding, surface=result.scope, include_category=True)
             for finding in _sorted_findings(result.findings)
         ],
         "timestamp": result.timestamp,
@@ -329,6 +358,10 @@ def format_markdown(result: ScanResult) -> str:
             lines.append(f"  - {escape_markdown_text(finding.description)}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
+            explanation = _finding_explanation(finding, surface=result.scope)
+            lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
+            lines.append(f"  - Confidence: `{escape_markdown_text(str(explanation['confidence']))}`")
+            lines.append(f"  - [Rule guidance]({explanation['docsUrl']})")
 
     if result.trust_report and result.trust_report.domains:
         lines += ["", "## Trust Provenance", ""]
@@ -377,6 +410,8 @@ def format_sarif(result: ScanResult) -> str:
                     "tags": [finding.category, finding.source],
                     "precision": "high",
                     "problem.severity": finding.severity.value,
+                    "docsUrl": _finding_explanation(finding, surface=result.scope)["docsUrl"],
+                    "confidence": _finding_explanation(finding, surface=result.scope)["confidence"],
                 },
             }
         )
@@ -398,6 +433,8 @@ def format_sarif(result: ScanResult) -> str:
                 "severity": finding.severity.value,
                 "category": finding.category,
                 "source": finding.source,
+                "docsUrl": _finding_explanation(finding, surface=result.scope)["docsUrl"],
+                "confidence": _finding_explanation(finding, surface=result.scope)["confidence"],
             },
         }
         if finding.file_path:
