@@ -29,7 +29,9 @@ use crate::mcp_relay_browser_page::{
 /// The one page URL a probe's `response` reports, or `None`.
 pub(crate) fn probed_page_url(response: &Value) -> Option<String> {
     if let Some(url) = reported_page_url(response) {
-        return Some(url);
+        // A leading `Page URL:` line has to agree with the report: page text can close the
+        // snapshot fence and add a report section naming another site.
+        return leads_agree(response, &url).then_some(url);
     }
     let result = response.get("result")?;
     if result.get("isError").and_then(Value::as_bool) == Some(true) {
@@ -44,16 +46,52 @@ pub(crate) fn probed_page_url(response: &Value) -> Option<String> {
     }
     let text = item.get("text").and_then(Value::as_str)?;
     bare_url(text)
-        .or_else(|| json_state_url(text))
-        .or_else(|| leading_list_url(text).map(str::to_owned))
-        .filter(|url| url.len() <= MAX_PAGE_URL_CHARS && !url.chars().any(char::is_whitespace))
-        .filter(|url| web_page_origin(url).is_some())
+        .or_else(|| json_state_url(text).filter(|url| is_page_url(url)))
+        .or_else(|| {
+            leading_list_url(text)
+                .filter(|url| is_page_url(url))
+                .map(str::to_owned)
+        })
 }
 
-/// The whole text as one URL.
+fn is_page_url(url: &str) -> bool {
+    url.len() <= MAX_PAGE_URL_CHARS
+        && !url.chars().any(char::is_whitespace)
+        && web_page_origin(url).is_some()
+}
+
+/// Whether every text item's leading `Page URL:` line, if it has one, names `url`.
+fn leads_agree(response: &Value, url: &str) -> bool {
+    let texts = response
+        .pointer("/result/content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|item| item.get("text").and_then(Value::as_str));
+    texts
+        .into_iter()
+        .all(|text| lead_url(text).is_none_or(|lead| lead == url))
+}
+
+/// The first `Page URL:` line before the first fence or heading.
+fn lead_url(text: &str) -> Option<&str> {
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if fence_marker(trimmed).is_some() || heading_title(trimmed).is_some() {
+            return None;
+        }
+        if let Some(url) = labelled_url(trimmed) {
+            return Some(url);
+        }
+    }
+    None
+}
+
+/// The whole text as one web page URL.
 fn bare_url(text: &str) -> Option<String> {
     let text = text.trim();
-    (!text.is_empty() && !text.chars().any(char::is_whitespace)).then(|| text.to_owned())
+    is_page_url(text).then(|| text.to_owned())
 }
 
 /// The top-level `url` of a JSON object text.

@@ -34,11 +34,14 @@ impl RelayAuthority for ResidentRelayAuthority {
         };
         // The answer belongs to this call: the relay raised its prompt with
         // nothing else running, so the next request it sends spends it.
+        let answer = self.inline_answer.take();
+        // A decide carrying an answer never offers the probe: the probe's
+        // offer returns before the answer is read, which would drop it.
+        let may_probe = self.page.may_probe() && answer.is_none();
         let inline = json!({
             "available": self.inline_available,
-            "answer": self.inline_answer.take(),
+            "answer": answer,
         });
-        let may_probe = self.page.may_probe();
         let page = self.page.for_decide();
         // A call allowed on the page the probe just confirmed was allowed by
         // a site grant: the probe is only asked for then.
