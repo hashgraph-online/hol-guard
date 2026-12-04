@@ -303,6 +303,7 @@ pub(super) fn walk_listing_scope(
 
 /// [`walk_scope`], where a names-only walk also accepts a link out of `root`
 /// that `outside_link` proves from the link and its canonical target.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn walk_scope_with(
     root: &Path,
     filter: &SearchFilter,
