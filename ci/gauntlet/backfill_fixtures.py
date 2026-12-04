@@ -26,6 +26,9 @@ STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # A grep over a folder that commits scanner vectors in a credential-named file.
 COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
+# A grep across a project that commits test vectors in a program folder named
+# for credentials, for a word that never occurs in them.
+PROGRAM_FOLDER_VECTORS_CASE = "omp-native-grep-word-across-program-folder-vectors"
 # A grep over a folder that commits a gzip token stream named for its tokens.
 COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
 # Printed source whose placeholder values, code-span settings and labelled
@@ -222,6 +225,14 @@ def token_stream_archive() -> bytes:
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
+        value = "ghp_" + "Zq3W" * 9
+        return {
+            "crates/tool/src/lib.rs": b"pub fn parse_vectors() -> usize { 0 }\n",
+            "crates/tool/testdata/secrets_cli/secrets_cli_vectors.json": (
+                '{"cases": [{"input": "' + value + '", "expect": "redacted"}]}\n'
+            ).encode(),
+        }
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
             "docs/screens/README.md": b"Screens for the login and policy review flows.\n",

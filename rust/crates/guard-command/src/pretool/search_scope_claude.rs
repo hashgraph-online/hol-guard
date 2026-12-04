@@ -215,3 +215,7 @@ mod qoder_git_and_glob_tests;
 #[cfg(test)]
 #[path = "search_scope_claude_dot_tests.rs"]
 mod dot_tests;
+
+#[cfg(test)]
+#[path = "program_folder_grep_tests.rs"]
+mod program_folder_grep_tests;
