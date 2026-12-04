@@ -1479,6 +1479,14 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.
+  - Landed: `docs/guard/browser-false-positive-ledger.json` lists the seven classes fixed during
+    this work (#8626, #9135, #9181, #9270, #9274, #9280, #9297). Six have a gate row and a live case.
+    The three hook-route classes share the `browser-playwright-navigate-site-grant` gate row: the
+    gate cannot model a server's launch line, so the wrapper and package-name parts are held by Rust
+    tests and the Cursor and Codex lanes of `browser-quiet-site-grant-navigate`.
+    `ci/gauntlet/known_gaps.json` has no entries.
+  - Open: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has no gate
+    row, because the benign gate's MCP rows cannot seed a provider answer yet.
 - [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
   manifest from the released CLI, and the calibration report is attached for every provider marked
   `verified`.
