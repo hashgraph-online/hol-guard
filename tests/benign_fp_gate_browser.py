@@ -261,6 +261,31 @@ def _intent_facts(store: Any, request_id: str) -> dict[str, Any]:
     return facts
 
 
+@contextmanager
+def site_grant_cleared(case: Any, store: Any, republish: Callable[[], None]) -> Iterator[None]:
+    """Remove the site grant a ``site-grant`` row wrote once the row is done.
+
+    Every row of a gate module shares one Guard home, and a site grant covers its driver and origin
+    for an hour. Left in place, it answers the next row's seed navigation on that origin before it
+    queues a review, so that row could not seed its own grant.
+    """
+    if case.state != SITE_GRANT:
+        yield
+        return
+    before = _decision_ids(store)
+    try:
+        yield
+    finally:
+        written = _decision_ids(store) - before
+        if written:
+            store.clear_policy_decisions(decision_ids=written)
+            republish()
+
+
+def _decision_ids(store: Any) -> set[int]:
+    return {int(row["decision_id"]) for row in store.list_policy_decisions() if row.get("decision_id") is not None}
+
+
 def seed_call(
     case: Any,
     store: Any,
