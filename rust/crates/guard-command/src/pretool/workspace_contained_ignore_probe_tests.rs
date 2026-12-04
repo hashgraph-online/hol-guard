@@ -69,4 +69,19 @@ fn a_folder_that_ignores_its_own_contents_holds_no_work() {
     assert!(ignores(".pytest_cache"));
     git(&repo, &["add", "--force", ".pytest_cache/notes.md"]);
     assert!(!ignores(".pytest_cache"));
+    // Git lists nothing it never looks into: its own directory, a nested
+    // repository, or a folder without a self-ignoring rule.
+    assert!(!ignores(".git"));
+    assert!(!ignores(".git/objects"));
+    let nested = repo.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    git(&nested, &["init", "--quiet"]);
+    write(&nested.join("y/z.txt"), "work");
+    assert!(!ignores("nested"));
+    assert!(!ignores("nested/y"));
+    assert!(!ignores("nested/.git"));
+    // A nested repository's own self-ignoring cache is not this workspace's.
+    write(&nested.join(".pytest_cache/.gitignore"), "*\n");
+    write(&nested.join(".pytest_cache/v/x"), "1");
+    assert!(!ignores("nested/.pytest_cache"));
 }

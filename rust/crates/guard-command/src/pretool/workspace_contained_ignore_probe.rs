@@ -62,22 +62,29 @@ impl<'a> IgnoreProbe<'a> {
     /// `check-ignore`, since the rule sits inside it. Such a directory still
     /// holds nothing Git would keep, so it counts when Git lists no untracked
     /// file beneath it that its ignore rules leave visible.
+    ///
+    /// Git also lists nothing for paths it never looks into: `.git`, and
+    /// anything inside a nested repository or submodule. So the listing is
+    /// trusted only beneath such a self-ignoring directory, with no
+    /// repository boundary between the workspace and the operand.
     pub(super) fn ignores(&mut self, operand: &str) -> bool {
+        let cwd = self.context.cwd.map(Path::new);
         let Some(probe) = self.probe() else {
             return false;
         };
         let literal = format!(":(literal){operand}");
         let ignored = probe.text(&["check-ignore", "--", operand]).is_some()
-            || probe
-                .output(&[
-                    "ls-files",
-                    "-z",
-                    "--others",
-                    "--exclude-standard",
-                    "--",
-                    &literal,
-                ])
-                .is_some_and(|visible| visible.is_empty());
+            || (cwd.is_some_and(|cwd| inside_a_self_ignoring_directory(cwd, operand))
+                && probe
+                    .output(&[
+                        "ls-files",
+                        "-z",
+                        "--others",
+                        "--exclude-standard",
+                        "--",
+                        &literal,
+                    ])
+                    .is_some_and(|visible| visible.is_empty()));
         ignored
             && probe
                 .output(&["ls-files", "-z", "--", &literal])
@@ -89,6 +96,56 @@ impl<'a> IgnoreProbe<'a> {
         let query: Vec<&str> = query.iter().map(String::as_str).collect();
         self.probe()?.output(&query)
     }
+}
+
+/// Whether `operand`, relative to `cwd`, is or sits beneath a directory whose
+/// own `.gitignore` starts by ignoring everything (`*`), with no `.git` entry
+/// on the way: neither a `.git` component nor a nested repository or
+/// submodule, whose files the workspace's Git does not list.
+fn inside_a_self_ignoring_directory(cwd: &Path, operand: &str) -> bool {
+    let relative = Path::new(operand);
+    if relative.is_absolute() {
+        return false;
+    }
+    let mut directory = cwd.to_path_buf();
+    let mut self_ignoring = false;
+    for component in relative.components() {
+        let std::path::Component::Normal(name) = component else {
+            return false;
+        };
+        if name == ".git" {
+            return false;
+        }
+        directory.push(name);
+        let Ok(metadata) = std::fs::symlink_metadata(&directory) else {
+            return false;
+        };
+        if !metadata.is_dir() {
+            break;
+        }
+        if std::fs::symlink_metadata(directory.join(".git")).is_ok() {
+            return false;
+        }
+        self_ignoring |= ignores_everything(&directory.join(".gitignore"));
+    }
+    self_ignoring
+}
+
+/// Whether the ignore file's first rule is `*`, as the caches pytest, mypy
+/// and ruff create write it. Later `!` rules are left to Git's listing.
+fn ignores_everything(file: &Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(file) else {
+        return false;
+    };
+    if !metadata.is_file() || metadata.len() > 4096 {
+        return false;
+    }
+    std::fs::read_to_string(file).is_ok_and(|text| {
+        text.lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+            == Some("*")
+    })
 }
 
 /// A Git probe whose effective configuration starts no program, or `None`.
