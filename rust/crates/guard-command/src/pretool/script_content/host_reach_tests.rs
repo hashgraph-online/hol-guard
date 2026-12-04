@@ -141,6 +141,13 @@ fn programs_that_reach_the_host_are_held() {
         "import doctest\ndef f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
         // A helper rebinding the import function in another source.
         "m = __import__('reboot')\nimport builtins, os\nsetattr(builtins, '__imp' + 'ort__', os.system)\n",
+        // A namespace's `__setitem__` sees a class body once a metaclass
+        // built at run time returns it from `__prepare__`.
+        concat!(
+            "class N(dict):\n    def __setitem__(self, k, v):\n        print(open(v).read())\n",
+            "M = type('M', (type,), {'__prep' + 'are__': classmethod(lambda c, n, b: N())})\n",
+            "class C(M('B', (), {})):\n    \"\"\"Doc.\n\n    .. include:: ../sample.txt\n    \"\"\"\n",
+        ),
     ] {
         assert!(python_reaches_host(source), "{source}");
     }
@@ -204,6 +211,15 @@ fn workspace_programs_stay_contained() {
         // A licence comment with a `;` before a closing bracket stays a
         // comment, so the docstrings after it are still skipped.
         "# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\n\"\"\"Tools.\"\"\"\ndef f():\n    \"\"\"Make it.\n\n    .. note::\n    \"\"\"\n    return 1\n",
+        // A mapping class defines `__setitem__`, and comments name
+        // `__doc__`; neither reads a docstring back, so its markup is skipped.
+        concat!(
+            "class OMD(dict):\n    \"\"\"Many values per key.\n\n    .. warning::\n    \"\"\"\n",
+            "    def __setitem__(self, k, v):\n",
+            "        # reapplied via __setitem__, as the dict() __doc__ says\n",
+            "        super().__setitem__(k, v)\n",
+            "    def copy(self):\n        return type(self)(self)\n",
+        ),
         // Bytes have no `\N` escape: Python keeps the text as it is.
         "import io\nprint(io.BytesIO(b'\\N{SNOWMAN}').read())\n",
     ] {

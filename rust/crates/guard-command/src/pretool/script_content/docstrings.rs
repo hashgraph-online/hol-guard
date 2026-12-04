@@ -32,8 +32,8 @@ static DOC_COPY: LazyLock<Regex> = LazyLock::new(|| {
 /// the scan cannot read as plain text, through the introspection helpers
 /// that return docstrings or source text (`inspect`, `ast`, `pydoc`, `help`,
 /// a loader's `get_source`), or through a class namespace hook
-/// (`__prepare__`, `__setitem__`, a metaclass) that receives a class body's
-/// docstring as a value. `getattr` is checked apart.
+/// (`__prepare__`, a metaclass) that receives a class body's docstring as a
+/// value. `getattr` and a namespace's `__setitem__` are checked apart.
 static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"__doc__|\bgetdoc\b|\bfunc_doc\b|\bco_consts\b|\b__code__\b|\bfunc_code\b",
@@ -42,7 +42,7 @@ static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
         r"|\bgetcomments\b|\bfindsource\b|\bgetblock\b|\bpydoc\b|\brender_doc\b|\bhelp\s*\(",
         r"|\bclassify_class_attrs\b|\bdoctest\b|\bshortDescription\b",
         r"|\bast\s*\.|\bimport\s+ast\b|\blinecache\b|\btokenize\b|\bget_source\b|\b__loader__\b",
-        r"|\b__prepare__\b|\b__setitem__\b|\bmetaclass\b|\b__build_class__\b|\bnew_class\b",
+        r"|\b__prepare__\b|\bmetaclass\b|\b__build_class__\b|\bnew_class\b|\bprepare_class\b",
     ))
     .unwrap()
 });
@@ -68,6 +68,128 @@ fn reads(code: &str) -> bool {
             .any(|found| !PLAIN_GETATTR.is_match(&code[found.end()..]))
 }
 
+/// A mapping method that receives each name a class body binds, docstring
+/// included, when the mapping is the namespace a metaclass's `__prepare__`
+/// returns.
+static NAMESPACE_SETITEM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b__setitem__\b").unwrap());
+
+/// `setattr` and `__setattr__`, which can give a class a `__prepare__` under
+/// a name built at run time that the plain-name check in
+/// [`READS_DOCSTRING`] cannot see.
+static SETS_ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"setattr").unwrap());
+
+/// One open bracket while [`builds_class_at_run_time`] reads a source.
+struct Bracket {
+    /// The name called, when the bracket opens a call (`name(`).
+    callee: Option<String>,
+    /// Top-level commas seen so far.
+    commas: usize,
+    /// Only blanks have followed the first top-level comma.
+    second_pending: bool,
+    /// The second argument opens with `(`, as a bases tuple does.
+    second_is_tuple: bool,
+}
+
+/// Whether `code` may create a class at run time with a namespace it names,
+/// which is how a metaclass gets a `__prepare__` the plain-name check cannot
+/// see: `type` called with more than one argument, any call given a name, a
+/// bases tuple and a namespace (`Meta('M', (type,), ns)`), or an attribute
+/// set by `setattr`. One pass reads the brackets, skipping quoted text and
+/// comments; brackets that do not pair up count, since the scan has then
+/// lost track of the calls.
+fn builds_class_at_run_time(code: &str) -> bool {
+    if SETS_ATTRIBUTE.is_match(code) {
+        return true;
+    }
+    let bytes = code.as_bytes();
+    let mut open: Vec<Bracket> = Vec::new();
+    // The quote that closes the open string, and whether it is tripled.
+    let mut quote = None::<(u8, bool)>;
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if let Some((closing, tripled)) = quote {
+            if byte == b'\\' {
+                at += 1;
+            } else if tripled && bytes[at..].starts_with(&[closing; 3]) {
+                quote = None;
+                at += 2;
+            } else if !tripled && (byte == closing || byte == b'\n' || byte == b'\r') {
+                quote = None;
+            }
+            at += 1;
+            continue;
+        }
+        if byte == b'#' {
+            at += code[at..].find(['\n', '\r']).unwrap_or(code.len() - at);
+            continue;
+        }
+        let blank = byte.is_ascii_whitespace() || byte == b'\\';
+        if let Some(top) = open.last_mut() {
+            if top.second_pending && !blank {
+                top.second_pending = false;
+                top.second_is_tuple = byte == b'(';
+            }
+        }
+        match byte {
+            b'\'' | b'"' => {
+                let tripled = bytes[at..].starts_with(&[byte; 3]);
+                quote = Some((byte, tripled));
+                if tripled {
+                    at += 2;
+                }
+            }
+            b'(' | b'[' | b'{' => {
+                let before = code[..at].trim_end();
+                let name_start = before
+                    .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .map_or(0, |index| index + 1);
+                let callee = (byte == b'(' && name_start < before.len())
+                    .then(|| before[name_start..].to_owned());
+                open.push(Bracket {
+                    callee,
+                    commas: 0,
+                    second_pending: false,
+                    second_is_tuple: false,
+                });
+            }
+            b')' | b']' | b'}' => {
+                let Some(closed) = open.pop() else {
+                    return true;
+                };
+                let type_call = closed.callee.as_deref() == Some("type") && closed.commas >= 1;
+                let class_call =
+                    closed.callee.is_some() && closed.commas >= 2 && closed.second_is_tuple;
+                if type_call || class_call {
+                    return true;
+                }
+            }
+            b',' => {
+                if let Some(top) = open.last_mut() {
+                    top.commas += 1;
+                    if top.commas == 1 {
+                        top.second_pending = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    !open.is_empty()
+}
+
+/// `code` without the lines that start with `#`. Such a line is a comment or
+/// the text of a string that spans lines; Python runs neither, so a comment
+/// that mentions `__doc__` or `doctest` cannot read a docstring back. Lines
+/// end at a line feed or a carriage return, as Python's do.
+fn without_comment_lines(code: &str) -> String {
+    code.split_inclusive(['\n', '\r'])
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect()
+}
+
 /// A definition that runs user code when an attribute is assigned, which
 /// would see the value of a copied docstring.
 static ASSIGNMENT_HOOK: LazyLock<Regex> =
@@ -76,21 +198,27 @@ static ASSIGNMENT_HOOK: LazyLock<Regex> =
 /// Whether any of `sources` reads docstrings back as values. Copying one
 /// docstring onto another is not a read, unless some source defines an
 /// assignment hook that could receive the copied value. Only code counts:
-/// the text inside a docstring never runs, so a `# doctest: +SKIP`
-/// directive or a mention of `__doc__` in one is not a read.
+/// the text inside a docstring or a comment never runs, so a
+/// `# doctest: +SKIP` directive or a mention of `__doc__` in one is not a
+/// read. A mapping's `__setitem__`, which every dict-like class defines,
+/// counts only when some source could make that mapping a class namespace
+/// under a name the plain-name check cannot see.
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     let code: Vec<String> = sources
         .iter()
-        .map(|source| without_docstring_text(source.as_ref()))
+        .map(|source| without_comment_lines(&without_docstring_text(source.as_ref())))
         .collect();
     let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
-    code.iter().any(|source| {
-        if hooked {
-            reads(source)
-        } else {
-            reads(&DOC_COPY.replace_all(source, ""))
-        }
-    })
+    let namespaced = code.iter().any(|source| builds_class_at_run_time(source))
+        && code.iter().any(|source| NAMESPACE_SETITEM.is_match(source));
+    namespaced
+        || code.iter().any(|source| {
+            if hooked {
+                reads(source)
+            } else {
+                reads(&DOC_COPY.replace_all(source, ""))
+            }
+        })
 }
 
 /// `code` with the text of its docstrings removed. Each docstring becomes an
@@ -377,6 +505,58 @@ mod tests {
             "x = getattr(load(a, b), 'name')\n",
         ] {
             assert!(!read(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn comment_lines_are_not_reads() {
+        for code in [
+            "# E and F are throwback names to the dict() __doc__\nx = 1\n",
+            "def f():\n    # the following works, doctest just struggles with it\n    return 1\n",
+            "x = 1\r    # vars() and getattr(o, name)\r\ny = 2\n",
+        ] {
+            assert!(!read(code), "{code}");
+        }
+        for code in [
+            // Python ends a line at a bare carriage return.
+            "# a note\rprint(f.__doc__)\n",
+            "x = 1  # a note\nprint(f.__doc__)\n",
+            "x = '''\n# text\n'''\nprint(f.__doc__)\n",
+        ] {
+            assert!(read(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_mapping_setitem_reads_only_with_a_class_built_at_run_time() {
+        let mapping = concat!(
+            "class OMD(dict):\n",
+            "    def __setitem__(self, k, v):\n        super().__setitem__(k, v)\n",
+            "    def copy(self):\n        return type(self)(self)\n",
+            "    def first(self, key):\n",
+            "        return isinstance(key, (str, bytes)) and type(key[0])\n",
+        );
+        assert!(!read(mapping));
+        for builder in [
+            "setattr(M, '__prep' + 'are__', classmethod(lambda c, n, b: OMD()))\n",
+            "type.__setattr__(M, name, hook)\n",
+            "M = type('M', (type,), ns)\n",
+            "M = type(name, bases, ns)\n",
+            "M = ABCMeta('M', (ABCMeta,), ns)\n",
+            "M = ABCMeta(\n    'M',  # the name\n    (ABCMeta,),\n    ns,\n)\n",
+            // A call the scan cannot close is read as one that builds a class.
+            "M = ABCMeta('M', (ABCMeta,\n",
+        ] {
+            assert!(read(&format!("{mapping}{builder}")), "{builder}");
+            assert!(read_any(&[mapping, builder]), "{builder}");
+        }
+        for plain in [
+            "x = isinstance(v, (int, float))\n",
+            "print(type(x), len(y))\n",
+            "d = dict(a=(1, 2), b=3)\n",
+            "s = '''f('M', (a,), ns'''\n",
+        ] {
+            assert!(!read(&format!("{mapping}{plain}")), "{plain}");
         }
     }
 
