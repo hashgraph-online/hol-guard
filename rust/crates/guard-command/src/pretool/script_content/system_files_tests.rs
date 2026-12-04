@@ -156,12 +156,27 @@ fn only_a_plain_checkout_directory_is_read_as_local() {
         ("/sys/kernel", Some("/root")),
         ("/private/etc/ssh", Some("/root")),
         ("relative/dir", Some("/root")),
+        ("/var/log", Some("/root")),
+        ("/var/lib/dpkg", Some("/root")),
+        ("/var/www/app", Some("/root")),
+        ("/usr/share/doc", Some("/root")),
+        ("/private/var/root/src", Some("/root")),
     ] {
         assert_eq!(local_root(Some(cwd), home), None, "{cwd}");
     }
     assert_eq!(local_root(None, Some("/root")), None);
     assert_eq!(
-        local_root(Some("/var/www/app"), Some("/root")),
-        Some("/var/www/app")
+        local_root(Some("/root/src/app"), Some("/root")),
+        Some("/root/src/app")
     );
+}
+
+#[test]
+fn a_system_state_directory_is_never_read_as_the_checkout() {
+    let local = local_root(Some("/var/log"), Some("/root"));
+    assert!(names_system_file_outside("'/var/log/dpkg.log'", local));
+    assert!(names_system_file_outside(
+        "'/var/lib/dpkg/status'",
+        local_root(Some("/var/lib/dpkg"), Some("/root"))
+    ));
 }

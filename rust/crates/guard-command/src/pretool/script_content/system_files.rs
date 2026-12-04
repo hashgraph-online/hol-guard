@@ -61,21 +61,19 @@ pub(super) fn lexical(path: &str) -> String {
 }
 
 /// Whether `code` names a system file by a literal path.
+#[cfg(test)]
 pub(super) fn names_system_file(code: &str) -> bool {
     names_system_file_outside(code, None)
 }
 
-/// Roots whose directories hold kernel, device, boot or account state. A
-/// working directory below one of them is never read as a checkout.
-static STATE_ROOT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^/(?:private/)?(?:etc|proc|sys|boot|dev)(?:/|$)").unwrap());
-
 /// The directory the program runs in, when a literal path below it can be
-/// read as the relative path it spells. It must be a plain absolute path at
-/// least two directories below the root, with no hidden directory in it, not
-/// the home directory and not below a kernel, device, boot or account root.
-/// A checkout such as `/root/src/app` qualifies; `/root`, `/root/.ssh`,
-/// `/etc/cron.d` and the home directory never do.
+/// read as the relative path it spells. Only a checkout in root's home
+/// qualifies: the one system root where a container that runs as root
+/// clones projects. It must be a plain absolute path below `/root`, with no
+/// hidden directory in it, and not the home directory itself. A checkout
+/// such as `/root/src/app` qualifies; `/root`, `/root/.ssh`, and any
+/// directory under `/var`, `/usr` or `/etc` never do, since those hold
+/// system state the workspace sandbox would expose.
 fn local_root<'a>(cwd: Option<&'a str>, home_dir: Option<&str>) -> Option<&'a str> {
     let cwd = cwd?;
     let parts: Vec<&str> = cwd.split('/').skip(1).collect();
@@ -84,7 +82,7 @@ fn local_root<'a>(cwd: Option<&'a str>, home_dir: Option<&str>) -> Option<&'a st
             .iter()
             .all(|part| !part.is_empty() && !part.starts_with('.'));
     let home = home_dir.is_some_and(|home| home.trim_end_matches('/') == cwd);
-    (plain && parts.len() >= 2 && !home && !STATE_ROOT.is_match(cwd)).then_some(cwd)
+    (plain && parts.len() >= 2 && parts[0] == "root" && !home).then_some(cwd)
 }
 
 /// Whether `code` names a system file by a literal path that does not lie
