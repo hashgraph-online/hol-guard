@@ -46,8 +46,6 @@ def _native_wait_for_ack(
     probe_started = time.monotonic()
     probe_deadline = min(deadline, probe_started + 0.1)
     resident_deadline = min(probe_deadline, probe_started + 0.05)
-    if resident_deadline <= probe_started:
-        return None
     request_id = f"hook-policy-admission-{uuid4().hex}"
     request: dict[str, object] = {
         "schema": "guard-hook-policy-admission-request.v1",
@@ -202,8 +200,8 @@ def prepare_workspace_policy(
         covered = callable(admissible_without_overlay) and admissible_without_overlay(
             workspace, deadline=readiness_deadline
         )
-        # If neither the resident nor the bundled runtime can answer, fail fast
-        # rather than reclassifying the error in Python.
+        # If neither the resident nor the bundled runtime can answer, retain
+        # the bounded legacy compatibility posture for older installations.
         transient_publication_error = isinstance(last_error, str) and (
             last_error in owner._TRANSIENT_RESIDENT_PUBLICATION_ERRORS
             or (
