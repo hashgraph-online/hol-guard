@@ -135,6 +135,17 @@ pub(super) fn peel(
             .ok_or("unsupported wrapper shape")?;
         characters[tilde] = '.';
     }
+    // On Windows the sink runs the peeled core with no shell, so nothing
+    // would expand a home-spelled program word after the `cd`; the Unix
+    // classifier projects it first (`home_exec`), which Windows skips. The
+    // peel expands that one word from the declared home itself, as it does a
+    // `cd ~/<dir>` target, and the core is re-authorized as the path it names.
+    let home_program = home_dir
+        .filter(|_| cfg!(windows))
+        .and_then(|_| home_program_after_cd(&characters));
+    if let Some(tilde) = home_program {
+        characters[tilde] = '.';
+    }
     let text: String = characters.iter().collect();
     let (mut tokens, exact) = lex(&text)?;
     let base = Path::new(cwd.unwrap_or(workspace));
@@ -207,6 +218,9 @@ pub(super) fn peel(
         }
         let into_sibling_root = root.as_deref() == Some(directory.as_path()) && !within;
         tokens.drain(..3);
+        if let (Some(home), Some(_)) = (home_dir, home_program) {
+            expand_home_program(&mut tokens, home)?;
+        }
         wrapped = true;
         // A `cd` below a sibling root leaves no single core to peel once a
         // second command follows, and the edge roots that call's sandbox at
@@ -940,6 +954,51 @@ fn home_cd(characters: &[char]) -> bool {
     };
     characters.get(index) == Some(&'~')
         && matches!(characters.get(index + 1).copied(), Some('/' | ' ' | '\t'))
+}
+
+/// The index of the `~` that opens `~/<path>` as the program word right after
+/// `cd <plain target> && `, or `None` for any other shape.
+///
+/// Only a plain, unquoted cd target is stepped over, so the lexer reads the
+/// target as one word and the program as the first word after `&&`.
+fn home_program_after_cd(characters: &[char]) -> Option<usize> {
+    let start = cd_word(characters)?;
+    let mut index = start;
+    while let Some(character) = characters.get(index).copied() {
+        if character == ' ' || character == '\t' {
+            break;
+        }
+        if OPERATOR.contains(character) || matches!(character, '\'' | '"' | '\\' | '$' | '`') {
+            return None;
+        }
+        index += 1;
+    }
+    if index == start {
+        return None;
+    }
+    index = require_blanks(characters, index)?;
+    index = literal(characters, index, "&&")?;
+    index = require_blanks(characters, index)?;
+    (characters.get(index) == Some(&'~') && characters.get(index + 1) == Some(&'/'))
+        .then_some(index)
+}
+
+/// Spell the core's `./<path>` program word, lexed from `~/<path>`, from home.
+///
+/// A `..` component would name a file outside the directory the spelling
+/// shows, so that word is refused rather than expanded.
+fn expand_home_program(tokens: &mut [Token], home: &str) -> Result<(), &'static str> {
+    let (word, operator) = tokens.first_mut().ok_or("unsupported wrapper shape")?;
+    let rest = word
+        .strip_prefix("./")
+        .filter(|_| !*operator)
+        .ok_or("unsupported wrapper shape")?
+        .trim_start_matches('/');
+    if rest.is_empty() || rest.split('/').any(|part| part == "..") {
+        return Err("unsupported wrapper shape");
+    }
+    *word = Path::new(home).join(rest).to_string_lossy().into_owned();
+    Ok(())
 }
 
 /// The index just past a leading `cd` and the blanks after it.
