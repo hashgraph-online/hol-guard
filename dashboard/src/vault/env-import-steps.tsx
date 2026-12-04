@@ -33,7 +33,6 @@ export function EnvSelectStep({
 }) {
   const [dragActive, setDragActive] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
-  const [pasteText, setPasteText] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const terminalCliExample = `hol-guard secrets set 'guard-secret://native/${normalizedScope}/API_TOKEN#value' --value-stdin --json`;
 
@@ -157,31 +156,25 @@ export function EnvSelectStep({
         </summary>
         <p className="mt-2 leading-5">
           Open the <code className="font-mono">.env</code> file in your editor,
-          copy everything, and paste it here. The text is parsed locally in
-          memory and cleared immediately — nothing is stored or shown back.
+          copy everything, click the box below, and paste. Nothing appears on
+          screen — the text is captured before it can display, parsed locally
+          in memory, and cleared immediately.
         </p>
         <textarea
-          value={pasteText}
-          onChange={(event) => setPasteText(event.target.value)}
-          rows={5}
+          value=""
+          rows={2}
           autoComplete="off"
           spellCheck={false}
-          placeholder="KEY=value"
-          aria-label="Paste .env file contents"
-          className="mt-2.5 w-full rounded-lg border border-brand-dark/15 bg-white p-2.5 font-mono text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/40 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
-        />
-        <button
-          type="button"
-          disabled={!pasteText.trim()}
-          onClick={() => {
-            const content = pasteText;
-            setPasteText("");
-            onPasteContent(content);
+          placeholder="Click here and paste — nothing will be shown"
+          aria-label="Paste .env file contents; pasted text is never displayed"
+          onPaste={(event) => {
+            event.preventDefault();
+            const content = event.clipboardData.getData("text/plain");
+            if (content.trim()) onPasteContent(content);
           }}
-          className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand-blue px-3 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
-        >
-          Parse pasted contents
-        </button>
+          onChange={() => {}}
+          className="mt-2.5 w-full cursor-pointer rounded-lg border border-dashed border-brand-blue/50 bg-white p-2.5 text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/50 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
+        />
       </details>
 
       <details className="rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75">

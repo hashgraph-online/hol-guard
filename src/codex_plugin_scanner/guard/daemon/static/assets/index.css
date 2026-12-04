@@ -6690,16 +6690,6 @@
     font-family: system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif;
   }
 
-  .placeholder\:text-brand-dark\/40::placeholder {
-    color: var(--brand-dark);
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .placeholder\:text-brand-dark\/40::placeholder {
-      color: color-mix(in oklab, var(--brand-dark) 40%, transparent);
-    }
-  }
-
   .placeholder\:text-brand-dark\/45::placeholder {
     color: var(--brand-dark);
   }

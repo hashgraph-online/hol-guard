@@ -539,7 +539,6 @@ function EnvSelectStep({
 }) {
   const [dragActive, setDragActive] = reactExports.useState(false);
   const [cliCopied, setCliCopied] = reactExports.useState(false);
-  const [pasteText, setPasteText] = reactExports.useState("");
   const fileInputRef = reactExports.useRef(null);
   const terminalCliExample = `hol-guard secrets set 'guard-secret://native/${normalizedScope}/API_TOKEN#value' --value-stdin --json`;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-5 px-5 py-6 sm:px-7", children: [
@@ -681,33 +680,25 @@ function EnvSelectStep({
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 leading-5", children: [
         "Open the ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".env" }),
-        " file in your editor, copy everything, and paste it here. The text is parsed locally in memory and cleared immediately — nothing is stored or shown back."
+        " file in your editor, copy everything, click the box below, and paste. Nothing appears on screen — the text is captured before it can display, parsed locally in memory, and cleared immediately."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
-          value: pasteText,
-          onChange: (event) => setPasteText(event.target.value),
-          rows: 5,
+          value: "",
+          rows: 2,
           autoComplete: "off",
           spellCheck: false,
-          placeholder: "KEY=value",
-          "aria-label": "Paste .env file contents",
-          className: "mt-2.5 w-full rounded-lg border border-brand-dark/15 bg-white p-2.5 font-mono text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/40 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          disabled: !pasteText.trim(),
-          onClick: () => {
-            const content = pasteText;
-            setPasteText("");
-            onPasteContent(content);
+          placeholder: "Click here and paste — nothing will be shown",
+          "aria-label": "Paste .env file contents; pasted text is never displayed",
+          onPaste: (event) => {
+            event.preventDefault();
+            const content = event.clipboardData.getData("text/plain");
+            if (content.trim()) onPasteContent(content);
           },
-          className: "mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand-blue px-3 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-50",
-          children: "Parse pasted contents"
+          onChange: () => {
+          },
+          className: "mt-2.5 w-full cursor-pointer rounded-lg border border-dashed border-brand-blue/50 bg-white p-2.5 text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/50 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
         }
       )
     ] }),
@@ -1291,26 +1282,7 @@ function EnvImportDialog({
       if (!openRef.current || epoch !== readEpochRef.current) {
         return;
       }
-      const parsed = parseDotEnvContent(file.name, content);
-      if (!openRef.current || epoch !== readEpochRef.current) {
-        parsed.values.clear();
-        return;
-      }
-      if (parsed.summary.rows.length === 0) {
-        parsed.values.clear();
-        setParseError(
-          "No KEY=VALUE entries were found in this file. Choose a standard .env file."
-        );
-        return;
-      }
-      valuesRef.current = parsed.values;
-      setSummary(parsed.summary);
-      setSelectedIds(
-        new Set(
-          parsed.summary.rows.filter((row) => row.status === "valid").map((row) => row.id)
-        )
-      );
-      setStep("review");
+      stageParsedContent(file.name, content);
     } catch (error) {
       if (!openRef.current || epoch !== readEpochRef.current) return;
       wipeSecretMemory();
@@ -1319,30 +1291,27 @@ function EnvImportDialog({
       );
     }
   };
-  const handleParsedContent = (content) => {
-    setParseError(null);
-    setImportError(null);
-    wipeSecretMemory();
+  const stageParsedContent = (source, content) => {
     const epoch = readEpochRef.current;
     let parsed;
     try {
-      parsed = parseDotEnvContent("pasted contents", content);
+      parsed = parseDotEnvContent(source, content);
     } catch (error) {
       setParseError(
-        error instanceof Error ? error.message : "Guard could not parse the pasted text. Copy a standard .env file and try again."
+        error instanceof Error ? error.message : "Guard could not parse this .env content. Select a standard .env file."
       );
-      return;
+      return false;
     }
     if (!openRef.current || epoch !== readEpochRef.current) {
       parsed.values.clear();
-      return;
+      return false;
     }
     if (parsed.summary.rows.length === 0) {
       parsed.values.clear();
       setParseError(
-        "No KEY=VALUE entries were found in the pasted text. Copy the full contents of a standard .env file."
+        source === "pasted contents" ? "No KEY=VALUE entries were found in the pasted text. Copy the full contents of a standard .env file." : "No KEY=VALUE entries were found in this file. Select a standard .env file."
       );
-      return;
+      return false;
     }
     valuesRef.current = parsed.values;
     setSummary(parsed.summary);
@@ -1352,6 +1321,14 @@ function EnvImportDialog({
       )
     );
     setStep("review");
+    return true;
+  };
+  const handleParsedContent = (content) => {
+    setParseError(null);
+    setImportError(null);
+    wipeSecretMemory();
+    readEpochRef.current += 1;
+    stageParsedContent("pasted contents", content);
   };
   const toggleRow = (id) => {
     setSelectedIds((prev) => {
