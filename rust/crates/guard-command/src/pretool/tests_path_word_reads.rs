@@ -57,12 +57,15 @@ fn resolving_an_absent_absolute_path_reads_no_more_than_printing_it() {
         "realpath /nonexistent-guard-sample/notes.txt",
         "realpath -q /nonexistent-guard-sample/nested/notes.txt",
         "readlink -f /nonexistent-guard-sample/notes.txt",
-        // The reader that prints the bytes already passes, so the resolver
-        // that prints only the path cannot need more.
-        "cat /nonexistent-guard-sample/notes.txt",
     ] {
         assert!(allowed(command), "{command}");
     }
+    // The reader that prints the bytes already passes, so the resolver that
+    // prints only the path cannot need more. On Windows `/name` has no drive
+    // and Git's `cat` reads it from Git's own folder, so only the resolvers
+    // pass there.
+    #[cfg(unix)]
+    assert!(allowed("cat /nonexistent-guard-sample/notes.txt"));
 }
 
 #[test]

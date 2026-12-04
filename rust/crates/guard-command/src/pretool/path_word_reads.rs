@@ -151,7 +151,11 @@ fn windows_root_relative_missing(operand: &str, context: super::PathContext<'_>)
     }
     let path = Path::new(operand);
     let mut components = path.components();
-    if components.next() != Some(Component::RootDir) {
+    if components.next() != Some(Component::RootDir)
+        || !components
+            .clone()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
         return false;
     }
     let Some(Component::Normal(first)) = components.next() else {
