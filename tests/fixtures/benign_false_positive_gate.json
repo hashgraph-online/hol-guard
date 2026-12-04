@@ -89594,10 +89594,12 @@
       "page": "docs-article"
     },
     {
-      "id": "browser-chrome-devtools-close-page-site-grant",
+      "id": "browser-chrome-devtools-navigate-page-site-grant",
       "server": "chrome-devtools",
-      "tool": "close_page",
-      "arguments": {},
+      "tool": "navigate_page",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
       "expect": "allow",
       "state": "site-grant",
       "page": "docs-article"
