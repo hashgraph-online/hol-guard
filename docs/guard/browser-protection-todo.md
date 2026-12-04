@@ -665,7 +665,7 @@ transcript in the pull request (after BP-T052).
 
 ## Phase 2: sessions, sites, grants
 
-- [x] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_schema`
+- [x] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_native_schema`
   chain, with session digest, harness, driver identity hash, profile mode, first and last seen, known
   debugging ports, current origin. Module `rust/crates/guard-runtime/src/browser_session_store.rs`.
   Sessions expire with the harness session or after an idle bound.
