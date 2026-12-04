@@ -209,7 +209,17 @@ def prepare_workspace_policy(
                 and _resident_streak(worker.policy_snapshot_publisher) < RESIDENT_FAIL_FAST_STREAK
             )
         )
-        should_wait = native_wait if native_wait is not None else (transient_publication_error or no_publication_error)
+        resident_failure_streak = _resident_streak(worker.policy_snapshot_publisher)
+        native_admission_unavailable = native_wait is None
+        # A timed-out resident with no recorded failure has already had both
+        # Rust admission transports decline to answer. Do not recreate the
+        # transient-error policy in Python for that undecidable state.
+        if native_admission_unavailable and last_error == "native_client_timed_out" and resident_failure_streak == 0:
+            should_wait = False
+        else:
+            should_wait = (
+                native_wait if native_wait is not None else (transient_publication_error or no_publication_error)
+            )
         if callable(wait_until_ready) and should_wait:
             pending = not covered and callable(workspace_pending) and bool(workspace_pending(workspace))
             if callable(getattr(worker.policy_snapshot_publisher, "nudge_retry", None)):

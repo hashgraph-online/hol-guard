@@ -94,3 +94,59 @@ def test_wait_loop_honors_rust_fail_fast_posture_before_first_ack(monkeypatch) -
 
     assert publisher.nudges == publisher.waits == 1
     assert len(calls) == 1
+
+
+def test_undecidable_initial_timeout_does_not_recreate_python_wait_policy(monkeypatch) -> None:
+    class Publisher:
+        _publish_native_policy = True
+        last_error = "native_client_timed_out"
+        guard_home = Path("guard-home")
+
+        def __init__(self) -> None:
+            self.waits = 0
+            self.nudges = 0
+
+        def start(self) -> None:
+            return
+
+        def register_workspace(self, *_args: object, **_kwargs: object) -> bool:
+            return False
+
+        def current_snapshot_binding(self) -> None:
+            return None
+
+        def current_snapshot(self) -> None:
+            return None
+
+        def resident_failure_streak(self) -> int:
+            return 0
+
+        def nudge_retry(self) -> bool:
+            self.nudges += 1
+            return True
+
+        def wait_until_ready(self, *_args: object, **_kwargs: object) -> bool:
+            self.waits += 1
+            return False
+
+    publisher = Publisher()
+    worker = type(
+        "Worker",
+        (),
+        {
+            "_publish_native_policy": True,
+            "policy_snapshot_publisher": publisher,
+            "store": None,
+        },
+    )()
+    monkeypatch.setattr(readiness, "_native_wait_for_ack", lambda *_args: None)
+
+    readiness.prepare_workspace_policy(
+        worker,
+        None,
+        deadline=readiness.time.monotonic() + 1.0,
+        now=readiness.time.monotonic(),
+    )
+
+    assert publisher.waits == 0
+    assert publisher.nudges == 1
