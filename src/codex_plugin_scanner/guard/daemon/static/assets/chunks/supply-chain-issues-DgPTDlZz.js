@@ -1,5 +1,5 @@
-import { a as resolveFeedStaleness } from "./feed-health-workspace-BbFjEhUP.js";
-import { r as resolveHomeProtectionStatus } from "./home-protection-module-hjz7fgOn.js";
+import { a as resolveFeedStaleness } from "./feed-health-workspace-DYGHl5qH.js";
+import { r as resolveHomeProtectionStatus } from "./home-protection-module-BaHQp8r0.js";
 import { b as buildSupplyChainStats, r as resolveManagerCoverageManagers, a as resolveManagerCoverageStatus, c as resolveSupplyChainCloudDegradedState } from "./supply-chain-protection-stats-Ca6eo_dR.js";
 function resolveSupplyChainIssues(snapshot) {
   const issues = [];
