@@ -64,6 +64,27 @@ fn a_titled_devtools_page_entry_reports_its_url_not_its_title() {
     let mut page = BrowserPage::default();
     answered(&mut page, "## Pages\n0: Cart (not a url) [selected]");
     assert_eq!(page.current(), None);
+    // A title may hold a colon.
+    let mut page = BrowserPage::default();
+    answered(
+        &mut page,
+        "## Pages\n0: Docs: Setup (https://docs.example.test/setup) [selected]",
+    );
+    assert_eq!(page.current(), Some("https://docs.example.test/setup"));
+}
+
+#[test]
+fn an_opaque_page_url_holding_a_parenthesised_url_names_no_page() {
+    for line in [
+        "0: data:text/html, (https://bank.example.test/) [selected]",
+        "0: javascript: (https://bank.example.test/) [selected]",
+        "0: about:blank#x (https://bank.example.test/) [selected]",
+        "0: https://shop.example.test/a b (https://bank.example.test/) [selected]",
+    ] {
+        let mut page = BrowserPage::default();
+        answered(&mut page, &format!("## Pages\n{line}"));
+        assert_eq!(page.current(), None, "{line}");
+    }
 }
 
 #[test]

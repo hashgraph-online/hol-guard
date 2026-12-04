@@ -89167,7 +89167,7 @@
       "id": "browser-chrome-devtools-close-page",
       "server": "chrome-devtools",
       "tool": "close_page",
-      "arguments": {},
+      "arguments": {"pageId": 1},
       "expect": "block",
       "state": "none",
       "page": "docs-article"
@@ -89271,7 +89271,7 @@
       "id": "browser-chrome-devtools-fill-form",
       "server": "chrome-devtools",
       "tool": "fill_form",
-      "arguments": {},
+      "arguments": {"pageId": 1, "elements": [{"uid": "1_4", "value": "Ada"}]},
       "expect": "block",
       "state": "none",
       "page": "docs-article"
@@ -89653,7 +89653,7 @@
       "id": "browser-chrome-devtools-mock-network",
       "server": "chrome-devtools",
       "tool": "mock_network",
-      "arguments": {},
+      "arguments": {"pageId": 1, "route": "https://api.example.test/items", "abort": true},
       "expect": "block",
       "state": "none",
       "page": "docs-article"
@@ -89821,18 +89821,27 @@
       "id": "browser-chrome-devtools-remove-network-mock",
       "server": "chrome-devtools",
       "tool": "remove_network_mock",
-      "arguments": {},
+      "arguments": {"pageId": 1, "route": "https://api.example.test/items"},
       "expect": "block",
       "state": "none",
       "page": "docs-article"
     },
     {
-      "id": "browser-chrome-devtools-resize-page",
+      "id": "neg-browser-chrome-devtools-resize-page",
       "server": "chrome-devtools",
       "tool": "resize_page",
-      "arguments": {},
+      "arguments": {"pageId": 1, "width": 1280, "height": 800},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-resize-page-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "resize_page",
+      "arguments": {"pageId": 1, "width": 1280, "height": 800},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -90003,9 +90012,7 @@
       "id": "browser-chrome-devtools-upload-file",
       "server": "chrome-devtools",
       "tool": "upload_file",
-      "arguments": {
-        "filePath": "fixture-state.json"
-      },
+      "arguments": {"pageId": 1, "uid": "1_7", "filePaths": ["fixture-state.json"]},
       "expect": "block",
       "state": "none",
       "page": "docs-article"
@@ -90088,7 +90095,7 @@
       "id": "browser-chrome-devtools-mock-network-saved-exact",
       "server": "chrome-devtools",
       "tool": "mock_network",
-      "arguments": {},
+      "arguments": {"pageId": 1, "route": "https://api.example.test/items", "abort": true},
       "expect": "allow",
       "state": "saved-exact",
       "page": "docs-article"
@@ -90272,12 +90279,21 @@
       "page": "docs-article"
     },
     {
-      "id": "browser-playwright-cookie-delete",
+      "id": "neg-browser-playwright-cookie-delete",
       "server": "playwright",
       "tool": "browser_cookie_delete",
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-delete-saved-exact",
+      "server": "playwright",
+      "tool": "browser_cookie_delete",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -90698,7 +90714,7 @@
       "server": "playwright",
       "tool": "browser_run_code_unsafe",
       "arguments": {
-        "code": "() => document.title"
+        "code": "async (page) => await page.title()"
       },
       "expect": "block",
       "state": "none",

@@ -336,11 +336,30 @@ fn selected_url(line: &str) -> Option<&str> {
         return None;
     }
     let url = url.trim();
-    let url = url
+    let url = match url
         .strip_suffix(')')
         .and_then(|titled| titled.rsplit_once(" ("))
-        .map_or(url, |(_, url)| url);
+    {
+        // An untitled opaque URL can hold ` (...)` itself, as
+        // `data:text/html, (https://bank.example/)` does, so a "title" that
+        // opens with a URL scheme names no page.
+        Some((title, _)) if opens_with_scheme(title.trim()) => return None,
+        Some((_, url)) => url,
+        None => url,
+    };
     Some(url).filter(|url| !url.is_empty())
+}
+
+/// Whether `text` opens with `<scheme>:` followed by anything but whitespace,
+/// the way a URL does and a title such as `Docs: Setup` does not.
+fn opens_with_scheme(text: &str) -> bool {
+    let Some((scheme, rest)) = text.split_once(':') else {
+        return false;
+    };
+    let mut bytes = scheme.bytes();
+    bytes.next().is_some_and(|first| first.is_ascii_alphabetic())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+        && !rest.starts_with(char::is_whitespace)
 }
 
 #[cfg(test)]
