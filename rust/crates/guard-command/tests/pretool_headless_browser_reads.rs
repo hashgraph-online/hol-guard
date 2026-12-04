@@ -24,6 +24,16 @@ fn home() -> PathBuf {
     let project = home.join("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
     std::fs::write(project.join("notes.txt"), "synthetic\n").unwrap();
+    std::fs::create_dir_all(project.join("public")).unwrap();
+    for page in ["index", "about"] {
+        std::fs::write(
+            project.join(format!("public/{page}.html")),
+            "<title>Widgets</title>\n",
+        )
+        .unwrap();
+    }
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/page.html"), "<title>key</title>\n").unwrap();
     std::fs::canonicalize(home).unwrap()
 }
 
@@ -127,4 +137,43 @@ fn a_linked_profile_keeps_review() {
     let decision = shell(&home, &command);
     std::fs::remove_file(&link).unwrap();
     assert_ne!(decision, "allow", "{command}");
+}
+
+#[test]
+fn a_headless_dump_of_a_workspace_page_proceeds_without_a_named_profile() {
+    let home = home();
+    for command in [
+        "chromium --headless --dump-dom file://$PWD/public/index.html",
+        "chromium --headless=new --dump-dom \"file://${PWD}/public/about.html\" | grep -o '<title>.*</title>'",
+        "chromium --headless --user-data-dir=/tmp/guard-run --dump-dom file://$PWD/public/index.html",
+        "for f in index about; do chromium --headless --dump-dom file://$PWD/public/$f.html | grep -o '<title>.*</title>'; done",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_file_page_outside_a_plain_readable_html_file_keeps_review() {
+    let home = home();
+    for command in [
+        "chromium --headless --dump-dom file://$PWD/notes.txt",
+        "chromium --headless --dump-dom file:///etc/hosts",
+        "chromium --headless --dump-dom file://$HOME/.ssh/page.html",
+        "chromium --headless --dump-dom file://$PWD/public/missing.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html?x=1",
+        "chromium --headless --dump-dom file://$PWD/public/../public/index.html",
+        "chromium --headless --dump-dom file://localhost$PWD/public/index.html",
+        "chromium --headless --remote-debugging-port=9222 --dump-dom file://$PWD/public/index.html",
+        "chromium --headless --allow-file-access-from-files --dump-dom file://$PWD/public/index.html",
+        "chromium --dump-dom file://$PWD/public/index.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html http://127.0.0.1:3000",
+        "ln -sf ~/.ssh/page.html public/index.html; chromium --headless --dump-dom file://$PWD/public/index.html",
+        "for f in index about; do cd ~/.ssh; chromium --headless --dump-dom file://$PWD/$f.html; done",
+        "for PWD in /etc; do chromium --headless --dump-dom file://$PWD/public/index.html; done",
+        "for f in $(ls); do chromium --headless --dump-dom file://$PWD/public/$f.html; done",
+        "while true; do chromium --headless --dump-dom file://$PWD/public/index.html; done",
+        "chromium --headless --dump-dom file://$PWD/public/about.html > public/index.html; chromium --headless --dump-dom file://$PWD/public/index.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command}");
+    }
 }

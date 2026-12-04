@@ -461,3 +461,23 @@ fn a_drive_path_is_relative_on_a_posix_host_and_is_refused() {
     assert!(!super::literal_path("a:/b"));
     assert!(super::literal_path("/home/dev"));
 }
+
+#[test]
+fn a_plain_for_loop_takes_the_working_directory_unless_it_changes_it() {
+    let cwd = directory("loop");
+    let spelling = spelled(&cwd);
+    let d = spelling.as_str();
+    assert_eq!(
+        project("for f in index about; do cat $PWD/public/$f.html; done", d).as_deref(),
+        Some(format!("for f in index about; do cat {d}/public/$f.html; done").as_str())
+    );
+    for command in [
+        "for f in index about; do cd sub; cat $PWD/$f.html; done",
+        "for f in a b; do cat $PWD/$f; cd sub; done",
+        "for PWD in /etc; do cat $PWD/hosts; done",
+        "for f in $(ls); do cat $PWD/$f; done",
+        "while true; do cat $PWD/a; done",
+    ] {
+        assert_eq!(project(command, d), None, "{command}");
+    }
+}
