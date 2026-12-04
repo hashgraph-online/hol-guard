@@ -515,6 +515,7 @@
       "src/pretool/web_fetch_mnemonic_words.rs",
       "src/pretool/web_fetch_payloads.rs",
       "src/pretool/git_apply_check.rs",
+      "src/pretool/git_bash_programs.rs",
       "src/pretool/git_branch_listing.rs",
       "src/pretool/git_clean_preview.rs",
       "src/pretool/git_clone_local.rs",

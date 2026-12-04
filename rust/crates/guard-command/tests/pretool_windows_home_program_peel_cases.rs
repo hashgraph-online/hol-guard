@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! `cd dashboard && ~/.bun/bin/bun <installed entry> build 2>&1 | tail -15`
 //! is the build Bun's installer instructions spell. The Windows sink runs the
 //! peeled core with no shell, so nothing there would expand the home-spelled
