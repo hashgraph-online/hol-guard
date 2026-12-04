@@ -1,0 +1,70 @@
+use super::IgnoreProbe;
+use crate::pretool::PathContext;
+use std::path::Path;
+
+fn git(repo: &Path, arguments: &[&str]) {
+    assert!(std::process::Command::new("git")
+        .current_dir(repo)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("HOME", repo.parent().unwrap().join("home"))
+        .args(arguments)
+        .status()
+        .unwrap()
+        .success());
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// A cache that ignores its own contents holds nothing Git keeps, though
+/// `check-ignore` does not name the folder: the rule sits inside it.
+#[test]
+fn a_folder_that_ignores_its_own_contents_holds_no_work() {
+    let fixture = tempfile::TempDir::new().unwrap();
+    let (home, repo) = (fixture.path().join("home"), fixture.path().join("repo"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]);
+    let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
+    write(&repo.join(".gitignore"), "dist/\n");
+    write(&repo.join("dist/out.js"), "1");
+    write(&repo.join("src/a.ts"), "1");
+    let cache = repo.join(".pytest_cache");
+    write(
+        &cache.join(".gitignore"),
+        "# Created by pytest automatically.\n*\n",
+    );
+    write(&cache.join("v/cache/lastfailed"), "{}");
+    write(&repo.join("scratch/notes.md"), "draft");
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: repo.to_str(),
+        ..Default::default()
+    };
+    let ignores = |operand: &str| IgnoreProbe::new(context, Some(&environment)).ignores(operand);
+    assert!(ignores("dist"));
+    assert!(ignores(".pytest_cache"));
+    assert!(ignores(".pytest_cache/v"));
+    // Untracked work, and a tree Git tracks.
+    assert!(!ignores("scratch"));
+    assert!(!ignores("src"));
+    // A file the cache's own rules leave visible is work.
+    write(&cache.join(".gitignore"), "*\n!notes.md\n");
+    write(&cache.join("notes.md"), "draft");
+    assert!(!ignores(".pytest_cache"));
+    // So is a file added with `--force` beneath the ignore rule.
+    write(&cache.join(".gitignore"), "*\n");
+    assert!(ignores(".pytest_cache"));
+    git(&repo, &["add", "--force", ".pytest_cache/notes.md"]);
+    assert!(!ignores(".pytest_cache"));
+}

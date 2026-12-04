@@ -56,12 +56,29 @@ impl<'a> IgnoreProbe<'a> {
 
     /// Whether Git ignores `operand` and tracks nothing beneath it: a file
     /// added with `--force` inside an ignored directory is still work.
+    ///
+    /// A directory that ignores its own contents (pytest, mypy and ruff write
+    /// a `.gitignore` holding `*` into their caches) is not reported by
+    /// `check-ignore`, since the rule sits inside it. Such a directory still
+    /// holds nothing Git would keep, so it counts when Git lists no untracked
+    /// file beneath it that its ignore rules leave visible.
     pub(super) fn ignores(&mut self, operand: &str) -> bool {
         let Some(probe) = self.probe() else {
             return false;
         };
         let literal = format!(":(literal){operand}");
-        probe.text(&["check-ignore", "--", operand]).is_some()
+        let ignored = probe.text(&["check-ignore", "--", operand]).is_some()
+            || probe
+                .output(&[
+                    "ls-files",
+                    "-z",
+                    "--others",
+                    "--exclude-standard",
+                    "--",
+                    &literal,
+                ])
+                .is_some_and(|visible| visible.is_empty());
+        ignored
             && probe
                 .output(&["ls-files", "-z", "--", &literal])
                 .is_some_and(|tracked| tracked.is_empty())
@@ -84,3 +101,7 @@ fn inert_probe(
     let (effective, repository) = probe.config()?;
     super::super::super::git_local_writes::inert(&effective, &repository).then_some(probe)
 }
+
+#[cfg(all(test, unix))]
+#[path = "workspace_contained_ignore_probe_tests.rs"]
+mod tests;

@@ -193,6 +193,36 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
         .unwrap()
         .success());
     assert_ne!(reason("rm -rf dist"), CONTAINED);
+    // A cache that ignores its own contents, as pytest writes it, holds
+    // nothing Git keeps although `check-ignore` does not name the folder.
+    let cache = repo.join(".pytest_cache");
+    std::fs::create_dir_all(cache.join("v/cache")).unwrap();
+    std::fs::write(cache.join(".gitignore"), "# Created by pytest.\n*\n").unwrap();
+    std::fs::write(cache.join("v/cache/lastfailed"), "{}").unwrap();
+    for command in [
+        "rm -rf .pytest_cache",
+        "rm -rf .pytest_cache && npm run build",
+        "rm -rf .pytest_cache; npm run build",
+    ] {
+        let got = reason(command);
+        if host() {
+            assert_eq!(got, CONTAINED, "{command}");
+        } else {
+            assert_ne!(got, CONTAINED, "{command}");
+        }
+    }
+    // A file its rules leave visible is work, and so is a tracked one.
+    std::fs::write(cache.join(".gitignore"), "*\n!notes.md\n").unwrap();
+    std::fs::write(cache.join("notes.md"), "draft").unwrap();
+    assert_ne!(reason("rm -rf .pytest_cache"), CONTAINED);
+    std::fs::write(cache.join(".gitignore"), "*\n").unwrap();
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", ".pytest_cache/notes.md"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("rm -rf .pytest_cache && npm run build"), CONTAINED);
     let _ = std::fs::remove_dir_all(&root);
 }
 
