@@ -36,6 +36,7 @@ from ci.gauntlet.browser_fixtures import (
     BROWSER_USE_DRIVER,
     BROWSERBASE_DRIVER,
     BROWSERMCP_DRIVER,
+    CHROME_DEVTOOLS_DRIVER,
     PAGE_NAMES,
     PROFILED_DRIVERS,
     PUPPETEER_DRIVER,
@@ -145,6 +146,7 @@ NAVIGATE_TOOLS = {
     BROWSERMCP_DRIVER: "browser_navigate",
     BROWSER_USE_DRIVER: "browser_navigate",
     BROWSERBASE_DRIVER: "navigate",
+    CHROME_DEVTOOLS_DRIVER: "navigate_page",
 }
 
 

@@ -49,6 +49,9 @@ BROWSERBASE_DRIVER = "browserbase"
 # The computer-use profile's driver (``contributions/browser-drivers/browser.computer-use.json``). It
 # drives a whole desktop, so it names no page and has no navigation to seed a site grant with.
 COMPUTER_USE_DRIVER = "computer-use"
+# The Chrome DevTools MCP profile's driver (``contributions/browser-drivers/
+# browser.chrome-devtools-mcp.json``). It answers the profile's page probe, ``list_pages``.
+CHROME_DEVTOOLS_DRIVER = "chrome-devtools"
 # Profiled drivers other than the reference one, each served under its real server name.
 PROFILED_DRIVERS = (
     PUPPETEER_DRIVER,
@@ -56,6 +59,7 @@ PROFILED_DRIVERS = (
     BROWSER_USE_DRIVER,
     BROWSERBASE_DRIVER,
     COMPUTER_USE_DRIVER,
+    CHROME_DEVTOOLS_DRIVER,
 )
 # The package the reference driver's profile names (``contributions/browser-drivers/
 # browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the

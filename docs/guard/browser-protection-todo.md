@@ -659,6 +659,11 @@ transcript in the pull request (after BP-T052).
     Progress: the computer-use profile's `computer` tool is served too, with reviewed screenshot,
     click and type rows and a saved-exact screenshot allow. It drives a whole desktop and names no
     page, so no site grant can cover it and its six routine grant rows stay as gaps.
+    Progress: the stand-in serves every tool of the Playwright and Chrome DevTools profiles, and
+    the Chrome DevTools driver answers its `list_pages` page probe. Each tool has a reviewed row,
+    and each verb has a granted allow row (a site grant for routine verbs, an exact saved
+    approval for the rest), so neither profile has a baseline gap left. The harness built-in
+    profile's tools arrive as harness tools, not MCP calls, so the MCP rows cannot pin them yet.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).

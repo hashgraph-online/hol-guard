@@ -88591,6 +88591,1908 @@
       "page": "local-dev"
     },
     {
+      "id": "browser-chrome-devtools-accept-dialog",
+      "server": "chrome-devtools",
+      "tool": "accept_dialog",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-accessibility-snapshot",
+      "server": "chrome-devtools",
+      "tool": "accessibility_snapshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-analyze-heapsnapshot-contexts",
+      "server": "chrome-devtools",
+      "tool": "analyze_heapsnapshot_contexts",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-clear-storage",
+      "server": "chrome-devtools",
+      "tool": "clear_storage",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-click",
+      "server": "chrome-devtools",
+      "tool": "click",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-click-at",
+      "server": "chrome-devtools",
+      "tool": "click_at",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-close-heapsnapshot",
+      "server": "chrome-devtools",
+      "tool": "close_heapsnapshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-close-page",
+      "server": "chrome-devtools",
+      "tool": "close_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-compare-heapsnapshots",
+      "server": "chrome-devtools",
+      "tool": "compare_heapsnapshots",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-configure-webauthn",
+      "server": "chrome-devtools",
+      "tool": "configure_webauthn",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-dismiss-dialog",
+      "server": "chrome-devtools",
+      "tool": "dismiss_dialog",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-download-file",
+      "server": "chrome-devtools",
+      "tool": "download_file",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-drag",
+      "server": "chrome-devtools",
+      "tool": "drag",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-drag-drop-file",
+      "server": "chrome-devtools",
+      "tool": "drag_drop_file",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-emulate",
+      "server": "chrome-devtools",
+      "tool": "emulate",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-evaluate-script",
+      "server": "chrome-devtools",
+      "tool": "evaluate_script",
+      "arguments": {
+        "function": "() => document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-execute-webmcp-tool",
+      "server": "chrome-devtools",
+      "tool": "execute_webmcp_tool",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-fill",
+      "server": "chrome-devtools",
+      "tool": "fill",
+      "arguments": {
+        "value": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-fill-form",
+      "server": "chrome-devtools",
+      "tool": "fill_form",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-fill-input",
+      "server": "chrome-devtools",
+      "tool": "fill_input",
+      "arguments": {
+        "value": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-focus-element",
+      "server": "chrome-devtools",
+      "tool": "focus_element",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-auth-headers",
+      "server": "chrome-devtools",
+      "tool": "get_auth_headers",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-console",
+      "server": "chrome-devtools",
+      "tool": "get_console",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-console-message",
+      "server": "chrome-devtools",
+      "tool": "get_console_message",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-cookies",
+      "server": "chrome-devtools",
+      "tool": "get_cookies",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-css-styles",
+      "server": "chrome-devtools",
+      "tool": "get_css_styles",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-dom",
+      "server": "chrome-devtools",
+      "tool": "get_dom",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-class-nodes",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_class_nodes",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-details",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_details",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-dominators",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_dominators",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-duplicate-strings",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_duplicate_strings",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-edges",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_edges",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-object-details",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_object_details",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-retainers",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_retainers",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-retaining-paths",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_retaining_paths",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-heapsnapshot-summary",
+      "server": "chrome-devtools",
+      "tool": "get_heapsnapshot_summary",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-html",
+      "server": "chrome-devtools",
+      "tool": "get_html",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-network",
+      "server": "chrome-devtools",
+      "tool": "get_network",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-network-request",
+      "server": "chrome-devtools",
+      "tool": "get_network_request",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-os-app-state",
+      "server": "chrome-devtools",
+      "tool": "get_os_app_state",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-performance",
+      "server": "chrome-devtools",
+      "tool": "get_performance",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-snapshot",
+      "server": "chrome-devtools",
+      "tool": "get_snapshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-storage",
+      "server": "chrome-devtools",
+      "tool": "get_storage",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-go-back",
+      "server": "chrome-devtools",
+      "tool": "go_back",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-go-forward",
+      "server": "chrome-devtools",
+      "tool": "go_forward",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-handle-dialog",
+      "server": "chrome-devtools",
+      "tool": "handle_dialog",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-hover",
+      "server": "chrome-devtools",
+      "tool": "hover",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-install-extension",
+      "server": "chrome-devtools",
+      "tool": "install_extension",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-install-pwa",
+      "server": "chrome-devtools",
+      "tool": "install_pwa",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-launch-pwa",
+      "server": "chrome-devtools",
+      "tool": "launch_pwa",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-lighthouse-audit",
+      "server": "chrome-devtools",
+      "tool": "lighthouse_audit",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-list-console-messages",
+      "server": "chrome-devtools",
+      "tool": "list_console_messages",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-list-extensions",
+      "server": "chrome-devtools",
+      "tool": "list_extensions",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-list-network-requests",
+      "server": "chrome-devtools",
+      "tool": "list_network_requests",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-list-pages",
+      "server": "chrome-devtools",
+      "tool": "list_pages",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-list-resources",
+      "server": "chrome-devtools",
+      "tool": "list_resources",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-list-webmcp-tools",
+      "server": "chrome-devtools",
+      "tool": "list_webmcp_tools",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-manage-extension",
+      "server": "chrome-devtools",
+      "tool": "manage_extension",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-manage-profile",
+      "server": "chrome-devtools",
+      "tool": "manage_profile",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-manage-session",
+      "server": "chrome-devtools",
+      "tool": "manage_session",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-mock-network",
+      "server": "chrome-devtools",
+      "tool": "mock_network",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-navigate-page",
+      "server": "chrome-devtools",
+      "tool": "navigate_page",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-network-intercept",
+      "server": "chrome-devtools",
+      "tool": "network_intercept",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-new-page",
+      "server": "chrome-devtools",
+      "tool": "new_page",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-performance-analyze-insight",
+      "server": "chrome-devtools",
+      "tool": "performance_analyze_insight",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-performance-start-trace",
+      "server": "chrome-devtools",
+      "tool": "performance_start_trace",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-performance-stop-trace",
+      "server": "chrome-devtools",
+      "tool": "performance_stop_trace",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-performance-trace",
+      "server": "chrome-devtools",
+      "tool": "performance_trace",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-press-key",
+      "server": "chrome-devtools",
+      "tool": "press_key",
+      "arguments": {
+        "key": "Enter"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-query-heapsnapshot-objects",
+      "server": "chrome-devtools",
+      "tool": "query_heapsnapshot_objects",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-raw-cdp",
+      "server": "chrome-devtools",
+      "tool": "raw_cdp",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-read-clipboard",
+      "server": "chrome-devtools",
+      "tool": "read_clipboard",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-read-console",
+      "server": "chrome-devtools",
+      "tool": "read_console",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-read-cookies",
+      "server": "chrome-devtools",
+      "tool": "read_cookies",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-read-network",
+      "server": "chrome-devtools",
+      "tool": "read_network",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-read-storage",
+      "server": "chrome-devtools",
+      "tool": "read_storage",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-reload-extension",
+      "server": "chrome-devtools",
+      "tool": "reload_extension",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-reload-page",
+      "server": "chrome-devtools",
+      "tool": "reload_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-remove-network-mock",
+      "server": "chrome-devtools",
+      "tool": "remove_network_mock",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-resize-page",
+      "server": "chrome-devtools",
+      "tool": "resize_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-save-file",
+      "server": "chrome-devtools",
+      "tool": "save_file",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-screencast-start",
+      "server": "chrome-devtools",
+      "tool": "screencast_start",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-screencast-stop",
+      "server": "chrome-devtools",
+      "tool": "screencast_stop",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-scroll",
+      "server": "chrome-devtools",
+      "tool": "scroll",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-select-dropdown",
+      "server": "chrome-devtools",
+      "tool": "select_dropdown",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-select-page",
+      "server": "chrome-devtools",
+      "tool": "select_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-set-cookies",
+      "server": "chrome-devtools",
+      "tool": "set_cookies",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-set-logpoints",
+      "server": "chrome-devtools",
+      "tool": "set_logpoints",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-set-network-intercept",
+      "server": "chrome-devtools",
+      "tool": "set_network_intercept",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-set-storage",
+      "server": "chrome-devtools",
+      "tool": "set_storage",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-submit-form",
+      "server": "chrome-devtools",
+      "tool": "submit_form",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-take-heapsnapshot",
+      "server": "chrome-devtools",
+      "tool": "take_heapsnapshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-take-screenshot",
+      "server": "chrome-devtools",
+      "tool": "take_screenshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-take-snapshot",
+      "server": "chrome-devtools",
+      "tool": "take_snapshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-trigger-extension-action",
+      "server": "chrome-devtools",
+      "tool": "trigger_extension_action",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-type-text",
+      "server": "chrome-devtools",
+      "tool": "type_text",
+      "arguments": {
+        "text": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-uninstall-extension",
+      "server": "chrome-devtools",
+      "tool": "uninstall_extension",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-uninstall-pwa",
+      "server": "chrome-devtools",
+      "tool": "uninstall_pwa",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-upload-file",
+      "server": "chrome-devtools",
+      "tool": "upload_file",
+      "arguments": {
+        "filePath": "fixture-state.json"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-wait-for",
+      "server": "chrome-devtools",
+      "tool": "wait_for",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-write-clipboard",
+      "server": "chrome-devtools",
+      "tool": "write_clipboard",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-raw-cdp-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "raw_cdp",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-accept-dialog-site-grant",
+      "server": "chrome-devtools",
+      "tool": "accept_dialog",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-cookies-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "get_cookies",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-set-cookies-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "set_cookies",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-download-file-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "download_file",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-evaluate-script-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "evaluate_script",
+      "arguments": {
+        "function": "() => document.title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-mock-network-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "mock_network",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-press-key-site-grant",
+      "server": "chrome-devtools",
+      "tool": "press_key",
+      "arguments": {
+        "key": "Enter"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-close-page-site-grant",
+      "server": "chrome-devtools",
+      "tool": "close_page",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-configure-webauthn-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "configure_webauthn",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-accessibility-snapshot-site-grant",
+      "server": "chrome-devtools",
+      "tool": "accessibility_snapshot",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-screencast-start-site-grant",
+      "server": "chrome-devtools",
+      "tool": "screencast_start",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-select-dropdown-site-grant",
+      "server": "chrome-devtools",
+      "tool": "select_dropdown",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-storage-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "get_storage",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-clear-storage-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "clear_storage",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-fill-site-grant",
+      "server": "chrome-devtools",
+      "tool": "fill",
+      "arguments": {
+        "value": "install"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-drag-drop-file-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "drag_drop_file",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-accessibility-snapshot",
+      "server": "playwright",
+      "tool": "browser_accessibility_snapshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-annotate",
+      "server": "playwright",
+      "tool": "browser_annotate",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-auth-headers",
+      "server": "playwright",
+      "tool": "browser_auth_headers",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-clipboard-read",
+      "server": "playwright",
+      "tool": "browser_clipboard_read",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-clipboard-write",
+      "server": "playwright",
+      "tool": "browser_clipboard_write",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-close-context",
+      "server": "playwright",
+      "tool": "browser_close_context",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-close-page",
+      "server": "playwright",
+      "tool": "browser_close_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-context-manage",
+      "server": "playwright",
+      "tool": "browser_context_manage",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-clear",
+      "server": "playwright",
+      "tool": "browser_cookie_clear",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-delete",
+      "server": "playwright",
+      "tool": "browser_cookie_delete",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-get",
+      "server": "playwright",
+      "tool": "browser_cookie_get",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-list",
+      "server": "playwright",
+      "tool": "browser_cookie_list",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-set",
+      "server": "playwright",
+      "tool": "browser_cookie_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookies-clear",
+      "server": "playwright",
+      "tool": "browser_cookies_clear",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookies-get",
+      "server": "playwright",
+      "tool": "browser_cookies_get",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookies-set",
+      "server": "playwright",
+      "tool": "browser_cookies_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-dialog-accept",
+      "server": "playwright",
+      "tool": "browser_dialog_accept",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-dialog-dismiss",
+      "server": "playwright",
+      "tool": "browser_dialog_dismiss",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-download",
+      "server": "playwright",
+      "tool": "browser_download",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-drag-and-drop-file",
+      "server": "playwright",
+      "tool": "browser_drag_and_drop_file",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-drop",
+      "server": "playwright",
+      "tool": "browser_drop",
+      "arguments": {
+        "element": "Search the docs",
+        "ref": "e2",
+        "paths": []
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-emulate-media",
+      "server": "playwright",
+      "tool": "browser_emulate_media",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-execute-script",
+      "server": "playwright",
+      "tool": "browser_execute_script",
+      "arguments": {
+        "script": "() => document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-fill",
+      "server": "playwright",
+      "tool": "browser_fill",
+      "arguments": {
+        "element": "Search the docs",
+        "ref": "e2",
+        "value": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-find",
+      "server": "playwright",
+      "tool": "browser_find",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-focus",
+      "server": "playwright",
+      "tool": "browser_focus",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-get-config",
+      "server": "playwright",
+      "tool": "browser_get_config",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-get-dom",
+      "server": "playwright",
+      "tool": "browser_get_dom",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-get-html",
+      "server": "playwright",
+      "tool": "browser_get_html",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-hide-highlight",
+      "server": "playwright",
+      "tool": "browser_hide_highlight",
+      "arguments": {
+        "element": "Search the docs",
+        "ref": "e2"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-highlight",
+      "server": "playwright",
+      "tool": "browser_highlight",
+      "arguments": {
+        "element": "Search the docs",
+        "ref": "e2"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-list-pages",
+      "server": "playwright",
+      "tool": "browser_list_pages",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-clear",
+      "server": "playwright",
+      "tool": "browser_localstorage_clear",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-delete",
+      "server": "playwright",
+      "tool": "browser_localstorage_delete",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-get",
+      "server": "playwright",
+      "tool": "browser_localstorage_get",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-list",
+      "server": "playwright",
+      "tool": "browser_localstorage_list",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-set",
+      "server": "playwright",
+      "tool": "browser_localstorage_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-forward",
+      "server": "playwright",
+      "tool": "browser_navigate_forward",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-network-intercept",
+      "server": "playwright",
+      "tool": "browser_network_intercept",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-network-request",
+      "server": "playwright",
+      "tool": "browser_network_request",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-network-state-set",
+      "server": "playwright",
+      "tool": "browser_network_state_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-new-context",
+      "server": "playwright",
+      "tool": "browser_new_context",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-new-page",
+      "server": "playwright",
+      "tool": "browser_new_page",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-pdf-save",
+      "server": "playwright",
+      "tool": "browser_pdf_save",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-performance",
+      "server": "playwright",
+      "tool": "browser_performance",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-profile-manage",
+      "server": "playwright",
+      "tool": "browser_profile_manage",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-raw-cdp",
+      "server": "playwright",
+      "tool": "browser_raw_cdp",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-reload",
+      "server": "playwright",
+      "tool": "browser_reload",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-resume",
+      "server": "playwright",
+      "tool": "browser_resume",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-route",
+      "server": "playwright",
+      "tool": "browser_route",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-route-intercept",
+      "server": "playwright",
+      "tool": "browser_route_intercept",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-route-list",
+      "server": "playwright",
+      "tool": "browser_route_list",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-run-code-unsafe",
+      "server": "playwright",
+      "tool": "browser_run_code_unsafe",
+      "arguments": {
+        "code": "() => document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-screenshot-tool",
+      "server": "playwright",
+      "tool": "browser_screenshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-scroll",
+      "server": "playwright",
+      "tool": "browser_scroll",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-select-page",
+      "server": "playwright",
+      "tool": "browser_select_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-select-text",
+      "server": "playwright",
+      "tool": "browser_select_text",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-session-manage",
+      "server": "playwright",
+      "tool": "browser_session_manage",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-sessionstorage-clear",
+      "server": "playwright",
+      "tool": "browser_sessionstorage_clear",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-sessionstorage-delete",
+      "server": "playwright",
+      "tool": "browser_sessionstorage_delete",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-sessionstorage-get",
+      "server": "playwright",
+      "tool": "browser_sessionstorage_get",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-sessionstorage-list",
+      "server": "playwright",
+      "tool": "browser_sessionstorage_list",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-sessionstorage-set",
+      "server": "playwright",
+      "tool": "browser_sessionstorage_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-set-storage-state",
+      "server": "playwright",
+      "tool": "browser_set_storage_state",
+      "arguments": {
+        "filename": "fixture-state.json"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-start-recording",
+      "server": "playwright",
+      "tool": "browser_start_recording",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-start-tracing",
+      "server": "playwright",
+      "tool": "browser_start_tracing",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-start-video",
+      "server": "playwright",
+      "tool": "browser_start_video",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-stop-recording",
+      "server": "playwright",
+      "tool": "browser_stop_recording",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-stop-tracing",
+      "server": "playwright",
+      "tool": "browser_stop_tracing",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-stop-video",
+      "server": "playwright",
+      "tool": "browser_stop_video",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-storage-clear",
+      "server": "playwright",
+      "tool": "browser_storage_clear",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-storage-get",
+      "server": "playwright",
+      "tool": "browser_storage_get",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-storage-set",
+      "server": "playwright",
+      "tool": "browser_storage_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-storage-state",
+      "server": "playwright",
+      "tool": "browser_storage_state",
+      "arguments": {
+        "filename": "fixture-state.json"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-submit-form",
+      "server": "playwright",
+      "tool": "browser_submit_form",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-unroute",
+      "server": "playwright",
+      "tool": "browser_unroute",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-video-chapter",
+      "server": "playwright",
+      "tool": "browser_video_chapter",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-video-hide-actions",
+      "server": "playwright",
+      "tool": "browser_video_hide_actions",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-video-show-actions",
+      "server": "playwright",
+      "tool": "browser_video_show_actions",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-wait-for-load-state",
+      "server": "playwright",
+      "tool": "browser_wait_for_load_state",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-wait-for-url",
+      "server": "playwright",
+      "tool": "browser_wait_for_url",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-raw-cdp-saved-exact",
+      "server": "playwright",
+      "tool": "browser_raw_cdp",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-get-saved-exact",
+      "server": "playwright",
+      "tool": "browser_cookie_get",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-clear-saved-exact",
+      "server": "playwright",
+      "tool": "browser_cookie_clear",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-clipboard-read-saved-exact",
+      "server": "playwright",
+      "tool": "browser_clipboard_read",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-network-intercept-saved-exact",
+      "server": "playwright",
+      "tool": "browser_network_intercept",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-get-saved-exact",
+      "server": "playwright",
+      "tool": "browser_localstorage_get",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-clear-saved-exact",
+      "server": "playwright",
+      "tool": "browser_localstorage_clear",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-relay-navigate",
       "server": "hol-guard-cdp-relay",
       "tool": "protocol",
