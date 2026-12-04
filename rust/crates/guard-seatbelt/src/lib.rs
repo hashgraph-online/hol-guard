@@ -71,4 +71,4 @@ pub use boot_session::{boot_session_uuid, continuous_uptime_ns};
 #[cfg(target_os = "macos")]
 pub use check::{account_home, denies_network, denies_write, user_temp_dir};
 #[cfg(target_os = "macos")]
-pub use keychain_status::default_keychain_unlocked;
+pub use keychain_status::search_list_unlocked;

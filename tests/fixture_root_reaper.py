@@ -8,7 +8,7 @@ its runtimes keep running against a home nobody uses. Left alone they keep
 reading secure state, and on a developer Mac with a locked keychain those reads
 queued password dialogs until securityd stalled for every process.
 
-Each root therefore records the pid of the run that owns it. Before a run makes
+Each root therefore records the pid and start time of the run that owns it. Before a run makes
 its own root it reaps every root of the same kind whose owner is gone: it kills
 the processes that still name that root on their command line, then removes it.
 """
@@ -33,8 +33,13 @@ def claim_fixture_root(prefix: str, parent: str = "/tmp") -> Path:
     """A new fixture root under ``parent``, after reaping abandoned ones."""
     reap_abandoned_roots(prefix, parent)
     root = Path(tempfile.mkdtemp(prefix=prefix, dir=parent)).resolve()
-    (root / OWNER_FILE).write_text(str(os.getpid()), encoding="utf-8")
+    (root / OWNER_FILE).write_text(owner_record(os.getpid()), encoding="utf-8")
     return root
+
+
+def owner_record(pid: int) -> str:
+    """``<pid> <start time>``: the start time tells a reused pid from the owner."""
+    return f"{pid} {_start_time(pid)}"
 
 
 def reap_abandoned_roots(prefix: str, parent: str = "/tmp") -> list[Path]:
@@ -92,15 +97,34 @@ def _names_root(command: str, root: str) -> bool:
 
 def _abandoned(root: Path) -> bool:
     try:
-        owner = int((root / OWNER_FILE).read_text(encoding="utf-8").strip())
+        record = (root / OWNER_FILE).read_text(encoding="utf-8").split(None, 1)
     except FileNotFoundError:
         try:
             return time.time() - root.stat().st_mtime > UNOWNED_STALE_SECONDS
         except OSError:
             return False
-    except (OSError, ValueError):
+    except OSError:
         return False
-    return not _alive(owner)
+    if not record or not record[0].isdigit():
+        return False
+    owner = int(record[0])
+    started = record[1].strip() if len(record) > 1 else ""
+    if not _alive(owner):
+        return True
+    # A live process under the owner's pid is the owner only if it started
+    # when the owner did; otherwise the pid was reused after the run died.
+    # An unreadable start time keeps the root rather than risk a live run's.
+    current = _start_time(owner)
+    return bool(started) and bool(current) and current != started
+
+
+def _start_time(pid: int) -> str:
+    return subprocess.run(
+        ["/bin/ps", "-o", "lstart=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
 
 
 def _alive(pid: int) -> bool:

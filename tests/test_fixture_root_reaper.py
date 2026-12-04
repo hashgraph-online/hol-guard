@@ -12,6 +12,7 @@ from tests.fixture_root_reaper import (
     OWNER_FILE,
     UNOWNED_STALE_SECONDS,
     claim_fixture_root,
+    owner_record,
     reap_abandoned_roots,
 )
 
@@ -48,7 +49,7 @@ def test_a_killed_runs_root_and_runtimes_are_reaped(tmp_path: Path) -> None:
 def test_a_live_runs_root_and_runtimes_are_kept(tmp_path: Path) -> None:
     live = tmp_path / "reaper-case-live"
     live.mkdir()
-    (live / OWNER_FILE).write_text(str(os.getpid()), encoding="utf-8")
+    (live / OWNER_FILE).write_text(owner_record(os.getpid()), encoding="utf-8")
     runtime = _sleeper_naming(live)
     try:
         assert reap_abandoned_roots("reaper-case-", str(tmp_path)) == []
@@ -75,7 +76,7 @@ def test_a_sibling_root_sharing_a_prefix_is_not_touched(tmp_path: Path) -> None:
     (abandoned / OWNER_FILE).write_text(str(_dead_pid()), encoding="utf-8")
     sibling = tmp_path / "reaper-case-ab"
     sibling.mkdir()
-    (sibling / OWNER_FILE).write_text(str(os.getpid()), encoding="utf-8")
+    (sibling / OWNER_FILE).write_text(owner_record(os.getpid()), encoding="utf-8")
     runtime = _sleeper_naming(sibling)
     try:
         assert reap_abandoned_roots("reaper-case-", str(tmp_path)) == [abandoned]
@@ -86,4 +87,12 @@ def test_a_sibling_root_sharing_a_prefix_is_not_touched(tmp_path: Path) -> None:
 
 def test_a_claimed_root_records_its_owner(tmp_path: Path) -> None:
     root = claim_fixture_root("reaper-claim-", str(tmp_path))
-    assert (root / OWNER_FILE).read_text(encoding="utf-8") == str(os.getpid())
+    assert (root / OWNER_FILE).read_text(encoding="utf-8") == owner_record(os.getpid())
+
+
+def test_a_reused_owner_pid_does_not_keep_an_abandoned_root(tmp_path: Path) -> None:
+    reused = tmp_path / "reaper-case-reused"
+    reused.mkdir()
+    # This process's pid, but a start time no live process under it has.
+    (reused / OWNER_FILE).write_text(f"{os.getpid()} Thu Jan  1 00:00:00 1970", encoding="utf-8")
+    assert reap_abandoned_roots("reaper-case-", str(tmp_path)) == [reused]

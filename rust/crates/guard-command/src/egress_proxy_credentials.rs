@@ -174,12 +174,13 @@ fn utf16le_text(raw: &[u8]) -> Option<String> {
 /// securityd thread until someone answers; Guard's background callers have
 /// nobody to answer it, and enough queued dialogs stall every keychain client
 /// on the Mac. So the tool runs only when a person at a terminal can answer,
-/// or when the keychain is known to be unlocked. A locked or unreadable state
+/// or when every keychain the lookup searches is known to be unlocked: the
+/// tool names no keychain, so it searches the whole list. A locked or unreadable state
 /// is no record, and the managed transport fails closed as it does for any
 /// missing record.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-fn keychain_tool_may_run(dialogs_allowed: bool, keychain_unlocked: Option<bool>) -> bool {
-    dialogs_allowed || keychain_unlocked == Some(true)
+fn keychain_tool_may_run(dialogs_allowed: bool, search_list_unlocked: Option<bool>) -> bool {
+    dialogs_allowed || search_list_unlocked == Some(true)
 }
 
 /// `/usr/bin/security find-generic-password -s <service> -a <account> -w`.
@@ -195,7 +196,7 @@ fn read_keychain(account: &str) -> Option<Vec<u8>> {
         std::io::stdin().is_terminal(),
         std::io::stderr().is_terminal(),
     );
-    if !keychain_tool_may_run(dialogs_allowed, guard_seatbelt::default_keychain_unlocked()) {
+    if !keychain_tool_may_run(dialogs_allowed, guard_seatbelt::search_list_unlocked()) {
         return None;
     }
     let raw = probe_output(
