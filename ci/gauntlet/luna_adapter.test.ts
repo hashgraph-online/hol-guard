@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { authorized, convertMessages, convertTools, finishReason, requirePromptable, eventDelta, setModel, WireArguments,
   StreamedArguments, nativeBackend,
   requireTransportSelection, thinkingLevel, promptCacheKey, usageChunk,
-  REQUEST_MODEL, THINKING_LEVELS, keepStreamAlive } from './luna_adapter';
+  REQUEST_MODEL, THINKING_LEVELS, BACKENDS, keepStreamAlive } from './luna_adapter';
 
 test('tool conversion preserves strictness and the original optional result schema', async () => {
   const parameters = { type: 'object', properties: { data: { type: 'object' },
@@ -228,6 +228,12 @@ test.skipIf(!process.env.GUARD_GAUNTLET_SDK_ROOT)('pinned SDK exposes the Luna m
     expect(agent.state.thinkingLevel).toBe(thinkingLevel);
     expect(typeof agent.prompt).toBe('function');
     expect(typeof agent.abort).toBe('function');
+  }
+  const devstral = registry.find('mistral', 'devstral-latest');
+  expect(devstral?.id).toBe('devstral-latest');
+  for (const thinkingLevel of BACKENDS['mistral/devstral-latest']) {
+    const agent = new Agent({ initialState: { model: devstral, thinkingLevel, systemPrompt: '', tools: [], messages: [] } });
+    expect(agent.state.thinkingLevel).toBe(thinkingLevel);
   }
   expect(typeof registry.resolver).toBe('function');
 });
