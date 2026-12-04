@@ -8,6 +8,9 @@ use super::{field, invalid, return_need, row_of, Ctx, Flow, Phase};
 use crate::mcp_tool_policy_grants::{exact_match_context, lookup_context};
 use crate::mcp_tool_policy_lookup::policy_lookup;
 
+/// The validation reason of a stored row the store refused on integrity.
+const INTEGRITY_FAILURE: &str = "approval_reuse_integrity_failure";
+
 /// What the saved evidence for this call says, before composition.
 pub(super) struct Saved {
     pub(super) row: Option<Map<String, Value>>,
@@ -16,7 +19,8 @@ pub(super) struct Saved {
 }
 
 /// A URL-less call is looked up on the relayed page's site first. An allow saved while no page was
-/// known names no site, so a miss there falls back to that plain key: the approval it holds.
+/// known names no site, so a miss there falls back to that plain key: the approval it holds. A
+/// site row the store refused on integrity is not a miss: its forced reapproval stands.
 pub(super) fn saved_evidence(
     ctx: &Ctx,
     phase: Phase,
@@ -26,10 +30,11 @@ pub(super) fn saved_evidence(
     let paged = lookup_context(intent, &subject.arguments, ctx.page_url);
     let plain = exact_match_context(intent).filter(|plain| Some(plain) != paged.as_ref());
     let found = saved_under(ctx, phase, subject, paged)?;
+    let missed = found.as_ref().is_none_or(|saved| {
+        saved.row.is_none() && saved.validation_reason.as_deref() != Some(INTEGRITY_FAILURE)
+    });
     match plain {
-        Some(plain) if found.as_ref().is_none_or(|saved| saved.row.is_none()) => {
-            saved_under(ctx, phase, subject, Some(plain))
-        }
+        Some(plain) if missed => saved_under(ctx, phase, subject, Some(plain)),
         _ => Ok(found),
     }
 }
@@ -106,7 +111,7 @@ fn saved_under(
         .as_ref()
         .is_some_and(|row| row.get("action") == Some(&json!("allow")));
     let validation_reason = if ignored {
-        Some("approval_reuse_integrity_failure".to_owned())
+        Some(INTEGRITY_FAILURE.to_owned())
     } else if let (true, Some(row)) = (allow, &row) {
         let saved_token = row.get("artifact_hash").unwrap_or(&Value::Null);
         crate::context_digest::validate_context_tokens(

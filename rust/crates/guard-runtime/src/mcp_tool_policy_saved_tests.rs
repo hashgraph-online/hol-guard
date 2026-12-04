@@ -88,3 +88,14 @@ fn a_page_miss_falls_back_to_the_key_saved_without_a_page() {
     assert_eq!(asked(Some(PAGE), &[miss(paged), miss(plain.clone())]), None);
     assert_eq!(asked(None, &[miss(plain)]), None);
 }
+
+#[test]
+fn a_page_row_refused_on_integrity_is_not_a_miss() {
+    let paged = asked(Some(PAGE), &[]).expect("paged lookup");
+    let refused = McpToolPolicyObservationV1 {
+        need: paged,
+        result: json!({"decision": null, "ignored_local_integrity": true}),
+    };
+    // No plain-key lookup follows: the refused site row's reapproval stands.
+    assert_eq!(asked(Some(PAGE), &[refused]), None);
+}
