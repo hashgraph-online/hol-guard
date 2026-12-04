@@ -29,21 +29,65 @@ pub(super) fn entries(code: &str, root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether every line of `code` that names `sys.path` names only absolute
-/// directories. A relative entry resolves from the working directory, and a
-/// computed one from nothing written here, so a reader that does not know
-/// where the program starts cannot tell which modules it imports.
+/// `sys.path.insert(0, '/abs')` or `sys.path.append("/abs")`: one statement
+/// whose only argument after the index is a bare absolute literal.
+static ABSOLUTE_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
+    let literal = r#"(?:'/[^'\\]*'|"/[^"\\]*")"#;
+    Regex::new(&format!(
+        r"^\s*sys\.path\.(?:insert\(\s*-?\d+\s*,\s*{literal}\s*\)|append\(\s*{literal}\s*\))\s*$"
+    ))
+    .unwrap()
+});
+
+/// Any other way to reach the import path or load a module by location:
+/// `path` imported by name, `site.addsitedir`, the import machinery itself,
+/// or `sys` named in a string.
+static OTHER_PATH_REACH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:importlib|__import__|runpy|pkgutil|zipimport|imp)\b|['"]sys['"]"#).unwrap()
+});
+
+/// A statement that only imports `sys`, alone or among other modules.
+static IMPORT_SYS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*import\s+(?:[\w.]+\s*,\s*)*sys(?:\s*,\s*[\w.]+)*\s*$").unwrap()
+});
+
+static SYS_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsys\b").unwrap());
+
+/// `sys` attributes that read arguments, streams or interpreter facts and
+/// cannot change where imports come from.
+static PLAIN_SYS_USE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\.(?:argv|exit|stdin|stdout|stderr|version|version_info|platform|executable|maxsize|byteorder|getrecursionlimit|setrecursionlimit|getsizeof|getdefaultencoding|getfilesystemencoding|exc_info|exception|implementation|hexversion)\b").unwrap()
+});
+
+/// Whether every statement of `code` that names `sys.path` adds one bare
+/// absolute directory, and nothing reaches the import path another way. A
+/// relative entry resolves from the working directory, and a computed one
+/// (`os.getcwd() + '/lib'`) from nothing written here, so a reader that does
+/// not know where the program starts cannot tell which modules it imports.
+///
+/// Every other mention of `sys` must be an `import sys` statement or a plain
+/// attribute read such as `sys.argv`; anything else (`m = sys`,
+/// `sys.__dict__`, `sys.meta_path`, `import sys as s`) keeps the review,
+/// since a list of the ways to reach the path would always miss one.
 pub(super) fn only_absolute(code: &str) -> bool {
-    code.lines()
-        .filter(|line| line.contains("sys.path"))
-        .all(|line| {
-            let mut literals = STRING_LITERAL
-                .captures_iter(line)
-                .filter_map(|capture| capture.get(1).or_else(|| capture.get(2)))
-                .peekable();
-            literals.peek().is_some()
-                && literals.all(|literal| Path::new(literal.as_str()).is_absolute())
-        })
+    !OTHER_PATH_REACH.is_match(code)
+        && code
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(line))
+            .flat_map(|line| line.split(';'))
+            .filter(|statement| SYS_WORD.is_match(statement))
+            .all(|statement| {
+                ABSOLUTE_ENTRY.is_match(statement)
+                    || IMPORT_SYS.is_match(statement)
+                    || only_plain_sys_use(statement)
+            })
+}
+
+fn only_plain_sys_use(statement: &str) -> bool {
+    SYS_WORD.find_iter(statement).all(|word| {
+        !statement[..word.start()].ends_with('.')
+            && PLAIN_SYS_USE.is_match(&statement[word.end()..])
+    })
 }
 
 #[cfg(test)]

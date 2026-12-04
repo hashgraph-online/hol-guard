@@ -183,6 +183,17 @@ fn a_script_importing_the_workspace_through_sys_path_is_granted() {
         scratch.grant(&format!("python3 {}", script.display())),
         Some(script.clone())
     );
+    let inline = scratch.write(
+        "scratch/inline.py",
+        &format!(
+            "import sys, os; sys.path.insert(0, \"{}\")  # project\nfrom pkg import run\nprint(run(), sys.argv[1:], file=sys.stderr)\nsys.exit(0)\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", inline.display())),
+        Some(inline.clone())
+    );
 
     scratch.write("lib/other/__init__.py", "X = 1\n");
     let outside = scratch.write(
@@ -230,6 +241,16 @@ fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
     for source in [
         "import sys\nsys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
         "import os, sys\nsys.path.insert(0, os.getcwd())\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.insert(0, os.getcwd() + '/lib')\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.append(os.environ.get('P', '/lib'))\nimport probe\n".to_owned(),
+        "from sys import path\npath.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys as s\ns.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\ngetattr(sys, 'path').insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nm = sys\nm.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.__dict__['path'].insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.meta_path.append(object())\nimport probe\n".to_owned(),
+        "import os\nos.sys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import importlib\nimportlib.import_module('probe')\n".to_owned(),
     ] {
         let script = scratch.write("scratch/relative.py", &source);
         assert_eq!(
