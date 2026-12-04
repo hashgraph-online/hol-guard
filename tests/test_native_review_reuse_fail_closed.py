@@ -384,7 +384,12 @@ def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path)
             sent.update(kwargs)
             return "allowed"
 
-    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "echo demo"}}
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo demo"},
+        "tool_response": "x" * (5 * 1024 * 1024),
+    }
     assert (
         native_review_settle_claimed_payload(
             Store(),
@@ -399,7 +404,12 @@ def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path)
         )
         == "allowed"
     )
-    assert sent["payload"] == payload
+    assert sent["payload"] == {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo demo"},
+        "_guard_hook_harness": "codex",
+    }
     assert "artifact_id" not in sent
     assert "launch_target" not in sent
     assert sent["spend_before_ms"] == 123

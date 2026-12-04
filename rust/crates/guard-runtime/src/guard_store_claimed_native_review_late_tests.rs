@@ -58,10 +58,11 @@ fn a_claimed_payload_uses_the_native_payload_facts_owner() {
         )
         .unwrap();
     let identity = args["artifact_hash"].clone();
-    args.remove("artifact_hash");
-    args.remove("artifact_id");
-    args.remove("artifact_name");
-    args.remove("launch_target");
+    let args_object = args.as_object_mut().unwrap();
+    args_object.remove("artifact_hash");
+    args_object.remove("artifact_id");
+    args_object.remove("artifact_name");
+    args_object.remove("launch_target");
     args["claimed_saved_allow_hash"] = identity.clone();
     args["identity"] = identity;
     args["payload"] = json!({

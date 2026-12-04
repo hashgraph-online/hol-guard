@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import overload
 
 from .native_execution import _resident_request
+from .native_payload_facts import native_hook_facts_payload
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
@@ -269,7 +270,8 @@ def native_review_settle_claimed_payload(
         return None
     args: dict[str, object] = {
         "harness": harness,
-        "payload": dict(payload),
+        # Keep the Rust-owned identity facts within the resident transport bound.
+        "payload": native_hook_facts_payload(payload, harness=harness),
         "workspace": str(workspace) if workspace is not None else None,
         "identity": identity,
         "claimed_saved_allow_hash": claimed_saved_allow_hash,
