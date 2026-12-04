@@ -259,6 +259,17 @@ def test_python_source_change_reuses_native_platform_validation(repo: Path) -> N
     assert result.contract_only is False
 
 
+def test_native_behavior_python_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_guard_gauntlet_replay_gate.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_guard_gauntlet_replay_gate.py", "updated")
+    head = _commit(repo, "native behavior change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
 def test_ci_contract_test_mixed_with_product_change_keeps_platform_validation(repo: Path) -> None:
     _write(repo, "tests/test_ci_cache_contract.py")
     _write(repo, "src/product.py")

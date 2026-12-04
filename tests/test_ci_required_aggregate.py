@@ -26,6 +26,7 @@ DATA_ONLY_PROVIDERS = {
     "native-gates",
 }
 LANE_GATED = {
+    "python-focused",
     "coverage",
     "compatibility",
     "scheduling-sensitive",
@@ -44,6 +45,7 @@ LANE_GATED = {
 }
 CONTRACT_PROVIDERS = {"ci-contract-tests"}
 PYTHON_PROVIDERS = {
+    "PYTHON_FOCUSED_RESULT": "python-focused",
     "NATIVE_WORKSPACE_RESULT": "native-workspace",
     "QUALITY_RESULT": "quality",
     "NATIVE_PRODUCER_RESULT": "native-command-evaluators",
@@ -95,6 +97,8 @@ def _passes(gate: dict, needs: dict, data_only: bool, **overrides: str) -> bool:
 def _expected_provider_result(provider: str, result: str, data_only: bool) -> bool:
     if result == "success":
         return True
+    if provider == "python-focused" and result == "skipped":
+        return True
     return data_only and provider in DATA_ONLY_PROVIDERS | LANE_GATED and result == "skipped"
 
 
@@ -110,9 +114,9 @@ def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: d
         "Check out the merge freeze policy from the base revision",
     ]
     moved = gate["steps"][1]
-    # Digest of the complete former step (name, env and run), before consolidation.
+    # Digest of the complete dependency verification step (name, env and run).
     assert hashlib.sha256(json.dumps(moved, sort_keys=True).encode()).hexdigest() == (
-        "bbd5a2504e8018b7e23787378577cf15b1d81d3d60ccf93fb550353808996129"
+        "700905dce59c0986e9b029d285f9937348e99528bac2fb655a2071b20b6a3d9f"
     )
     for name, job in PYTHON_PROVIDERS.items():
         assert moved["env"][name] == "${{ needs." + job + ".result }}"
@@ -184,11 +188,19 @@ def test_ci_contract_plan_requires_contract_tests(gate: dict) -> None:
 
 def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> None:
     needs = _results(False)
+    needs["python-focused"]["result"] = "success"
     for provider in (
         "native-runtime-test-archive",
         "native-workspace",
+        "native-command-evaluators",
         "native-offline-previous",
         "native-offline-upgrade",
+        "native-gates",
+        "coverage",
+        "compatibility",
+        "scheduling-sensitive",
+        "cisco-full",
+        "pi-exact-continuation",
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
