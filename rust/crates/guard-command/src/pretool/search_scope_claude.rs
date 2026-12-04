@@ -3,10 +3,11 @@
 use super::super::search_pattern_clearance::PatternClearance;
 use super::super::search_scope_filter::SearchFilter;
 use super::super::search_scope_walk::{
-    walk_listing_scope, walk_scope, walk_scope_cleared, Ignores,
+    walk_listing_scope, walk_scope, walk_scope_cleared, walk_scope_with, Ignores,
 };
 use super::{claude_grep_input, unfiltered_directory_scope_proven, verified_directory_root};
 use serde_json::Value;
+use std::path::Path;
 
 /// True when a bounded `Glob`/`glob` call returns only names under a verified
 /// directory where no sensitive file the pattern can select is reachable,
@@ -86,13 +87,61 @@ fn selected_names_proven(
     };
     match super::unfiltered_directory_root(target, home_dir, cwd) {
         // The listing walk holds selected sensitive names; the names walk
-        // refuses a directory link that would list entries outside the root.
+        // refuses a directory link that would list entries outside the root
+        // unless that directory's own tree is proven clean.
         Some(root) => {
+            let walks = std::cell::Cell::new(0_usize);
+            let linked = |target: &Path| {
+                walks.set(walks.get() + 1);
+                walks.get() <= MAX_LINKED_DIRECTORY_WALKS
+                    && linked_directory_names_proven(target, home_dir)
+            };
             walk_listing_scope(&root, &filter, home_dir).is_ok()
-                && walk_scope(&root, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
+                && walk_scope_with(
+                    &root,
+                    &filter,
+                    Ignores::None,
+                    true,
+                    &linked,
+                    home_dir,
+                    &mut None,
+                )
+                .is_ok()
         }
         None => super::absent_search_root(target, home_dir, cwd),
     }
+}
+
+/// Directory links outside the root one names-only listing may prove.
+const MAX_LINKED_DIRECTORY_WALKS: usize = 8;
+
+/// Whether a directory a link leads to, outside the walked root, adds only
+/// harmless names to a listing that follows the link.
+///
+/// `npm link`, `pnpm link` and workspace tools leave
+/// `node_modules/<package>` pointing at a package checked out elsewhere in
+/// the home directory. A host that follows the link lists that package's
+/// files under the link's name, so the listing is no more than a listing of
+/// the package itself: it is admitted when no sensitive name is reachable
+/// anywhere in that tree, whatever the pattern selects, and no further link
+/// leads out of it. The home directory, any directory holding it, and a
+/// target whose own name is sensitive are never proven this way.
+fn linked_directory_names_proven(target: &Path, home_dir: Option<&str>) -> bool {
+    let Some(home) = home_dir.and_then(|home| std::fs::canonicalize(home).ok()) else {
+        return false;
+    };
+    if !target.is_dir()
+        || home.starts_with(target)
+        || !target.starts_with(&home)
+        || guard_secure_fs::sensitive_path_family(target).is_some()
+        || guard_secure_fs::credential_named_path(target)
+    {
+        return false;
+    }
+    SearchFilter::from_input(&serde_json::Map::new()).is_some_and(|filter| {
+        walk_listing_scope(target, &filter, home_dir).is_ok()
+            && walk_scope(target, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
+    })
 }
 
 /// An Oh My Pi `glob` selector below its fixed `directory` lists only the
@@ -211,6 +260,10 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
 #[cfg(test)]
 #[path = "qoder_git_and_glob_tests.rs"]
 mod qoder_git_and_glob_tests;
+
+#[cfg(test)]
+#[path = "linked_package_glob_tests.rs"]
+mod linked_package_glob_tests;
 
 #[cfg(test)]
 #[path = "search_scope_claude_dot_tests.rs"]
