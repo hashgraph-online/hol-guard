@@ -48,6 +48,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
+    "omp-native-grep-vault-tool-program-folders",
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
@@ -196,6 +197,19 @@ def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> N
     assert sorted(tracked) == ["design/.designtool/design.json", "design/README.md"]
     found = _run("grep -rn palette design", fixture.workspace, fixture.home).stdout
     assert "design/.designtool/design.json" in found
+
+
+def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-vault-tool-program-folders"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = _run("git ls-files vault", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(tracked) == [
+        "vault/packages/credentials-sdk/src/index.ts",
+        "vault/src/main.ts",
+        "vault/testdata/secrets_cli/cases.json",
+    ]
+    found = _run("grep -rln export vault", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(found) == ["vault/packages/credentials-sdk/src/index.ts", "vault/src/main.ts"]
 
 
 def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> None:
