@@ -843,3 +843,93 @@ fn bun_spelled_from_home_reads_through_extra_spaces_and_tabs() {
     let command = "cd dashboard &&~/.bun/bin/bun node_modules/vite/bin/vite.js build";
     assert!(chain(&f, command).is_none(), "{command}");
 }
+
+fn reader_stages(f: &Fixture, command: &str) -> Option<Vec<Vec<String>>> {
+    let read = super::split_with_hosts(command, &f.app, f.home.to_str())?;
+    read.steps.iter().find_map(|step| match &step.action {
+        Action::Run(Run {
+            program: Program::Reader { stages },
+            ..
+        }) => Some(stages.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_reader_reads_its_options_as_the_program_does() {
+    let f = fixture();
+    touch(&f.app.join("README.md"));
+    let words = |stages: &[&[&str]]| -> Vec<Vec<String>> {
+        stages
+            .iter()
+            .map(|stage| stage.iter().map(|word| (*word).to_owned()).collect())
+            .collect()
+    };
+    // `--` ends grep's options: `-n` is the pattern and the file is checked.
+    assert_eq!(
+        reader_stages(&f, "grep -- -n README.md"),
+        Some(words(&[&["grep", "--", "-n", "README.md"]]))
+    );
+    assert_eq!(reader_stages(&f, "grep -- -n ../outside.md"), None);
+    // Both spellings of rg's file listing feed xargs.
+    for command in [
+        "rg -l title | xargs wc -l",
+        "rg --files-with-matches title | xargs wc -l",
+    ] {
+        assert!(reader_stages(&f, command).is_some(), "{command}");
+    }
+    // After `-e` the word is the pattern, so grep prints lines, not names,
+    // and xargs would read them as files.
+    assert_eq!(
+        reader_stages(&f, "grep -e -l README.md | xargs wc -l"),
+        None
+    );
+    // A merged stderr would reach xargs in the shell; the reader cannot do
+    // that, so the line keeps its review. Before a filter it still reads.
+    assert_eq!(
+        reader_stages(&f, "find missing 2>&1 | xargs -r wc -l | head -n 1"),
+        None
+    );
+    assert!(reader_stages(&f, "find missing 2>&1 | head -n 1").is_some());
+}
+
+#[test]
+fn lines_after_a_heredoc_may_end_in_their_own_separator() {
+    let f = fixture();
+    for tail in ["echo one;\necho two", "echo one\necho two"] {
+        let command = format!("python3 - <<'PY'\nprint(1)\nPY\n{tail}");
+        let read = super::split_with_hosts(&command, &f.app, f.home.to_str())
+            .unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(read.steps.len(), 3, "{command}");
+    }
+    for tail in ["echo one\\;\necho two", "echo one;;\necho two"] {
+        let command = format!("python3 - <<'PY'\nprint(1)\nPY\n{tail}");
+        assert!(
+            super::split_with_hosts(&command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_heredoc_chain_holds_at_most_the_step_limit() {
+    let f = fixture();
+    let heredoc = "python3 - <<'PY'\nprint(1)\nPY";
+    let echoes = |count: usize| vec!["echo ok"; count].join("; ");
+    let before = |count: usize| format!("{}; {heredoc}", echoes(count));
+    let after = |count: usize| format!("{heredoc}\n{}", vec!["echo ok"; count].join("\n"));
+    let limit = super::MAX_STEPS;
+    for command in [before(limit - 1), after(limit - 1)] {
+        assert!(
+            super::split_with_hosts(&command, &f.app, f.home.to_str())
+                .is_some_and(|chain| chain.steps.len() == limit),
+            "{command}"
+        );
+    }
+    for command in [before(limit), after(limit)] {
+        assert!(
+            super::split_with_hosts(&command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}

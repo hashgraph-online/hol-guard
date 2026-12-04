@@ -65,7 +65,9 @@ pub enum Program {
         timeout_seconds: Option<u64>,
     },
     /// A read-only search or listing pipeline, each stage a program and its
-    /// words, run on the private copy by Git for Windows' GNU tools. Only
+    /// words. No program starts: `hol-guard-runtime` runs the stages in
+    /// process against the live workspace, so it must itself keep every read
+    /// inside the root and away from Git metadata and credential files. Only
     /// [`reader_step::admits`] stages are read.
     Reader { stages: Vec<Vec<String>> },
 }
@@ -227,9 +229,16 @@ fn heredoc_before_list(command: &str) -> Option<(&str, String)> {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .collect();
+    // A line may already end in `;`; it is the separator then, not a second
+    // one. An escaped `\;` is a word, so such a line keeps its review.
+    let lines: Vec<&str> = lines
+        .into_iter()
+        .map(|line| line.strip_suffix(';').map_or(line, str::trim_end))
+        .collect();
     if lines.is_empty()
         || lines.iter().any(|line| {
             line.ends_with('\\')
+                || line.ends_with(';')
                 || line.contains("<<")
                 || !lex(line).is_ok_and(|(tokens, exact)| exact && !tokens.is_empty())
         })
@@ -415,7 +424,7 @@ fn list_then_python(
     }
     let mut steps = listed.steps;
     steps.extend(python.steps.into_iter().map(|step| Step { link, ..step }));
-    Some(Chain {
+    (steps.len() <= MAX_STEPS).then_some(Chain {
         root: python.root,
         steps,
     })
@@ -453,7 +462,7 @@ fn python_then_list(
         ..first
     });
     steps.extend(listed);
-    Some(Chain {
+    (steps.len() <= MAX_STEPS).then_some(Chain {
         root: python.root,
         steps,
     })

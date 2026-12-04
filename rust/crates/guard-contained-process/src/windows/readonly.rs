@@ -165,7 +165,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
-    if run.build.is_some() || run.stage_executable {
+    // Only Node needs `registryRead` (Winsock will not start without it). A
+    // workspace Python build shares the build path but must not see HKCU.
+    if run.stage_executable {
         container.allow_registry_read()?;
     }
     if run.build.is_some() {

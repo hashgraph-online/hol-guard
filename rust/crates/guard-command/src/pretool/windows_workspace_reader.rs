@@ -75,6 +75,12 @@ pub(super) fn reader(tokens: &[Token], current: &Path, root: &Path) -> Option<Ru
         Some(index) => rest.split_at(index + 1),
         None => rest.split_at(0),
     };
+    // The shell sends a merged stderr down the pipe to the next stage. The
+    // reader applies a merge only to the captured text after its last stage,
+    // so a merge is admitted only where that is the next stage.
+    if stderr == Stderr::Merge && !piped.is_empty() {
+        return None;
+    }
     for group in piped {
         stages.push(plain_words(group)?);
     }
@@ -240,22 +246,38 @@ fn ls(words: &[String], path: &impl Fn(&str) -> bool) -> bool {
     true
 }
 
-/// Whether a first stage prints only names of files it found.
+/// Whether a first stage prints only names of files it found. Options are
+/// read as the program reads them: the word after `-e` is a pattern, not a
+/// flag, and `--` ends the options.
 fn lists_names(stage: &[String]) -> bool {
     let Some((program, words)) = stage.split_first() else {
         return false;
     };
-    let has = |flag: char| {
-        words.iter().any(|word| {
-            word.starts_with('-') && !word.starts_with("--") && word[1..].contains(flag)
-        })
-    };
-    match program.as_str() {
-        "find" => !words.iter().any(|word| word == "-exec"),
-        "grep" => has('l') || has('L'),
-        "rg" => has('l') || words.iter().any(|word| word == "--files"),
-        _ => false,
+    if program == "find" {
+        return !words.iter().any(|word| word == "-exec");
     }
+    if program != "grep" && program != "rg" {
+        return false;
+    }
+    let mut lists = false;
+    let mut iter = words.iter();
+    while let Some(word) = iter.next() {
+        match word.as_str() {
+            "--" => break,
+            "-e" | "--regexp" | "-m" | "--max-count" | "-g" | "--glob" => {
+                iter.next();
+            }
+            "--files-with-matches" => lists = true,
+            "--files-without-match" if program == "grep" => lists = true,
+            "--files" if program == "rg" => lists = true,
+            flag if flag.starts_with('-') && !flag.starts_with("--") && flag.len() > 1 => {
+                let letters = &flag[1..];
+                lists |= letters.contains('l') || (program == "grep" && letters.contains('L'));
+            }
+            _ => {}
+        }
+    }
+    lists
 }
 
 fn number(word: &str) -> bool {
@@ -382,8 +404,19 @@ fn grep(words: &[String], path: &impl Fn(&str) -> bool, first: bool) -> Option<b
     let mut pattern = false;
     let mut recursive = false;
     let mut files = false;
+    let mut ended = false;
     let mut iter = words.iter();
     while let Some(word) = iter.next() {
+        if ended {
+            if !pattern {
+                pattern = true;
+            } else if !path(word) {
+                return None;
+            } else {
+                files = true;
+            }
+            continue;
+        }
         if let Some(value) = word
             .strip_prefix("--include=")
             .or_else(|| word.strip_prefix("--exclude="))
@@ -404,7 +437,7 @@ fn grep(words: &[String], path: &impl Fn(&str) -> bool, first: bool) -> Option<b
                     return None;
                 }
             }
-            "--" => {}
+            "--" => ended = true,
             flag if flag.starts_with("--") => return None,
             flag if flag.starts_with('-') && flag.len() > 1 => {
                 if !flag[1..].chars().all(|c| SHORT.contains(c)) {

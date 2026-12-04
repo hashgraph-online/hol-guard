@@ -881,7 +881,11 @@ fn windows_python_steps_keep_review(
         let super::windows_workspace::Program::Python { source, .. } = &run.program else {
             return false;
         };
-        if source.lines().any(|line| line.trim() == END) {
+        // The bare heredoc is judged from the session directory, which is
+        // where its imports resolve only when the step runs at the root. A
+        // step moved elsewhere keeps its review rather than be judged against
+        // the wrong folder.
+        if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
             return true;
         }
         let bare = format!("python3 - <<'{END}'\n{source}\n{END}");

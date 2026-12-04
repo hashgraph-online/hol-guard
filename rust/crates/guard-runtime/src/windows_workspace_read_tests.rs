@@ -205,7 +205,14 @@ fn a_resolved_name_of_a_withheld_file_stays_withheld() {
 
 #[test]
 fn a_short_name_or_a_stream_is_resolved_before_it_is_trusted() {
-    for alias in ["GIT~1/config", "src/ENV~1.LOC", ".env::$DATA"] {
+    for alias in [
+        "GIT~1/config",
+        "src/ENV~1.LOC",
+        ".env::$DATA",
+        ".git./config",
+        ".env ",
+        ".ssh /id",
+    ] {
         assert!(super::may_be_alias(Path::new(alias)), "{alias}");
     }
     for plain in ["src/a.ts", "notes.md", "src/nested"] {
@@ -234,4 +241,25 @@ fn a_parent_ignore_rule_applies_to_a_subfolder_search() {
         &[&["rg", "-l", "--no-ignore", "marker", "src/nested"]],
     ));
     assert!(out.contains("c.gen.ts"), "{out}");
+}
+
+#[test]
+fn a_whole_word_search_tries_every_alternative() {
+    let root = tree();
+    let base = root.path();
+    fs::write(base.join("w.txt"), "ab\nxab\nab cd ab\n").unwrap();
+    let (out, _, status) = printed(&run(base, base, &[&["rg", "-w", "a|ab", "w.txt"]]));
+    assert_eq!((out.as_str(), status), ("ab\nab cd ab\n", 0));
+    let (out, _, _) = printed(&run(base, base, &[&["grep", "-Ewc", "a|ab", "w.txt"]]));
+    assert_eq!(out, "2\n");
+}
+
+#[test]
+fn an_answer_too_large_to_send_back_fails_plainly() {
+    let root = tree();
+    let base = root.path();
+    fs::write(base.join("big.txt"), "y\n".repeat(1536 * 1024)).unwrap();
+    let (out, err, status) = printed(&run(base, base, &[&["cat", "big.txt"]]));
+    assert_eq!((out.as_str(), status), ("", 1));
+    assert!(err.contains("larger than Guard reads"), "{err}");
 }

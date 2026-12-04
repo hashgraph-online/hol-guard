@@ -34,7 +34,10 @@ const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 /// File bytes one stage may hold at once across all the files it names.
 const MAX_INPUT_TOTAL: usize = 64 * 1024 * 1024;
 const TOO_LARGE: &str = "the output is larger than Guard reads in one step";
-const DEADLINE: Duration = Duration::from_secs(60);
+/// Time one plan may take; below the 30 seconds the sink gives a step.
+const DEADLINE: Duration = Duration::from_secs(20);
+/// The largest answer the resident sends back, with room for its envelope.
+const MAX_REPLY: usize = crate::MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
 
 /// What one stage printed and how it ended.
 #[derive(Default, Debug)]
@@ -184,11 +187,12 @@ impl Fs {
     pub(crate) fn list(&self, dir: &Path) -> Result<Vec<(String, Kind)>, String> {
         let entries = std::fs::read_dir(dir).map_err(|error| error.to_string())?;
         let mut names = Vec::new();
-        for entry in entries.flatten() {
+        // An entry that cannot be read fails the walk rather than vanish from
+        // it, so a search never reports "no match" for a file it skipped.
+        for entry in entries {
             self.tick()?;
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
+            let entry = entry.map_err(|error| error.to_string())?;
+            let kind = entry.file_type().map_err(|error| error.to_string())?;
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = dir.join(&name);
             if kind.is_symlink() || self.withheld(&path) {
@@ -210,6 +214,9 @@ impl Fs {
 
     /// The bytes of one file inside the root.
     pub(crate) fn read(&self, path: &Path) -> Result<Vec<u8>, String> {
+        if Instant::now() > self.deadline {
+            return Err("the search is larger than Guard reads in one step".to_owned());
+        }
         match self.kind(path) {
             Some(Kind::File) => {}
             Some(Kind::Dir) => return Err("Is a directory".to_owned()),
@@ -221,12 +228,13 @@ impl Fs {
 }
 
 /// Whether a name in `path` could be another spelling of a different entry:
-/// an 8.3 short name holds `~`, and a stream name holds `:`.
+/// an 8.3 short name holds `~`, a stream name holds `:`, and Windows drops a
+/// trailing dot or space (`.git.` is `.git`).
 fn may_be_alias(path: &Path) -> bool {
     path.components().any(|part| match part {
         Component::Normal(name) => {
             let name = name.to_string_lossy();
-            name.contains('~') || name.contains(':')
+            name.contains('~') || name.contains(':') || name.ends_with('.') || name.ends_with(' ')
         }
         _ => false,
     })
@@ -489,13 +497,27 @@ fn plan(input: &Value) -> Result<Output, String> {
 /// Resident `read_workspace`: run a reader plan and return what it printed.
 pub(crate) fn read(input: &Value) -> Value {
     match plan(input) {
-        Ok(output) => json!({
-            "value": {
-                "stdout": String::from_utf8_lossy(&output.stdout),
-                "stderr": String::from_utf8_lossy(&output.stderr),
-                "status": output.status,
+        Ok(output) => {
+            let answer = json!({
+                "value": {
+                    "stdout": String::from_utf8_lossy(&output.stdout),
+                    "stderr": String::from_utf8_lossy(&output.stderr),
+                    "status": output.status,
+                }
+            });
+            // An answer the resident could not send would fail the step as
+            // "not started"; say plainly that it was too large instead.
+            if serde_json::to_vec(&answer).map_or(usize::MAX, |bytes| bytes.len()) > MAX_REPLY {
+                return json!({
+                    "value": {
+                        "stdout": "",
+                        "stderr": format!("{TOO_LARGE}\n"),
+                        "status": 1,
+                    }
+                });
             }
-        }),
+            answer
+        }
         Err(message) => json!({
             "reason_code": "pytest_restricted_invalid_command",
             "message": message,

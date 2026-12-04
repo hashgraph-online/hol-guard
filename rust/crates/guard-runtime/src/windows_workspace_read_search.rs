@@ -156,12 +156,9 @@ fn posix(pattern: &str, extended: bool) -> Option<String> {
     Some(out)
 }
 
-fn word_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-/// The pattern a search runs, with `-w` and `-x` checked by hand so a match
-/// that starts or ends in punctuation behaves as GNU grep and ripgrep do.
+/// The pattern a search runs. With `-w` the word boundary is part of the
+/// pattern, so every alternative is tried at each position, as GNU grep and
+/// ripgrep do: `a|ab` still finds the word `ab`.
 struct Matcher {
     regex: Bytes,
     word: bool,
@@ -176,6 +173,8 @@ impl Matcher {
             .join("|");
         let source = if whole_line {
             format!("^(?:{joined})$")
+        } else if word {
+            format!("(?:^|[^0-9A-Za-z_])((?:{joined}))(?:[^0-9A-Za-z_]|$)")
         } else {
             joined
         };
@@ -184,21 +183,40 @@ impl Matcher {
             .unicode(false)
             .build()
             .ok()?;
-        Some(Self { regex, word })
+        Some(Self {
+            regex,
+            word: word && !whole_line,
+        })
     }
 
     /// The matches in `line`, in order.
     fn matches(&self, line: &[u8]) -> Vec<(usize, usize)> {
-        self.regex
-            .find_iter(line)
-            .map(|found| (found.start(), found.end()))
-            .filter(|(start, end)| {
-                !self.word
-                    || (*start == 0 || !word_byte(line[start - 1]))
-                        && (*end == line.len() || !word_byte(line[*end]))
-                        && start != end
-            })
-            .collect()
+        if !self.word {
+            return self
+                .regex
+                .find_iter(line)
+                .map(|found| (found.start(), found.end()))
+                .collect();
+        }
+        // The boundary after a word may start the next one, so the search
+        // resumes where the word itself ended.
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at <= line.len() {
+            let Some(captures) = self.regex.captures_at(line, at) else {
+                break;
+            };
+            let Some(word) = captures.get(1) else {
+                break;
+            };
+            if word.start() < word.end() {
+                found.push((word.start(), word.end()));
+                at = word.end();
+            } else {
+                at = word.end() + 1;
+            }
+        }
+        found
     }
 }
 
