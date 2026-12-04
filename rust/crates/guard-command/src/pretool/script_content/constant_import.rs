@@ -199,9 +199,43 @@ pub(super) fn without_constant_imports(code: &str, unshadowed: bool) -> Cow<'_, 
     })
 }
 
+/// Whether `code` imports by a constant name a module the signal and
+/// dynamic-code screens only see through its name (`os`, `signal`,
+/// `builtins`, `importlib`, `sys` and their kin): `p = __import__("os")`
+/// followed by `p.kill(...)` signals a process under a name they never saw.
+/// Code that may rebind either import function counts too, as no call of it
+/// is then known to be an import.
+pub(super) fn reaches_by_constant_name(code: &str) -> bool {
+    !import_functions_unshadowed(code)
+        || CONSTANT_IMPORT
+            .captures_iter(code)
+            .any(|captures| !read_as_import(module(&captures)))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{as_statements, names, unshadowed, without_constant_imports};
+    use super::{
+        as_statements, names, reaches_by_constant_name, unshadowed, without_constant_imports,
+    };
+
+    #[test]
+    fn a_constant_import_of_a_module_that_reaches_signals_counts() {
+        for code in [
+            "p = __import__('os')\np.kill(4242, 15)\n",
+            "s = importlib.import_module(\"signal\")\n",
+            "b = __import__('builtins')\n",
+            "import_module = lambda _: load('o' + 's')\np = import_module('json')\n",
+        ] {
+            assert!(reaches_by_constant_name(code), "{code}");
+        }
+        for code in [
+            "def load(name):\n    return __import__(name)\n",
+            "m = importlib.import_module('json')\n",
+            "from importlib import import_module\nm = import_module(name)\n",
+        ] {
+            assert!(!reaches_by_constant_name(code), "{code}");
+        }
+    }
 
     #[test]
     fn a_constant_name_is_read_as_an_import() {
