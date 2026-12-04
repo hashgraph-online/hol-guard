@@ -55,6 +55,9 @@ impl RelayAuthority for ResidentRelayAuthority {
             return no_decision();
         };
         let guard_home = PathBuf::from(&facts.guard_home);
+        // The resident scopes a browser grant by the driver tools the
+        // session's catalog covers, so a report still in flight lands first.
+        self.await_report();
         self.warm_up();
         let mut output = self.exchange(&guard_home, &payload);
         // Retries share one budget: each is bounded by it, and none starts

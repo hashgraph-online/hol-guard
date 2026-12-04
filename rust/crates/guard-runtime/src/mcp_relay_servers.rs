@@ -16,9 +16,12 @@
 //! The registry is bounded: a server past the bound stays unknown. It only
 //! steers how a session starts. Each call is still admitted by
 //! `mcp_relay_decide`, so a wrong or missing report can refuse a call but
-//! never allow one.
+//! never allow one. A browser driver's report also records its profiled tools
+//! in the driver schema ledger: that lets a site grant the user already gave
+//! cover a tool's first call, and a changed schema ends those grants.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -50,9 +53,8 @@ pub(crate) struct RelayServerV1 {
 pub(crate) struct McpRelayServerReportRequestV1 {
     pub(crate) guard_home: String,
     pub(crate) server: RelayServerV1,
-    /// The tool definitions of the server's whole catalog. The report keeps
-    /// the field for the wire contract; recording a server reads none of it.
-    #[allow(dead_code)]
+    /// The tool definitions of the server's whole catalog. A browser
+    /// driver's profiled tools are recorded in its schema ledger.
     pub(crate) tools: Vec<Value>,
 }
 
@@ -99,11 +101,23 @@ fn key(server: &RelayServerV1) -> Option<String> {
         .filter(|key| key.len() <= MAX_KEY_BYTES)
 }
 
+/// Records the reported server and, for a browser driver, its profiled tools
+/// in the driver schema ledger under the resident's own `guard_home`
+/// (`browser_grant_scope::record_catalog`), so a site grant covers the first
+/// call of a tool the session has not used yet.
 pub(crate) fn report(
     request: &McpRelayServerReportRequestV1,
     servers: &RelayServers,
+    guard_home: &Path,
 ) -> Result<Vec<u8>, String> {
-    let recorded = servers.record(&request.server);
+    let catalog_recorded = crate::browser_grant_scope::record_catalog(
+        guard_home,
+        &request.server.server_name,
+        &request.server.identity_hash,
+        &request.tools,
+    )
+    .is_some();
+    let recorded = catalog_recorded && servers.record(&request.server);
     serde_json::to_vec(&json!({"schema": REPORT_SCHEMA, "recorded": recorded}))
         .map_err(|_| "mcp_relay_server_report_encoding_failed".to_owned())
 }
