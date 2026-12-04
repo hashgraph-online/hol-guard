@@ -44,7 +44,8 @@ pub(crate) struct Output {
 impl Output {
     fn out(&mut self, bytes: &[u8]) {
         let room = MAX_OUTPUT.saturating_sub(self.stdout.len());
-        self.stdout.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        self.stdout
+            .extend_from_slice(&bytes[..bytes.len().min(room)]);
     }
     fn line(&mut self, text: &str) {
         self.out(text.as_bytes());
@@ -144,7 +145,11 @@ impl Fs {
                 return None;
             };
             current.push(name);
-            if std::fs::symlink_metadata(&current).ok()?.file_type().is_symlink() {
+            if std::fs::symlink_metadata(&current)
+                .ok()?
+                .file_type()
+                .is_symlink()
+            {
                 return None;
             }
         }
@@ -179,7 +184,11 @@ impl Fs {
                 names.push((name, Kind::File));
             }
         }
-        names.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()).then(a.0.cmp(&b.0)));
+        names.sort_by(|a, b| {
+            a.0.to_lowercase()
+                .cmp(&b.0.to_lowercase())
+                .then(a.0.cmp(&b.0))
+        });
         Ok(names)
     }
 

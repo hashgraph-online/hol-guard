@@ -22,8 +22,8 @@ const MAX_STAGES: usize = 4;
 /// The programs a reader stage may start, by the name Git for Windows'
 /// `usr\bin` gives them.
 pub const READER_TOOLS: [&str; 15] = [
-    "basename", "cat", "dirname", "echo", "find", "grep", "head", "ls", "nl", "rg", "sed",
-    "sort", "tail", "uniq", "wc",
+    "basename", "cat", "dirname", "echo", "find", "grep", "head", "ls", "nl", "rg", "sed", "sort",
+    "tail", "uniq", "wc",
 ];
 
 /// Whether `first` starts a reader pipeline this module plans.

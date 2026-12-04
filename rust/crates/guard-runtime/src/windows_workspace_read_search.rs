@@ -114,12 +114,12 @@ fn posix(pattern: &str, extended: bool) -> Option<String> {
                 let next = *chars.get(index)?;
                 match next {
                     '1'..='9' => return None,
-                    '(' | ')' | '{' | '}' | '|' | '+' | '?' if !extended => out.push_str(
-                        match next {
+                    '(' | ')' | '{' | '}' | '|' | '+' | '?' if !extended => {
+                        out.push_str(match next {
                             '(' => "(?:",
                             _ => "",
-                        },
-                    ),
+                        })
+                    }
                     '<' | '>' | 'b' | 'B' | 'w' | 'W' | 's' | 'S' => {
                         out.push('\\');
                         out.push(next);
@@ -249,7 +249,13 @@ struct Print {
 impl Print {
     /// Search `bytes` and print what the mode asks for; the number of
     /// selected lines.
-    fn search(&self, matcher: &Matcher, name: Option<&str>, bytes: &[u8], output: &mut Output) -> usize {
+    fn search(
+        &self,
+        matcher: &Matcher,
+        name: Option<&str>,
+        bytes: &[u8],
+        output: &mut Output,
+    ) -> usize {
         let prefix = name.map(|name| format!("{name}:")).unwrap_or_default();
         let mut selected = 0;
         for (index, line) in lines(bytes).into_iter().enumerate() {
@@ -398,7 +404,11 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
         let quiet_binary = binary(bytes) && !print.count && !print.files && !print.without;
         let count = if quiet_binary {
             let mut hidden = Output::default();
-            let found = Print { quiet: true, ..print }.search(&matcher, name, bytes, &mut hidden);
+            let found = Print {
+                quiet: true,
+                ..print
+            }
+            .search(&matcher, name, bytes, &mut hidden);
             if found > 0 && !print.quiet {
                 output.error(&format!(
                     "grep: {}: binary file matches",
@@ -455,7 +465,8 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
                         if kind == Kind::Dir {
                             return Ok(!exclude_dir.iter().any(|glob| glob.is_match(name)));
                         }
-                        let kept = (include.is_empty() || include.iter().any(|glob| glob.is_match(name)))
+                        let kept = (include.is_empty()
+                            || include.iter().any(|glob| glob.is_match(name)))
                             && !exclude.iter().any(|glob| glob.is_match(name));
                         if kept {
                             files.push((shown.to_owned(), path.to_path_buf()));
@@ -464,7 +475,9 @@ pub(super) fn grep(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
                     });
                     for (shown, path) in files {
                         match ctx.fs.read(&path) {
-                            Ok(bytes) => search(named.then_some(shown.as_str()), &bytes, &mut output),
+                            Ok(bytes) => {
+                                search(named.then_some(shown.as_str()), &bytes, &mut output)
+                            }
                             Err(reason) => {
                                 if !has('s') {
                                     output.error(&format!("grep: {shown}: {reason}"));
@@ -617,7 +630,12 @@ impl Walker<'_> {
         self.hidden || !base(relative).starts_with('.')
     }
 
-    fn files(&mut self, display: &str, dir: &Path, found: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+    fn files(
+        &mut self,
+        display: &str,
+        dir: &Path,
+        found: &mut Vec<(String, PathBuf)>,
+    ) -> Result<(), String> {
         self.load(dir);
         for (name, kind) in self.ctx.fs.list(dir)? {
             let shown = join(display, &name);
@@ -695,7 +713,10 @@ pub(super) fn rg(words: &[String], _stdin: &[u8], ctx: &Ctx<'_>) -> Output {
     let has = |flag: char| flags.contains(flag);
     let unrestricted = flags.matches('u').count();
     let nocase = has('i')
-        || (has('S') && !patterns.iter().any(|pattern| pattern.chars().any(char::is_uppercase)));
+        || (has('S')
+            && !patterns
+                .iter()
+                .any(|pattern| pattern.chars().any(char::is_uppercase)));
     let converted: Vec<String> = patterns
         .iter()
         .map(|pattern| {
@@ -743,7 +764,9 @@ pub(super) fn rg(words: &[String], _stdin: &[u8], ctx: &Ctx<'_>) -> Output {
         let path = ctx.fs.resolve(ctx.cwd, operand);
         let kind = path.as_deref().and_then(|path| ctx.fs.kind(path));
         let (Some(path), Some(kind)) = (path, kind) else {
-            output.error(&format!("rg: {operand}: No such file or directory (os error 2)"));
+            output.error(&format!(
+                "rg: {operand}: No such file or directory (os error 2)"
+            ));
             failed = true;
             continue;
         };
@@ -877,7 +900,10 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Result<Expr, String> {
         let word = self.take().ok_or("find: expected an expression")?;
-        let mut argument = || self.take().ok_or(format!("find: missing argument to `{word}'"));
+        let mut argument = || {
+            self.take()
+                .ok_or(format!("find: missing argument to `{word}'"))
+        };
         Ok(match word.as_str() {
             "(" => {
                 let inner = self.or()?;
@@ -953,7 +979,11 @@ impl Finder<'_> {
             Expr::Type(want) => *want == kind,
             Expr::Empty => match kind {
                 Kind::File => std::fs::symlink_metadata(path).is_ok_and(|meta| meta.len() == 0),
-                Kind::Dir => self.ctx.fs.list(path).is_ok_and(|entries| entries.is_empty()),
+                Kind::Dir => self
+                    .ctx
+                    .fs
+                    .list(path)
+                    .is_ok_and(|entries| entries.is_empty()),
             },
             Expr::Print => {
                 self.output.line(shown);
@@ -961,7 +991,10 @@ impl Finder<'_> {
             }
             Expr::True => true,
             Expr::Exec(command, false) => {
-                let argv: Vec<String> = command.iter().map(|word| word.replace("{}", shown)).collect();
+                let argv: Vec<String> = command
+                    .iter()
+                    .map(|word| word.replace("{}", shown))
+                    .collect();
                 let run = tool(&argv, b"", self.ctx);
                 self.output.out(&run.stdout);
                 self.output.stderr.extend_from_slice(&run.stderr);
@@ -1000,7 +1033,10 @@ pub(super) fn find(words: &[String], ctx: &Ctx<'_>) -> Output {
     } else {
         parser.or().and_then(|expr| {
             if parser.at < parser.words.len() {
-                Err(format!("find: paths must precede expression: `{}'", parser.words[parser.at]))
+                Err(format!(
+                    "find: paths must precede expression: `{}'",
+                    parser.words[parser.at]
+                ))
             } else {
                 Ok(expr)
             }

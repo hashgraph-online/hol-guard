@@ -40,7 +40,11 @@ pub(super) fn tool(program: &str, words: &[String], stdin: &[u8], ctx: &Ctx<'_>)
 fn basename(word: &str) -> String {
     let trimmed = word.trim_end_matches('/');
     if trimmed.is_empty() {
-        return if word.is_empty() { String::new() } else { "/".to_owned() };
+        return if word.is_empty() {
+            String::new()
+        } else {
+            "/".to_owned()
+        };
     }
     trimmed.rsplit('/').next().unwrap_or(trimmed).to_owned()
 }
@@ -244,8 +248,8 @@ fn head_tail(head: bool, words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Outpu
         };
         for (position, line) in picked.iter().enumerate() {
             output.out(line);
-            let last_of_input = std::ptr::eq(*line, *all.last().unwrap_or(line))
-                && position + 1 == picked.len();
+            let last_of_input =
+                std::ptr::eq(*line, *all.last().unwrap_or(line)) && position + 1 == picked.len();
             if !(last_of_input && !bytes.ends_with(b"\n")) {
                 output.out(b"\n");
             }
@@ -313,7 +317,11 @@ fn sort(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
 fn uniq(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
     let mut output = Output::default();
     let has = |flag: &str| words.iter().any(|word| word == flag);
-    let files: Vec<String> = words.iter().filter(|word| !word.starts_with('-')).cloned().collect();
+    let files: Vec<String> = words
+        .iter()
+        .filter(|word| !word.starts_with('-'))
+        .cloned()
+        .collect();
     let fold = has("-i");
     let mut groups: Vec<(Vec<u8>, usize)> = Vec::new();
     for (_, bytes) in ctx.inputs("uniq", &files, stdin, &mut output) {
@@ -348,7 +356,11 @@ fn ls(words: &[String], ctx: &Ctx<'_>) -> Output {
         .iter()
         .filter_map(|word| word.strip_prefix('-'))
         .collect();
-    let mut names: Vec<String> = words.iter().filter(|word| !word.starts_with('-')).cloned().collect();
+    let mut names: Vec<String> = words
+        .iter()
+        .filter(|word| !word.starts_with('-'))
+        .cloned()
+        .collect();
     if names.is_empty() {
         names.push(".".to_owned());
     }
@@ -356,11 +368,17 @@ fn ls(words: &[String], ctx: &Ctx<'_>) -> Output {
     let mut files = Vec::new();
     let mut dirs = Vec::new();
     for name in &names {
-        match ctx.fs.resolve(ctx.cwd, name).and_then(|path| Some((ctx.fs.kind(&path)?, path))) {
+        match ctx
+            .fs
+            .resolve(ctx.cwd, name)
+            .and_then(|path| Some((ctx.fs.kind(&path)?, path)))
+        {
             Some((Kind::File, _)) => files.push(name.clone()),
             Some((Kind::Dir, path)) => dirs.push((name.clone(), path)),
             None => {
-                output.error(&format!("ls: cannot access '{name}': No such file or directory"));
+                output.error(&format!(
+                    "ls: cannot access '{name}': No such file or directory"
+                ));
                 output.status = 2;
             }
         }

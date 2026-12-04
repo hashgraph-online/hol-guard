@@ -52,8 +52,11 @@ fn grep_rg_and_find_print_what_the_tools_print() {
     lines.sort_unstable();
     assert_eq!(lines, ["src/a.ts", "src/nested/b.ts"]);
 
-    let (out, _, status) =
-        printed(&run(base, base, &[&["find", "src", "-name", "*.ts", "-type", "f"]]));
+    let (out, _, status) = printed(&run(
+        base,
+        base,
+        &[&["find", "src", "-name", "*.ts", "-type", "f"]],
+    ));
     assert_eq!(status, 0);
     let mut lines: Vec<_> = out.lines().collect();
     lines.sort_unstable();
@@ -71,7 +74,11 @@ fn a_pipeline_runs_in_order_from_the_working_directory() {
     let (out, _, status) = printed(&run(
         base,
         &cwd,
-        &[&["grep", "-rl", "marker", "."], &["sort"], &["head", "-n", "1"]],
+        &[
+            &["grep", "-rl", "marker", "."],
+            &["sort"],
+            &["head", "-n", "1"],
+        ],
     ));
     assert_eq!((out.as_str(), status), ("./a.ts\n", 0));
 }
@@ -90,7 +97,10 @@ fn git_metadata_and_credential_files_are_absent() {
     assert!(!out.contains("secret"), "{out}");
     let (out, _, _) = printed(&run(base, base, &[&["find", ".", "-name", "*env*"]]));
     assert_eq!(out, "");
-    for stages in [&[&["cat", ".env"][..]][..], &[&["cat", ".git/config"][..]][..]] {
+    for stages in [
+        &[&["cat", ".env"][..]][..],
+        &[&["cat", ".git/config"][..]][..],
+    ] {
         let (out, _, status) = printed(&run(base, base, stages));
         assert!(!out.contains("marker"), "{stages:?}: {out}");
         assert_ne!(status, 0, "{stages:?}");
@@ -104,8 +114,7 @@ fn a_link_out_of_the_root_and_a_hard_link_are_never_read() {
     let base = root.path();
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("secret.txt"), "marker outside\n").unwrap();
-    std::os::unix::fs::symlink(outside.path().join("secret.txt"), base.join("linked.txt"))
-        .unwrap();
+    std::os::unix::fs::symlink(outside.path().join("secret.txt"), base.join("linked.txt")).unwrap();
     std::os::unix::fs::symlink(outside.path(), base.join("linked-dir")).unwrap();
     fs::hard_link(outside.path().join("secret.txt"), base.join("hard.txt")).unwrap();
 
@@ -136,5 +145,7 @@ fn a_plan_that_leaves_the_root_or_the_grammar_is_refused() {
     }
     // A working directory outside the root is refused whatever it reads.
     assert!(refused(&run(base, outside.path(), &[&["cat", "notes.md"]])));
-    assert!(refused(&read(&json!({"stages": [["cat", "notes.md"]], "root": base}))));
+    assert!(refused(&read(
+        &json!({"stages": [["cat", "notes.md"]], "root": base})
+    )));
 }
