@@ -34,6 +34,9 @@ Current implementation checkpoint
   egress isolation, or real agent inference.
 - The Vault UI slice is merged. Treat its provider preview as unavailable until a complete provider setup/read/
   revoke/disconnect route exists.
+- PR #9106 is merged at `d8d2c241a283eb24292ff27b94b41f27afaeecf1`. It adds a default-off secret-provider
+  manifest generator and native conformance validator with synthetic, value-free authoring fixtures. It does not
+  wire provider reads through the resident broker.
 - A real-inference preflight was reattempted at source head `1d89faf9cb384209b155f38436ffa07a20bdc7ee` for Oh My Pi,
   Codex, and Claude Code. All stopped before inference with `native_unavailable`. Preserve this as unavailable
   evidence and continue with an exact matching runtime rather than treating it as a pass.
