@@ -17,6 +17,9 @@ use super::sink_peel::{lex, operator, python_resolved, sibling_root, word, Token
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
+#[path = "windows_workspace_remove.rs"]
+mod remove;
+
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;
 
@@ -106,6 +109,15 @@ pub enum Action {
     /// root, itself. Every run before it has already copied its changes back.
     List {
         directory: PathBuf,
+    },
+    /// `rm [-r] [-f] <path> ...`: the sink removes `paths`, each an entry
+    /// inside the root that is neither the root, a link, nor in or of Git's
+    /// own directory. `recursive` lets it remove a directory; `force` keeps a
+    /// missing entry from failing the step.
+    Remove {
+        paths: Vec<PathBuf>,
+        recursive: bool,
+        force: bool,
     },
 }
 
@@ -531,6 +543,14 @@ fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> O
             let directory = list(tokens, &current, root)?;
             Action::List {
                 directory: python_resolved(&directory, directory.clone()),
+            }
+        } else if first == "rm" {
+            runs += 1;
+            let (paths, recursive, force) = remove::remove(tokens, &current, root)?;
+            Action::Remove {
+                paths,
+                recursive,
+                force,
             }
         } else {
             runs += 1;

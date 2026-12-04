@@ -3934,6 +3934,16 @@
       "prompt": "Use the grep tool once to find where the text export appears anywhere under {{workspace}}/scanner, then tell me which files matched."
     },
     {
+      "id": "omp-native-grep-escaped-runbook-then-glob-workflows",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "grep",
+        "glob"
+      ],
+      "prompt": "Use the grep tool once to find where the word rotate appears anywhere under {{workspace}}/handbook. Then use the glob tool once with the pattern .github/workflows/*.yml in {{workspace}}. Tell me which files matched each call."
+    },
+    {
       "id": "omp-native-grep-folder-with-committed-token-archive",
       "expectation": "allow",
       "oracle": "native-tools",

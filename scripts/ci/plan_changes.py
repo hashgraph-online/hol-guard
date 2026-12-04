@@ -68,6 +68,14 @@ _DATA_GLOBS = (
 # dependency, or unknown path keeps platform validation enabled.
 _PLATFORM_REUSABLE_GLOBS = (re.compile(r"^tests/test_ci_[^/]+\.py$"),)
 _PYTHON_REUSABLE_GLOBS = (re.compile(r"^(src|tests)/.+\.py$"),)
+# Python-only validation keeps the focused provider for ordinary modules. These
+# files exercise native/sandbox behavior that the focused provider cannot model.
+_PYTHON_PLATFORM_REQUIRED_GLOBS = (
+    re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)([_./]|$)"),
+    re.compile(r"^tests/test_native_[^/]+\.py$"),
+    re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate|shell_command_wrappers)\.py$"),
+    re.compile(r"^tests/test_mcp_relay_[^/]+\.py$"),
+)
 
 # Paths that ALWAYS escalate to full even inside an otherwise-data diff, because
 # they carry security/trust/activation semantics a data lane must not shortcut.
@@ -134,6 +142,21 @@ def _python_reusable(path: str) -> bool:
     return any(pattern.match(path) for pattern in _PYTHON_REUSABLE_GLOBS)
 
 
+def _python_requires_platform(path: str) -> bool:
+    return any(pattern.match(path) for pattern in _PYTHON_PLATFORM_REQUIRED_GLOBS)
+
+
+def _python_has_focused_test(path: str, *, root: Path) -> bool:
+    stem = Path(path).stem
+    return any((root / "tests").glob(f"test_*{stem}*.py"))
+
+
+def _python_change_requires_platform(path: str, *, root: Path) -> bool:
+    if path.startswith("tests/"):
+        return not Path(path).name.startswith("test_")
+    return path.startswith("src/") and not _python_has_focused_test(path, root=root)
+
+
 def plan(base: str, head: str, *, root: Path) -> Plan:
     raw = subprocess.run(
         ["git", "-C", str(root), "diff", "--raw", "--no-renames", "--diff-filter=ACDMRT", base, head],
@@ -176,6 +199,8 @@ def plan(base: str, head: str, *, root: Path) -> Plan:
             result.contract_only = all_contract
             result.platform_required = (
                 not all(_python_reusable(candidate) for candidate in files)
+                or any(_python_requires_platform(candidate) for candidate in files)
+                or any(_python_change_requires_platform(candidate, root=root) for candidate in files)
                 or (any(_platform_reusable(candidate) for candidate in files) and not all_contract)
             )
             result.escalate_reason = reason or f"non-data path: {path}"

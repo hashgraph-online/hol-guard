@@ -624,9 +624,14 @@ transcript in the pull request (after BP-T052).
     `saved-exact` seeds the gate's exact allow for the same call, and the Playwright profile
     gains saved-exact allow rows for evaluate, tab, resize and upload calls plus a block row a
     site grant leaves standing.
-  - [ ] Add site-grant allow rows for the Playwright routine verbs that carry no URL (click,
+  - [x] Add site-grant allow rows for the Playwright routine verbs that carry no URL (click,
     snapshot, screenshot, type, key, select). A site grant covers them only once the hook knows
     the page's current origin (BP-T062), so their baseline gaps stay until then.
+    Landed: six allow rows on the open docs page under a site grant, and the matching baseline
+    gaps are gone. The driver stand-in now answers the page probe (`browser_tabs` list) in the
+    reference driver's report shape, so the relay confirms the page before the grant covers a
+    call without a URL. The relay's catalog report now records the driver's profiled tools in
+    the schema ledger, so a site grant covers the first call of a tool the session has not used.
   - [ ] Close the remaining gaps in `tests/fixtures/browser_driver_gate_baseline.json`: the driver
     stand-in serves only the recorded tool list, so the other shipped profiles need their tool
     lists served before their rows can run.
@@ -691,7 +696,7 @@ transcript in the pull request (after BP-T052).
     - A site grant allows a call with no URL only on a confirmed page
       (`mcp_relay_decide_page.rs`). When the grant is what allows the call, the resident asks the
       relay to send the driver's probe and decides again on the page it reports
-      (`mcp_relay_core_probe.rs`). The wait is about one second; a probe that times out, errors or
+      (`mcp_relay_core_probe.rs`). The wait is at most three seconds; a probe that times out, errors or
       reports no single page leaves the call reviewed. A driver with no probe is reviewed. The
       probe is Guard's own call: the host never sees it and it spends no approval.
     - When a call is allowed on a confirmed page, the relay keeps that page's origin as the
@@ -1391,6 +1396,12 @@ transcript in the pull request (after BP-T052).
     protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
     0019 and both contribution guides.
 - [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
+  - Found on 3.62.0a47: `HOL_GUARD_PROVIDER_INTEGRATIONS=off` reaches the daemon's provider routes,
+    but nothing read `HOL_GUARD_BROWSER_PROTECTION`, so `browser explain` answered the same with
+    and without `legacy`.
+  - Landed: the browser switch is wired. Under `legacy` the classifier skips the driver profile
+    tables and uses the pattern tables alone, and no site grant is offered, recorded or matched, so
+    only `exact`, `category` and `server` grants apply. Confirm on the next released alpha.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
   - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.

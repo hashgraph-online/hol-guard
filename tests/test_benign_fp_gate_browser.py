@@ -15,9 +15,11 @@ from tests.benign_fp_gate_browser import (
     PENDING_SAME_CALL,
     REFERENCE_NAVIGATE_TOOL,
     SAVED_EXACT,
+    SITE_GRANT,
     SITE_GRANT_SEED_PATH,
     WIRED_STATES,
     browser_server_command,
+    lead_case,
     seed_case,
     start_page,
     unwired_state,
@@ -205,3 +207,25 @@ def test_a_saved_exact_row_seeds_the_same_call() -> None:
     )
     assert SAVED_EXACT in WIRED_STATES
     assert seed_case(case) == case
+
+
+def test_a_site_grant_row_without_a_url_leads_with_its_seed_navigation() -> None:
+    click = McpCase("browser-row", "playwright", "browser_click", {"ref": "e3"}, "allow", SITE_GRANT, "docs-article")
+    lead = lead_case(click)
+    assert lead is not None
+    assert (lead.tool, lead.arguments) == (
+        "browser_navigate",
+        {"url": "https://docs.example.test/guide/getting-started"},
+    )
+    navigate = McpCase(
+        "browser-row",
+        "playwright",
+        "browser_navigate",
+        {"url": "https://docs.example.test/guide/configuration"},
+        "allow",
+        SITE_GRANT,
+        "docs-article",
+    )
+    assert lead_case(navigate) is None
+    pending = McpCase("browser-row", "playwright", "browser_click", {}, "block", PENDING_SAME_CALL, "docs-article")
+    assert lead_case(pending) is None

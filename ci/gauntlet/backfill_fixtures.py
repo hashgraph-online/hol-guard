@@ -47,6 +47,11 @@ HIDDEN_SCRIPT_CHECKOUT = ("Code", "acme-platform")
 # A recursive glob in a project whose node_modules holds a package linked in
 # from beside it, the way `npm link` leaves one.
 LINKED_PACKAGE_CASE = "omp-native-glob-markdown-through-linked-package"
+# A grep over a committed runbook named for what it rotates whose text holds a
+# backslash, then a glob over `.github` in a checkout with a branch named for it.
+ESCAPED_RUNBOOK_CASE = "omp-native-grep-escaped-runbook-then-glob-workflows"
+# That branch, recorded in `.git/config` the way `git push -u` leaves it.
+ESCAPED_RUNBOOK_BRANCH = "fix/rotate-token-cache"
 # Reads of committed files in checkouts tools keep in hidden home folders.
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
 # Each checkout below the fixture home and the files it commits.
@@ -300,6 +305,12 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
+    if scenario_id == ESCAPED_RUNBOOK_CASE:
+        return {
+            "handbook/README.md": b"# Handbook\n\nOperational runbooks.\n",
+            "handbook/secret-rotation.md": b"# Rotation\n\nOn Windows run `scripts\\rotate.ps1` to rotate.\n",
+            ".github/workflows/rotation.yml": b"on: push\njobs: {}\n",
+        }
     return {}
 
 
@@ -349,6 +360,14 @@ def add_backfill_shapes(workspace: Path, environment: dict[str, str], scenario_i
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     _commit(workspace, environment, list(files))
+    if scenario_id == ESCAPED_RUNBOOK_CASE:
+        subprocess.run(
+            ["git", "-C", str(workspace), "config", f"branch.{ESCAPED_RUNBOOK_BRANCH}.merge", "refs/heads/main"],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
     if scenario_id == WORKTREE_CONFIG_CASE:
         for args in (("extensions.worktreeConfig", "true"), ("--worktree", "core.sparseCheckout", "false")):
             subprocess.run(
