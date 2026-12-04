@@ -332,6 +332,43 @@ def test_a_reader_step_that_does_not_match_its_text_is_refused(windows_sink, mon
     assert ran == []
 
 
+@pytest.mark.parametrize(
+    ("answer", "runs"),
+    [
+        ({"decision": "allow", "policy_action": "allow"}, True),
+        ({"decision": "allow", "policy_action": "warn", "reason_code": "native_policy_warning"}, True),
+        ({"decision": "allow", "policy_action": "review"}, False),
+        ({"decision": "allow", "policy_action": "sandbox-required"}, False),
+        ({"decision": "allow", "policy_action": "warn", "observe_mode": True}, False),
+        ({"decision": "review", "policy_action": "warn"}, False),
+    ],
+)
+def test_a_git_step_runs_only_when_guard_lets_it_run_on_its_own(windows_sink, monkeypatch, answer, runs):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    judged: list[str] = []
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, **answer} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        _enter(root, "", link="first"),
+        _host(root, "", "remote", "-v"),
+        _run(root, "", link="and"),
+    ]
+    state["codes"] = [0]
+    if runs:
+        assert call() == 0
+        assert len(ran) == 1
+    else:
+        with pytest.raises(RestrictedPytestError):
+            call()
+        assert ran == []
+
+
 def test_a_git_step_guard_does_not_prove_never_runs(windows_sink, monkeypatch):
     state, launches, call, root = windows_sink
     ran: list[object] = []
@@ -415,7 +452,7 @@ def test_echo_and_ls_steps_are_answered_by_the_sink(windows_sink, capsys):
 
 
 def test_a_list_step_outside_the_root_is_refused(windows_sink, tmp_path_factory):
-    state, _, call, root = windows_sink
+    state, _, call, _root = windows_sink
     outside = tmp_path_factory.mktemp("outside")
     state["steps"] = [{"link": "first", "kind": "list", "directory": str(outside)}]
     with pytest.raises(RestrictedPytestError):
