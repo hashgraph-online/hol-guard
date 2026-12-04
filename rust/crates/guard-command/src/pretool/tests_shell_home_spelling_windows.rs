@@ -44,3 +44,22 @@ fn a_backslash_shell_home_is_the_declared_home() {
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(results, (true, true, false));
 }
+
+#[test]
+fn a_shell_started_without_home_expands_the_tilde_to_the_user_profile() {
+    let lookup = |home: Option<&str>| {
+        move |name: &str| match name {
+            "HOME" => home.map(str::to_owned),
+            "USERPROFILE" => Some(r"C:\Users\dev".to_owned()),
+            _ => None,
+        }
+    };
+    assert_eq!(
+        PathContext::shell_home_from(lookup(None)).as_deref(),
+        Some(r"C:\Users\dev")
+    );
+    assert_eq!(
+        PathContext::shell_home_from(lookup(Some(r"D:\home"))).as_deref(),
+        Some(r"D:\home")
+    );
+}

@@ -479,7 +479,7 @@ impl<'a> super::PathContext<'a> {
         let shell_home = match execution_environment {
             Some(environment) if environment.has_valid_shape() => environment.home.clone(),
             Some(_) => None,
-            None => std::env::var("HOME").ok(),
+            None => Self::runtime_shell_home(),
         };
         let canonical = |path: &str| {
             std::path::Path::new(path)
@@ -504,6 +504,24 @@ impl<'a> super::PathContext<'a> {
         home_dir.zip(shell_home).is_some_and(|(declared, shell)| {
             plain(&shell)
                 && canonical(declared).is_some_and(|declared| canonical(&shell) == Some(declared))
+        })
+    }
+
+    /// The home the shell expands `~` to when no environment was stamped:
+    /// the runtime's HOME. Git for Windows' shell sets HOME from the user
+    /// profile folder when it starts without one, so on Windows an absent
+    /// HOME means `~` is USERPROFILE.
+    fn runtime_shell_home() -> Option<String> {
+        Self::shell_home_from(|name| std::env::var(name).ok())
+    }
+
+    pub(crate) fn shell_home_from(variable: impl Fn(&str) -> Option<String>) -> Option<String> {
+        variable("HOME").or_else(|| {
+            if cfg!(windows) {
+                variable("USERPROFILE")
+            } else {
+                None
+            }
         })
     }
 
