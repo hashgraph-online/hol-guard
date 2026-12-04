@@ -89,6 +89,12 @@ The five checks are:
 
 CI runs the same checks for every manifest in `contributions/provider-integrations/`.
 
+Write the auth header name in lowercase (`auth-key`, not `Auth-Key`); HTTP header names are
+case-insensitive, and the compiler accepts only the lowercase form. Before you draft a manifest,
+read the [provider onboarding dry run](../provider-onboarding-dry-run.md): it lists request and
+response shapes the contract cannot express yet, such as form bodies, nested bodies and an empty
+answer that means no match.
+
 ## Verified means calibrated
 
 `provider.publisher.verified` is set by maintainers only. A contributed manifest leaves it `false`,

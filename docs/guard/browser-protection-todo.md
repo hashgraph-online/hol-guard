@@ -1303,10 +1303,15 @@ transcript in the pull request (after BP-T052).
     no cached answer and an earlier `danger` left stale, unavailable, rate limited, key refused or
     disabled. A companion test checks the same harness counts the rows a fresh `danger` reviews, so
     a decide step that reviews on `unknown` fails it.
-- [ ] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
+- [x] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
   author its manifest, run BP-T150 to BP-T152 against a recorded-response fixture, and list every
   place the declarative contract was not enough. Each gap becomes either a contract change or an
   adapter proposal.
+  Landed: [provider-onboarding-dry-run.md](provider-onboarding-dry-run.md). URLhaus and Safe
+  Browsing manifests pass all five conformance checks on 3.62.0a53 only after changes that no
+  longer match the real requests. Nine gaps: seven contract changes (form bodies, nested bodies, a
+  host fact, path syntax, absent-means-ok, strongest-of-array verdicts, single-string reason
+  codes) and two tooling fixes. None needs an adapter.
 
 ## Phase 4: protocol layer
 
