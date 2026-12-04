@@ -480,21 +480,43 @@ pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bo
 }
 
 /// The same screen for a module the fed program imports from the workspace,
-/// without the computed-code check. Library code loads modules by name
-/// (`__import__(name)`, `import_module(name)`) and names `eval` in tables, and
-/// it runs in the same sandbox when `python3 -c` imports it. Signals, a
-/// constant-name import of a module that reaches them, host modules, Git
-/// config writes and paths outside the checkout still count.
+/// except that a call of an import function with a name computed at run time
+/// (`__import__(name)`, `import_module(name)`) does not count. Library code
+/// loads modules that way, and it runs in the same sandbox when `python3 -c`
+/// imports it. `eval`, `exec` and `compile`, signals, a constant-name import
+/// of a module that reaches them, host modules, Git config writes and paths
+/// outside the checkout still count.
 pub(in crate::pretool) fn python_module_reaches_host(source: &str, graph: &Graph) -> bool {
     let source = workspace::localize(source, &graph.workspace);
     let code = code_lines(Language::Python, &source);
     HOST_MODULE.is_match(&code)
         || super::constant_import::held(&code, |imports| HOST_MODULE.is_match(imports))
         || signals_processes(&code)
-        || super::constant_import::reaches_by_constant_name(&code)
+        || super::constant_import::reaches_by_constant_name(&code, graph.imports_unshadowed)
+        || RUN_TIME_CODE.is_match(&code)
         || git_config_list_writes(&code)
         || names_outside_path(&code, graph.docstrings_read)
 }
+
+/// Whether `code` calls a signal method on any receiver or names one in a
+/// string (`getattr(m, 'kill')`).
+pub(in crate::pretool) fn names_a_signal(code: &str) -> bool {
+    SIGNAL_NAME.is_match(code)
+}
+
+/// `eval`, `exec` and `compile` called as a bare name or through `builtins`.
+static RUN_TIME_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)(?:^|[^.\w]|\b(?:builtins|__builtins__)\s*\.\s*)(?:eval|exec|compile)\s*\(")
+        .unwrap()
+});
+
+/// A signal method called on any receiver, or its name as a string.
+static SIGNAL_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"\.\s*(?:kill|killpg|pthread_kill|send_signal)\b|['"](?:kill|killpg|pthread_kill|send_signal)['"]"#,
+    )
+    .unwrap()
+});
 
 #[cfg(test)]
 #[path = "host_reach_tests.rs"]

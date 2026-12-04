@@ -203,13 +203,17 @@ pub(super) fn without_constant_imports(code: &str, unshadowed: bool) -> Cow<'_, 
 /// dynamic-code screens only see through its name (`os`, `signal`,
 /// `builtins`, `importlib`, `sys` and their kin): `p = __import__("os")`
 /// followed by `p.kill(...)` signals a process under a name they never saw.
-/// Code that may rebind either import function counts too, as no call of it
-/// is then known to be an import.
-pub(super) fn reaches_by_constant_name(code: &str) -> bool {
-    !import_functions_unshadowed(code)
-        || CONSTANT_IMPORT
-            .captures_iter(code)
-            .any(|captures| !read_as_import(module(&captures)))
+/// When an import function may be rebound, in this code or anywhere in the
+/// program (`unshadowed`), no constant-name call is known to be an import,
+/// so any of them counts.
+pub(super) fn reaches_by_constant_name(code: &str, unshadowed: bool) -> bool {
+    let mut calls = CONSTANT_IMPORT.captures_iter(code).peekable();
+    if calls.peek().is_none() {
+        return false;
+    }
+    !unshadowed
+        || !import_functions_unshadowed(code)
+        || calls.any(|captures| !read_as_import(module(&captures)))
 }
 
 #[cfg(test)]
@@ -226,14 +230,19 @@ mod tests {
             "b = __import__('builtins')\n",
             "import_module = lambda _: load('o' + 's')\np = import_module('json')\n",
         ] {
-            assert!(reaches_by_constant_name(code), "{code}");
+            assert!(reaches_by_constant_name(code, true), "{code}");
         }
+        // Another source may rebind the import functions for the process.
+        assert!(reaches_by_constant_name("m = __import__('json')\n", false));
         for code in [
             "def load(name):\n    return __import__(name)\n",
             "m = importlib.import_module('json')\n",
             "from importlib import import_module\nm = import_module(name)\n",
+            // A mention that is not a constant-name call changes nothing.
+            "sigs = dict(__import__=[lambda name, *a: None])\n",
+            "\"\"\"Wraps __import__ for lazy loading.\"\"\"\n",
         ] {
-            assert!(!reaches_by_constant_name(code), "{code}");
+            assert!(!reaches_by_constant_name(code, true), "{code}");
         }
     }
 

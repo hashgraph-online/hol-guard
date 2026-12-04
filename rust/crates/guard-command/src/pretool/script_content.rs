@@ -851,6 +851,7 @@ fn assess_programs(
         let workspace = super::workspace_contained::admitted_workspace(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         let project = workspace_modules::Project::of(workspace.as_deref());
+        let mut loaders = false;
         for (index, source) in sources.iter().enumerate() {
             let code = code_lines(language, source);
             found.network |= match language {
@@ -858,19 +859,29 @@ fn assess_programs(
                 Language::Node => NODE_NETWORK.is_match(&code),
             };
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
-            // A workspace module skips only the computed-code check, which
-            // ordinary library code trips; the fed text itself and modules
-            // from outside the workspace get the full screen
-            // (`workspace_modules`).
+            if !fed_python {
+                continue;
+            }
+            // A workspace module may load modules by a name computed at run
+            // time, as ordinary library code does; everything else, and the
+            // fed text and modules from outside the workspace, get the full
+            // screen (`workspace_modules`).
             let module = files.get(index).and_then(Option::as_deref);
             let in_project = index > 0 && module.is_some_and(|module| project.holds(module));
-            found.host_reach |= fed_python
-                && if in_project {
-                    host_reach::python_module_reaches_host(source, &graph)
-                } else {
-                    host_reach::python_reaches_host(source, &graph)
-                };
+            let reaches = host_reach::python_reaches_host(source, &graph);
+            if reaches && in_project && !host_reach::python_module_reaches_host(source, &graph) {
+                loaders = true;
+            } else {
+                found.host_reach |= reaches;
+            }
         }
+        // A module that loads by name can hand any module to its caller
+        // (`loader.load('os').kill(pid, 9)`), so once one was let through, a
+        // signal named anywhere in the program keeps the review.
+        found.host_reach |= loaders
+            && sources
+                .iter()
+                .any(|source| host_reach::names_a_signal(&code_lines(language, source)));
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline
         // or fed.

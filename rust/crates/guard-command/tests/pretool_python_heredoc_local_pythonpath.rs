@@ -54,6 +54,11 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         "import os\n\ndef stop(pid):\n    os.kill(pid, 0)\n",
     )
     .unwrap();
+    std::fs::write(
+        project.join("runner.py"),
+        "def run(source):\n    exec(source)\n",
+    )
+    .unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
@@ -290,6 +295,13 @@ fn a_fed_program_importing_workspace_modules_runs_in_the_workspace_sandbox() {
     for command in [
         "python3 << 'EOF'\nimport killer\nprint(killer.stop)\nEOF".to_string(),
         "python3 - <<'EOF'\nimport dynpkg, killer\nEOF".to_string(),
+        // A loader hands any module to its caller, so a signal the program
+        // calls on what it loaded keeps the review, and so does a workspace
+        // module that runs code built at run time.
+        "python3 - <<'EOF'\nimport dynpkg\ndynpkg.load('os').kill(1, 0)\nEOF".to_string(),
+        "python3 - <<'EOF'\nimport dynpkg\ngetattr(dynpkg.load('os'), 'kill')(1, 0)\nEOF"
+            .to_string(),
+        "python3 - <<'EOF'\nimport runner\nrunner.run('print(1)')\nEOF".to_string(),
         "python3 - <<'EOF'\nimport os\nos.kill(1, 0)\nEOF".to_string(),
         "python3 - <<'EOF'\nimport killer\nimport os\nos.kill(1, 0)\nEOF".to_string(),
         format!(
