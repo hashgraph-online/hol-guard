@@ -41,9 +41,10 @@ static ABSOLUTE_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Any other way to reach the import path or load a module by location:
 /// `path` imported by name, `site.addsitedir`, the import machinery itself,
-/// or `sys` named in a string.
+/// `sys` named in a string, a lookup or evaluation by computed name, or a
+/// frame, whose globals hold `sys` again.
 static OTHER_PATH_REACH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:importlib|__import__|runpy|pkgutil|zipimport|imp)\b|['"]sys['"]"#).unwrap()
+    Regex::new(r#"\bfrom\s+sys\s+import\b|\baddsitedir\b|\b(?:importlib|__import__|runpy|pkgutil|zipimport|imp|getattr\w*|setattr|delattr|vars|globals|locals|eval|exec|compile|inspect|gc|f_globals|f_locals|f_builtins|f_back|tb_frame|gi_frame|cr_frame)\b|['"]sys['"]"#).unwrap()
 });
 
 /// A statement that only imports `sys`, alone or among other modules.
@@ -54,10 +55,37 @@ static IMPORT_SYS: LazyLock<Regex> = LazyLock::new(|| {
 static SYS_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsys\b").unwrap());
 
 /// `sys` attributes that read arguments, streams or interpreter facts and
-/// cannot change where imports come from.
+/// cannot change where imports come from, not followed by a further
+/// attribute: `sys.exit.__self__` is `sys` again. The standard streams may be
+/// written to and flushed.
 static PLAIN_SYS_USE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\.(?:argv|exit|stdin|stdout|stderr|version|version_info|platform|executable|maxsize|byteorder|getrecursionlimit|setrecursionlimit|getsizeof|getdefaultencoding|getfilesystemencoding|exc_info|exception|implementation|hexversion)\b").unwrap()
+    Regex::new(r"^\.(?:(?:argv|exit|version|version_info|platform|executable|maxsize|byteorder|getrecursionlimit|setrecursionlimit|getsizeof|getdefaultencoding|getfilesystemencoding|implementation|hexversion)|(?:stdin|stdout|stderr)(?:\.(?:write|flush|read|readline|readlines|isatty|fileno))?)\b\s*(?:$|[^\w.\s])").unwrap()
 });
+
+static DUNDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"__\w+?__").unwrap());
+
+/// Double-underscore names that name a module, its metadata or a script
+/// entry point. Any other one used outside its own `def` line (`__self__`,
+/// `__dict__`, `__class__`) may walk back to `sys`.
+const PLAIN_DUNDERS: &[&str] = &[
+    "__name__",
+    "__main__",
+    "__file__",
+    "__init__",
+    "__all__",
+    "__future__",
+    "__version__",
+    "__author__",
+    "__doc__",
+    "__slots__",
+];
+
+fn plain_dunder(code: &str, name: regex::Match<'_>) -> bool {
+    PLAIN_DUNDERS.contains(&name.as_str())
+        || code[..name.start()]
+            .trim_end_matches([' ', '\t'])
+            .ends_with("def")
+}
 
 /// Whether every statement of `code` that names `sys.path` adds one bare
 /// absolute directory, and nothing reaches the import path another way. A
@@ -66,11 +94,14 @@ static PLAIN_SYS_USE: LazyLock<Regex> = LazyLock::new(|| {
 /// not know where the program starts cannot tell which modules it imports.
 ///
 /// Every other mention of `sys` must be an `import sys` statement or a plain
-/// attribute read such as `sys.argv`; anything else (`m = sys`,
-/// `sys.__dict__`, `sys.meta_path`, `import sys as s`) keeps the review,
-/// since a list of the ways to reach the path would always miss one.
+/// read such as `sys.argv`; anything else (`m = sys`, `sys.__dict__`,
+/// `sys.meta_path`, `import sys as s`) keeps the review, since a list of the
+/// ways to reach the path would always miss one. Non-ASCII text keeps it too:
+/// Python folds `ｓｙｓ` to `sys`, which no ASCII pattern here would see.
 pub(super) fn only_absolute(code: &str) -> bool {
-    !OTHER_PATH_REACH.is_match(code)
+    code.is_ascii()
+        && !OTHER_PATH_REACH.is_match(code)
+        && DUNDER.find_iter(code).all(|name| plain_dunder(code, name))
         && code
             .lines()
             .map(|line| line.split('#').next().unwrap_or(line))
