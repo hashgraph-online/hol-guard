@@ -304,3 +304,26 @@ fn a_quoted_alternation_survives_the_peel() {
         );
     }
 }
+
+/// `find -exec` names each file with a bare `{}`. The shell expands nothing
+/// in it, so the lex stays exact; a brace with something inside or beside it
+/// may expand and still makes the lex inexact.
+#[test]
+fn a_bare_find_placeholder_lexes_exactly_and_other_braces_do_not() {
+    let (tokens, exact) = super::lex("find . -type d -exec basename {} ';'").unwrap();
+    assert!(exact);
+    assert!(tokens.contains(&("{}".to_owned(), false)), "{tokens:?}");
+    let (_, exact) = super::lex("find src -exec grep -l x {} +").unwrap();
+    assert!(exact);
+    for command in [
+        "echo {a,b}",
+        "echo {1..3}",
+        "echo x{}",
+        "echo {}x",
+        "echo {}{}",
+        "echo {,}",
+    ] {
+        let (_, exact) = super::lex(command).unwrap();
+        assert!(!exact, "{command}");
+    }
+}

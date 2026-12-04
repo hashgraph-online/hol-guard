@@ -493,6 +493,17 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
             // A lone `{` is the group keyword, not a brace expansion.
             tokens.push(("{".to_owned(), false));
             index += 1;
+        } else if character == '{'
+            && word.is_none()
+            && characters.get(index + 1) == Some(&'}')
+            && characters
+                .get(index + 2)
+                .is_none_or(|next| *next == ' ' || *next == '\t' || OPERATOR.contains(*next))
+        {
+            // A whole word `{}` has nothing to expand: the shell passes it
+            // through as written, as `find -exec` expects.
+            tokens.push(("{}".to_owned(), false));
+            index += 2;
         } else {
             if (character as u32) < 32
                 || UNQUOTED_EXPANSION.contains(character)

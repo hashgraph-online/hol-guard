@@ -284,3 +284,31 @@ fn a_network_step_beside_a_python_heredoc_keeps_its_review() {
     let judged = weighed(&home, &work, "omp", command);
     assert!(!contained(&judged), "{judged:?}");
 }
+
+/// `find -exec` with a reader on each name it found runs in the copy. The
+/// bare `{}` it names the file with expands to nothing, so the command reads
+/// exactly; a program other than a reader keeps its review.
+#[test]
+fn find_exec_with_a_reader_is_contained() {
+    let (_fixture, home, work, _other) = project();
+    std::fs::create_dir_all(work.join("src")).unwrap();
+    std::fs::write(work.join("src").join("a.txt"), "foo.bar\n").unwrap();
+    for command in [
+        r"find . -maxdepth 1 -type d -exec basename {} \;",
+        "find . -maxdepth 1 -type d -exec basename {} ';'",
+        r"find src -exec echo sh {} \;",
+        r"find src -type f -exec grep -l 'foo\.bar' {} +",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(contained(&verdict), "{command}: {verdict:?}");
+    }
+    for command in [
+        r"find src -exec rm {} \;",
+        r"find src -exec sh -c 'cat {}' \;",
+        r"find src -exec basename {a,b} \;",
+        r"find .. -exec basename {} \;",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(!contained(&verdict), "{command}: {verdict:?}");
+    }
+}
