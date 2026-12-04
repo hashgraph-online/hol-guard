@@ -201,7 +201,19 @@ fn unrolled<'a>(
     // written-out `cd ..` would prove the later commands in the wrong place.
     // A body that reads the variable, or carries shell state from pass to
     // pass, is written out once per word, which the word bound keeps finite.
+    // A link one pass leaves is state the next pass's write can follow:
+    // `git checkout links; gh pr view 12 > l/policy.json` writes through the
+    // checked-out link on the second pass, so a body that both writes and can
+    // leave a link is written out for every pass too.
+    let body_text = items
+        .iter()
+        .map(|(text, _)| text.to_string())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let links_reach_a_later_write =
+        body_text.contains('>') && crate::native_command_controls::may_leave_a_link(&body_text);
     let same_every_pass = passes.is_none()
+        && !links_reach_a_later_write
         && !items
             .iter()
             .any(|(text, _)| body::reads_the_variable(text) || carries_state(text));

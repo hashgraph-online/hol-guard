@@ -1015,8 +1015,53 @@ fn literal_redirects_only(text: &str) -> bool {
         // those as data movement blocked an ordinary heredoc file write
         // outright, with no approval left to give it.
         let literal = unquoted_literal(&projected).replace(['<', '>'], " ");
-        !(moves_data(&literal) || (names_files && creates_links(&literal)))
+        !(moves_data(&literal) || (names_files && link_precedes_a_write(text, &literal)))
     })
+}
+
+/// Whether `text` can leave a link a later write could follow (see
+/// `creates_links`). A loop that both writes through a redirect and can make a
+/// link is written out once per pass, so that a later pass's write is read
+/// after the link an earlier pass left.
+pub(crate) fn may_leave_a_link(text: &str) -> bool {
+    creates_links(&unquoted_literal(text).replace(['<', '>'], " "))
+}
+
+/// Whether a program that can leave a link (see `creates_links`) may run
+/// before a redirect writes, so that the redirect could follow the link
+/// instead of naming its literal file.
+///
+/// In a plain sequence, a link made after the last write redirect cannot
+/// redirect a write that already happened. `git diff > p.patch && git checkout
+/// src/a.py` saves a patch and only then restores the file, yet the checkout
+/// made the whole text an evaluation failure that blocked outright, with no
+/// approval left to give it, while `git status` in the same place reached
+/// review. A pipeline or a background job runs its parts at the same time and
+/// a loop or a function can run its text again, so any of those keeps reading
+/// the whole text. Every `>` counts as a write here, quoted or not, so the
+/// part read can only grow.
+fn link_precedes_a_write(text: &str, literal: &str) -> bool {
+    if !creates_links(literal) {
+        return false;
+    }
+    let repeats_or_overlaps = bare_ampersand(text)
+        || text.replace("||", "").contains('|')
+        || text.contains("()")
+        || text
+            .split(|c: char| {
+                c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '{' | '}')
+            })
+            .any(|word| {
+                matches!(
+                    word,
+                    "for" | "while" | "until" | "select" | "function" | "do"
+                )
+            });
+    let Some(last_write) = text.rfind('>') else {
+        return true;
+    };
+    repeats_or_overlaps
+        || creates_links(&unquoted_literal(&text[..last_write]).replace(['<', '>'], " "))
 }
 
 /// A backgrounded pipeline stays out of the review floor. The pipe check
