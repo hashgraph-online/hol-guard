@@ -93,6 +93,30 @@ fn unmodeled_commands_with_literal_redirects_are_reviewable() {
     ] {
         assert_eq!(decision(&controls, command).0, "review", "{command}");
     }
+    // A write that finishes before a working-tree restore starts cannot
+    // follow a link the restore leaves, so saving a patch and then restoring
+    // the file reaches the same review as either step on its own.
+    for command in [
+        "gh pr view 12 > w/p.json && git checkout src/a.py",
+        "gh pr view 12 > w/p.json; git restore src/a.py",
+        "gh pr diff 12 > /tmp/p.patch && git checkout src/a.py && gh pr checks 12",
+    ] {
+        assert_eq!(decision(&controls, command).0, "review", "{command}");
+    }
+    // A handler or an evaluated string written before the link maker can
+    // write after it, so the whole text is read.
+    for command in [
+        "gh pr view 12 > a.json; trap 'gh pr view 12 > w/l/policy.json' EXIT; git checkout links",
+        "gh pr view 12 > a.json; eval 'gh pr view 12 > w/l/p.json'; git checkout links",
+        "gh pr view 12 > a.json; 'trap' 'gh pr view 12 > w/l/p.json' EXIT; git checkout links",
+        "gh pr view 12 > a.json; tr\"\"ap 'gh pr view 12 > w/l/p.json' EXIT; git checkout links",
+    ] {
+        assert_eq!(
+            decision(&controls, command).1,
+            "native_command_extension_evaluation_failed",
+            "{command}"
+        );
+    }
     // No link can retarget `/dev/null`, so link makers keep the review path.
     for command in [
         "git checkout main 2>/dev/null && gh pr view 12",
@@ -271,6 +295,27 @@ fn unmodeled_commands_that_move_data_or_hide_programs_keep_the_evaluation_failur
         "command sh -c 'gh pr view 12'",
         "fd -x gh pr view {}",
         "for x in a; do PATH=/tmp:$PATH gh pr view 12; done",
+    ] {
+        assert_eq!(
+            decision(&controls, command),
+            (
+                "block".to_owned(),
+                "native_command_extension_evaluation_failed".to_owned()
+            ),
+            "{command}"
+        );
+    }
+    // A link made after the last write cannot redirect it, but only in a plain
+    // sequence: a pipe or a background job runs beside the write, and a loop
+    // runs the write again after the link exists.
+    for command in [
+        "gh pr view 12 > w/p | git checkout links",
+        "gh pr view 12 > w/p & git checkout links",
+        "for x in a b; do gh pr view 12 > w/l/policy.json; git checkout links; done",
+        "for x in src/*.ts; do gh pr view 12 > w/l/policy.json; git checkout links; done",
+        "for x in *; do gh pr view 12 > w/l/policy.json; git checkout links; done",
+        "gh pr view 12 > a.json && git checkout links && gh pr view 12 > w/l/policy.json",
+        "gh pr view 12 > a.json && git checkout links && echo \"x\" >> w/l/policy.json",
     ] {
         assert_eq!(
             decision(&controls, command),

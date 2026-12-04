@@ -271,6 +271,7 @@ pub mod pretool_hooks_path_writes;
 pub mod pretool_host_turn_tools;
 pub mod pretool_in_checkout_links;
 pub mod pretool_inert_substitutions;
+pub mod pretool_inert_unquoted_heredocs;
 pub mod pretool_inline_content;
 pub mod pretool_installed_package_source;
 pub mod pretool_jq_command_bindings;
