@@ -444,11 +444,11 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Only the Node build, Node tool, Node test-runner and package-test reasons are filtered here: each keeps its receipt only for a run the Windows planner can stage (a direct spelling or a named package script whose words are read from the nearest manifest, inside the session, from a flat npm or Yarn classic install); pnpm stores, tsx and Bun runs keep review. Every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
+   "note": "Only the Node build, Node tool, Node test-runner and package-test reasons are filtered here: each keeps its receipt only for a run the Windows planner can stage (a direct spelling or a named package script whose words are read from the nearest manifest, inside the session, from a flat npm or Yarn classic install); pnpm stores, tsx and Bun runs keep review. `npx` and `bunx` are read past the runner options the sink peels (`--no-install`, `--cwd DIR`), and a `--cwd` directory must resolve inside the session; options that fetch a package keep review. Every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn resolved( model: &CanonicalCommandV1, reason: &'static str, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> Option<&'static str>",
    "cfg": "not(unix)",
-   "body": "b8aa2d32ade5"
+   "body": "2123d963f3c6"
   },
   {
    "verdict": "windows-equivalent",
