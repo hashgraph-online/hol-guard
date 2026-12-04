@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from ..extension_builder.errors import BuilderError
@@ -100,15 +101,15 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
     fixture_text = _fixture_text(manifest)
     trust = {
         "schema": "guard.secret-provider-trust.v1",
-        "provider_id": manifest["id"],
-        "publisher_id": manifest["publisher"]["id"],
+        "provider_id": _manifest_string(manifest, "id"),
+        "publisher_id": _publisher_id(manifest),
         "manifest_digest": _digest(manifest_text),
-        "schema_version": manifest["schema"],
+        "schema_version": _manifest_string(manifest, "schema"),
         "adapter_version": "secret-provider-template-v1",
-        "status": manifest["status"],
+        "status": _manifest_string(manifest, "status"),
         "default_enabled": False,
         "local_enablement_required": True,
-        "supported_capabilities": manifest["capabilities"],
+        "supported_capabilities": _manifest_capabilities(manifest),
         "supported_platforms": ["macos", "linux", "windows"],
         "conformance_digest": _digest(fixture_text),
     }
@@ -136,9 +137,29 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _fixture_text(manifest: dict[str, object]) -> str:
-    provider_id = str(manifest["id"])
-    path = str(manifest["endpoints"][0]["paths"][0])
+def _manifest_string(manifest: Mapping[str, object], key: str) -> str:
+    value = manifest.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _publisher_id(manifest: Mapping[str, object]) -> str:
+    publisher = manifest.get("publisher")
+    return _manifest_string(publisher, "id") if isinstance(publisher, Mapping) else ""
+
+
+def _manifest_capabilities(manifest: Mapping[str, object]) -> list[str]:
+    capabilities = manifest.get("capabilities")
+    return [item for item in capabilities if isinstance(item, str)] if isinstance(capabilities, list) else []
+
+
+def _fixture_text(manifest: Mapping[str, object]) -> str:
+    provider_id = _manifest_string(manifest, "id")
+    path = "/v1/example/record"
+    endpoints = manifest.get("endpoints")
+    if isinstance(endpoints, list) and endpoints and isinstance(endpoints[0], Mapping):
+        paths = endpoints[0].get("paths")
+        if isinstance(paths, list) and paths and isinstance(paths[0], str):
+            path = paths[0]
     fixture = {
         "provider_id": provider_id,
         "host": "provider.example.test",
@@ -159,9 +180,9 @@ def _fixture_text(manifest: dict[str, object]) -> str:
     return json.dumps(fixture, indent=2, sort_keys=True) + "\n"
 
 
-def _docs_text(manifest: dict[str, object]) -> str:
-    provider_id = str(manifest["id"])
-    display_name = str(manifest["display_name"])
+def _docs_text(manifest: Mapping[str, object]) -> str:
+    provider_id = _manifest_string(manifest, "id")
+    display_name = _manifest_string(manifest, "display_name")
     return f"""# {display_name} provider contribution
 
 This generated contribution is a synthetic starting point for `{provider_id}`. Replace the example
