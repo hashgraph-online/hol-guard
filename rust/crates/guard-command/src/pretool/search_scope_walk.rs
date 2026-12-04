@@ -533,7 +533,9 @@ fn walk_scope_inner(
             } else if searched
                 && !names
                 && sensitive_scope_file(&path, home)
-                && !(ignores == Ignores::RipgrepGlob && !beyond()? && tracked.committed(&path, false))
+                && !(ignores == Ignores::RipgrepGlob
+                    && !beyond()?
+                    && tracked.committed(&path, false))
                 && !match tracked.classify(&path) {
                     Tracked::Clean => true,
                     // A committed `Secret` manifest is held for the values it
