@@ -25,9 +25,10 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
 
     spec = get_rule_spec(finding.rule_id)
     safe_rule_slug = re.sub(r"[^a-z0-9-]+", "-", finding.rule_id.lower().replace("_", "-")).strip("-") or "unknown"
-    docs_url = spec.docs_url if spec is not None else (
-        "https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules/README.md"
-        f"#external-{safe_rule_slug}"
+    docs_url = (
+        spec.docs_url
+        if spec is not None
+        else (f"https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules/README.md#external-{safe_rule_slug}")
     )
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
     location: dict[str, object] = {}

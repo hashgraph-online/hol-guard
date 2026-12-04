@@ -42,9 +42,7 @@ def _rule(
         description=f"{title} was detected.",
         remediation=f"Review and remediate {title.lower()}.",
         docs_url=(
-            f"{_DOC_ROOT}/{docs_slug}.md"
-            if docs_slug in _PUBLISHED_RULE_DOCS
-            else f"{_DOC_ROOT}/README.md#{docs_slug}"
+            f"{_DOC_ROOT}/{docs_slug}.md" if docs_slug in _PUBLISHED_RULE_DOCS else f"{_DOC_ROOT}/README.md#{docs_slug}"
         ),
         fixable=fixable,
         safe_example=f"Use a documented safe configuration that avoids {title.lower()}, then rerun the scanner.",
