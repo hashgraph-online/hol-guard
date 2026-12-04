@@ -29,7 +29,10 @@ const MAX_FILE_BYTES: u64 = 1 << 20;
 
 /// The action a manager run with one `--filter` is planned as, or `None`.
 pub(super) fn filtered_run(tokens: &[Token], current: &Path, root: &Path) -> Option<Action> {
-    if tokens.iter().any(|token| operator(token).is_some() || token.1) {
+    if tokens
+        .iter()
+        .any(|token| operator(token).is_some() || token.1)
+    {
         return None;
     }
     let words: Vec<&str> = tokens.iter().map(|token| token.0.as_str()).collect();
@@ -135,10 +138,9 @@ impl<'a> Selector<'a> {
                 text,
             });
         }
-        let name = text
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'@' | b'/'))
-            && !text.starts_with(['.', '/'])
+        let name = text.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'@' | b'/')
+        }) && !text.starts_with(['.', '/'])
             && (!text.starts_with('@') || text.matches('/').count() == 1)
             && (text.starts_with('@') || !text.contains('/'));
         name.then_some(Self {
@@ -347,7 +349,9 @@ fn expand(base: &Path, patterns: &[String], root: &Path) -> Option<Vec<Project>>
             || pattern.starts_with(['!', '/', '.'])
             || pattern.contains(['\\', '{', '}', '[', ']', '?', '!'])
             || pattern.contains("**")
-            || pattern.split('/').any(|part| part.is_empty() || part == "..")
+            || pattern
+                .split('/')
+                .any(|part| part.is_empty() || part == "..")
         {
             return None;
         }

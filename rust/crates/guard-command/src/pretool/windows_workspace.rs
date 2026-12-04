@@ -1176,10 +1176,10 @@ fn enter(
 
 #[path = "windows_workspace_home_bun.rs"]
 mod home_bun;
-#[path = "windows_workspace_run.rs"]
-mod run_step;
 #[path = "windows_workspace_package.rs"]
 mod package;
+#[path = "windows_workspace_run.rs"]
+mod run_step;
 
 #[path = "windows_workspace_reader.rs"]
 pub mod reader_step;

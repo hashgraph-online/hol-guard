@@ -536,7 +536,10 @@ fn npx_of_an_installed_commit_hook_runner_is_contained() {
         "package.json",
         "{\n  \"name\": \"synthetic-app\",\n  \"lint-staged\": {\"*.ts\": \"eslint --fix\"},\n  \"devDependencies\": {\"lint-staged\": \"16.1.2\"}\n}\n",
     );
-    write("src/settings.ts", "export const settings = { retries: 3 };\n");
+    write(
+        "src/settings.ts",
+        "export const settings = { retries: 3 };\n",
+    );
     write(
         "node_modules/lint-staged/package.json",
         "{\"name\": \"lint-staged\", \"version\": \"16.1.2\", \"bin\": {\"lint-staged\": \"bin/lint-staged.js\"}}\n",

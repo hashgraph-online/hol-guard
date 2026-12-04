@@ -38,7 +38,10 @@ fn pnpm_workspace() -> (tempfile::TempDir, PathBuf) {
         &app.join("node_modules/vitest/package.json"),
         r#"{"name": "vitest", "bin": {"vitest": "vitest.mjs"}}"#,
     );
-    write(&app.join("node_modules/vitest/vitest.mjs"), "#!/usr/bin/env node\n");
+    write(
+        &app.join("node_modules/vitest/vitest.mjs"),
+        "#!/usr/bin/env node\n",
+    );
     write(&app.join("node_modules/.bin/vitest"), "shim");
     (temp, root)
 }
@@ -81,7 +84,10 @@ fn a_selector_naming_no_project_runs_nothing_and_says_so() {
     ] {
         let actions = plan(&root, "", command).unwrap_or_else(|| panic!("{command}"));
         let text = reported(&actions).unwrap_or_else(|| panic!("{command}: {actions:?}"));
-        assert!(text.contains("no project of this workspace matches"), "{command}");
+        assert!(
+            text.contains("no project of this workspace matches"),
+            "{command}"
+        );
     }
 }
 
@@ -94,17 +100,26 @@ fn a_selector_naming_a_declared_project_starts_its_own_tool_in_its_directory() {
         .unwrap();
     for (command, arguments) in [
         ("pnpm --filter app exec vitest run", vec!["run"]),
-        ("pnpm -F app exec vitest run --reporter=dot", vec!["run", "--reporter=dot"]),
+        (
+            "pnpm -F app exec vitest run --reporter=dot",
+            vec!["run", "--reporter=dot"],
+        ),
         ("pnpm --filter ./packages/app exec vitest run", vec!["run"]),
         ("pnpm --filter app run test", vec!["run"]),
-        ("pnpm --filter=app run test src/a.test.ts", vec!["run", "src/a.test.ts"]),
+        (
+            "pnpm --filter=app run test src/a.test.ts",
+            vec!["run", "src/a.test.ts"],
+        ),
     ] {
         let actions = plan(&root, "", command).unwrap_or_else(|| panic!("{command}"));
         let (cwd, found, got) = only_run(actions);
         assert_eq!(found, entry, "{command}");
         assert_eq!(got, arguments, "{command}");
         assert!(cwd.ends_with("app"), "{command}: {cwd:?}");
-        assert!(cwd.to_string_lossy().contains("packages"), "{command}: {cwd:?}");
+        assert!(
+            cwd.to_string_lossy().contains("packages"),
+            "{command}: {cwd:?}"
+        );
     }
 }
 
@@ -218,7 +233,10 @@ fn bun_selects_only_by_a_declared_workspace_and_never_runs_a_selected_project() 
         &root.join("package.json"),
         r#"{"name": "synthetic-root", "workspaces": ["packages/*"]}"#,
     );
-    write(&root.join("packages/web/package.json"), r#"{"name": "web"}"#);
+    write(
+        &root.join("packages/web/package.json"),
+        r#"{"name": "web"}"#,
+    );
     let actions = plan(&root, "", "bun --filter app test").unwrap();
     assert!(reported(&actions).is_some());
     // A selected project would run its script under Bun's own shell.
