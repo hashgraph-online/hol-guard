@@ -183,10 +183,7 @@ fn a_route_group_folder_reads_as_the_folder_name() {
             "nl app/\\(group\\)/blog/\\[slug\\]/page.tsx",
             vec!["nl", "app/(group)/blog/[slug]/page.tsx"],
         ),
-        (
-            "ls app/\\(marketing\\)",
-            vec!["ls", "app/(marketing)"],
-        ),
+        ("ls app/\\(marketing\\)", vec!["ls", "app/(marketing)"]),
         (
             "cat app/\\[locale\\]/\\(auth\\)/\\(shell\\)/layout.tsx",
             vec!["cat", "app/[locale]/(auth)/(shell)/layout.tsx"],

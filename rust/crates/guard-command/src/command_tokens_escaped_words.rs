@@ -92,9 +92,7 @@ fn escaped_component(
     let follows_folder = start >= 2
         && chars[start - 1] == '/'
         && (name_character(chars[start - 2])
-            || (start >= 3
-                && matches!(chars[start - 2], ']' | ')')
-                && chars[start - 3] == '\\'));
+            || (start >= 3 && matches!(chars[start - 2], ']' | ')') && chars[start - 3] == '\\'));
     follows_folder && end(chars, start).is_some_and(|end| backslash < end)
 }
 

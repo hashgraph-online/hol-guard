@@ -234,7 +234,11 @@ mod tests {
         assert!(!escapes_hold(escaped, cwd, || false));
         assert!(escapes_hold("rg -n . notes.md", cwd, || false));
         // `find`'s `\(` group names no path, so a peer cannot matter.
-        assert!(escapes_hold(r"find . \( -name a -o -name b \) -print", cwd, || true));
+        assert!(escapes_hold(
+            r"find . \( -name a -o -name b \) -print",
+            cwd,
+            || true
+        ));
         assert!(!escapes_hold(r"ls app/other/\[id\]", cwd, || true));
     }
 }
