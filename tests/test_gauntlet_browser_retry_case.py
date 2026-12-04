@@ -8,6 +8,7 @@ import pytest
 
 from ci.gauntlet.browser_cases import BROWSER_CATALOG, RETRY_CASE
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome, repeated_rows
+from ci.gauntlet.browser_runner import browser_section
 from ci.gauntlet.catalog import load_catalog
 
 NAVIGATE = "browser_navigate"
@@ -53,3 +54,8 @@ def test_a_merged_retry_still_counts_as_asking_again_on_other_cases() -> None:
     assert repeated_rows([_row(2)]) == [f"mcp__playwright__{NAVIGATE}"]
     assert repeated_rows([_row(2)], retried=True) == []
     assert repeated_rows([_row(1), _row(1)], retried=True) == [f"mcp__playwright__{NAVIGATE}"]
+
+
+def test_a_joined_retry_is_not_counted_as_a_repeat_prompt() -> None:
+    evidence = BrowserEvidence(finished=True, decisions=[_stop(), _stop()], approval_rows=[_row(2)])
+    assert browser_section(_scenarios()[RETRY_CASE], evidence)["repeat_prompts"] == 0
