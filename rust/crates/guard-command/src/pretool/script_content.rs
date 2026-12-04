@@ -858,13 +858,18 @@ fn assess_programs(
                 Language::Node => NODE_NETWORK.is_match(&code),
             };
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
-            // A workspace module is screened as it is when `python3 -c` or a
-            // test run imports it; only the fed text itself is held to the
-            // stricter bar (`workspace_modules`).
+            // A workspace module skips only the computed-code check, which
+            // ordinary library code trips; the fed text itself and modules
+            // from outside the workspace get the full screen
+            // (`workspace_modules`).
             let module = files.get(index).and_then(Option::as_deref);
+            let in_project = index > 0 && module.is_some_and(|module| project.holds(module));
             found.host_reach |= fed_python
-                && !(index > 0 && module.is_some_and(|module| project.holds(module)))
-                && host_reach::python_reaches_host(source, &graph);
+                && if in_project {
+                    host_reach::python_module_reaches_host(source, &graph)
+                } else {
+                    host_reach::python_reaches_host(source, &graph)
+                };
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline

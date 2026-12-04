@@ -479,6 +479,21 @@ pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bo
         || names_outside_path(&code, graph.docstrings_read)
 }
 
+/// The same screen for a module the fed program imports from the workspace,
+/// without the computed-code check. Library code loads modules by name
+/// (`__import__(name)`, `import_module(name)`) and names `eval` in tables, and
+/// it runs in the same sandbox when `python3 -c` imports it. Signals, host
+/// modules, Git config writes and paths outside the checkout still count.
+pub(in crate::pretool) fn python_module_reaches_host(source: &str, graph: &Graph) -> bool {
+    let source = workspace::localize(source, &graph.workspace);
+    let code = code_lines(Language::Python, &source);
+    HOST_MODULE.is_match(&code)
+        || super::constant_import::held(&code, |imports| HOST_MODULE.is_match(imports))
+        || signals_processes(&code)
+        || git_config_list_writes(&code)
+        || names_outside_path(&code, graph.docstrings_read)
+}
+
 #[cfg(test)]
 #[path = "host_reach_tests.rs"]
 mod tests;

@@ -2,13 +2,12 @@
 //!
 //! A Python program fed on standard input is screened for reaching past the
 //! workspace (`host_reach`): signalling processes, code built at run time,
-//! strings that name paths outside the checkout. That bar is for the text the
-//! agent sends. The project's own modules it imports run unscreened when
-//! `python3 -c 'import pkg'`, a script in the workspace or a test run loads
-//! them in the same sandbox, so holding them to it only sent ordinary checks
-//! (`import more_itertools`, `from toolz import compose`) to review while the
-//! `-c` spelling ran. Their network use, credential stores and system files
-//! are still read, as they are on every route.
+//! strings that name paths outside the checkout. Ordinary library code trips
+//! the computed-code part of that screen (`more_itertools` calls
+//! `__import__`, `toolz` loads modules with `import_module(name)`), while the
+//! same modules run in the same sandbox when `python3 -c 'import pkg'` loads
+//! them. A module inside the workspace therefore skips only that check; its
+//! signals, host modules and outside paths still keep the program's review.
 
 use std::path::{Component, Path, PathBuf};
 

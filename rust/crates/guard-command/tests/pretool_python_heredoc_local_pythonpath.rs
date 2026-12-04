@@ -265,18 +265,17 @@ fn a_relative_pythonpath_that_links_out_of_the_workspace_keeps_its_review() {
     }
 }
 
-/// The project's own modules a fed program imports are screened as they are
-/// when `python3 -c` imports them: library code that loads modules by name or
-/// signals a process no longer sends a plain import to review. The fed text
-/// itself is still held to the stricter bar, and a module read from outside
-/// the workspace still counts.
+/// A project module a fed program imports skips only the computed-code
+/// check: library code that loads modules by name no longer sends a plain
+/// import to review. The fed text itself is still held to the full bar, and
+/// a workspace module that signals a process, or a module read from outside
+/// the workspace, still keeps the review.
 #[test]
 fn a_fed_program_importing_workspace_modules_runs_in_the_workspace_sandbox() {
     let (root, _cleanup) = checkout("workspace-modules");
     for command in [
         "python3 - <<'EOF'\nimport dynpkg\nprint(dynpkg.load('json'))\nEOF",
-        "python3 << 'EOF'\nimport killer\nprint(killer.stop)\nEOF",
-        "python3 -c 'import dynpkg, killer'",
+        "python3 << 'EOF'\nimport dynpkg\nprint(dynpkg.load('json').dumps([1]))\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -289,6 +288,8 @@ fn a_fed_program_importing_workspace_modules_runs_in_the_workspace_sandbox() {
     .unwrap();
     let outside = root.join("outside");
     for command in [
+        "python3 << 'EOF'\nimport killer\nprint(killer.stop)\nEOF".to_string(),
+        "python3 - <<'EOF'\nimport dynpkg, killer\nEOF".to_string(),
         "python3 - <<'EOF'\nimport os\nos.kill(1, 0)\nEOF".to_string(),
         "python3 - <<'EOF'\nimport killer\nimport os\nos.kill(1, 0)\nEOF".to_string(),
         format!(
