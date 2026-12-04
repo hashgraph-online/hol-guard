@@ -42,6 +42,13 @@
       "live_case": "local-page-browser-check"
     },
     {
+      "class": "hook-route-provider-caution-over-cap",
+      "reason_code": "provider-integration-review",
+      "driver": "browser.playwright-mcp",
+      "fix_pr": 9135,
+      "live_case": "browser-task-caution-storm"
+    },
+    {
       "class": "headless-dump-after-heredoc-page-write",
       "reason_code": "native_command_review_required",
       "driver": "unmatched",
