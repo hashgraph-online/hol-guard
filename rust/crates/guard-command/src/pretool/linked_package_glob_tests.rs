@@ -40,6 +40,11 @@ impl Fixture {
         fs::create_dir_all(home.join("shared-lib")).unwrap();
         fs::write(home.join("shared-lib/index.js"), "module.exports = {};\n").unwrap();
         fs::write(home.join("shared-lib/README.md"), "# shared\n").unwrap();
+        fs::write(
+            home.join("shared-lib/package.json"),
+            "{\"name\":\"shared-lib\"}\n",
+        )
+        .unwrap();
         Self {
             root: fs::canonicalize(&root).unwrap(),
             home: fs::canonicalize(&home).unwrap(),
@@ -160,6 +165,17 @@ fn a_scoped_package_link_lists_like_a_plain_one() {
     .unwrap();
     for harness in ["claude-code", "qoder"] {
         assert_eq!(f.glob(harness, "**/*.md"), "allow", "{harness}");
+    }
+}
+
+#[test]
+fn a_linked_directory_without_a_package_manifest_keeps_the_review() {
+    let f = Fixture::new("no-manifest");
+    fs::create_dir_all(f.home.join("notes")).unwrap();
+    fs::write(f.home.join("notes/todo.md"), "# todo\n").unwrap();
+    f.link("notes", &f.home.join("notes"));
+    for harness in ["claude-code", "qoder"] {
+        assert_ne!(f.glob(harness, "**/*.md"), "allow", "{harness}");
     }
 }
 

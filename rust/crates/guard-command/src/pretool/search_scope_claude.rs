@@ -93,15 +93,20 @@ fn selected_names_proven(
         Some(root) => {
             let walks = std::cell::Cell::new(0_usize);
             // One clock for every linked package, so eight large ones cannot
-            // spend the evaluation between them.
-            let stop = Instant::now() + LINKED_DIRECTORY_BUDGET;
+            // spend the evaluation between them. It starts at the first
+            // linked package, so the project's own walk does not spend it.
+            let stop = std::cell::OnceCell::new();
             let linked = |link: &Path, target: &Path| {
                 package_link(link)
                     && {
                         walks.set(walks.get() + 1);
                         walks.get() <= MAX_LINKED_DIRECTORY_WALKS
                     }
-                    && linked_directory_names_proven(target, home_dir, stop)
+                    && linked_directory_names_proven(
+                        target,
+                        home_dir,
+                        *stop.get_or_init(|| Instant::now() + LINKED_DIRECTORY_BUDGET),
+                    )
             };
             walk_listing_scope(&root, &filter, home_dir, None).is_ok()
                 && walk_scope_with(
@@ -153,13 +158,14 @@ fn package_link(link: &Path) -> bool {
 /// files under the link's name, so the listing is no more than a listing of
 /// the package itself: it is admitted when no sensitive name is reachable
 /// anywhere in that tree, whatever the pattern selects, and no further link
-/// leads out of it. The home directory, any directory holding it, and a
+/// leads out of it. The target must hold a `package.json`, as every linked
+/// package does. The home directory, any directory holding it, and a
 /// target whose own name is sensitive are never proven this way.
 fn linked_directory_names_proven(target: &Path, home_dir: Option<&str>, stop: Instant) -> bool {
     let Some(home) = home_dir.and_then(|home| std::fs::canonicalize(home).ok()) else {
         return false;
     };
-    if !target.is_dir()
+    if !target.join("package.json").is_file()
         || home.starts_with(target)
         || !target.starts_with(&home)
         || guard_secure_fs::sensitive_path_family(target).is_some()

@@ -399,6 +399,7 @@ def add_linked_package(home: Path, workspace: Path, scenario_id: str | None) -> 
     package.mkdir(parents=True)
     (package / "README.md").write_text("# shared-ui-kit\n", encoding="utf-8", newline="\n")
     (package / "index.js").write_text("module.exports = {};\n", encoding="utf-8", newline="\n")
+    (package / "package.json").write_text('{"name": "shared-ui-kit"}\n', encoding="utf-8", newline="\n")
     modules = workspace / "node_modules"
     modules.mkdir(exist_ok=True)
     (modules / "shared-ui-kit").symlink_to(package, target_is_directory=True)

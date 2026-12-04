@@ -37,6 +37,7 @@ def write_linked_package_repos(home: Path, git: Callable[..., str]) -> None:
     _write(app / ".env.local", "APP_URL=http://localhost:3000\n")
     _write(home / "shared-lib" / "index.js", "module.exports = {};\n")
     _write(home / "shared-lib" / "README.md", "# shared-lib\n")
+    _write(home / "shared-lib" / "package.json", '{"name": "shared-lib"}\n')
     (app / "node_modules").mkdir()
     (app / "node_modules" / "shared-lib").symlink_to(home / "shared-lib", target_is_directory=True)
 
