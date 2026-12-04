@@ -35,21 +35,17 @@ pub(in crate::pretool) fn quoted(text: &str) -> Option<String> {
     let outline = mask_heredoc_bodies(text, &heredocs);
     // Inside `$[ ]`, `${ }`, `(( ))` or an array subscript `<<` is a shift,
     // not a heredoc, so the lines read here as a body would run as commands.
+    // A subscript may hold a quoted `]` and a stray `]` may come before it,
+    // so any `[` outside the bodies leaves the text as written.
     if outline.contains("$(")
         || outline.contains('`')
-        || outline.contains("$[")
         || outline.contains("${")
         || outline.contains("((")
+        || outline.contains('[')
     {
         return None;
     }
     let chars: Vec<char> = text.chars().collect();
-    if heredocs
-        .iter()
-        .any(|heredoc| inside_brackets(&chars, heredoc.operator_start))
-    {
-        return None;
-    }
     let mut projected = String::with_capacity(text.len() + 2 * heredocs.len());
     let mut cursor = 0usize;
     for heredoc in heredocs.iter().filter(|heredoc| !heredoc.quoted) {
@@ -95,21 +91,6 @@ pub(in crate::pretool) fn quoted(text: &str) -> Option<String> {
     }
     projected.extend(&chars[cursor..]);
     Some(projected)
-}
-
-/// Whether an unclosed `[` precedes `operator` on its line, as in
-/// `a[1 << X]=3`, where the shell reads `<<` as part of the subscript.
-fn inside_brackets(chars: &[char], operator: usize) -> bool {
-    let Some(before) = chars.get(..operator) else {
-        return true;
-    };
-    let line = before
-        .iter()
-        .rposition(|character| *character == '\n')
-        .map_or(before, |newline| &before[newline + 1..]);
-    let opened = line.iter().filter(|character| **character == '[').count();
-    let closed = line.iter().filter(|character| **character == ']').count();
-    opened > closed
 }
 
 /// Replace a review of the raw text with the verdict for the same text with

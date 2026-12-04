@@ -73,6 +73,8 @@ fn a_shift_in_arithmetic_is_not_read_as_a_heredoc() {
         "a[1 << X ]=3\ncmd\nX",
         "(( a = 1 << X ))\ncmd\nX",
         "echo $(( 1 << X ))\ncmd\nX",
+        "echo ]; a[1 << X ]=3\ncmd\nX",
+        "a[']' << X ]=3\ncmd\nX",
     ] {
         assert_eq!(quoted(raw), None, "{raw}");
     }
