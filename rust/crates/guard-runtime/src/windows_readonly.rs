@@ -771,15 +771,21 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         )
     })
     .flatten()
-    .map(|directory| git::configuration(&directory.join("git.exe"), &launch.workspace));
-    let git_metadata = git_config
-        .as_deref()
-        .map(|config| guard_contained_process::GitMetadata {
-            keep: &git::kept,
-            config,
-            max_entries: MAX_ENTRIES,
-            max_bytes: MAX_BYTES,
-        });
+    .and_then(|directory| {
+        let git = directory.join("git.exe");
+        let files = git::history_without_contents(&git, &launch.workspace, MAX_BYTES)?;
+        Some((git::configuration(&git, &launch.workspace), files))
+    });
+    let git_metadata =
+        git_config
+            .as_ref()
+            .map(|(config, files)| guard_contained_process::GitMetadata {
+                keep: &git::kept,
+                config,
+                files,
+                max_entries: MAX_ENTRIES,
+                max_bytes: MAX_BYTES,
+            });
     let cancel = AtomicBool::new(false);
     if let Some(build) = &launch.build {
         if build.outputs.iter().any(|output| withhold(output)) {

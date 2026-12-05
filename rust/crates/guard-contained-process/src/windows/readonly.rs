@@ -88,6 +88,9 @@ pub struct GitMetadata<'a> {
     pub keep: &'a dyn Fn(&Path) -> bool,
     /// The configuration written as the copy's `.git/config`.
     pub config: &'a [u8],
+    /// Files written into the copy's `.git` after the copy, by `.git`-relative
+    /// path, such as objects prepared outside the container.
+    pub files: &'a [(PathBuf, Vec<u8>)],
     pub max_entries: usize,
     pub max_bytes: usize,
 }
@@ -206,7 +209,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     )?;
     drop(workspace);
     if let Some(git) = &run.git_metadata {
-        copy_git_metadata(run.workspace, &snapshot, git);
+        git::copy_git_metadata(run.workspace, &snapshot, git);
     }
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
@@ -359,30 +362,6 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
 /// `git.config` as its configuration. A `.git` that is not a plain directory
 /// (a linked worktree's `.git` file, a link) or that does not fit the budget
 /// leaves the snapshot without one, so Git in the run finds no repository.
-fn copy_git_metadata(workspace: &Path, snapshot: &Path, git: &GitMetadata<'_>) {
-    let target = snapshot.join(".git");
-    let withhold = |relative: &Path| !(git.keep)(relative);
-    let copied = Directory::open(&workspace.join(".git")).and_then(|source| {
-        fs::create_dir(&target)?;
-        copy_tree(
-            &source,
-            Path::new("."),
-            &target,
-            &Limits {
-                withhold: &withhold,
-                linked: Linked::Skip,
-                max_entries: git.max_entries,
-                max_bytes: git.max_bytes,
-            },
-            &mut Budget::default(),
-        )?;
-        fs::write(target.join("config"), git.config)
-    });
-    if copied.is_err() {
-        let _ = fs::remove_dir_all(&target);
-    }
-}
-
 /// An LPAC process cannot read a per-user install, so the binary itself is
 /// copied next to the snapshot. Only a self-contained executable such as
 /// `node.exe` runs this way; it loads nothing else from its install.
@@ -579,6 +558,8 @@ fn budget_exceeded() -> io::Error {
 #[cfg(test)]
 #[path = "readonly_env_tests.rs"]
 mod env_tests;
+#[path = "readonly_git.rs"]
+mod git;
 #[cfg(test)]
 #[path = "readonly_git_tests.rs"]
 mod git_tests;

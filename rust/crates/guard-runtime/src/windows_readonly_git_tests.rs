@@ -8,9 +8,7 @@ fn only_repository_state_is_kept() {
         "packed-refs",
         "refs",
         "refs/heads/main",
-        "objects",
-        "objects/pack/pack-1.pack",
-        "objects/ab/cdef",
+        "sharedindex.0123abcd",
         "info",
         "info/exclude",
         "info/attributes",
@@ -28,6 +26,9 @@ fn only_repository_state_is_kept() {
         "modules/sub/config",
         "lfs/objects/x",
         "info/refs",
+        "objects",
+        "objects/pack/pack-1.pack",
+        "objects/ab/cdef",
         "objects/info/alternates",
         "objects/info/http-alternates",
         "credentials",
@@ -53,10 +54,14 @@ fn the_written_configuration_holds_only_read_settings() {
     .unwrap();
     assert_eq!(
         text,
-        "[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tautocrlf = true\n\
-         [extensions]\n\tobjectformat = sha256\n"
+        "[status]\n\trenames = false\n[diff]\n\trenames = false\n\
+         [core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tautocrlf = true\n\
+         \tignorecase = true\n[extensions]\n\tobjectformat = sha256\n"
     );
-    assert!(written(":").is_empty());
+    assert_eq!(
+        written(":"),
+        b"[status]\n\trenames = false\n[diff]\n\trenames = false\n"
+    );
 }
 
 #[test]
@@ -66,4 +71,108 @@ fn only_code_that_names_git_copies_the_repository() {
         "import subprocess; subprocess.run(['git', 'status'])"
     )));
     assert!(!reads_git(&arguments("print(1)")));
+}
+
+fn git_in(arguments: &[&std::ffi::OsStr]) -> Option<std::process::Output> {
+    Command::new("git").args(arguments).output().ok()
+}
+
+fn git_ok(directory: &Path, arguments: &[&str]) -> Option<String> {
+    let mut all: Vec<&std::ffi::OsStr> = vec!["-C".as_ref(), directory.as_os_str()];
+    all.extend(
+        arguments
+            .iter()
+            .map(|argument| std::ffi::OsStr::new(*argument)),
+    );
+    git_in(&all)
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+#[test]
+fn the_copied_history_names_files_but_holds_none_of_their_contents() {
+    let source = tempfile::tempdir().unwrap();
+    let source = source.path();
+    if git_ok(source, &["init", "-q"]).is_none() {
+        eprintln!("skipped: git is not available");
+        return;
+    }
+    fs::write(source.join(".env"), "TOKEN=history-secret-sentinel\n").unwrap();
+    fs::write(source.join("visible.txt"), "one\n").unwrap();
+    git_ok(source, &["add", "-A"]).unwrap();
+    git_ok(
+        source,
+        &[
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "init",
+        ],
+    )
+    .unwrap();
+    fs::write(source.join("visible.txt"), "two\n").unwrap();
+    let files = history_without_contents(Path::new("git"), source, 16 * 1024 * 1024)
+        .expect("the history is prepared");
+    assert_eq!(files.len(), 2);
+    // A repository holding only what the snapshot copies: HEAD, the index,
+    // the branch ref, the written configuration and the prepared pack.
+    let copy = tempfile::tempdir().unwrap();
+    let dot = copy.path().join(".git");
+    fs::create_dir_all(dot.join("objects").join("info")).unwrap();
+    fs::copy(source.join(".git").join("HEAD"), dot.join("HEAD")).unwrap();
+    fs::copy(source.join(".git").join("index"), dot.join("index")).unwrap();
+    let branch = git_ok(source, &["symbolic-ref", "HEAD"]).unwrap();
+    let commit = git_ok(source, &["rev-parse", "HEAD"]).unwrap();
+    let reference = dot.join(&branch);
+    fs::create_dir_all(reference.parent().unwrap()).unwrap();
+    fs::write(&reference, format!("{commit}\n")).unwrap();
+    for (relative, bytes) in &files {
+        let path = dot.join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    fs::write(dot.join("config"), written("")).unwrap();
+    let in_copy = |arguments: &[&str]| {
+        let mut all: Vec<&std::ffi::OsStr> = vec![
+            "--git-dir".as_ref(),
+            dot.as_os_str(),
+            "--work-tree".as_ref(),
+            source.as_os_str(),
+        ];
+        all.extend(
+            arguments
+                .iter()
+                .map(|argument| std::ffi::OsStr::new(*argument)),
+        );
+        git_in(&all).unwrap()
+    };
+    let status = in_copy(&["status", "--short"]);
+    let stdout = String::from_utf8_lossy(&status.stdout);
+    let stderr = String::from_utf8_lossy(&status.stderr);
+    assert!(status.status.success(), "{stdout}{stderr}");
+    assert_eq!(stdout.trim(), "M visible.txt", "{stdout}{stderr}");
+    assert!(in_copy(&["cat-file", "-e", "HEAD"]).status.success());
+    let secret = in_copy(&["cat-file", "-p", "HEAD:.env"]);
+    assert!(!secret.status.success());
+    assert!(!String::from_utf8_lossy(&secret.stdout).contains("history-secret-sentinel"));
+    // Every pack file was prepared here; the live store was not copied.
+    assert!(files
+        .iter()
+        .all(|(relative, _)| relative.starts_with(Path::new("objects").join("pack"))));
+}
+
+#[test]
+fn a_repository_with_no_commit_gets_no_history() {
+    let source = tempfile::tempdir().unwrap();
+    if git_ok(source.path(), &["init", "-q"]).is_none() {
+        eprintln!("skipped: git is not available");
+        return;
+    }
+    assert_eq!(
+        history_without_contents(Path::new("git"), source.path(), 1024),
+        Some(Vec::new())
+    );
 }

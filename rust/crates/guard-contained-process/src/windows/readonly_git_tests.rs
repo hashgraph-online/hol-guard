@@ -130,6 +130,7 @@ fn git_status_in_a_contained_run_reads_the_copied_repository() {
         Some(GitMetadata {
             keep: &kept,
             config,
+            files: &[],
             max_entries: 1000,
             max_bytes: 16 * 1024 * 1024,
         }),
@@ -148,6 +149,7 @@ fn git_status_in_a_contained_run_reads_the_copied_repository() {
         Some(GitMetadata {
             keep: &kept,
             config,
+            files: &[],
             max_entries: 1000,
             max_bytes: 16 * 1024 * 1024,
         }),
@@ -185,9 +187,101 @@ fn a_repository_over_the_budget_is_left_out() {
         Some(GitMetadata {
             keep: &kept,
             config: b"",
+            files: &[],
             max_entries: 2,
             max_bytes: 16 * 1024 * 1024,
         }),
+    ) else {
+        return;
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout.trim(), "False", "{stdout}");
+}
+
+fn metadata<'a>(keep: &'a dyn Fn(&Path) -> bool) -> GitMetadata<'a> {
+    GitMetadata {
+        keep,
+        files: &[],
+        config: b"[core]\n\trepositoryformatversion = 0\n",
+        max_entries: 1000,
+        max_bytes: 16 * 1024 * 1024,
+    }
+}
+
+/// A linked worktree of `repository()`, with its own change and untracked
+/// file, so its status differs from the main checkout's.
+fn linked_worktree(main: &Path, parent: &Path) -> Option<PathBuf> {
+    let linked = parent.join("linked");
+    if !git(
+        main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            &linked.to_string_lossy(),
+        ],
+    ) {
+        eprintln!("skipped: git worktree add failed");
+        return None;
+    }
+    fs::write(linked.join("visible.txt"), "linked change").unwrap();
+    fs::write(linked.join("linked-only.txt"), "new").unwrap();
+    Some(linked)
+}
+
+#[test]
+fn git_status_in_a_linked_worktree_reads_that_worktree() {
+    let Some((_directory, main)) = repository() else {
+        return;
+    };
+    let parent = tempfile::tempdir().unwrap();
+    let Some(linked) = linked_worktree(&main, parent.path()) else {
+        return;
+    };
+    assert!(linked.join(".git").is_file());
+    let Some(output) = run(&linked, STATUS, Some(metadata(&kept))) else {
+        return;
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.exit_code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(" M visible.txt"), "{stdout}{stderr}");
+    assert!(stdout.contains("?? linked-only.txt"), "{stdout}{stderr}");
+    // The main checkout's untracked file is not this worktree's.
+    assert!(!stdout.contains("untracked.txt"), "{stdout}{stderr}");
+    let Some(output) = run(
+        &linked,
+        "import subprocess; print(subprocess.run(['git', 'branch', '--show-current'], capture_output=True, text=True).stdout)",
+        Some(metadata(&kept)),
+    ) else {
+        return;
+    };
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "side");
+}
+
+#[test]
+fn a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed() {
+    let Some((_directory, main)) = repository() else {
+        return;
+    };
+    let parent = tempfile::tempdir().unwrap();
+    let Some(_linked) = linked_worktree(&main, parent.path()) else {
+        return;
+    };
+    // A second folder claims the registered worktree's Git folder.
+    let (_other, impostor) = workspace();
+    let registered = main.join(".git").join("worktrees").join("linked");
+    fs::write(
+        impostor.join(".git"),
+        format!("gitdir: {}\n", registered.display()),
+    )
+    .unwrap();
+    let Some(output) = run(
+        &impostor,
+        "import os; print(os.path.exists('.git'))",
+        Some(metadata(&kept)),
     ) else {
         return;
     };
