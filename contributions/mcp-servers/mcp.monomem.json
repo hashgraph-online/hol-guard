@@ -3,7 +3,7 @@
   "id": "mcp.monomem",
   "version": "1.1.0",
   "name": "Monomem",
-  "description": "Self-hosted shared memory for AI coding agents: one SQLite file on the user's machine, shared by every connected tool. Each note carries a server-stamped writer, version history and undo. Reads and ordinary saves keep Guard's usual handling; archiving, replacing, confirming, merging, history changes, rollback, trust, held writes and the task board are gated on review. Covers the 1.6 tool names and the 1.5 names. Off until you turn it on.",
+  "description": "Self-hosted shared memory for AI coding agents, with version history and undo. Most reads and ordinary saves use Guard's usual handling. Archiving, replacing, confirming, merging, changing history or trust, rollback and held writes require review. In 1.6, every memory_tasks action requires review. In 1.5, queueing and approving tasks require review. Reading, listing and claiming legacy tasks use Guard's usual handling. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {

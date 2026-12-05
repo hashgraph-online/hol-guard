@@ -1,4 +1,5 @@
 use super::{bindable_setting, code_loading_setting, project, project_reviewed};
+use crate::pretool::PathContext;
 
 #[test]
 fn inert_prefixes_are_removed_in_place() {
@@ -35,7 +36,65 @@ fn inert_prefixes_are_removed_in_place() {
         ("NODE_ENV=test node --test", "node --test"),
         ("env NODE_ENV=test ls", "ls"),
     ] {
-        assert_eq!(project(command).as_deref(), Some(expected), "{command}");
+        assert_eq!(project(command, PathContext::default()).as_deref(), Some(expected), "{command}");
+    }
+}
+
+/// The settings in front of a command inside a subshell are read the way the
+/// same settings are read without the parentheses: the `(` stays, the inert
+/// prefix goes, and a prefix that could change execution keeps the command
+/// unprojected as it would outside them.
+#[test]
+fn subshell_prefixes_are_read_like_bare_ones() {
+    let context = PathContext {
+        cwd: Some("/work/site"),
+        ..PathContext::default()
+    };
+    for (command, expected) in [
+        (
+            "(LC_ALL=C ls src > out.log 2>&1)",
+            "(ls src > out.log 2>&1)",
+        ),
+        (
+            "( LC_ALL=C ls src > out.log 2>&1 )",
+            "( ls src > out.log 2>&1 )",
+        ),
+        (
+            "cd site && (NO_COLOR=1 git status --short > status.txt)",
+            "cd site && (git status --short > status.txt)",
+        ),
+        (
+            "(OUT_DIR=build/out ls -la . > list.txt)",
+            "(ls -la . > list.txt)",
+        ),
+        ("ls && (TZ=UTC date)", "ls && (date)"),
+    ] {
+        assert_eq!(
+            project(command, context).as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+    for command in [
+        "(PATH=/tmp/shim git status > out.log)",
+        "(LD_PRELOAD=/tmp/x.so ls > out.log)",
+        "(GH_TOKEN=$(gh auth token) gh api user > out.log)",
+        "(NODE_OPTIONS=--require=/tmp/x.js node app.js > out.log)",
+        // `((` opens arithmetic, not a subshell.
+        "((LC_ALL=1)) && ls",
+        // A quoted or escaped parenthesis is an ordinary character.
+        "'('LC_ALL=C ls",
+        "\\(LC_ALL=C ls",
+        // A setting with nothing after it sets the subshell's own variable.
+        "(LC_ALL=C)",
+        "ls (LC_ALL=C ls)",
+        // A relative value is read against the caller's directory only in the
+        // first simple command, inside parentheses or not.
+        "ls && (OUT_DIR=build/out ls)",
+        "(cd .. && OUT_DIR=sibling/out ls)",
+        "(cd ..; OUT_DIR=sibling/out ls)",
+    ] {
+        assert_eq!(project(command, context), None, "{command}");
     }
 }
 
@@ -49,7 +108,7 @@ fn commands_without_inert_prefix_are_not_projected() {
         // A name the shell itself reads is never ordinary, so it is reviewed.
         "REPORT_WINDOW=7d ls",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -95,11 +154,10 @@ fn execution_changing_prefixes_leave_the_command_untouched() {
         "env -u GIT_AUTHOR_NAME -u GIT_INDEX_FILE git commit -m x",
         "env FOO=$(id) ls",
         "env -u",
-        "LC_ALL=C ls\nrm -rf x",
         "API_KEY=abc tool run",
         "BASH_FUNC_ls%%='() { id; }' ls",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -121,7 +179,7 @@ fn settings_that_point_tools_at_files_or_code_are_never_inert() {
         "FEATURE=--evil ls",
         "WIDGET_MODULE=evil ls",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -133,7 +191,7 @@ fn guard_markers_cannot_be_unset() {
         "env -u CLAUDECODE git status",
         "env -u CODEX_SANDBOX git status",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -167,7 +225,7 @@ fn private_temp_settings_project_only_for_review() {
             project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
         assert_eq!(reviewed.command, "bunx vitest run a.test.ts", "{command}");
         assert_eq!(reviewed.setting, "OUT_DIR", "{command}");
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
     for command in [
         r#"OUT_DIR="$HOME/report-test" bunx vitest run a.test.ts"#,
@@ -204,7 +262,7 @@ fn reviewed_projection_refuses_program_loader_and_credential_settings() {
         "HTTPS_PROXY=http://proxy.example node x.mjs",
         "BASH_ENV=/tmp/rc bash -c true",
         "HOME=/tmp/fake git status",
-        "NODE_PATH=$HOME/x node x.mjs",
+        "NODE_PATH=$OTHER/x node x.mjs",
         "NODE_PATH=`id` node x.mjs",
         "HOL_GUARD_MODE=off git status",
         "NODE_OPTIONS=--require=./x.js node x.mjs",
@@ -316,6 +374,7 @@ fn a_data_setting_keeps_only_a_profile_that_drops_it() {
         command: "vitest run".into(),
         setting: "REPORT_DIR".into(),
         data_only,
+        programs: vec!["vitest".into()],
     };
     let vitest = "native_vitest_readonly_containment_required";
     let raw = || verdict("review", "native_package_review");
@@ -400,7 +459,7 @@ fn prefixes_before_guard_launchers_are_never_projected() {
         "env -u GH_TOKEN hol-guard pytest-contained -- pytest -q",
         "NO_COLOR=1 /usr/local/bin/hol-guard status",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -458,7 +517,11 @@ fn a_bare_exec_in_front_of_a_setting_is_read_past() {
             "git status && gh repo view o/r",
         ),
     ] {
-        assert_eq!(project(command).as_deref(), Some(expected), "{command}");
+        assert_eq!(
+            project(command, PathContext::default()).as_deref(),
+            Some(expected),
+            "{command}"
+        );
     }
 }
 
@@ -481,6 +544,33 @@ fn an_exec_the_projection_cannot_read_past_leaves_the_command_alone() {
         // same refusal the bare spelling reaches.
         "exec env -u PATH npm test",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
+    }
+}
+
+#[test]
+fn bounded_home_and_pwd_search_paths_reach_reviewed_projection() {
+    for (command, expected) in [
+        ("PYTHONPATH=$HOME/x pytest -q", "pytest -q"),
+        ("PYTHONPATH=${PWD}/src pytest -q", "pytest -q"),
+    ] {
+        let reviewed =
+            project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(reviewed.command, expected, "{command}");
+        assert_eq!(reviewed.setting, "PYTHONPATH", "{command}");
+    }
+}
+
+#[test]
+fn search_path_expansions_cannot_rebind_home_or_pwd() {
+    for command in [
+        "HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
+        "PWD=/tmp/fake PYTHONPATH=$PWD/src pytest -q",
+        "env HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
+    ] {
+        assert!(
+            project_reviewed(command, Default::default()).is_none(),
+            "{command}"
+        );
     }
 }

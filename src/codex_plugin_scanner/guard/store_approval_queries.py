@@ -10,10 +10,11 @@ from .store_approvals import InvalidApprovalCursorError, _decode_page_cursor
 # pyright: reportAttributeAccessIssue=false, reportUndefinedVariable=false
 # ruff: noqa: F403,F405
 from .store_base import *
-from .temporary_mcp_approvals import temporary_mcp_approval_payloads
+from .temporary_mcp_approvals import temporary_mcp_offer_hints
 from .trusted_local_tools import local_tool_approval_payload
 
 _NO_ANSWER = "native_guard_store_unavailable"
+_DEFAULT_APPROVAL_CENTER_URL = "http://127.0.0.1:4781"
 _RETRYABLE_READS = frozenset(
     {
         "approval_desktop_notified_at",
@@ -21,21 +22,35 @@ _RETRYABLE_READS = frozenset(
         "get_approval_extension_allow_hint",
         "get_approval_request",
         "get_next_pending_request",
+        "hook_approval_center_origin",
         "list_approval_request_page",
         "list_approval_requests",
         "oldest_approval_request_created_at",
+        "pending_connector_group_rows",
     }
 )
+
+
+def read_hook_approval_center_origin(store: object) -> str | None:
+    """Read the recorded native approval origin, propagating storage errors."""
+    getter = getattr(store, "get_hook_approval_center_origin", None)
+    result = getter() if callable(getter) else None
+    return result if isinstance(result, str) else None
+
+
+def hook_approval_center_url(store: object) -> str:
+    """Send the fixed loopback address if the native store cannot identify the inbox."""
+    try:
+        return read_hook_approval_center_origin(store) or _DEFAULT_APPROVAL_CENTER_URL
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        return _DEFAULT_APPROVAL_CENTER_URL
 
 
 def _with_approval_hints(payloads: list[dict[str, object]], guard_home: Path) -> list[dict[str, object]]:
     """Attach the queue hints the resident leaves to Python, as the scope payload did."""
 
-    for payload, temporary_mcp_approval in zip(
-        payloads, temporary_mcp_approval_payloads(payloads, guard_home=guard_home), strict=True
-    ):
-        if temporary_mcp_approval is not None:
-            payload["temporary_mcp_approval"] = temporary_mcp_approval
+    for payload, offer_hints in zip(payloads, temporary_mcp_offer_hints(payloads, guard_home=guard_home), strict=True):
+        payload.update(offer_hints)
         local_tool_approval = local_tool_approval_payload(payload)
         if local_tool_approval is not None:
             payload["local_tool_approval"] = local_tool_approval
@@ -54,6 +69,13 @@ def _cursor_marker(cursor: str | None) -> list[str] | None:
 
 
 class StoreApprovalQueriesMixin:
+    def get_hook_approval_center_origin(self) -> str | None:
+        return self._native_approval_read("hook_approval_center_origin", {})
+
+    def pending_connector_group_rows(self, identity_hash: str) -> tuple[list[Mapping[str, object]], bool]:
+        scan = self._native_approval_read("pending_connector_group_rows", {"identity_hash": identity_hash})
+        return scan["rows"], scan["complete"]
+
     def list_approval_requests(
         self,
         *,
@@ -175,35 +197,10 @@ class StoreApprovalQueriesMixin:
         return self._native_approval_read("get_approval_extension_allow_hint", {"request_id": request_id})
 
     def get_raw_approval_request_snapshot(self, request_id: str) -> dict[str, object] | None:
-        with self._connect() as connection:
-            row = connection.execute(
-                "select * from approval_requests where request_id = ?",
-                (request_id,),
-            ).fetchone()
-        return dict(row) if row is not None else None
+        """The stored request row with every column as saved, before any projection."""
 
-    def get_approval_request_status(self, request_id: str) -> str | None:
-        """The stored status of one request, without building its review payload."""
-
-        with self._connect() as connection:
-            row = connection.execute(
-                "select status from approval_requests where request_id = ?",
-                (request_id,),
-            ).fetchone()
-        return None if row is None else str(row[0])
-
-    def get_approval_request_statuses(self, request_ids: list[str]) -> dict[str, str]:
-        """The stored status of each listed request that exists, in one read."""
-
-        if not request_ids:
-            return {}
-        placeholders = ",".join("?" * len(request_ids))
-        with self._connect() as connection:
-            rows = connection.execute(
-                f"select request_id, status from approval_requests where request_id in ({placeholders})",
-                tuple(request_ids),
-            ).fetchall()
-        return {str(row[0]): str(row[1]) for row in rows}
+        row = self._native_store_call("get_raw_approval_request_snapshot", {"request_id": request_id})
+        return dict(row) if isinstance(row, dict) else None
 
     def approval_desktop_notified_at(self, request_id: str) -> str | None:
         return self._native_approval_read("approval_desktop_notified_at", {"request_id": request_id})
@@ -244,23 +241,9 @@ class StoreApprovalQueriesMixin:
         return self._native_approval_read("oldest_approval_request_created_at", {"status": status})
 
     def clear_approval_requests(self, *, harness: str | None = None, status: str | None = None) -> int:
-        conditions: list[str] = []
-        params: list[object] = []
-        if harness is not None:
-            conditions.append("harness = ?")
-            params.append(harness)
-        if status is not None:
-            conditions.append("status = ?")
-            params.append(status)
-        query = "delete from approval_requests"
-        if conditions:
-            query += " where " + " and ".join(conditions)
-        with self._connect() as connection:
-            request_rows = connection.execute(
-                f"select request_id from approval_requests{' where ' + ' and '.join(conditions) if conditions else ''}",
-                tuple(params),
-            ).fetchall()
-            request_ids = [str(row["request_id"]) for row in request_rows]
-            purge_request_resumes(connection, request_ids)
-            cursor = connection.execute(query, tuple(params))
-            return int(cursor.rowcount if cursor.rowcount is not None else 0)
+        """Delete the matching requests and their resume rows; returns how many requests went."""
+
+        cleared = self._native_store_call("clear_approval_requests", {"harness": harness, "status": status})
+        if not isinstance(cleared, int) or isinstance(cleared, bool):
+            raise RuntimeError("native clear_approval_requests returned no count")
+        return cleared

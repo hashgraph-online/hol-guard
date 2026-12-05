@@ -13,6 +13,9 @@ use serde_json::Value;
 
 use crate::risk_action_config::RiskActionConfigV1;
 
+mod review_plan;
+pub use review_plan::PackageReviewPlanRequestV1;
+
 /// Schema discriminator for the request.
 pub const PACKAGE_AUTHORITY_REQUEST_SCHEMA: &str = "guard-package-authority-request.v1";
 /// Schema discriminator for the result.
@@ -416,39 +419,6 @@ pub struct PackageEvaluationComposeRequestV1 {
 }
 
 // ---------------------------------------------------------------------------
-// PackageReviewPlan — resident op planning how a package review may settle.
-// ---------------------------------------------------------------------------
-
-/// Plan the settle of a native package review.
-///
-/// The caller forwards the hook payload as the daemon recorded it, with the
-/// stamped execution environment. The runtime reads the command (including
-/// Copilot's `toolArgs`), checks it is one plain JS package-manager command,
-/// parses its install or exec intent, proves the npm a plain npm install runs,
-/// and answers with the request artifact the package evaluator reads and
-/// whether the evaluator's verdict may let the command continue. Without that
-/// proof only a block verdict applies.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct PackageReviewPlanRequestV1 {
-    pub schema: String,
-    pub request_id: String,
-    pub guard_home: String,
-    /// Absolute workspace directory the command runs in.
-    pub workspace: String,
-    pub harness: String,
-    /// The hook payload, forwarded unchanged.
-    pub payload: Value,
-    #[serde(default)]
-    pub home_dir: Option<String>,
-    /// The native review's reason code. A command review, which the edge
-    /// gives an `npx` or `bunx` launch, is planned only for those launchers
-    /// and only a block verdict applies to it. Absent means a package review.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub review_reason: Option<String>,
-}
-
-// ---------------------------------------------------------------------------
 // PackageApprovalHash — resident op owning the package approval identity,
 // the composed current policy action, and the approval-context artifact hash
 // that `local_supply_chain.py` used to compute in Python.
@@ -533,7 +503,13 @@ pub struct PackagePolicyResolveRequestV1 {
     pub harness: String,
     pub artifact_id: String,
     pub artifact_hash: String,
+    /// Publisher identity used by daemon-owned policy lookup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
     pub workspace_dir: String,
+    /// Ordered workspace candidates for daemon-owned package-policy lookup.
+    #[serde(default)]
+    pub policy_workspaces: Vec<String>,
     /// The saved policy row the store lookup (or the daemon) resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<Value>,

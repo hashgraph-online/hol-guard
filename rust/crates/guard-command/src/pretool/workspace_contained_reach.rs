@@ -107,7 +107,7 @@ pub(super) fn reaches_outside(
             _ if argument.starts_with('-') => return false,
             _ => argument,
         };
-        outside_from(value, name, workspace, below)
+        !system_reads::readable(name, value) && outside_from(value, name, workspace, below)
     })
 }
 
@@ -498,6 +498,9 @@ mod name_patterns;
 
 #[path = "workspace_contained_home_paths.rs"]
 mod home_paths;
+
+#[path = "workspace_contained_system_reads.rs"]
+mod system_reads;
 
 #[cfg(test)]
 #[path = "workspace_contained_reach_prefix_tests.rs"]

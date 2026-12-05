@@ -1088,6 +1088,8 @@ pub const VALID_RISK_ACTION_KEYS: &[&str] = &[
     "package_install",
     "low_trust_artifact",
     "runtime_known_vulnerable",
+    "git_hook_bypass",
+    "git_stage_all",
 ];
 
 /// `DEFAULT_SECURITY_LEVEL` (config.py).
@@ -1419,7 +1421,7 @@ fn read_sbom_text(disk_path: &Path) -> Option<String> {
     if metadata.len() > MAX_SBOM_BYTES {
         return None;
     }
-    std::fs::read_to_string(disk_path).ok()
+    crate::pretool::regular_file::read_regular_to_string(disk_path).ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -1436,7 +1438,7 @@ pub fn package_firewall_refresh_state_path(guard_home: &Path) -> PathBuf {
 /// `last_attempt_monotonic` persisted as epoch seconds).
 pub fn read_package_firewall_refresh_state(guard_home: &Path) -> Option<Value> {
     let path = package_firewall_refresh_state_path(guard_home);
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = crate::pretool::regular_file::read_regular_to_string(path).ok()?;
     serde_json::from_str::<Value>(&text)
         .ok()
         .filter(|v| v.is_object())
@@ -1692,6 +1694,8 @@ fn security_level_risk_rows(level: &str) -> &'static [(&'static str, &'static st
                 ("package_install", "allow"),
                 ("low_trust_artifact", "warn"),
                 ("runtime_known_vulnerable", "warn"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
         (
@@ -1718,6 +1722,8 @@ fn security_level_risk_rows(level: &str) -> &'static [(&'static str, &'static st
                 ("package_install", "allow"),
                 ("low_trust_artifact", "warn"),
                 ("runtime_known_vulnerable", "warn"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
         (
@@ -1744,6 +1750,8 @@ fn security_level_risk_rows(level: &str) -> &'static [(&'static str, &'static st
                 ("package_install", "allow"),
                 ("low_trust_artifact", "require-reapproval"),
                 ("runtime_known_vulnerable", "require-reapproval"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
         (
@@ -1770,6 +1778,8 @@ fn security_level_risk_rows(level: &str) -> &'static [(&'static str, &'static st
                 ("package_install", "allow"),
                 ("low_trust_artifact", "require-reapproval"),
                 ("runtime_known_vulnerable", "block"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
         (
@@ -1796,6 +1806,8 @@ fn security_level_risk_rows(level: &str) -> &'static [(&'static str, &'static st
                 ("package_install", "block"),
                 ("low_trust_artifact", "block"),
                 ("runtime_known_vulnerable", "block"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
         (
@@ -1822,6 +1834,8 @@ fn security_level_risk_rows(level: &str) -> &'static [(&'static str, &'static st
                 ("package_install", "allow"),
                 ("low_trust_artifact", "require-reapproval"),
                 ("runtime_known_vulnerable", "require-reapproval"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
     ];
@@ -1875,6 +1889,8 @@ fn posture_risk_rows(posture: &str) -> Option<&'static [(&'static str, &'static 
                 ("package_install", "allow"),
                 ("low_trust_artifact", "require-reapproval"),
                 ("runtime_known_vulnerable", "require-reapproval"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
         (
@@ -1901,6 +1917,8 @@ fn posture_risk_rows(posture: &str) -> Option<&'static [(&'static str, &'static 
                 ("package_install", "allow"),
                 ("low_trust_artifact", "require-reapproval"),
                 ("runtime_known_vulnerable", "require-reapproval"),
+                ("git_hook_bypass", "allow"),
+                ("git_stage_all", "allow"),
             ],
         ),
     ];
@@ -4415,7 +4433,7 @@ fn verified_external_archive_replacements(
             Some(s) => s.to_string(),
             None => {
                 // Compute sha256 of the file at `path_value`.
-                match std::fs::read(path_value) {
+                match crate::pretool::regular_file::read_regular(path_value) {
                     Ok(bytes) => stable_digest_hex(&bytes),
                     Err(_) => return None,
                 }
@@ -6874,7 +6892,7 @@ pub fn targets_from_workspace_manifests(
     let mut targets: Vec<PackageIntentTarget> = Vec::new();
     for manifest_path in manifest_paths {
         let disk_path = workspace_dir.join(manifest_path);
-        let manifest_text = match std::fs::read_to_string(&disk_path) {
+        let manifest_text = match crate::pretool::regular_file::read_regular_to_string(&disk_path) {
             Ok(text) => text,
             Err(_) => continue,
         };

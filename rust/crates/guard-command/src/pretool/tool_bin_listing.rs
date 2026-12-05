@@ -14,7 +14,9 @@ use std::path::{Component, Path, PathBuf};
 
 #[path = "listing_metadata.rs"]
 mod metadata;
-pub(super) use metadata::{credential_file_metadata_operand, global_package_listing_operand};
+pub(super) use metadata::{
+    credential_file_metadata_operand, global_package_listing_operand, special_file_metadata_operand,
+};
 
 /// Home components holding a `bin` directory of installed tools.
 const TOOL_ROOTS: [&str; 7] = [
@@ -189,6 +191,9 @@ pub(super) fn tool_bin_listing_operand(value: &str, context: super::PathContext<
         || value.starts_with('-')
         || value.contains(['$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '\\'])
         || value.contains(['*', '?', '[', ']', '{', '}'])
+        // A tilde operand is expanded by the shell, not by Guard. Never
+        // prove a different home tree than the one the shell will list.
+        || (value.starts_with('~') && !context.shell_home_matches)
         || !super::safe_reads::verified_path_context(context.home_dir, context.cwd)
     {
         return false;
@@ -263,6 +268,9 @@ pub(super) fn node_bin_listing_operand(value: &str, context: super::PathContext<
         || value.contains(['$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '\\'])
         || value.contains(['*', '?', '[', ']', '{', '}'])
         || value.split('/').any(|part| part == "." || part == "..")
+        // A node_modules metadata probe must inspect the same home that
+        // the shell expands from a leading tilde.
+        || (value.starts_with('~') && !context.shell_home_matches)
         || !super::safe_reads::verified_path_context(context.home_dir, context.cwd)
     {
         return false;

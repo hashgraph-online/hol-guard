@@ -14,11 +14,10 @@ import pytest
 
 from codex_plugin_scanner.guard.cli import commands_hook, commands_hook_native_authority
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.harness.base import HarnessContext
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import render_pre_tool, render_pre_tool_review
-from codex_plugin_scanner.guard.hook_review.hook_native_exact_action import review_evidence_parts
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge
+from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_evidence_parts
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_signed_approval_fixtures import short_signed_link
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
@@ -239,6 +238,68 @@ def test_supported_cli_pretool_unavailability_does_not_use_source_ref_fallback(
     # nonzero rc as a hook error and permitting.
     assert result == 0
     assert emitted[0]["reason_code"] == "native_hook_worker_unavailable"
+
+
+def test_cli_hook_authority_uses_a_settled_native_direct_answer_without_worker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class ForbiddenWorker:
+        def __init__(self, **_kwargs: object) -> None:
+            raise AssertionError("settled direct answers must not construct HookWorker")
+
+    monkeypatch.setattr(commands_hook_native_authority, "HookWorker", ForbiddenWorker)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "native_hook_direct",
+        lambda **_kwargs: {
+            "harness_response": {"hookSpecificOutput": {"permissionDecision": "allow"}},
+            "transition_hook_observation": {"observation": {"kind": "fixture"}},
+        },
+    )
+
+    response = commands_hook_native_authority.try_native_hook_authority(
+        payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "printf fixture"}},
+        harness="codex",
+        home_dir=tmp_path / "home",
+        guard_home=tmp_path / "guard-home",
+        workspace=tmp_path / "workspace",
+        store=GuardStore(tmp_path / "guard-home"),
+        event_name="PreToolUse",
+    )
+
+    assert response["hookSpecificOutput"] == {"permissionDecision": "allow"}
+    assert response["guard_transition_observation"] == {"kind": "fixture"}
+
+
+def test_cli_hook_authority_keeps_deferred_reviews_on_the_worker_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Worker:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
+            return {"policy_action": "review", "approval_queued": True}
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(commands_hook_native_authority, "HookWorker", Worker)
+    monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: {"outcome": "defer"})
+
+    response = commands_hook_native_authority.try_native_hook_authority(
+        payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "printf fixture"}},
+        harness="codex",
+        home_dir=tmp_path / "home",
+        guard_home=tmp_path / "guard-home",
+        workspace=tmp_path / "workspace",
+        store=GuardStore(tmp_path / "guard-home"),
+        event_name="PreToolUse",
+    )
+
+    assert response == {"policy_action": "review", "approval_queued": True}
 
 
 def test_supported_cli_pretool_worker_exception_is_fail_safe(

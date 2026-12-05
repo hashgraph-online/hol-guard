@@ -1,0 +1,159 @@
+//! A substitution that can only print a count: `$(grep -c ok out.log)`,
+//! `$(git status --porcelain | wc -l)` or `$(sysctl -n vm.loadavg | awk
+//! '{print int($2)}')`.
+//!
+//! An agent that waits for a build or a load to settle compares such a count
+//! with a number: `until [ "$(grep -c ok out.log)" -gt 0 ]`. zsh reads both
+//! operands of `-eq`, `-gt` and the other numeric operators as arithmetic, so
+//! a value that spells a name or a subscript can assign a variable or run a
+//! command held in one. A value of digits and blanks cannot, and these forms
+//! print nothing else on standard output:
+//!
+//! - `wc` with one of `-l`, `-w`, `-c` or `-m` and no file operand, so it
+//!   reads its input and prints no file name;
+//! - `grep -c` reading its input or one file, with no option beyond those
+//!   that only change what matches, so it prints no file name;
+//! - `awk` whose whole program prints `int($N)` for each line, or `NR` at
+//!   its end, reading its input or one file;
+//! - `git rev-list --count`, `date +%s`, `id -u` and `id -g`.
+//!
+//! Only the last stage of the pipeline decides what the value holds. Every
+//! stage is judged as a command of its own by the caller before the
+//! projection is used.
+
+/// `grep` options that only change which lines match, besides `-c` itself.
+const GREP_MATCH_LETTERS: &str = "ciEFvwxs";
+
+/// Whether `body` is a pipeline whose output is only digits and blanks.
+pub(super) fn prints_count(body: &str) -> bool {
+    let Some(stages) = stages(body) else {
+        return false;
+    };
+    let piped = stages.len() > 1;
+    let Some(last) = stages.last() else {
+        return false;
+    };
+    let Some((program, arguments)) = last.split_first() else {
+        return false;
+    };
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match (program.as_str(), arguments.as_slice()) {
+        ("wc", [flag]) | ("wc", [flag, REDIRECT, _]) => {
+            matches!(*flag, "-l" | "-w" | "-c" | "-m")
+        }
+        ("grep", words) => grep_count(words, piped),
+        ("awk", [program]) | ("awk", [program, _]) => awk_count(program),
+        ("git", ["rev-list", rest @ ..]) => rest.contains(&"--count"),
+        ("date", ["+%s"]) | ("id", ["-u" | "-g"]) => !piped,
+        _ => false,
+    }
+}
+
+/// A `grep` that prints one count: `-c` and only match options, one
+/// pattern, and at most one file when it does not read a pipe.
+fn grep_count(words: &[&str], piped: bool) -> bool {
+    let mut counts = false;
+    let mut operands = 0;
+    for word in words {
+        match word.strip_prefix('-') {
+            Some(letters) if !letters.is_empty() && !letters.starts_with('-') => {
+                if !letters.chars().all(|c| GREP_MATCH_LETTERS.contains(c)) {
+                    return false;
+                }
+                counts |= letters.contains('c');
+            }
+            Some(_) => return false,
+            None => operands += 1,
+        }
+    }
+    counts && (operands == 1 || (operands == 2 && !piped))
+}
+
+/// An `awk` program that prints only `int($N)` per line or `NR` at its end.
+fn awk_count(program: &str) -> bool {
+    let compact: String = program.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact == "END{printNR}" {
+        return true;
+    }
+    compact
+        .strip_prefix("{printint($")
+        .and_then(|rest| rest.strip_suffix(")}"))
+        .is_some_and(|field| !field.is_empty() && field.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The word an unquoted `<` becomes. No quoted word can spell it, because a
+/// body holding a NUL is refused, so a quoted `'<'` stays a file operand.
+const REDIRECT: &str = "<\0";
+
+/// The words of each stage of `body`, quotes removed; `None` when it holds
+/// anything but one pipeline of plain words: a list, a background job, a
+/// backslash, an expansion outside single quotes, an unclosed quote, or an
+/// unquoted glob, brace or a word-leading `~` or `=` the shell would expand
+/// into file names.
+fn stages(body: &str) -> Option<Vec<Vec<String>>> {
+    if body.contains('\0') {
+        return None;
+    }
+    let mut stages = vec![Vec::new()];
+    let mut word = String::new();
+    let mut started = false;
+    let (mut single, mut double) = (false, false);
+    let mut chars = body.chars().peekable();
+    while let Some(character) = chars.next() {
+        match character {
+            '\'' if !double => {
+                single = !single;
+                started = true;
+            }
+            '"' if !single => {
+                double = !double;
+                started = true;
+            }
+            _ if single => word.push(character),
+            '$' | '`' | '\\' => return None,
+            _ if double => word.push(character),
+            ';' | '&' | '(' | ')' | '\n' | '>' => return None,
+            '|' => {
+                if chars.peek() == Some(&'|') || chars.peek() == Some(&'&') {
+                    return None;
+                }
+                if started {
+                    stages.last_mut()?.push(std::mem::take(&mut word));
+                    started = false;
+                }
+                stages.push(Vec::new());
+            }
+            '<' => {
+                if started {
+                    stages.last_mut()?.push(std::mem::take(&mut word));
+                    started = false;
+                }
+                stages.last_mut()?.push(REDIRECT.to_owned());
+            }
+            // zsh with EXTENDED_GLOB reads `^` and `#` as glob operators too.
+            '*' | '?' | '[' | ']' | '{' | '}' | '^' | '#' => return None,
+            '~' | '=' if !started => return None,
+            c if c.is_ascii_whitespace() => {
+                if started {
+                    stages.last_mut()?.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            c => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if single || double {
+        return None;
+    }
+    if started {
+        stages.last_mut()?.push(word);
+    }
+    (!stages.iter().any(Vec::is_empty)).then_some(stages)
+}
+
+#[cfg(test)]
+#[path = "chain_literals_counted_tests.rs"]
+mod tests;

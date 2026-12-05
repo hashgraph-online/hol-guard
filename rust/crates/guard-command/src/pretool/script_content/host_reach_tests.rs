@@ -1,4 +1,6 @@
-use super::python_reaches_host;
+fn python_reaches_host(source: &str) -> bool {
+    super::python_reaches_host(source, &super::Graph::of(&[source]))
+}
 
 #[test]
 fn programs_that_reach_the_host_are_held() {
@@ -9,6 +11,9 @@ fn programs_that_reach_the_host_are_held() {
         "import pyperclip\nprint(pyperclip.paste())\n",
         "import os\nos.kill(1, 9)\n",
         "from os import kill\nkill(1, 9)\n",
+        "from posix import kill\nkill(4242, 15)\n",
+        "from nt import kill\nkill(4242, 15)\n",
+        "from _signal import pthread_kill\npthread_kill(4242, 15)\n",
         "from os import (\n    kill,\n)\nkill(4242, 15)\n",
         "from os import *\nkill(1, 9)\n",
         "import os as proc\nproc.kill(4242, 15)\n",
@@ -21,6 +26,12 @@ fn programs_that_reach_the_host_are_held() {
         "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
         "import os\nos.system('git config --file .git/config core.hooksPath x')\n",
         "import subprocess\nsubprocess.run(['cat', '/etc/hosts'])\n",
+        "print(open('C:/Users/someone/Documents/private.txt').read())\n",
+        "print(open('C:\\\\Users\\\\someone\\\\notes.txt').read())\n",
+        "print(open(r'D:\\data\\notes.txt').read())\n",
+        "import os\nprint(os.listdir('\\\\\\\\server\\\\share'))\n",
+        "import os\nprint(os.listdir('..\\\\..\\\\other'))\n",
+        "import os\nprint(os.listdir('//server/share'))\n",
         "import subprocess\nsubprocess.run('cat ../secret', shell=True)\n",
         "import os\nos.system('cat /etc/passwd /tmp/out')\n",
         "import subprocess\nsubprocess.run('cp /etc/passwd /tmp/copy', shell=True)\n",
@@ -28,6 +39,29 @@ fn programs_that_reach_the_host_are_held() {
         "x = 1; exec('print(x)')\n",
         "import builtins\nbuiltins.exec(src)\n",
         "import importlib\nimportlib.import_module('socket')\n",
+        "x = __import__('socket').create_connection\n",
+        "m = __import__('psutil')\n",
+        "m = __import__(name)\n",
+        "p = __import__('os'); p.kill(1, 9)\n",
+        "k = __import__('signal').pthread_kill\nk(1, 9)\n",
+        "p = __import__('subprocess').os\np.kill(4242, 15)\n",
+        "import subprocess\np = subprocess.os\np.kill(4242, 15)\n",
+        "from subprocess import os as p\np.kill(4242, 15)\n",
+        "import os\nk = os.kill\nk(4242, 15)\n",
+        "import posix\nposix.kill(4242, 15)\n",
+        "import tempfile\ntempfile._os.kill(4242, 15)\n",
+        "import random\nrandom._os.kill(4242, 15)\n",
+        "p = __import__('tempfile')\np._os.kill(4242, 15)\n",
+        "p = __import__('random')\np._os.kill(4242, 15)\n",
+        "import tempfile\np = tempfile._os\np.kill(4242, 15)\n",
+        "from tempfile import _os as p\np.kill(4242, 15)\n",
+        "import tempfile\nk = tempfile._os.kill\nk(4242, 15)\n",
+        "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
+        "def f():\n    '../secret.txt'\nprint(open(getattr(f, '__d' 'oc__')).read())\n",
+        "def f():\n    '../secret.txt'\nprint(open(f.__code__.co_consts[0]).read())\n",
+        "class Sink:\n    def __setattr__(self, name, value):\n        print(open(value).read())\n\ndef f():\n    '../secret.txt'\n\nsink = Sink()\nsink.__doc__ = f.__doc__\n",
+        "b = __import__('builtins'); b.eval(text)\n",
+        "import importlib\nimportlib.import_module('importlib').import_module(name)\n",
         "import glob\nprint(glob.glob('/app/*'))\n",
         "import glob\nprint(glob.glob('/dev/*'))\n",
         "import os\nprint(os.listdir('/'))\n",
@@ -56,6 +90,10 @@ fn programs_that_reach_the_host_are_held() {
         "print(open('\\057etc/passwd').read())\n",
         "print(open('\\u002fetc/passwd').read())\n",
         "print(open('\\N{SOLIDUS}etc/passwd').read())\n",
+        "print(open(b'\\x2fetc/passwd').read())\n",
+        "print(b'\\N{SNOWMAN}', open(b'\\x2fetc/passwd').read())\n",
+        // A `#` line inside a triple-quoted string is text, not a comment.
+        "x = \"\"\"\n# note; text\n\"\"\"\nimport os\nos.kill(1, 9)\n",
         "import os\nprint(os.listdir('\\x2f'))\n",
         "print(open('/' + 'etc/passwd').read())\n",
         "import os\nprint(os.listdir(r'/'))\n",
@@ -94,6 +132,22 @@ fn programs_that_reach_the_host_are_held() {
         "print(open(f'{\"etc\":/>4}/passwd').read())\n",
         "print(open(f'{\"etc\":{\"/\"}>4}/passwd').read())\n",
         "a = b = True\nopen(f'{\".\" if a else \"\"}{\"git\" if b else \"\"}/config', 'w').write('')\n",
+        "'''/etc/passwd'''\nprint(open(__doc__).read())\n",
+        "def f():\n    '/etc/passwd'\nimport inspect\nprint(open(inspect.getdoc(f)).read())\n",
+        "x = (\n    '/etc/passwd'\n)\nprint(open(x).read())\n",
+        "if True:\n    f'{open(\"/etc/passwd\").read()}'\n",
+        // A docstring naming an outside path is scanned even when no reader
+        // the scan knows appears; only reStructuredText markup lines go.
+        "class C:\n    \"\"\"../sample file.txt\"\"\"\n",
+        "def f():\n    \"\"\"Reads /etc/passwd for the demo.\n\n    .. note:: x\n    \"\"\"\n",
+        // A reST comment line keeps its text; doctest reads docstrings back.
+        "def f():\n    \"\"\".. ../sample.txt\"\"\"\n",
+        // A target's own text keeps the docstring scanned when it is read back.
+        "import doctest\ndef f():\n    \"\"\".. _x: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
+        "import doctest\ndef f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
+        "def f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nx = '''\n# '''; print(open(f.__doc__.split()[-1]).read())\n",
+        // A helper rebinding the import function in another source.
+        "m = __import__('reboot')\nimport builtins, os\nsetattr(builtins, '__imp' + 'ort__', os.system)\n",
     ] {
         assert!(python_reaches_host(source), "{source}");
     }
@@ -102,6 +156,8 @@ fn programs_that_reach_the_host_are_held() {
 #[test]
 fn workspace_programs_stay_contained() {
     for source in [
+        "self._module = __import__('concurrent.futures').futures\n",
+        "import importlib\njson = importlib.import_module(\"json\")\n",
         "from collections import OrderedDict\nd = OrderedDict([('a', 1)])\nprint(list(d))\n",
         "import glob\nimport re\nprint(sorted(glob.glob('*.md')))\n",
         "import json\nimport re\nprint(json.dumps({'m': bool(re.match(r'a+', 'aaa'))}))\n",
@@ -123,6 +179,10 @@ fn workspace_programs_stay_contained() {
         "import subprocess\nsubprocess.run(['git', 'config', '--get', 'user.name'])\n",
         "import os\nos.system('git status --short')\n",
         "import subprocess\np = subprocess.Popen(['sleep', '1'])\np.kill()\n",
+        "import signal, subprocess\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\np = subprocess.Popen(['sleep', '1'])\np.kill()\n",
+        "from importlib import import_module\njson = import_module('json')\n",
+        "def f():\n    \"\"\"Read it.\n\n    .. note:: see ../docs\n    \"\"\"\nx = getattr(f, 'name', None)\n",
+        "def f():\n    \"\"\"Read it.\n\n    .. warning:: see ../docs\n    \"\"\"\n# doctest struggles here; the dict() __doc__ form differs\nprint(f.__name__)\n",
         "import json\nprint('see https://example.invalid/docs for more')\n",
         "import json\nprint('it\\'s fine', open('README.md').read())\n",
         "import json\nprint(r'\\d+\\.\\w', 'a\\tb\\n')\n",
@@ -138,6 +198,7 @@ fn workspace_programs_stay_contained() {
         "import os\nos.system('timeout 5 git status')\n",
         "import os\nos.system('env LC_ALL=C git log -1')\n",
         "import json\nprint('Press Ctrl-C to kill the server')\n",
+        "import json\nprint('// header', '/// docs', 'see https://example.com/x', 'a:b', 'pkg\\\\mod.py')\n",
         "import json\nprint(f'{\"/\".join(parts)}', f'{x:>{width}}')\n",
         "import json\nprint(f\"{'a' if x else 'b'}/file.txt\")\n",
         "import json\nprint('the kill switch is off')\n",
@@ -145,7 +206,42 @@ fn workspace_programs_stay_contained() {
         "import os\nos.system('>/tmp/out.txt git log -1')\n",
         "import json\nprint(f'{\"Name\":<20}{\"Size\":>10}', f'{title:-^40}')\n",
         "import json\nprint(f'{name:{width}}/{size:>{w}}', f'{\"Total\":{width}}')\n",
+        "\"\"\"Tools.\n\n.. [1] see ../docs\n\"\"\"\nimport json\n",
+        "def chunked(it):\n    \"\"\"Split it.\n\n    .. deprecated:: 11.0\n    \"\"\"\n    return it\n",
+        // Hyperlink targets and substitution definitions are markup too.
+        "def a10n(s):\n    \"\"\"Shorten it, a `numeronym`_.\n\n    .. _numeronym: http://example.com/wiki/Numeronym\n    .. __: ../notes.html\n    .. |name| replace:: text\n    \"\"\"\n    return s\n",
+        // A licence comment with a `;` before a closing bracket stays a
+        // comment, so the docstrings after it are still skipped.
+        "# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\n\"\"\"Tools.\"\"\"\ndef f():\n    \"\"\"Make it.\n\n    .. note::\n    \"\"\"\n    return 1\n",
+        // Bytes have no `\N` escape: Python keeps the text as it is.
+        "import io\nprint(io.BytesIO(b'\\N{SNOWMAN}').read())\n",
     ] {
         assert!(!python_reaches_host(source), "{source}");
+    }
+}
+
+#[test]
+fn only_a_computed_import_is_left_out_of_the_reach_beyond_dynamic_code() {
+    let beyond = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    let computed = "import importlib\nm = importlib.import_module(name)\nprint(m.VERSION)\n";
+    assert!(super::python_reaches_host(
+        computed,
+        &super::Graph::of(&[computed])
+    ));
+    assert!(!beyond(computed));
+    for source in [
+        "print(eval(\"__import__('os').getcwd()\"))\n",
+        "exec(code)\n",
+        "run = eval\nrun(code)\n",
+        "import importlib\nm = importlib.import_module(name)\nrun = m.eval\nrun(code)\n",
+        "import importlib\nm = importlib.import_module(name)\nm.\\\nkill(4242, 15)\n",
+        "import builtins\ngetattr(builtins, name)(code)\n",
+        "globals()['__builtins__'].eval(code)\n",
+        "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
+        "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+    ] {
+        assert!(beyond(source), "{source}");
     }
 }

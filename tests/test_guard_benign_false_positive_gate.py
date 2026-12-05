@@ -20,7 +20,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,9 +33,23 @@ from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
-from tests.benign_fp_gate_mcp import McpCase, mcp_cases, mcp_failure, replay
+from tests.benign_fp_gate_mcp import (
+    McpCase,
+    mcp_cases,
+    mcp_failure,
+    replay,
+    review_posture,
+)
+from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_projects import host_tool_path
-from tests.gauntlet_replay import cursor_hook_fields, cursor_route_probe, omp_routes_profile, source_ref_payload
+from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
+from tests.gauntlet_replay import (
+    cursor_grep_input,
+    cursor_hook_fields,
+    cursor_route_probe,
+    omp_routes_profile,
+    source_ref_payload,
+)
 from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
 from tests.outbound_network_guard import outbound_network_attempts
 
@@ -56,10 +69,11 @@ _SHELL_TOOL = {
     "cursor": "Shell",
     "muse": "bash",
     "grok": "run_terminal_command",
+    "qoder": "Bash",
 }
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
-_GLOB_TOOL = {"claude-code": "Glob", "omp": "glob"}
-_GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep"}
+_GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
+_GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep", "qoder": "Grep"}
 _WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write"}
 _FIXED_TOOLS = {
     "eval": "eval",
@@ -72,16 +86,47 @@ _FIXED_TOOLS = {
     "ls": "ls",
     # Claude Code's built-in question prompt reaches Guard only after the user answers.
     "ask_user_question": "AskUserQuestion",
+    # Claude Code's session notification inbox: no arguments, host-queued results only.
+    "read_notifications": "ReadNotifications",
+    # Claude Code's roster of agents and sessions it can message: a cursor and short filters.
+    "list_agents": "ListAgents",
+    # Claude Code and Qoder load a named skill; Qoder adds a `skill_context` record.
+    "skill": "Skill",
+    # Claude Code's step list; Qoder names an item's text `description`.
+    "claude_todo_write": "TodoWrite",
+    # The Claude desktop app's turn tools: a step list and an end-of-turn card.
+    "host_turn_plan": "mcp__ccd_turn__update_plan",
+    "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
+    # Other tools the Claude desktop app serves in-process; each case names the
+    # `mcp_server` record the app sends with the call.
+    "claude_send_message": "mcp__ccd_session_mgmt__send_message",
+    "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
+    "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
+    # Claude Code's and Qoder's task board: display text, task ids and a status.
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "task_get": "TaskGet",
+    # Claude Code's and Qoder's Monitor runs a shell command and streams its output.
+    "monitor": "Monitor",
     # Grok's keyword search over its configured integration (MCP) tools.
     "search_tool": "search_tool",
     # Grok's folder listing: a tree of entry names below `target_directory`.
     "list_dir": "list_dir",
     # Oh My Pi's hashline edit: one `input` patch plus the `path`/`paths` copies it derives.
     "edit": "edit",
+    # Oh My Pi's session-state bookkeeping: an `op` plus the objective and budget it carries.
+    "goal": "goal",
+    # Harness built-in browser tools (`browser.harness-builtins.json`): OpenClaw's `browser`, Cline's
+    # `browser_action` and the plain URL openers. They reach Guard as harness tools, not MCP calls.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # A pending marker names the open work that owns the case. "unassigned" still
 # prompts and has no owner yet. A merged PR is never a marker: once its fix
@@ -132,6 +177,11 @@ class GateCase:
     # switched-off git hook, which the workspace sandbox can still write. A
     # contained run does not stop it, so only a review or block counts.
     sandbox_does_not_protect: bool = False
+    # The server record a Claude app tool call carries, such as
+    # `{"name": "ccd_turn", "source": "sdk"}`.
+    mcp_server: dict[str, object] | None = None
+    # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
+    skill_context: object = None
 
 
 def _expand() -> list[GateCase]:
@@ -159,6 +209,8 @@ def _expand() -> list[GateCase]:
                     environment=tuple(sorted(entry.get("environment", {}).items())),
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
+                    mcp_server=entry.get("mcp_server"),
+                    skill_context=entry.get("skill_context"),
                 )
             )
     return expanded
@@ -191,6 +243,8 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
         resolved = {"file_path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "read":
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
+    if case.harness == "cursor" and case.tool == "grep":
+        resolved = cursor_grep_input(resolved)
     if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
@@ -202,9 +256,7 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     # lives and where Guard reviews reads it allows under a real home. Root the
     # fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
-        Path(tempfile.mkdtemp(prefix="benign-fp-gate-", dir="/tmp")).resolve()
-        if sys.platform == "darwin"
-        else tmp_path_factory.mktemp("benign-fp-gate")
+        claim_fixture_root("benign-fp-gate-") if sys.platform == "darwin" else tmp_path_factory.mktemp("benign-fp-gate")
     )
     fixture = build_fixture(root)
     patch = pytest.MonkeyPatch()
@@ -253,6 +305,8 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
         patch.undo()
         fixture.cleanup()
         if sys.platform == "darwin":
+            # Anything worker.close() missed must not outlive the run.
+            stop_processes_naming(root)
             shutil.rmtree(root, ignore_errors=True)
 
 
@@ -271,6 +325,10 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     }
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
+    if case.mcp_server is not None:
+        payload["mcp_server"] = case.mcp_server
+    if case.skill_context is not None:
+        payload["skill_context"] = case.skill_context
     if case.source_ref:
         tool_input = payload["tool_input"]
         assert isinstance(tool_input, dict)
@@ -282,6 +340,9 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         )
     if case.harness == "cursor":
         payload.update(cursor_hook_fields(case.tool, payload))
+    if case.harness == "qoder":
+        # Qoder lists the folders its window opened beside every call.
+        payload["workspace_dirs"] = [str(fixture.cwd(case.cwd))]
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
@@ -456,6 +517,12 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert_connector_setup(
             _ROWS.get(case.case_id, []), result, description, home=fixture.home, guard_home=fixture.guard_home
         )
+        return
+    if case.expect == "review":
+        assert case.case_id not in _PENDING_FIX, "review cases cannot be pending_fix"
+        assert approvals > 0, f"review case did not create an approval row: {description}"
+        assert _decision(result) != "allow", f"review case was allowed: {description}"
+        assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         return
     gap = always_gap(_ROWS.get(case.case_id, [])) if _always_expected(case) else []
     if case.expect == "allow_or_review":
@@ -661,8 +728,11 @@ def test_mcp_connectors_are_set_up_before_they_are_reviewed(
 ) -> None:
     """A stdio MCP server the admin never decided on is held as setup; one they decided on is not."""
     fixture, worker = gate_environment
-    failure = mcp_failure(case, *replay(case, fixture, worker.store))
-    assert failure is None, f"{failure}: {case.case_id}"
+    with review_posture(worker), evidence_drained(worker):
+        response, rows, identity = replay(case, fixture, worker)
+        failure = mcp_failure(case, response, rows, identity)
+        report = {**drain_report(worker), "error": response.get("error")} if failure else None
+    assert failure is None, f"{failure}: {case.case_id} {report}"
 
 
 def test_pending_fix_entries_name_real_benign_cases() -> None:
@@ -671,7 +741,16 @@ def test_pending_fix_entries_name_real_benign_cases() -> None:
 
 
 def test_every_harness_and_tool_family_is_exercised() -> None:
-    assert {case.harness for case in _CASES} == {"codex", "zcode", "claude-code", "omp", "cursor", "muse", "grok"}
+    assert {case.harness for case in _CASES} == {
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "muse",
+        "grok",
+        "qoder",
+    }
     omp_tools = {_tool_name(case) for case in _CASES if case.harness == "omp"}
     assert {"bash", "read", "glob", "grep", "eval", "task", "wait"} <= omp_tools
     assert sum(case.expect == "not_allow" for case in _CASES) >= 6
@@ -730,3 +809,5 @@ def test_every_confirmed_false_positive_class_has_a_gate_case() -> None:
         "neg-doctl-auth-token-head",
         "gauntlet-cat-credential-placeholder-docs",
     } <= ids
+    # A subagent brief under a host envelope other than Claude Code's.
+    assert {"subagent-brief-under-a-host-envelope"} <= ids

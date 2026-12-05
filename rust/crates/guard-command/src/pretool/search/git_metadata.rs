@@ -118,7 +118,7 @@ fn bounded_text(path: &Path, metadata: &std::fs::Metadata, limit: u64) -> Option
     if metadata.len() > limit {
         return None;
     }
-    let file = std::fs::File::open(path).ok()?;
+    let file = crate::pretool::regular_file::open_regular(path).ok()?;
     let mut text = String::new();
     file.take(limit + 1).read_to_string(&mut text).ok()?;
     (text.len() as u64 <= limit).then_some(text)

@@ -109,29 +109,7 @@ impl SourceRoot {
             return Err(RuntimeError::ScopeDenied);
         }
         let source_id = format!("source:{:x}", Sha256::digest(relative.as_bytes()));
-        let mut documents = Vec::new();
-        let mut chunk = String::new();
-        let mut start_line = 1_u32;
-        let mut line = 1_u32;
-        for piece in text.split_inclusive('\n') {
-            if piece.len() > CHUNK_BYTES {
-                return Err(RuntimeError::ResourceLimit);
-            }
-            if !chunk.is_empty() && chunk.len() + piece.len() > CHUNK_BYTES {
-                documents.push(document(
-                    &source_id,
-                    documents.len(),
-                    std::mem::take(&mut chunk),
-                    start_line,
-                ));
-                start_line = line;
-            }
-            chunk.push_str(piece);
-            line = line.checked_add(1).ok_or(RuntimeError::ResourceLimit)?;
-        }
-        if !chunk.is_empty() {
-            documents.push(document(&source_id, documents.len(), chunk, start_line));
-        }
+        let documents = split(&source_id, relative, &text)?;
         Ok(AdmittedFile {
             source_id,
             relative_path: relative.into(),
@@ -156,6 +134,62 @@ pub(super) fn validate_relative(relative: &str) -> Result<(), RuntimeError> {
         return Err(RuntimeError::ScopeDenied);
     }
     Ok(())
+}
+
+/// Cuts a file into documents of at most `CHUNK_BYTES`. Cuts fall where a
+/// section starts (a definition, heading, row, key or message), packing whole
+/// sections together; a section too big for one document is cut at line ends.
+fn split(
+    source_id: &str,
+    relative: &str,
+    text: &str,
+) -> Result<Vec<ContextDocument>, RuntimeError> {
+    let starts: Vec<usize> = guard_cigar_native::sections(relative, text)
+        .sections
+        .iter()
+        .map(|section| section.line)
+        .collect();
+    let mut documents = Vec::new();
+    let (mut chunk, mut block) = (String::new(), String::new());
+    let (mut chunk_start, mut block_start) = (1_u32, 1_u32);
+    let mut next = starts.iter().peekable();
+    let mut line = 1_u32;
+    let mut flush_block =
+        |block: &mut String, block_start: u32, documents: &mut Vec<ContextDocument>| {
+            if !chunk.is_empty() && chunk.len() + block.len() > CHUNK_BYTES {
+                documents.push(document(
+                    source_id,
+                    documents.len(),
+                    std::mem::take(&mut chunk),
+                    chunk_start,
+                ));
+            }
+            if chunk.is_empty() {
+                chunk_start = block_start;
+            }
+            chunk.push_str(block);
+            block.clear();
+        };
+    for piece in text.split_inclusive('\n') {
+        if piece.len() > CHUNK_BYTES {
+            return Err(RuntimeError::ResourceLimit);
+        }
+        let mut cut = false;
+        while next.peek().is_some_and(|start| **start <= line as usize) {
+            cut |= next.next().is_some_and(|start| *start == line as usize);
+        }
+        if (cut && !block.is_empty()) || block.len() + piece.len() > CHUNK_BYTES {
+            flush_block(&mut block, block_start, &mut documents);
+            block_start = line;
+        }
+        block.push_str(piece);
+        line = line.checked_add(1).ok_or(RuntimeError::ResourceLimit)?;
+    }
+    flush_block(&mut block, block_start, &mut documents);
+    if !chunk.is_empty() {
+        documents.push(document(source_id, documents.len(), chunk, chunk_start));
+    }
+    Ok(documents)
 }
 
 fn document(source: &str, index: usize, text: String, start_line: u32) -> ContextDocument {

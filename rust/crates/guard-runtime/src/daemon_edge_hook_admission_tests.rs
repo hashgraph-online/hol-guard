@@ -62,11 +62,66 @@ fn hints_are_taken_out_of_the_payload() {
 
 #[test]
 fn deadlines_stay_inside_the_admission_window() {
-    assert!((expires_at(100.0, None, true, false) - 102.75).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(9.0), false, false) - 103.0).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(0.0), false, false) - 100.1).abs() < 1e-9);
-    assert!((expires_at(100.0, None, true, true) - 109.75).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(2.0), false, true) - 101.75).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, false, false) - 102.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(9.0), false, false, false) - 103.0).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(0.0), false, false, false) - 100.1).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, true, false) - 109.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(2.0), false, true, false) - 101.75).abs() < 1e-9);
+}
+
+#[test]
+fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
+    // The Oh My Pi extension hints 7.35 s for a tool hook; other routes stop at 3 s.
+    assert!((expires_at(100.0, Some(7.35), false, false, true) - 106.7).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(7.35), false, false, false) - 103.0).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(30.0), false, false, true) - 119.75).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, false, true) - 102.75).abs() < 1e-9);
+}
+
+#[test]
+fn claude_code_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // The Claude Code bridge waits up to 5.5 s for the daemon and hints what
+    // is left; Claude Code itself gives the hook 30 s. A review that stopped at
+    // 3 s denied tool calls on a loaded host while the bridge still waited.
+    assert!(uses_hinted_tool_budget("claude-code"));
+    assert!(uses_hinted_tool_budget("omp"));
+    for route in ["pi", "cursor", "opencode", "claude", ""] {
+        assert!(!uses_hinted_tool_budget(route), "{route}");
+    }
+    let claude = uses_hinted_tool_budget("claude-code");
+    let expires = expires_at(100.0, Some(5.5), false, false, claude);
+    assert!((expires - 104.85).abs() < 1e-9);
+    // Even a late answer has to reach the bridge before its 5.5 s wait ends.
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 105.25 + 1e-9);
+    // A tool hook's bridge now waits up to 17.5 s, and the review may use it
+    // rather than stopping at 8 s and denying the call for lack of time.
+    let tool = expires_at(100.0, Some(17.4), false, false, claude);
+    assert!((tool - 116.75).abs() < 1e-9);
+    assert!(tool + LATE_ANSWER_GRACE.as_secs_f64() <= 117.4 + 1e-9);
+    assert!((expires_at(100.0, None, true, false, claude) - 102.75).abs() < 1e-9);
+}
+
+#[test]
+fn codex_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // Codex gives a tool hook 125 s and its bridge waits 8.5 s for the daemon.
+    // A review that stopped at 3 s denied git reads on a loaded host while the
+    // bridge and Codex were both still waiting.
+    let codex = uses_hinted_tool_budget("codex");
+    assert!(codex);
+    let expires = expires_at(100.0, Some(8.4), false, false, codex);
+    assert!((expires - 107.75).abs() < 1e-9);
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 108.4 + 1e-9);
+    // The bridge's own wait sets the hint it sends, so a bridge that stopped
+    // at 4 s again would cut the review back to about 3 s.
+    let bridge = crate::codex_hook_bridge::RPC_TIMEOUT.as_secs_f64();
+    let hinted = expires_at(100.0, Some(bridge - 0.1), false, false, codex);
+    assert!(
+        hinted - 100.0 >= 7.5,
+        "bridge wait leaves only {}s",
+        hinted - 100.0
+    );
+    assert!(hinted + LATE_ANSWER_GRACE.as_secs_f64() <= 100.0 + bridge);
+    assert!((expires_at(100.0, Some(8.4), false, false, false) - 103.0).abs() < 1e-9);
 }
 
 #[test]
@@ -171,5 +226,75 @@ fn a_payload_reference_needs_version_one_a_path_and_a_digest() {
     assert_eq!(
         read(json!({"version": 1, "path": "/tmp/p", "sha256": "z".repeat(64)})),
         Err(())
+    );
+}
+
+#[test]
+fn a_refused_working_directory_that_does_not_exist_is_answered_at_once() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let present = root.path().to_string_lossy().into_owned();
+    let mistyped = root.path().join("projects-gfull-s171").join("pluggy");
+    let mistyped = mistyped.to_string_lossy().into_owned();
+    let outside = Rejection {
+        parameter: "workspace".to_owned(),
+        reason: "unexpected_root".to_owned(),
+    };
+
+    let reason = missing_workdir(
+        "PreToolUse",
+        &outside,
+        &[Some(&mistyped), Some(&present), None],
+    )
+    .expect("a missing working directory is named");
+    assert!(reason.contains("working directory does not exist"));
+    assert!(reason.contains(&mistyped));
+    // The payload `cwd` is the one refused when no workdir was named.
+    assert!(missing_workdir("PreToolUse", &outside, &[None, Some(&mistyped), None]).is_some());
+}
+
+#[test]
+fn a_refused_working_directory_that_exists_still_goes_to_review() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let present = root.path().to_string_lossy().into_owned();
+    let missing = root.path().join("absent").to_string_lossy().into_owned();
+    let rejection = |parameter: &str, reason: &str| Rejection {
+        parameter: parameter.to_owned(),
+        reason: reason.to_owned(),
+    };
+    let outside = rejection("workspace", "unexpected_root");
+
+    assert_eq!(
+        missing_workdir(
+            "PreToolUse",
+            &outside,
+            &[Some(&present), Some(&missing), None]
+        ),
+        None
+    );
+    assert_eq!(
+        missing_workdir("PreToolUse", &outside, &[None, Some("relative/dir"), None]),
+        None
+    );
+    assert_eq!(
+        missing_workdir("PreToolUse", &outside, &[None, None, None]),
+        None
+    );
+    assert_eq!(
+        missing_workdir("UserPromptSubmit", &outside, &[Some(&missing), None, None]),
+        None
+    );
+    assert_eq!(
+        missing_workdir("PostToolUse", &outside, &[Some(&missing), None, None]),
+        None
+    );
+    let home = rejection("home", "unexpected_root");
+    assert_eq!(
+        missing_workdir("PreToolUse", &home, &[Some(&missing), None, None]),
+        None
+    );
+    let unresolvable = rejection("workspace", "invalid_action_workdir");
+    assert_eq!(
+        missing_workdir("PreToolUse", &unresolvable, &[Some(&missing), None, None]),
+        None
     );
 }

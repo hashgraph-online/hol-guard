@@ -16,12 +16,25 @@ from codex_plugin_scanner.guard.claude_hook_entry import (
     run_frozen_claude_hook,
 )
 from codex_plugin_scanner.guard.cli import uninstall_commands
-from codex_plugin_scanner.guard.harness.base import HarnessContext
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.runtime_transition import TransitionError, TransitionFile
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_runtime_stamp import stamp_native_runtime
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
+
+
+@pytest.fixture(autouse=True)
+def _no_native_provider_purge(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Uninstall tests run without the native runtime; record the provider purge instead."""
+    purged: list[Path] = []
+
+    def record(guard_home: Path) -> dict[str, object]:
+        purged.append(guard_home)
+        return {"keys_deleted": 0, "providers_forgotten": 0}
+
+    monkeypatch.setattr(uninstall_commands, "forget_provider_integrations", record)
+    return purged
 
 
 @posix_only

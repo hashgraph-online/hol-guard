@@ -42,7 +42,7 @@ ring.workspace = true
 rsa.workspace = true
 base64ct.workspace = true
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
-url = "=2.5.8"
+url = "=2.5.9"
 unicode-normalization = "0.1.25"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "=0.25.1"
@@ -54,6 +54,9 @@ nix = { workspace = true, features = ["user"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
 
 [build-dependencies]
 serde_json.workspace = true
@@ -112,12 +115,28 @@ name = "pretool_windows_git_toplevel"
 path = "tests/pretool_windows_git_toplevel.rs"
 
 [[test]]
+name = "pretool_windows_ansi_c_words"
+path = "tests/pretool_windows_ansi_c_words.rs"
+
+[[test]]
+name = "pretool_windows_clock_waits"
+path = "tests/pretool_windows_clock_waits.rs"
+
+[[test]]
+name = "pretool_windows_tmp_write_targets"
+path = "tests/pretool_windows_tmp_write_targets.rs"
+
+[[test]]
 name = "pretool_worktree_cd_windows"
 path = "tests/pretool_worktree_cd_windows.rs"
 
 [[test]]
 name = "pretool_windows_sibling_project_root"
 path = "tests/pretool_windows_sibling_project_root.rs"
+
+[[test]]
+name = "pretool_omp_tool_commands"
+path = "tests/pretool_omp_tool_commands.rs"
 
 [[test]]
 name = "shim_admin_vectors"
@@ -142,3 +161,7 @@ path = "tests/pretool_rg_hidden_whitelist.rs"
 [[test]]
 name = "pretool_search_pattern_options"
 path = "tests/pretool_search_pattern_options.rs"
+
+[[test]]
+name = "pretool_windows_workspace_chains"
+path = "tests/pretool_windows_workspace_chains.rs"

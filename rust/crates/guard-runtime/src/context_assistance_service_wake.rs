@@ -9,6 +9,13 @@ const WAIT: Duration = Duration::from_secs(4);
 /// A worker that stops this soon after starting is broken, not resting.
 const SETTLED: Duration = Duration::from_secs(300);
 
+/// A crashed worker waits this long before the next request may wake it.
+const CRASH_RETRY: Duration = Duration::from_secs(300);
+/// Crashes in a row that are still retried: the fourth crash in a row is
+/// the first that stays shown. A settled run, an idle rest, a stop or new
+/// settings clear the streak.
+const CRASH_RETRIES: u32 = 3;
+
 /// Names a worker that stopped on its own. One that had run a while rests and
 /// wakes on demand; one that stops right after starting is shown to the user,
 /// so a crashing runtime is never restarted in a loop.
@@ -18,6 +25,61 @@ pub(super) fn closed(state: &State) -> &'static str {
     } else {
         "runtime_closed"
     }
+}
+
+/// Records why a worker stopped on its own. A crash counts toward the bounded
+/// retries; a worker that had settled clears them.
+pub(super) fn record_closed(state: &mut State) {
+    let closed = closed(state);
+    if closed == "runtime_crashed" {
+        state.crashes = state.crashes.saturating_add(1);
+        state.crashed_at = Some(Instant::now());
+    } else {
+        state.crashes = 0;
+        state.crashed_at = None;
+    }
+    state.error = Some(closed.into());
+}
+
+/// Records a worker Guard rested after it sat idle. The idle timeout can be
+/// shorter than [`SETTLED`], so only a worker that ran past it clears the
+/// crash streak; a shorter run keeps the count it inherited.
+pub(super) fn record_idle(state: &mut State) {
+    if ran_past_settle(state) {
+        clear_streak(state);
+    }
+    state.error = Some("runtime_idle".into());
+}
+
+/// Clears the crash streak when the live worker has run past [`SETTLED`].
+/// Called before a new worker replaces it, so a healthy run is not charged
+/// with the crashes before it. A crashed worker leaves no live runtime, so
+/// its stale start time never counts as settled.
+pub(super) fn clear_settled_streak(state: &mut State) {
+    if state.runtime.is_some() && ran_past_settle(state) {
+        clear_streak(state);
+    }
+}
+
+fn ran_past_settle(state: &State) -> bool {
+    state.started.is_some_and(|at| at.elapsed() >= SETTLED)
+}
+
+fn clear_streak(state: &mut State) {
+    state.crashes = 0;
+    state.crashed_at = None;
+}
+
+/// Whether a crash may be retried: one stop can come from a busy machine
+/// (a missed heartbeat ends the worker as surely as a fault), and without a
+/// retry the saved choice would stay off until the user turned it on again.
+/// Retries wait [`CRASH_RETRY`] and end after [`CRASH_RETRIES`] crashes in a
+/// row, so a runtime that keeps failing still settles as crashed.
+fn crash_retry_due(state: &State) -> bool {
+    state.crashes <= CRASH_RETRIES
+        && state
+            .crashed_at
+            .is_some_and(|at| at.elapsed() >= CRASH_RETRY)
 }
 
 /// On by the user's saved choice, with nothing running and nothing broken.
@@ -34,10 +96,11 @@ pub(super) fn resting(state: &State) -> bool {
         && state.pending.is_none()
         && state.upgrade.is_none()
         && state.cutover.is_none()
-        && matches!(
-            state.error.as_deref(),
-            None | Some("runtime_idle" | "runtime_closed")
-        )
+        && match state.error.as_deref() {
+            None | Some("runtime_idle" | "runtime_closed") => true,
+            Some("runtime_crashed") => crash_retry_due(state),
+            Some(_) => false,
+        }
 }
 
 impl Service {
@@ -48,6 +111,7 @@ impl Service {
         let Ok(generation) = self.configuration_generation() else {
             return;
         };
+        retire_old_engine(home);
         if let Ok(settings) = crate::guard_config_load::context_assistance_config(home) {
             let _ = self.configure_at(settings, generation);
         }
@@ -125,3 +189,75 @@ impl Service {
 #[cfg(test)]
 #[path = "context_assistance_service_wake_tests.rs"]
 mod tests;
+
+/// Folders only the retired Python engine wrote. The built-in engine keeps its
+/// data under `work`, and `jobs`/`switch-jobs` hold the shared lifecycle lease.
+const RETIRED_DIRS: [&str; 15] = [
+    "installations",
+    "interpreters",
+    "artifacts",
+    "bundles",
+    "staging",
+    "downloads",
+    "python",
+    "python-staging",
+    "python-work",
+    "python-jobs",
+    "python-artifacts",
+    "python-downloads",
+    "catalog-jobs",
+    "catalog-downloads",
+    "verification",
+];
+
+/// A profile that chose the retired Python engine is cleared and moved to the
+/// built-in engine once: switch jobs recorded for the old engine and its saved
+/// CIGAR memory are deleted (the built-in engine cannot read that memory),
+/// then the same on/off choice is kept with `builtin`. Picked projects stay.
+/// Any failure leaves the old choice in place, which the registry reports as
+/// `runtime_retired`; the next start tries again.
+fn retire_old_engine(home: &std::path::Path) {
+    use crate::policy_store::context_assistance_registry::{switching::DataRemoval, BUILTIN_ID};
+    remove_retired_dirs(home);
+    let Ok(Some(raw)) = crate::guard_config_update::read_home_config(home) else {
+        return;
+    };
+    let Ok(config) = crate::guard_config_update::assistance_preferences(&raw) else {
+        return;
+    };
+    if config.runtime_id.is_empty() || config.runtime_id == BUILTIN_ID {
+        return;
+    }
+    let Ok(removal) = DataRemoval::acquire(home) else {
+        return;
+    };
+    // The lifecycle lease is held, so no switch job can run meanwhile. Jobs
+    // saved before this point refer to the retired engine and to records the
+    // removal below deletes; keeping them would leave a job nobody can recover.
+    if remove_dir_if_present(&home.join("context-assistance").join("switch-jobs")).is_err() {
+        return;
+    }
+    if removal.remove_memory().is_err() {
+        return;
+    }
+    let _ = crate::guard_config_update::select_builtin_context_assistance(home);
+}
+
+/// Old-engine folders are removed on every start, whatever is selected, so a
+/// profile that downloaded the Python engine without selecting it, or a
+/// deletion that failed once, is cleaned up the next time Guard starts.
+fn remove_retired_dirs(home: &std::path::Path) {
+    let root = home.join("context-assistance");
+    for name in RETIRED_DIRS {
+        let _ = remove_dir_if_present(&root.join(name));
+    }
+}
+
+fn remove_dir_if_present(path: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}

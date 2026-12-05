@@ -1,57 +1,39 @@
-"""Guard CLI helper definitions."""
+"""Compatibility transport for Claude approval-question hooks.
 
-# ruff: noqa: F403, F405
+The Rust resident owns question matching, persistence, integrity finalization,
+and pending-row consumption. This module remains only for callers that still
+import the historical helper name.
+"""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..native_hook_direct import native_hook_direct
+
 if TYPE_CHECKING:
-    from ._commands_shared import _now
-    from .commands_support_hook_state import _remove_claude_pending_permission
-    from .commands_support_permission_store import _write_claude_native_permission_plan
-    from .commands_support_runtime_artifacts import _hook_event_name, _optional_string
+    from ..store import GuardStore
 
 
-from ..native_claude_guard_question import settle_claude_guard_question
-from ._commands_shared import *
-from .commands_parser_helpers import *
+def _settle_claude_guard_question(
+    store: GuardStore, payload: dict[str, object], *, deadline: float | None = None
+) -> bool | None:
+    """Ask the Rust resident to settle one Claude approval question."""
 
-
-def _settle_claude_guard_question(store: GuardStore, payload: dict[str, object]) -> bool | None:
-    """Save the user's answer to the HOL Guard approval question.
-
-    ``None`` when the call is not that question for the session's single
-    pending review (or the resident cannot say); otherwise whether a decision
-    was saved. The resident records an unseen prompt itself.
-    """
-
-    session_id = _optional_string(payload.get("session_id"))
-    if session_id is None:
-        return None
-    settled = settle_claude_guard_question(
-        store,
-        session_id=session_id,
+    response = native_hook_direct(
+        harness="claude-code",
+        guard_home=store.guard_home,
         payload=payload,
-        event=_hook_event_name(payload),
-        now=_now(),
+        workspace=None,
+        home_dir=Path(store.guard_home),
+        deadline=deadline,
     )
-    if settled is None:
+    if response is None:
         return None
-    if settled["outcome"] != "save":
-        return False
-    artifact_id = settled["artifact_id"]
-    saved = _write_claude_native_permission_plan(
-        store=store,
-        plan=settled["plan"],
-        artifact_id=artifact_id,
-        reason=settled["reason"],
-        source=settled["source"],
-        now=_now(),
-    )
-    if saved:
-        _remove_claude_pending_permission(store, session_id=session_id, artifact_id=artifact_id)
-    return saved
+    if "outcome" in response:
+        return None
+    return False
 
 
 __all__ = ["_settle_claude_guard_question"]

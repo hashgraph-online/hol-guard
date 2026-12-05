@@ -7,10 +7,12 @@ import {
   HiMiniHome,
   HiMiniInbox,
   HiMiniInformationCircle,
+  HiMiniKey,
   HiMiniPuzzlePiece,
   HiMiniRocketLaunch,
   HiMiniShieldCheck,
   HiMiniSquares2X2,
+  HiMiniGlobeAlt,
 } from "react-icons/hi2";
 
 import type { AppView } from "./approval-center-primitives";
@@ -54,6 +56,7 @@ export type ShellNavigationProps = {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   cloudUserProfile?: GuardCloudUserProfile | null;
   workspaceId?: string | null;
+  networkAvailable?: boolean;
   planId?: string | null;
 };
 
@@ -93,6 +96,16 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     view: "swarm",
     group: "primary",
     icon: HiMiniSquares2X2,
+    badge: "Alpha",
+  },
+  {
+    href: "/networks",
+    label: "Networks",
+    shortLabel: "Networks",
+    description: "Endpoint-encrypted agent collaboration",
+    view: "networks",
+    group: "primary",
+    icon: HiMiniGlobeAlt,
     badge: "Alpha",
   },
   {
@@ -140,6 +153,15 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     view: "settings",
     group: "manage",
     icon: HiMiniAdjustmentsHorizontal,
+  },
+  {
+    href: "/vault",
+    label: "Vault",
+    shortLabel: "Vault",
+    description: "Native secrets and future provider connections",
+    view: "vault",
+    group: "manage",
+    icon: HiMiniKey,
   },
   {
     href: "/evidence",

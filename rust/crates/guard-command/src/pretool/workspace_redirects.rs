@@ -20,7 +20,9 @@ use super::redirect_projection::{
     boundary, heredoc_records_commit_message, heredoc_segment, remove_quoted_heredoc, skip_bodies,
     trailing_word,
 };
-use crate::native_command_controls::{python_stdin, CompiledNativeCommandControls};
+use crate::native_command_controls::{
+    python_stdin, without_local_pythonpath, CompiledNativeCommandControls,
+};
 use crate::pretool::workspace_contained::Shape;
 use crate::CommandModelRequestV1;
 
@@ -32,31 +34,50 @@ enum Quote {
 }
 
 /// The command with every literal-path redirect, descriptor copy and quoted
-/// `cat` heredoc removed. A quoted heredoc may also carry the message of a
-/// `git commit -F -`, or feed `python3` or `python3 -` a program that meets
-/// the bar a script file in the workspace meets (`redirect_stdin`); the
-/// projection keeps the interpreter, so every control still sees it. `None`
-/// when nothing was removed or any redirect has another form: process
-/// substitution, a computed or home-relative target, a descriptor above 2, a
-/// herestring, or a heredoc fed to anything else.
+/// `cat` heredoc removed, for the workspace sandbox's own shape of `raw`. A
+/// quoted heredoc may also carry the message of a `git commit -F -`, or feed
+/// `python3` or `python3 -` a program that meets the bar a script file in the
+/// workspace meets (`redirect_stdin`); the projection keeps the interpreter,
+/// so every control still sees it. `None` when nothing was removed or any
+/// redirect has another form: process substitution, a computed or
+/// home-relative target, a descriptor above 2, a herestring, or a heredoc fed
+/// to anything else.
+///
+/// A program fed to Python after plain readers or a `cd` is projected only
+/// where `contained`, which routes it to the sandbox, took its lead: readers
+/// exactly as `raw` runs them, or a `cd` to the absolute path of `workspace`,
+/// where the sandbox runs. Without that the sandbox refused a run the
+/// decision sent it.
+pub(crate) fn project_for_workspace(raw: &str, workspace: &Path) -> Option<String> {
+    let (projected, _, _, entered) = project_scan(raw, Some(workspace))?;
+    (!entered || readers::lead_runs_in(&projected, raw, workspace)).then_some(projected)
+}
+
+/// [`project_for_workspace`] with no Python program after a lead taken, as
+/// every route but `contained` reads it.
+#[cfg(test)]
 pub(crate) fn project(raw: &str) -> Option<String> {
-    project_scan(raw).map(|(projected, _, _)| projected)
+    project_scan(raw, None).and_then(|(projected, _, _, entered)| (!entered).then_some(projected))
 }
 
-/// [`project`], and whether any removed redirect names a file other than
-/// `/dev/null`, which no link in the workspace can retarget.
+/// The projection of `raw` with no Python program after a lead, and whether
+/// any removed redirect names a file other than `/dev/null`, which no link in
+/// the workspace can retarget.
 pub(crate) fn project_naming_files(raw: &str) -> Option<(String, bool)> {
-    project_scan(raw).map(|(projected, _, names_files)| (projected, names_files))
+    project_scan(raw, None).and_then(|(projected, _, names_files, entered)| {
+        (!entered).then_some((projected, names_files))
+    })
 }
 
-/// [`project`] with, for each byte of the projection, the index of the raw
+/// The projection of `raw` with, for each byte of the projection, the index of the raw
 /// character it came from. Bytes the projection inserts take the index of the
 /// redirect they replace.
-fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
-    project_scan(raw).map(|(projected, map, _)| (projected, map))
+pub(crate) fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
+    project_scan(raw, None).map(|(projected, map, _, _)| (projected, map))
 }
 
-fn project_scan(raw: &str) -> Option<(String, Vec<usize>, bool)> {
+/// The last field: Python after a leading `cd` or readers, which only `contained` takes.
+fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usize>, bool, bool)> {
     let chars: Vec<char> = raw.chars().collect();
     let mut out = String::with_capacity(raw.len());
     let mut map: Vec<usize> = Vec::with_capacity(raw.len());
@@ -107,7 +128,14 @@ fn project_scan(raw: &str) -> Option<(String, Vec<usize>, bool)> {
             '\\' => escaped = true,
             '\n' if !heredocs.is_empty() => {
                 out.push('\n');
-                index = skip_bodies(&chars, index + 1, &mut heredocs, &mut programs, &mut wide)?;
+                index = skip_bodies(
+                    &chars,
+                    index + 1,
+                    &mut heredocs,
+                    &mut programs,
+                    &mut wide,
+                    workspace,
+                )?;
                 continue;
             }
             '<' if chars.get(index + 1) == Some(&'<') => {
@@ -116,7 +144,9 @@ fn project_scan(raw: &str) -> Option<(String, Vec<usize>, bool)> {
                 // own projection reads both; Python runs it, so its body is
                 // checked once it is read.
                 let segment = heredoc_segment(&out)?.trim();
-                let program = python_stdin(segment);
+                // A local `PYTHONPATH` only widens the import path inside
+                // the workspace, as the `-c` spelling with it already runs.
+                let program = python_stdin(without_local_pythonpath(segment, workspace));
                 wide |= program && !segment.ends_with(" -");
                 if segment != "cat" && !program && !heredoc_records_commit_message(segment) {
                     return None;
@@ -152,18 +182,21 @@ fn project_scan(raw: &str) -> Option<(String, Vec<usize>, bool)> {
     // projection unmodelled, which cost a redirect beside it the workspace
     // route the same command keeps without the redirect.
     let projected = crate::pretool::script_content::foreground_job(projected).unwrap_or(projected);
-    if wide && !crate::pretool::script_content::fed::python_alone(projected) {
+    let entered = wide && !crate::pretool::script_content::fed::python_alone(projected, workspace);
+    if entered && !readers::python_after_lead(projected, workspace) {
         return None;
     }
     let map = map[lead..lead + projected.len()].to_vec();
-    Some((projected.to_owned(), map, names_files))
+    Some((projected.to_owned(), map, names_files, entered))
 }
 
 /// The shape the projected command earns, with a bootstrapped `git init`
 /// sliced from the raw bytes that will run. `None` when the init segment
 /// itself carried a redirect, so the raw text cannot be split the same way.
 pub(crate) fn contained_shape(raw: &str, projected: &str, workspace: &Path) -> Option<Shape> {
-    let (mapped, map) = project_mapped(raw)?;
+    // Projected the way `contained` projected it, so a fed program that
+    // names the workspace by its absolute path projects the same here.
+    let (mapped, map, _, _) = project_scan(raw, Some(workspace))?;
     if mapped != projected {
         return None;
     }
@@ -239,21 +272,47 @@ pub(super) fn contained(
     // single command, or a chain whose only write is its first step's,
     // followed by plain readers. One it declines, such as a write to
     // `.tool-versions`, or a chain beside local Git writes, runs here.
-    let stripped = project(command)?;
+    // The sandbox runs in the admitted workspace, so a fed program may name it
+    // by its absolute path as well as by a relative one.
+    let admitted = crate::pretool::workspace_contained::admitted_workspace(context);
+    let (stripped, _, names_files, entered) = project_scan(command, admitted.as_deref())?;
+    if entered && !readers::lead_admitted(&stripped, command, context) {
+        return None;
+    }
     // Removing an input redirect drops the program it feeds, so a program
     // that needs the network or a credential store, itself or through a
     // local module it imports, or opens a system file the sandbox still lets
     // it read, or reaches past the workspace in a way the sandbox does not
     // take away, keeps the review of the text as sent.
-    if crate::pretool::script_content::fed::text_needs_withheld(command, context)
-        || crate::pretool::script_content::text_names_system_file(command, context)
-        || crate::pretool::script_content::text_spells_destructive_git(command, context)
-        || crate::pretool::literal_secrets::holds_literal_secret(command)
-        || crate::pretool::hook_neutering::neuters_git_hooks(command)
-    {
+    // The scans read no wrapper, so a Python program behind `timeout` is
+    // scanned as it reads without one, too.
+    let peeled = crate::native_command_controls::without_python_timeouts(command);
+    let withheld = |text: &str| {
+        crate::pretool::script_content::fed::text_needs_withheld(text, context)
+            || crate::pretool::script_content::text_names_system_file(text, context)
+            || crate::pretool::script_content::text_spells_destructive_git(text, context)
+            || crate::pretool::literal_secrets::holds_literal_secret(text)
+            || crate::pretool::hook_neutering::neuters_git_hooks(text)
+    };
+    if withheld(command) || (peeled != command && withheld(&peeled)) {
         return None;
     }
     let direct = super::redirect_projection::project(command, context);
+    if direct.as_ref().is_some_and(|projection| {
+        input::spelled_read_allowed(
+            harness,
+            event,
+            payload,
+            command,
+            projection,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    }) {
+        return None;
+    }
     // A later read of a written file spelled from the root names what the
     // projection's relative spelling names, so both earn the same floor.
     let projected_text = match &direct {
@@ -272,7 +331,7 @@ pub(super) fn contained(
         execution_environment,
         false,
     );
-    let workspace = crate::pretool::workspace_contained::admitted_workspace(context)?;
+    let workspace = admitted?;
     // A redirect aimed outside the workspace is not workspace work: the
     // sandbox would only refuse the write, so it keeps its review.
     if crate::pretool::workspace_contained::redirect_leaves(command, &workspace) {
@@ -284,16 +343,14 @@ pub(super) fn contained(
     let single = direct.is_none();
     let runs_directly = direct
         .is_some_and(|projection| projection.bounded_writes && projection.git_chain.is_none());
+    // File-free redirects need no sandbox, so keep the extension Allow.
     let allowed = projected.minimum_action == "allow"
         && !projected.action.sensitive_target
         && !runs_directly
+        && names_files
         && stays_offline(&projected_text, single);
-    // macOS claims package, Node tool and pytest commands with narrower
-    // profiles before the workspace route runs. The redirect disqualifies
-    // those, so the workspace sandbox takes the command once it passes that
-    // route's gate.
-    // A trailing `2>&1` before bounded output filters is not such a redirect:
-    // the narrower sink peels it itself, so that command keeps its profile.
+    // The workspace route handles redirects that disqualify narrower profiles.
+    // Bounded output filters peel `2>&1` themselves and retain their profile.
     let home = context.home_dir.map(Path::new);
     let narrower = super::redirect_projection::redirected_profile(&projected.reason_code)
         && projected.minimum_action == "sandbox-required"
@@ -318,7 +375,7 @@ pub(super) fn contained(
     let raw = super::evaluate_envelope(
         harness,
         event,
-        payload,
+        &readers::reviewed_payload(payload, command, &stripped, entered),
         None,
         deadline,
         context,
@@ -364,15 +421,21 @@ fn stays_offline(projected: &str, single: bool) -> bool {
             };
             match crate::pretool::executable_basename(executable) {
                 "gh" | "curl" | "kubectl" => true,
-                "git" => any(&[
-                    "fetch",
-                    "pull",
-                    "push",
-                    "ls-remote",
-                    "clone",
-                    "remote",
-                    "submodule",
-                ]),
+                // `git remote -v` and `git remote get-url` print the
+                // configuration; only the other remote verbs dial out.
+                "git" => {
+                    any(&[
+                        "fetch",
+                        "pull",
+                        "push",
+                        "ls-remote",
+                        "clone",
+                        "remote",
+                        "submodule",
+                    ]) && !crate::pretool::workspace_contained::remote_listing::listing(
+                        &segment.arguments,
+                    )
+                }
                 "npm" | "pnpm" | "yarn" | "bun" => any(&[
                     "view", "info", "show", "v", "outdated", "search", "ping", "whoami", "audit",
                 ]),
@@ -422,9 +485,12 @@ fn remove_redirect(
     }
     if chars.get(index) == Some(&'&') {
         // A descriptor copy between stdout and stderr moves no file data.
+        // The `)` that closes a subshell ends the copy as a blank does:
+        // `(npm test 2>&1 || true)` copies the descriptor inside the group.
+        let after = chars.get(index + 2);
         if input
             || !matches!(chars.get(index + 1), Some('1' | '2'))
-            || !boundary(chars.get(index + 2))
+            || !(boundary(after) || after == Some(&')'))
         {
             return None;
         }
@@ -482,6 +548,12 @@ fn literal_target(target: &str) -> bool {
             .all(|value| value.is_ascii_alphanumeric() || "._-/+@%,=:".contains(value))
 }
 
+#[path = "workspace_redirects_cd.rs"]
+mod cd;
+#[path = "workspace_redirects_input.rs"]
+mod input;
+#[path = "workspace_redirects_readers.rs"]
+mod readers;
 #[cfg(test)]
 #[path = "workspace_redirects_tests.rs"]
 mod tests;

@@ -220,9 +220,9 @@ fn timeout(value: &str) -> bool {
     clock_seconds(value).is_some()
 }
 
-/// `command -v NAME` reports a path or a name and runs nothing, so the segment
-/// stays a plain `command` segment. `command -V` prints a function body, so it
-/// is not a lookup and stays unproven.
+/// `command -v NAME` and `command -V NAME` report how a name resolves and run
+/// nothing, so the segment stays a plain `command` segment. Without either
+/// option `command` runs the named program.
 pub(super) fn is_command_lookup(executable: Option<&str>, arguments: &[String]) -> bool {
     let options = arguments
         .iter()
@@ -234,26 +234,45 @@ pub(super) fn is_command_lookup(executable: Option<&str>, arguments: &[String]) 
             option.len() > 1
                 && option[1..]
                     .chars()
-                    .all(|letter| matches!(letter, 'p' | 'v'))
+                    .all(|letter| matches!(letter, 'p' | 'v' | 'V'))
         })
-        && options.iter().any(|option| option.contains('v'))
+        && options.iter().any(|option| option.contains(['v', 'V']))
 }
 
-pub(super) fn is_file_shell_invocation(executable: Option<&str>, arguments: &[String]) -> bool {
-    if !executable.is_some_and(|value| matches!(executable_basename(value), "sh" | "bash" | "zsh"))
-    {
-        return false;
-    }
-    let arguments = if arguments.first().is_some_and(|value| value == "--") {
-        &arguments[1..]
-    } else {
-        arguments
+pub(super) fn is_file_shell_invocation(
+    text: &str,
+    executable: Option<&str>,
+    arguments: &[String],
+) -> bool {
+    file_shell_script(text, executable, arguments).is_some()
+}
+
+/// The script file a shell launch runs, when the launch runs one.
+///
+/// This represents the interpreter invocation, not the script's contents: it
+/// keeps native execution review, and inline code stays opaque. Startup
+/// options that only change how the script reports or stops may come first,
+/// so `bash -euo pipefail ./build.sh` and `sh -x ./configure` run the file
+/// `bash ./build.sh` runs; [`shell_options::script_operand`] reads them and
+/// refuses `-c`, `-s`, `-i`, `-l`, `-n` and anything it does not know. fish
+/// spells its options differently, so it takes only a bare script. A home
+/// script `~/bin/run.sh` names one file once the shell expands `~/`, unlike
+/// `~name/`, which looks up another account's home. `text` is the segment as
+/// written: only a bare `~/` expands, so a quoted one is not a home script.
+pub(crate) fn file_shell_script<'a>(
+    text: &str,
+    executable: Option<&str>,
+    arguments: &'a [String],
+) -> Option<&'a str> {
+    let index = match executable_basename(executable?) {
+        "sh" | "bash" | "zsh" | "dash" | "ash" => shell_options::script_operand(arguments)?,
+        "fish" => usize::from(arguments.first()? == "--"),
+        _ => return None,
     };
-    // This represents the interpreter invocation, not the script's contents.
-    // It keeps native execution review; shell options and inline code stay opaque.
-    arguments
-        .first()
-        .is_some_and(|script| names_a_script_file(script))
+    let script = arguments.get(index)?;
+    let home_script = script.strip_prefix("~/").is_some_and(names_a_script_file)
+        && shell_options::bare_home_word(text, script);
+    (names_a_script_file(script) || home_script).then_some(script.as_str())
 }
 
 /// Whether a first operand names a file this interpreter opens and runs.
@@ -330,6 +349,35 @@ pub(super) fn is_encoded_stdin_shell(
 pub(crate) const PRIVILEGE_WRAPPERS: &[&str] = &["doas", "gsudo", "pkexec", "run0", "sudo"];
 
 const INLINE_SHELLS: &[&str] = &["sh", "bash", "dash", "ash"];
+
+/// Whether the parser may model the command these words start as another
+/// program: a prefix, launcher or wrapper it walks past, or a shell whose
+/// inline script it reads instead. A reader that pairs the first word with the
+/// parsed executable cannot do so for these; the list leans wide, since a
+/// name that is not unwrapped only keeps that reader on its cautious path.
+pub(crate) fn models_another_program(words: &[String]) -> bool {
+    let Some(first) = words.first() else {
+        return true;
+    };
+    let name = executable_basename(first);
+    transparent_prefix(words, 0).is_some()
+        || launcher_program(words, 0).is_some()
+        || PRIVILEGE_WRAPPERS.contains(&name)
+        || INLINE_SHELLS.contains(&name)
+        || matches!(
+            name,
+            "command"
+                | "env"
+                | "exec"
+                | "fish"
+                | "ksh"
+                | "nohup"
+                | "time"
+                | "timeout"
+                | "xargs"
+                | "zsh"
+        )
+}
 
 /// The script a shell carries in this same text, when the text is nothing but
 /// that invocation.
@@ -435,6 +483,10 @@ fn carries_unquoted_operator(raw: &str) -> bool {
 
 #[path = "parser_wrappers_shell_options.rs"]
 mod shell_options;
+
+#[path = "parser_shell_syntax_check.rs"]
+mod syntax_check;
+pub(crate) use syntax_check::syntax_check_script;
 
 #[cfg(test)]
 #[path = "parser_wrappers_tests.rs"]

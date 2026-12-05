@@ -183,7 +183,173 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
     ] {
         assert_ne!(reason(command), CONTAINED, "{command}");
     }
+    // A file added with `--force` inside the ignored tree is still work Git
+    // tracks, so the tree keeps its review.
+    std::fs::write(repo.join("dist/keep.js"), "1").unwrap();
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", "dist/keep.js"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("rm -rf dist"), CONTAINED);
+    // A cache that ignores its own contents, as pytest writes it, holds
+    // nothing Git keeps although `check-ignore` does not name the folder.
+    let cache = repo.join(".pytest_cache");
+    std::fs::create_dir_all(cache.join("v/cache")).unwrap();
+    std::fs::write(cache.join(".gitignore"), "# Created by pytest.\n*\n").unwrap();
+    std::fs::write(cache.join("v/cache/lastfailed"), "{}").unwrap();
+    for command in [
+        "rm -rf .pytest_cache",
+        "rm -rf .pytest_cache && npm run build",
+        "rm -rf .pytest_cache; npm run build",
+        // A walk rooted at the cache removes what `rm -r` of it would.
+        "find .pytest_cache -type f -delete",
+        "find .pytest_cache -type f -delete; true",
+        "find ./.pytest_cache/ -delete",
+    ] {
+        let got = reason(command);
+        if host() {
+            assert_eq!(got, CONTAINED, "{command}");
+        } else {
+            assert_ne!(got, CONTAINED, "{command}");
+        }
+    }
+    // A file its rules leave visible is work, and so is a tracked one.
+    std::fs::write(cache.join(".gitignore"), "*\n!notes.md\n").unwrap();
+    std::fs::write(cache.join("notes.md"), "draft").unwrap();
+    assert_ne!(reason("rm -rf .pytest_cache"), CONTAINED);
+    assert_ne!(reason("find .pytest_cache -type f -delete"), CONTAINED);
+    std::fs::write(cache.join(".gitignore"), "*\n").unwrap();
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", ".pytest_cache/notes.md"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("rm -rf .pytest_cache && npm run build"), CONTAINED);
+    assert_ne!(
+        reason("find .pytest_cache -type f -delete; true"),
+        CONTAINED
+    );
+    // A regular file that only carries a cache name is work, whether Git
+    // tracks it or merely sees it.
+    std::fs::write(repo.join("__pycache__"), "notes").unwrap();
+    assert_ne!(reason("find __pycache__ -delete"), CONTAINED);
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", "__pycache__"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("find __pycache__ -delete"), CONTAINED);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `cd app && rm -rf .next && npm run build`: the clean-then-build an agent
+/// runs in a package below the workspace root. The `cd` creates and moves
+/// nothing, so the removal is judged from the directory it runs in, and only
+/// an ignored or missing target there reaches the sandbox.
+#[test]
+fn removal_after_entering_a_directory_is_judged_where_it_runs() {
+    let fixture = tempfile::TempDir::new().expect("create fixture directory");
+    let root = fixture.path();
+    let (home, repo) = (root.join("home"), root.join("repo"));
+    let app = repo.join("app");
+    for directory in [
+        &home,
+        &app.join(".next/cache"),
+        &app.join("dist"),
+        &app.join("src"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .arg(&repo)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::write(repo.join(".gitignore"), ".next/\ndist/\nlinked-out\n").unwrap();
+    std::fs::write(app.join(".next/cache/x"), "1").unwrap();
+    std::fs::write(app.join("dist/out.js"), "1").unwrap();
+    std::fs::write(app.join("src/a.ts"), "1").unwrap();
+    std::fs::write(repo.join("src/b.ts"), "1").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("src", repo.join("sources")).unwrap();
+        std::os::unix::fs::symlink("../../src", app.join("dist/src")).unwrap();
+        std::os::unix::fs::symlink("src", app.join("linked-out")).unwrap();
+    }
+    let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: path_with_node(&home),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let controls = controls();
+    let reason = |command: &str| {
+        crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            "omp",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls),
+            None,
+            crate::pretool::PathContext {
+                home_dir: home.to_str(),
+                cwd: repo.to_str(),
+                ..Default::default()
+            },
+            Some(&environment),
+        )
+        .reason_code
+    };
+    let absolute = format!("cd {}/app && rm -rf .next && npm run build", repo.display());
+    for command in [
+        "cd app && rm -rf .next",
+        "cd app && rm -rf .next && npm run build",
+        "cd app && rm -rf .next dist && npm run build 2>&1 | tail -30",
+        "cd app && rm -rf .next/cache coverage && npm run build",
+        "cd app; rm -rf .next; npm run build",
+        "cd app && cd dist && rm -rf out.js",
+        absolute.as_str(),
+    ] {
+        let got = reason(command);
+        if host() {
+            assert_eq!(got, CONTAINED, "{command}");
+        } else {
+            assert_ne!(got, CONTAINED, "{command}");
+        }
+    }
+    // Tracked or unknown work below the new directory, a step back out of
+    // it, a removal after the build, a `cd` that may fail and leave the
+    // removal at the root, or a link that leads into source work.
+    for command in [
+        "cd app && rm -rf src && npm run build",
+        "cd app && rm -rf .next src",
+        "cd app && rm -rf ../src",
+        "cd app && rm -rf .",
+        "cd app && rm -rf ../*",
+        "cd app && rm -rf .ne*",
+        "cd app && npm run build && rm -rf .next",
+        "cd app; rm -rf src",
+        "cd app/dist && rm -rf ../src",
+        "cd app/dist && rm -rf src/b.ts",
+        "cd sources && rm -rf b.ts",
+        "cd app && rm -rf linked-out/",
+        "cd app && rm -rf linked-out/.",
+        "cd app && rm -rf linked-out// && npm run build",
+        "cd .. && rm -rf repo/app/.next",
+        "cd ~ && rm -rf .next",
+        "cd \"$APP\" && rm -rf .next",
+        "CDPATH=/tmp cd app && rm -rf .next",
+    ] {
+        assert_ne!(reason(command), CONTAINED, "{command}");
+    }
 }
 
 /// `truncate -s 0 log` empties a file the way `> log` does, and `truncate -s
@@ -305,7 +471,7 @@ fn braces_in_an_in_place_edit_script_are_not_a_root_glob() {
         "perl -i -pe 's/.*//' -- -e *",
         "sed -i 's|{OLD}|{NEW}|' *",
         "sed -i * -e 's|{OLD}|{NEW}|'",
-        "sed -i -- 's|{OLD}|{NEW}|' {a,b}",
+        "sed -i -- 's|{OLD}|{NEW}|' {*,b}",
         "perl -i -ne *",
         "perl -i -0777pe *",
         "sed -i -e *",

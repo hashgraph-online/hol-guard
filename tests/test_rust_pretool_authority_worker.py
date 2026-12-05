@@ -12,9 +12,9 @@ import pytest
 
 from codex_plugin_scanner.guard.cli import commands_hook
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.harness.base import HarnessContext
-from codex_plugin_scanner.guard.hook_review.hook_native_exact_action import review_evidence_parts
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_edge import review_evidence_parts
 from codex_plugin_scanner.guard.native_route_receipt import (
     native_hook_route,
     record_native_hook_route,
@@ -108,6 +108,9 @@ def test_hook_worker_returns_native_allow(
     assert hook_output["permissionDecision"] == "allow"
 
 
+_REVIEW_OBSERVATION = {"schema": "hol-guard.transition-hook-observation.v1", "request_id": "request"}
+
+
 def test_hook_worker_native_review_does_not_escape_to_python_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -116,7 +119,26 @@ def test_hook_worker_native_review_does_not_escape_to_python_semantics(
 
     def review_with_resident_receipt(*_args: object, **kwargs: Any) -> dict[str, Any]:
         record_native_hook_route("native_resident")
-        edge = {"event_name": "PreToolUse", "harness": "codex", "result": native_review}
+        edge = {
+            "event_name": "PreToolUse",
+            "harness": "codex",
+            "result": native_review,
+            "requires_approval": True,
+            "recording_only_response": False,
+            "containment_route": "none",
+            "harness_response": {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                },
+                "policy_action": "review",
+            },
+            "transition_hook_observation": {
+                "operation_id": "op",
+                "request_id": "request",
+                "observation": _REVIEW_OBSERVATION,
+            },
+        }
         return with_review_evidence(edge, **kwargs)
 
     monkeypatch.setattr(
@@ -162,6 +184,8 @@ def test_hook_worker_native_review_does_not_escape_to_python_semantics(
     assert isinstance(result.get("approval_request_id"), str)
     assert native_hook_route() == "native_resident"
     assert store.list_approval_requests(status="pending")
+    # The paused review is the edge's decision, so it keeps the edge's receipt stamp.
+    assert result["guard_transition_observation"] == _REVIEW_OBSERVATION
 
 
 def test_full_cli_review_keeps_native_terminal_provenance(
@@ -385,3 +409,39 @@ def test_hook_worker_leaves_permission_requests_to_the_harness_prompt(
         )
         # No decision: the harness shows its normal approval prompt.
         assert result == {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
+
+
+def test_hook_worker_uses_rust_for_permission_lifecycle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def native_lifecycle(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_direct.native_hook_direct",
+        native_lifecycle,
+    )
+
+    def unexpected_edge(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("permission lifecycle reached the edge")
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
+        unexpected_edge,
+    )
+    worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
+    result = worker.review_http_payload(
+        payload={"hook_event_name": "PermissionRequest", "tool_name": "Bash"},
+        params={},
+        default_harness="codex",
+        home_dir=tmp_path / "home",
+        guard_home=tmp_path / "guard-home",
+        workspace=tmp_path / "workspace",
+        event_name="PermissionRequest",
+    )
+    assert result == {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
+    assert calls and calls[0]["lifecycle_only"] is True

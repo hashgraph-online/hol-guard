@@ -5,14 +5,11 @@
 //! and changelog section the request touches. An agent that gets the map
 //! opens those lines directly instead of searching the project for them.
 //!
-//! The map holds little code. A harness keeps each prompt's context for the
-//! rest of the session and sends it again with every request, so a range costs
-//! a few words where code costs its length on every request after. A short
-//! function or method the prompt names is the exception: the read it saves is
-//! what costs most (in Claude Code, only the first). It is shown once per session.
+//! The map holds little code: a harness sends each prompt's context again with
+//! every request, so a range costs a few words where code costs its length. A
+//! short function the prompt names is the exception, shown once per session.
 //!
-//! Every file goes through the checks Guard's own read applies, and nothing
-//! here runs `git` or any other program in the project.
+//! Files pass Guard's own read checks; nothing here runs a project program.
 use super::sections::{opening, sections, written_name, Section};
 use super::seen::Span;
 use super::Rendered;
@@ -33,12 +30,12 @@ mod imports;
 mod more;
 #[path = "context_assistance_prompt_map_pick.rs"]
 mod pick;
-use pick::{named_definitions, Pick};
+use pick::{named_definitions, outlined, Pick};
 #[path = "context_assistance_prompt_map_rename.rs"]
 pub(super) mod rename;
 #[path = "context_assistance_prompt_map_render.rs"]
 mod render;
-use render::render;
+use render::{quoted, render};
 #[path = "context_assistance_prompt_map_uses.rs"]
 mod uses;
 use uses::sought;
@@ -80,10 +77,10 @@ const CONTAINERS: &[&str] = &[
     "namespace",
 ];
 
-/// One thing the prompt asks about, as the map looks for it: a term spelled
-/// as `terms` spells it, or quoted text; whether the prompt wrote it as a
-/// name; how rare the walk found it; and whether so many code files hold it
-/// that its uses place nothing, as for a package's own name.
+/// One thing the prompt asks about: a term spelled as `terms` spells it, or
+/// quoted text; whether the prompt wrote it as a name; how rare it is; and
+/// whether its uses place nothing, being in so many code files (a package's
+/// own name) or a plain keyword.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Sought {
     pub(super) text: String,
@@ -91,6 +88,7 @@ pub(super) struct Sought {
     pub(super) name: bool,
     pub(super) rarity: f64,
     pub(super) common: bool,
+    pub(super) keyword: bool,
     /// How many project files hold it, when the walk read them all.
     pub(super) spelled: Option<usize>,
 }
@@ -100,13 +98,11 @@ pub(super) struct Sought {
 #[derive(Default)]
 pub(super) struct Asked {
     pub(super) docs: bool,
-    /// About a docstring or doctest, which a long function's head is enough
-    /// for.
+    /// About a docstring or doctest, which a long function's head is enough for.
     pub(super) docstring: docstring::Asks,
     pub(super) changelog: bool,
     pub(super) named: Vec<String>,
-    /// A rename: every use of a named definition is listed, not only the
-    /// definition.
+    /// A rename: every use of a named definition is listed, not only the definition.
     pub(super) everywhere: bool,
     /// The changes are already listed, so the prompt's words say how to review them.
     pub(super) changes: bool,
@@ -114,6 +110,9 @@ pub(super) struct Asked {
     pub(super) lookup: bool,
     /// Claude Code reads a file before editing it: only the first definition is shown whole.
     pub(super) reads_first: bool,
+    /// Codex edits with apply_patch, so a rename comes as a patch, not a command,
+    /// with paths from the folder it works in (this, from the root; empty at it).
+    pub(super) patches: Option<PathBuf>,
     /// What earlier prompts of the session showed, which is not shown again.
     pub(super) earlier: Vec<Span>,
     /// Names the prompt writes as code, as written (`_batched`).
@@ -201,6 +200,7 @@ pub(super) fn mapped(
     prompt: &str,
     about_changes: bool,
     earlier: &[Span],
+    cwd: &Path,
     until: Instant,
 ) -> Option<Rendered> {
     let sought = sought(walk, terms, quoted);
@@ -221,6 +221,7 @@ pub(super) fn mapped(
         everywhere: more::asks_everywhere(prompt),
         lookup: crate::context_assistance_prompt_words::asks_no_change(prompt),
         reads_first: app == "claude-code",
+        patches: rename::within(cwd, root).filter(|_| app == "codex"),
         earlier: earlier.to_vec(),
         spellings: spellings(prompt),
         renames: renames(prompt),
@@ -229,7 +230,8 @@ pub(super) fn mapped(
         exact: walk.exact.clone(),
     };
     let mapped = map(&texts, &sought, &asked, until);
-    withheld::added(mapped, &asked.kept_out, &sought, &asked, until)
+    let mapped = withheld::added(mapped, &asked.kept_out, &sought, &asked, until);
+    mapped.map(|done| render::nested(done, root))
 }
 
 /// The tests that use `names`, the definitions a change touched, from the
@@ -279,26 +281,26 @@ pub(super) fn map(
         }
         files.push(file(path, text));
     }
-    // A plain word a source file defines is a name too, unless it is common
-    // or the prompt reviews its changes, where "naming and style" say how to
-    // review and name no code. Sample code does not count: an example script
+    // A plain word a source file defines is a name, unless common or the prompt
+    // reviews its changes ("naming and style" name no code). A sample script
     // defining `commit` does not make the word a name.
     let defined: BTreeSet<String> = (files.iter())
         .filter(|file| file.kind == Kind::Source && !more::sample(file.path))
         .flat_map(|file| file.sections.iter().filter_map(|s| s.name.clone()))
         .collect();
     let plain_name = |item: &Sought| !asked.changes && !item.common && defined.contains(&item.text);
-    // A misspelled name means the one definition a letter away.
-    let names: Vec<(&str, bool)> = (sought.iter())
+    // A misspelled or new name means the definition it is near.
+    let mut names: Vec<(&str, bool)> = (sought.iter())
         .filter(|item| !item.phrase)
         .filter_map(|item| {
-            let near = uses::misspelled(item, &defined).filter(|_| !asked.changes);
+            let near = uses::meant(item, &defined).filter(|_| !asked.changes);
             match near {
                 Some(name) => Some((name, item.name)),
                 None => (item.name || plain_name(item)).then_some((item.text.as_str(), item.name)),
             }
         })
         .collect();
+    names.extend(pick::members(&files, sought, &names));
     let mut chosen = named_definitions(&files, &names, asked, false);
     // A name no definition holds, or a renamed one, is looked for where used.
     let placed: BTreeSet<&str> = (chosen.iter())
@@ -324,7 +326,7 @@ pub(super) fn map(
     // A named file stands for its outline only when the prompt's words are placed nowhere:
     // "utils.py where the timeout is ignored" means the lines using `timeout`.
     if chosen.is_empty() && uses.is_empty() {
-        chosen = named_definitions(&files, &names, asked, true);
+        chosen = outlined(&files, &names, sought, asked);
     }
     let mut mentioned: Vec<String> = (chosen.iter())
         .filter(|pick| !pick.base)
@@ -337,25 +339,20 @@ pub(super) fn map(
     }
     let mut blocks: Vec<(String, Vec<Entry>)> = Vec::new();
     let listed = more::listed(&files, &chosen, asked);
-    let earlier: Vec<Span> = (asked.earlier.iter().cloned())
+    let mut earlier: Vec<Span> = (asked.earlier.iter().cloned())
         .chain(listed.iter().flat_map(|entry| entry.shown.iter().cloned()))
         .collect();
     blocks.push((NAMED_TITLE.to_owned(), listed));
+    if let Some((title, entry)) = beside::callees::callees(&files, &chosen, asked, &earlier) {
+        earlier.extend(entry.shown.iter().cloned());
+        blocks.push((title, vec![entry]));
+    }
     let title = (used.iter().take(MAX_TITLE_WORDS))
         .map(|word| format!("'{word}'"))
         .collect::<Vec<_>>()
         .join(", ");
     let plain =
         |entries: Vec<String>| -> Vec<Entry> { entries.into_iter().map(Entry::plain).collect() };
-    // Lines quoted from files are code, held to their own limits.
-    let quoted = |entries: Vec<String>| -> Vec<Entry> {
-        let code = |text: String| Entry {
-            code: text.len(),
-            text,
-            shown: Vec::new(),
-        };
-        entries.into_iter().map(code).collect()
-    };
     // A rename lists every line naming the old name instead.
     let (renamed, rewrite) = rename::blocks(&files, sought, asked, until);
     if renamed.is_empty() {
@@ -367,7 +364,7 @@ pub(super) fn map(
         .chain(tests.iter().flat_map(|entry| entry.shown.iter().cloned()))
         .collect();
     // First, so the agent reads it before opening any file to edit.
-    if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, &asked.root)) {
+    if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, asked)) {
         blocks.insert(0, (title, vec![Entry::plain(line)]));
     }
     let tests = rename::check::with(tests, &files, &chosen, asked);
@@ -486,6 +483,9 @@ mod docstring_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_map_imports_tests.rs"]
 mod imports_tests;
+#[cfg(test)]
+#[path = "context_assistance_prompt_map_more_tests.rs"]
+mod more_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_map_nested_tests.rs"]
 mod nested_tests;

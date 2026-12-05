@@ -44,6 +44,7 @@ mod policy_store_business_floor;
 mod policy_store_business_source;
 #[path = "policy_store_command_authority.rs"]
 mod policy_store_command_authority;
+pub(crate) use policy_store_command_authority::open_mutation_lock;
 #[path = "policy_store_command_floor.rs"]
 mod policy_store_command_floor;
 #[path = "policy_store_command_packs.rs"]
@@ -223,6 +224,10 @@ pub(crate) struct PolicySnapshotStore {
     authority_changed: Arc<AtomicBool>,
     state: Mutex<PolicyState>,
     direct_lane: Mutex<Option<Arc<policy_store_direct_lane::DirectLaneBinding>>>,
+    /// The generation and policy digest the direct lane last admitted a hook
+    /// under, so a lane closed to republish can be told apart from one that
+    /// never opened at the generation a routed hook names.
+    direct_lane_admitted: Mutex<Option<(u64, String)>>,
     direct_lane_ack_wait: policy_store_direct_lane::DirectLaneAckWait,
     direct_evidence: crate::hook_direct_evidence::DirectEvidenceQueue,
     mcp_relay_pending: crate::mcp_relay_pending::PendingRelayEvidence,
@@ -233,6 +238,38 @@ pub(crate) struct PolicySnapshotStore {
 }
 
 impl PolicySnapshotStore {
+    pub(crate) fn structured_output_config(&self) -> Option<serde_json::Value> {
+        self.direct_lane.lock().ok().and_then(|binding| {
+            binding
+                .as_ref()
+                .and_then(|binding| binding.structured_output_config.clone())
+        })
+    }
+
+    pub(crate) fn has_direct_lane_binding(&self) -> bool {
+        self.direct_lane
+            .lock()
+            .ok()
+            .is_some_and(|binding| binding.is_some())
+    }
+    /// The bound blocked-request mode for daemon review rendering.
+    pub(crate) fn blocked_request_mode(&self) -> Option<String> {
+        self.direct_lane.lock().ok().and_then(|binding| {
+            binding
+                .as_ref()
+                .and_then(|binding| binding.review.blocked_request_mode.clone())
+        })
+    }
+    pub(crate) fn effective_blocked_request_mode(&self, workspace: Option<&str>) -> Option<String> {
+        self.blocked_request_mode().or_else(|| {
+            crate::guard_config_load::blocked_request_mode(
+                Path::new(&self.expected_guard_home),
+                workspace.map(Path::new),
+            )
+            .ok()
+            .flatten()
+        })
+    }
     #[cfg(test)]
     pub(crate) fn new(state_base: &Path, runtime_identity: &str) -> Result<Self, String> {
         Self::new_with_resident_generation(state_base, runtime_identity, 0)
@@ -346,6 +383,7 @@ impl PolicySnapshotStore {
                 verified: None,
             }),
             direct_lane: Mutex::new(None),
+            direct_lane_admitted: Mutex::new(None),
             direct_lane_ack_wait: policy_store_direct_lane::DirectLaneAckWait::default(),
             direct_evidence: crate::hook_direct_evidence::DirectEvidenceQueue::default(),
             mcp_relay_pending: crate::mcp_relay_pending::PendingRelayEvidence::default(),

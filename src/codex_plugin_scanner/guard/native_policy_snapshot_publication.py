@@ -36,6 +36,8 @@ from .native_policy_snapshot_harness_postures import (
 )
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
+from .native_resident_client_pool import background_resident_lane
+from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,7 +63,7 @@ class NativePolicySnapshotPublicationMixin:
         from .native_context import bind_context_digest_home
 
         bind_context_digest_home(publisher.guard_home)
-        with native_process_stop_scope(publisher._close_event):
+        with native_process_stop_scope(publisher._close_event), background_resident_lane():
             self._run_until_closed(publisher)
 
     def _run_until_closed(self, publisher: NativePolicySnapshotPublisher) -> None:
@@ -75,7 +77,14 @@ class NativePolicySnapshotPublicationMixin:
                 if publisher._closed:
                     return
                 publisher._mark_expired_locked()
-                publisher._renew_direct_lane_ack()
+            # Renewal writes the direct-lane ACK file, which on Windows is
+            # several resident round trips. `_ACK_LOCK` already orders it
+            # against invalidation, so hooks waiting on the barrier lock do
+            # not wait for the file write too.
+            publisher._renew_direct_lane_ack()
+            with publisher._condition:
+                if publisher._closed:
+                    return
                 now = publisher._monotonic_clock()
                 wait_seconds = publisher._poll_interval_seconds
                 if publisher._retry_not_before_monotonic is not None:
@@ -94,7 +103,10 @@ class NativePolicySnapshotPublicationMixin:
                 if publisher._closed:
                     return
                 publisher._mark_expired_locked()
-                publisher._renew_direct_lane_ack()
+            publisher._renew_direct_lane_ack()
+            with publisher._condition:
+                if publisher._closed:
+                    return
                 now = publisher._monotonic_clock()
                 if (
                     publisher._acked
@@ -265,6 +277,7 @@ class NativePolicySnapshotPublicationMixin:
             else:
                 return
             identity, capabilities, master_key, config, command_extensions, client = context
+            evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in capabilities.features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
             bound_watch_ends = signed_watch_ends(bound_postures, publisher._compiled_watch_ends)
             # A posture-only change keeps the materialized generation. Move
@@ -280,11 +293,11 @@ class NativePolicySnapshotPublicationMixin:
                 home_dir=publisher._direct_lane_home_dir(),
                 harness_postures=bound_postures,
                 local_cli_block_rules=local_cli_block_rules,
-                evidence_drain=publisher.direct_evidence_bound(),
+                evidence_drain=evidence_owned,
                 contained_sink_command=contained_sink_command(),
                 integrity_key=direct_lane_integrity_key(publisher.store),
-                connector_setup_notice=publisher.direct_evidence_bound(),
-                resident_activity=publisher.direct_evidence_bound(),
+                connector_setup_notice=evidence_owned,
+                resident_activity=evidence_owned,
             )
             direct_lane = with_saved_decision_state(direct_lane, store=publisher.store)
             direct_lane = with_review_facts(

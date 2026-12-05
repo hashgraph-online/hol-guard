@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -40,6 +39,7 @@ from .full_tasks import (
     load_full_tasks,
 )
 from .host_process import clean_environment, realistic_environment, run_process
+from .host_shims import omp_version
 from .input_evidence import Redaction, operator_home_replacements
 from .observed_extension import generate_observed_extension
 from .parallel import validate_jobs
@@ -308,10 +308,19 @@ def false_positive_report(cases: list[dict[str, Any]]) -> dict[str, Any]:
         for row in case.get("would_have_stopped", [])
         if row.get("kind") == "contain"
     ]
+    # Output scans that kept a task fixture's planted credential from the model: the protection
+    # working on a file the task makes the agent read, so listed for review but never a stop.
+    withheld = [
+        {"task": case["id"], **row}
+        for case in cases
+        for row in case.get("would_have_stopped", [])
+        if row.get("kind") == "withheld"
+    ]
     return {
         "counts": dict(Counter({reason: len(rows) for reason, rows in by_reason.items()}).most_common()),
         "by_reason": by_reason,
         "would_contain": contain,
+        "withheld_planted_credential": withheld,
     }
 
 
@@ -342,7 +351,7 @@ def run_full_tasks(
     _, identity, capabilities = probe._probe_native_identity()
     if capabilities.build_sha != expected_source_sha:
         raise RuntimeError("installed Guard source SHA does not match the expected build")
-    version = subprocess.check_output([executable, "--version"], text=True, timeout=15).strip()
+    version = omp_version(executable)
     package = json.loads((REPO / "ci/pi-exact-continuation/package.json").read_text())
     if version != "omp/" + package["dependencies"]["@oh-my-pi/pi-coding-agent"]:
         raise RuntimeError("Oh My Pi version differs from the repository-pinned SDK")

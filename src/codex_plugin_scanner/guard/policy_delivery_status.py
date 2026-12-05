@@ -64,13 +64,14 @@ def _local_policy(store: GuardStore) -> dict[str, object] | None:
 def local_policy_status(store: GuardStore) -> dict[str, object]:
     """The Live version, mode, last sync, last acknowledgement and rejection reason known on this device."""
 
-    cached = store.get_sync_payload("policy_bundle")
+    rows = store.policy_bundle_trust_rows()
+    cached = rows.policy_bundle
     bundle = cached if isinstance(cached, dict) else {}
-    validated, rejection = synced_policy_bundle_validation(store)
-    acknowledgement = store.get_sync_payload("policy_bundle_ack")
+    validated, rejection = synced_policy_bundle_validation(store, rows=rows)
+    acknowledgement = rows.policy_bundle_ack
     ack = acknowledgement if isinstance(acknowledgement, dict) else {}
-    summary = store.get_sync_payload("sync_summary")
-    last_error = store.get_sync_payload("policy_bundle_last_error")
+    summary = rows.sync_summary
+    last_error = rows.policy_bundle_last_error
     defaults = validated.get("policyDefaults") if validated is not None else None
     mode = _text(defaults.get("mode")) if isinstance(defaults, dict) else None
     stored_error = last_error if isinstance(last_error, dict) else {}
@@ -146,21 +147,19 @@ def _state_counts(value: object) -> dict[str, int] | None:
 def fetch_policy_delivery(store: GuardStore) -> dict[str, object]:
     """Read ``/api/guard/policy/delivery``; return ``{"available": False, "reason": ...}`` on any failure."""
 
+    from .runtime import cloud_bundle_sync
     from .runtime.runner import (
         GuardSyncAuthorizationExpiredError,
         GuardSyncNotConfiguredError,
-        _guard_sync_request,
         _resolve_guard_sync_auth_context,
-        _urlopen_json_with_timeout_retry,
     )
 
     try:
         auth_context = _resolve_guard_sync_auth_context(store)
         request_url = normalized_policy_delivery_url(str(auth_context["sync_url"]))
-        request = _guard_sync_request(
-            auth_context, request_url=request_url, method="GET", data=None, extra_headers=None
+        response = cloud_bundle_sync.cloud_json_request(
+            auth_context, url=request_url, body=None, timeout_seconds=15, retry_timeout_seconds=20
         )
-        response = _urlopen_json_with_timeout_retry(request=request, timeout_seconds=15, retry_timeout_seconds=20)
     except (GuardSyncNotConfiguredError, GuardSyncAuthorizationExpiredError):
         return {"available": False, "reason": "not_signed_in"}
     except urllib.error.HTTPError as error:

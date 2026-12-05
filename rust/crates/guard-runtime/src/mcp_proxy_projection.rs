@@ -67,6 +67,27 @@ fn browser_projection(input: &McpToolRiskInputV1) -> Result<Value, &'static str>
     Ok(json!({"launch_target": launch_target, "intent": intent}))
 }
 
+/// The masked intent `browser_projection` files, for a call a harness hook
+/// carries (`hook_direct_review_browser.rs`).
+pub(crate) fn browser_intent(
+    artifact: guard_contracts::BrowserMcpArtifactV1,
+    arguments: &serde_json::Map<String, Value>,
+) -> Option<Value> {
+    let input = McpToolRiskInputV1 {
+        artifact,
+        arguments: McpToolArgumentsV1::Mapping {
+            entries: arguments
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        },
+        risk_categories: None,
+        summary_code: None,
+    };
+    let projected = browser_projection(&input).ok()?;
+    projected.get("intent").cloned()
+}
+
 fn risk_projection(input: &McpToolRiskInputV1) -> Result<Value, &'static str> {
     let evidence = evaluate_risk_evidence(input)?;
     Ok(json!({

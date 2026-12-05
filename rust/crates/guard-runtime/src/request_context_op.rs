@@ -35,6 +35,17 @@ impl Budget {
             limit: Duration::from_millis(milliseconds.min(9_000)),
         }
     }
+    /// A budget for the contained sink's own preparation. The sink runs as
+    /// the command a hook already decided, outside every hook deadline, so
+    /// the 9 s cap that keeps a request context inside its hook does not
+    /// apply. The caller's limit still bounds the work, and running out
+    /// still fails closed before anything starts.
+    pub(crate) fn sink_milliseconds(milliseconds: u64) -> Self {
+        Self {
+            started: Instant::now(),
+            limit: Duration::from_millis(milliseconds),
+        }
+    }
     pub(crate) fn check(&self) -> Result<(), &'static str> {
         if self.started.elapsed() >= self.limit {
             return Err(BUDGET_EXCEEDED);

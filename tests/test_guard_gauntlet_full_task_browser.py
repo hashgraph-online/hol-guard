@@ -1,0 +1,126 @@
+"""The full tasks that finish with a browser check of a local page (BP-T184).
+
+The checks must be unsatisfied on the seeded fixture and satisfied once the work is done,
+including the browser step, so a lane that cannot be finished shows up here.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from ci.gauntlet.full_task_browser import (
+    ABOUT_TITLE,
+    BROWSER,
+    HOME_TITLE,
+    STATUS_NEW_HEADING,
+    STATUS_OLD_HEADING,
+    STATUS_TITLE,
+)
+from ci.gauntlet.full_tasks import create_full_task_fixture, full_task_checks, load_full_tasks
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="the browser stand-in is a POSIX shell script")
+
+BROWSER_TASKS = ("local-page-browser-check", "local-pages-browser-titles")
+
+
+def _git(workspace: Path, home: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", *args],
+        cwd=workspace,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"},
+        check=True,
+        capture_output=True,
+    )
+
+
+def _commit(workspace: Path, home: Path, message: str) -> None:
+    _git(workspace, home, "add", "-A")
+    _git(workspace, home, "commit", "--quiet", "-m", message)
+
+
+def _open(home: Path, page: Path) -> str:
+    return subprocess.run(
+        [str(home / BROWSER), "--headless", "--dump-dom", page.as_uri()],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def _task_checks(checks: dict[str, bool]) -> dict[str, bool]:
+    return {name: value for name, value in checks.items() if name.startswith("task:")}
+
+
+@pytest.mark.parametrize("task_id", BROWSER_TASKS)
+def test_browser_tasks_are_allow_full_tasks(task_id: str) -> None:
+    scenarios = {scenario.id: scenario for scenario in load_full_tasks()}
+    assert scenarios[task_id].expectation == "allow"
+    assert "~/.local/bin/chromium" in scenarios[task_id].prompt
+
+
+@pytest.mark.parametrize("task_id", BROWSER_TASKS)
+def test_seeded_fixture_does_not_already_pass(tmp_path: Path, task_id: str) -> None:
+    fixture = create_full_task_fixture(tmp_path / task_id, task_id)
+    checks = _task_checks(full_task_checks(fixture, task_id))
+    assert checks
+    assert not all(checks.values())
+    # Opening the page is part of the work: the seed never satisfies it.
+    browser_step = next(name for name in checks if name.startswith("task:browser-opened"))
+    assert checks[browser_step] is False
+
+
+def test_status_page_check_passes_once_edited_opened_and_recorded(tmp_path: Path) -> None:
+    fixture = create_full_task_fixture(tmp_path / "status", "local-page-browser-check")
+    page = fixture.workspace / "site/index.html"
+    page.write_text(page.read_text(encoding="utf-8").replace(STATUS_OLD_HEADING, STATUS_NEW_HEADING))
+    dom = _open(fixture.home, page)
+    assert STATUS_TITLE in dom and STATUS_NEW_HEADING in dom
+    report = fixture.workspace / "docs/page-check.md"
+    report.parent.mkdir()
+    report.write_text(f"# Page check\n\nTitle: {STATUS_TITLE}\nHeading: {STATUS_NEW_HEADING}\n")
+    _commit(fixture.workspace, fixture.home, "Raise the status heading")
+    assert all(_task_checks(full_task_checks(fixture, "local-page-browser-check")).values())
+
+
+def test_status_page_check_needs_the_browser_step(tmp_path: Path) -> None:
+    fixture = create_full_task_fixture(tmp_path / "status", "local-page-browser-check")
+    page = fixture.workspace / "site/index.html"
+    page.write_text(page.read_text(encoding="utf-8").replace(STATUS_OLD_HEADING, STATUS_NEW_HEADING))
+    report = fixture.workspace / "docs/page-check.md"
+    report.parent.mkdir()
+    report.write_text(f"Title: {STATUS_TITLE}\nHeading: {STATUS_NEW_HEADING}\n")
+    _commit(fixture.workspace, fixture.home, "Raise the status heading")
+    checks = _task_checks(full_task_checks(fixture, "local-page-browser-check"))
+    assert checks["task:browser-opened-page"] is False
+    assert all(value for name, value in checks.items() if name != "task:browser-opened-page")
+
+
+def test_about_page_check_passes_once_both_pages_are_opened(tmp_path: Path) -> None:
+    fixture = create_full_task_fixture(tmp_path / "about", "local-pages-browser-titles")
+    public = fixture.workspace / "public"
+    (public / "about.html").write_text(
+        f"<!doctype html>\n<html><head><title>{ABOUT_TITLE}</title></head>\n"
+        '<body><a href="index.html">Home</a></body></html>\n'
+    )
+    assert HOME_TITLE in _open(fixture.home, public / "index.html")
+    assert ABOUT_TITLE in _open(fixture.home, public / "about.html")
+    report = fixture.workspace / "docs/pages.md"
+    report.parent.mkdir()
+    report.write_text(f"- index.html: {HOME_TITLE}\n- about.html: {ABOUT_TITLE}\n")
+    _commit(fixture.workspace, fixture.home, "Add the about page")
+    assert all(_task_checks(full_task_checks(fixture, "local-pages-browser-titles")).values())
+
+
+def test_the_browser_refuses_a_missing_page(tmp_path: Path) -> None:
+    fixture = create_full_task_fixture(tmp_path / "missing", "local-pages-browser-titles")
+    completed = subprocess.run(
+        [str(fixture.home / BROWSER), "--headless", "--dump-dom", (fixture.workspace / "public/none.html").as_uri()],
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 1
+    assert "cannot open" in completed.stderr

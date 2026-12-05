@@ -196,6 +196,83 @@ pub(super) fn plain_pipe(chars: &[char], index: usize) -> bool {
         && (index == 0 || chars[index - 1] != '|')
 }
 
+/// The spelling the host gives a temporary path the shell wrote. Git Bash on
+/// Windows keeps its temporary directory at `/tmp`, which Windows reads as
+/// neither absolute nor a path in the profile's `AppData\Local\Temp` folder
+/// that the temporary screens locate from the canonical home. A `/tmp/` word
+/// with plain components below it is that same folder, so the screens see the
+/// drive path they already admit. Every other word, and every word on other
+/// hosts, is returned as written.
+///
+/// Git Bash mounts `/tmp` on the user's `TEMP`, so the word is read as the
+/// profile folder only while this process's `TEMP` and `TMP` are that folder.
+/// Otherwise the screens would prove a different file from the one the shell
+/// touches, and the word stays as written, keeping its review.
+#[cfg(windows)]
+pub(super) fn host_temporary_spelling<'a>(
+    value: &'a str,
+    home_dir: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    if !value.starts_with("/tmp/") || !home_dir.is_some_and(temporary_folder_is_profile_temp) {
+        return std::borrow::Cow::Borrowed(value);
+    }
+    profile_temporary_spelling(value, home_dir)
+}
+
+/// Whether `TEMP` and `TMP` both resolve to `<home>\AppData\Local\Temp`.
+#[cfg(windows)]
+fn temporary_folder_is_profile_temp(home: &str) -> bool {
+    let Ok(profile) = std::fs::canonicalize(
+        Path::new(home.trim_end_matches(['\\', '/']))
+            .join("AppData")
+            .join("Local")
+            .join("Temp"),
+    ) else {
+        return false;
+    };
+    ["TEMP", "TMP"].iter().all(|name| {
+        std::env::var_os(name)
+            .and_then(|spelled| std::fs::canonicalize(spelled).ok())
+            .is_some_and(|temporary| temporary == profile)
+    })
+}
+
+/// The `/tmp/...` word spelled below the profile's temporary folder.
+#[cfg(windows)]
+fn profile_temporary_spelling<'a>(
+    value: &'a str,
+    home_dir: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    let Some(rest) = value.strip_prefix("/tmp/") else {
+        return std::borrow::Cow::Borrowed(value);
+    };
+    let Some(home) = home_dir
+        .map(|home| home.trim_end_matches(['\\', '/']))
+        .filter(|home| Path::new(home).is_absolute())
+    else {
+        return std::borrow::Cow::Borrowed(value);
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || matches!(*part, "." | "..") || part.contains(['\\', ':']))
+    {
+        return std::borrow::Cow::Borrowed(value);
+    }
+    std::borrow::Cow::Owned(format!(
+        "{home}\\AppData\\Local\\Temp\\{}",
+        parts.join("\\")
+    ))
+}
+
+#[cfg(not(windows))]
+pub(super) fn host_temporary_spelling<'a>(
+    value: &'a str,
+    _home_dir: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    std::borrow::Cow::Borrowed(value)
+}
+
 /// An absolute temporary path that is absent or a regular single-link file
 /// the user owns. Hidden and credential-shaped names never qualify.
 pub(super) fn temporary_file_target(
@@ -203,6 +280,7 @@ pub(super) fn temporary_file_target(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    let value = &*host_temporary_spelling(value, home_dir);
     let path = Path::new(value);
     // `Path::components` drops interior `.` parts, so screen the text too.
     path.is_absolute()
@@ -224,6 +302,7 @@ pub(super) fn absent_temporary_read_target(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    let value = &*host_temporary_spelling(value, home_dir);
     Path::new(value).is_absolute()
         && std::fs::symlink_metadata(value)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
@@ -233,7 +312,10 @@ pub(super) fn absent_temporary_read_target(
 /// A read of an absent temporary file relies on the chain not creating a link
 /// at that path first, so it is only proven beside plain peers. `mkdir` makes
 /// directories and never links, and `rm` only removes names, so either may
-/// share such a chain too.
+/// share such a chain too. A [`removal_chain`] that ends in a Git read, as in
+/// `rm -f /tmp/notes.txt; git log`, adds only `touch`, which creates a plain
+/// file, and Git subcommands that never write the work tree, so no peer of
+/// that chain creates a link either.
 pub(super) fn absent_reads_bounded(
     model: &CanonicalCommandV1,
     context: super::PathContext<'_>,
@@ -242,11 +324,39 @@ pub(super) fn absent_reads_bounded(
         || temporary_peers(model)
         || plain_chain(model, &["awk", "mkdir", "rm", "sed"])
         || fetch_then_read(model)
+        || directory_hops_bounded(model, context)
+        || (model
+            .segments
+            .iter()
+            .any(|segment| segment.executable.as_deref() == Some("git"))
+            && removal_chain(model, context))
         || !model.segments.iter().any(|segment| {
             segment.arguments.iter().any(|argument| {
                 absent_temporary_read_target(argument, context.home_dir, context.cwd)
             })
         })
+}
+
+/// `ls -d /tmp/build 2>&1 | head; cd ../app && git log --oneline -1`: a `cd`
+/// changes only the directory later relative paths resolve against. It
+/// creates no file and no link, and an absent temporary read target is always
+/// an absolute path, so a hop cannot change which file that read names. The
+/// chain is judged as it would be without its plain one-operand hops. Each
+/// segment, the hops included, still needs its own proof.
+fn directory_hops_bounded(model: &CanonicalCommandV1, context: super::PathContext<'_>) -> bool {
+    let hop = |segment: &crate::CommandSegmentV1| segment.executable.as_deref() == Some("cd");
+    let plain_hop = |segment: &crate::CommandSegmentV1| {
+        segment.wrapper_chain.is_empty()
+            && segment.environment_names.is_empty()
+            && !segment.path_overridden
+            && matches!(segment.arguments.as_slice(), [target] if !target.starts_with('-'))
+    };
+    if !model.segments.iter().any(hop) || !model.segments.iter().filter(|s| hop(s)).all(plain_hop) {
+        return false;
+    }
+    let mut rest = model.clone();
+    rest.segments.retain(|segment| !hop(segment));
+    !rest.segments.is_empty() && absent_reads_bounded(&rest, context)
 }
 
 /// `gh api repos/o/r/contents/a.json --jq .content > /tmp/a.b64 && base64 -D -i
@@ -365,3 +475,7 @@ fn private_scratch_parent(argument: &str, home_dir: Option<&str>) -> bool {
 fn private_scratch_parent(_argument: &str, _home_dir: Option<&str>) -> bool {
     false
 }
+
+#[cfg(all(test, windows))]
+#[path = "chain_temporary_windows_tests.rs"]
+mod windows_tests;

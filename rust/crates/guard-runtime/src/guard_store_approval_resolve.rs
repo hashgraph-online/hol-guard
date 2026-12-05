@@ -17,6 +17,7 @@ use crate::guard_store_approval_write::oauth_source;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_one, text, value_error, Row, StoreResult};
 use crate::guard_store_json::py_strip;
+use crate::provider_integration_allowed::{mark_request_allowed, now_ms};
 use crate::MAX_NATIVE_RESPONSE_BYTES;
 
 /// The reported duplicate ids, leaving room for the response envelope.
@@ -55,6 +56,7 @@ pub(crate) fn set_resolution(
     } else {
         ""
     };
+    crate::browser_prompt_stats::record_answer(connection, request_id, &resolution[0]);
     let mut params = resolution.to_vec();
     params.push(Value::from(request_id));
     exec(
@@ -79,10 +81,17 @@ pub(crate) fn resolve_approval_request(
 ) -> StoreResult<Value> {
     let request_id = args.str("request_id")?;
     let resolution = resolution(args)?;
-    if let Some((_, Some(reason))) = load(connection, guard_home, request_id)? {
+    let loaded = load(connection, guard_home, request_id)?;
+    if let Some((_, Some(reason))) = loaded {
         return value_error(reason);
     }
+    let allowing = resolution[0].as_str() == Some("allow")
+        && loaded.is_some_and(|(row, _)| text(&row, "status") == "pending");
     let changed = set_resolution(connection, request_id, resolution, pending_only)?;
+    if allowing && changed == 1 {
+        // The noise view counts a provider-caused review the user allowed through (BP-T182).
+        mark_request_allowed(connection, request_id, now_ms());
+    }
     Ok(if pending_only {
         Value::Bool(changed == 1)
     } else {
@@ -127,6 +136,7 @@ pub(crate) fn resolve_harness_native_approval_request(
             Value::from(request_id),
         ],
     )?;
+    mark_request_allowed(connection, request_id, now_ms());
     Ok(Value::Bool(true))
 }
 

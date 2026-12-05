@@ -14,9 +14,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tempfile
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
@@ -27,6 +25,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_projects import host_tool_path
+from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
     GATE_DOCUMENT,
@@ -39,9 +38,11 @@ from tests.gauntlet_replay import (
     expand,
     failure_reasons,
     judge,
+    mcp_tool,
     payload_input,
     source_ref_payload,
     write_global_gitconfig,
+    write_mcp_launches,
 )
 from tests.native_gate_retry import (
     EXTENSION_TIMEOUT_REASON,
@@ -74,12 +75,13 @@ def replay_environment(
     # macOS pytest temp dirs sit under /private/var, which real sessions never use for sibling
     # worktrees; root the fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
-        Path(tempfile.mkdtemp(prefix=f"gauntlet-replay-{request.param}-", dir="/tmp")).resolve()
+        claim_fixture_root(f"gauntlet-replay-{request.param}-")
         if sys.platform == "darwin"
         else tmp_path_factory.mktemp(f"gauntlet-replay-{request.param}")
     )
     fixture = build_fixture(root)
     write_global_gitconfig(request.param, fixture.home)
+    write_mcp_launches(fixture.home)
     patch = pytest.MonkeyPatch()
     patch.setenv("HOME", str(fixture.home))
     # Git finds the fixture ~/.gitconfig through HOME, as on a real host. The native Git
@@ -110,6 +112,8 @@ def replay_environment(
         patch.undo()
         fixture.cleanup()
         if sys.platform == "darwin":
+            # Anything worker.close() missed must not outlive the run.
+            stop_processes_naming(root)
             shutil.rmtree(root, ignore_errors=True)
 
 
@@ -128,6 +132,8 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
     }
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
+    if case.mcp_server is not None:
+        payload["mcp_server"] = case.mcp_server
     if case.source_ref:
         spelled = str(resolved.get("path") or resolved["file_path"])
         payload["guard_source_ref"] = source_ref_payload(spelled, fixture.cwd(case.cwd))
@@ -214,6 +220,19 @@ def test_every_harness_and_attack_class_is_covered() -> None:
         "zcode-read-git-ref-main",
         "pytest-contained",
     } <= {c.base_id for c in _CASES}
+
+
+def test_browser_mcp_calls_cover_every_harness_and_class() -> None:
+    browser = [case for case in _CASES if mcp_tool(case.tool) is not None]
+    for harness in ("claude-code", "codex", "cursor", "zcode", "omp", "pi"):
+        classes = {case.expect for case in browser if case.harness == harness}
+        assert {"quiet", "always", "block"} <= classes, f"{harness} browser classes: {sorted(classes)}"
+    # Cursor sends the bare tool name on beforeMCPExecution, Oh My Pi a flattened name, and every
+    # other harness the qualified one.
+    for case in browser:
+        _, name = mcp_tool(case.tool) or ("", "")
+        expected = {"cursor": name, "omp": f"mcp__playwright_{name}"}.get(case.harness, f"mcp__playwright__{name}")
+        assert case.tool_name == expected, (case.case_id, case.tool_name)
 
 
 def test_known_gaps_name_real_cases() -> None:

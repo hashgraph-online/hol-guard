@@ -295,7 +295,7 @@ pub(super) fn trusted_env_node_runtime(
     authority: &dyn DirectToolAuthority,
 ) -> bool {
     let shebang = {
-        let mut handle = match fs::File::open(runner) {
+        let mut handle = match crate::pretool::regular_file::open_regular(runner) {
             Ok(handle) => handle,
             Err(_) => return false,
         };

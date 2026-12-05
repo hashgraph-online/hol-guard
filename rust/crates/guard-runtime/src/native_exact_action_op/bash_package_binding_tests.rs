@@ -424,6 +424,75 @@ fn bash_package_binding_omp_preview_uses_the_hosts_tool_directory() {
             .reason
             .contains("bash_working_directory_unavailable"));
     }
+    // A developer shell with a loader path still cannot hand a script run to
+    // the owner, but a syntax check of the same script runs nothing and keeps
+    // the pre-tool answer.
+    envelope.raw_payload["tool_input"]["cwd"] = json!("subproject");
+    envelope
+        .source
+        .execution_environment
+        .as_mut()
+        .unwrap()
+        .environment_names
+        .push("DYLD_LIBRARY_PATH".into());
+    let run = super::super::super::bash_delivery::require_owner(
+        &envelope,
+        Some(&current),
+        decision.clone(),
+    );
+    assert_eq!(run.minimum_action, "block");
+    assert!(run.reason.contains("bash_startup_environment_unproven"));
+    for check in [
+        "bash -n maintenance.sh",
+        "bash -n maintenance.sh 2>&1 | head -5",
+        "/bin/bash -nv -- maintenance.sh && echo parsed",
+    ] {
+        envelope.raw_payload["tool_input"]["command"] = json!(check);
+        let kept = super::super::super::bash_delivery::require_owner(
+            &envelope,
+            Some(&current),
+            decision.clone(),
+        );
+        assert_eq!(kept, decision, "{check}");
+    }
+    for still_runs in [
+        "bash -n maintenance.sh; bash maintenance.sh dry",
+        "BASH_ENV=x bash -n maintenance.sh",
+        "bash +n maintenance.sh",
+        "bash -c 'bash -n maintenance.sh'",
+        "env bash -n maintenance.sh",
+        "./bash -n maintenance.sh",
+        "../bash -n maintenance.sh",
+        "/tmp/bash -n maintenance.sh",
+        "/usr/local/bin/bash -n maintenance.sh",
+    ] {
+        envelope.raw_payload["tool_input"]["command"] = json!(still_runs);
+        let refused = super::super::super::bash_delivery::require_owner(
+            &envelope,
+            Some(&current),
+            decision.clone(),
+        );
+        assert_eq!(refused.minimum_action, "block", "{still_runs}");
+    }
+    // A loader variable that injects code at process start reaches Bash before
+    // it parses anything, so even a bare syntax check stays on the owner path.
+    for injecting in ["DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "BASH_ENV"] {
+        let mut injected = envelope.clone();
+        injected
+            .source
+            .execution_environment
+            .as_mut()
+            .unwrap()
+            .environment_names
+            .push(injecting.into());
+        injected.raw_payload["tool_input"]["command"] = json!("bash -n maintenance.sh");
+        let refused = super::super::super::bash_delivery::require_owner(
+            &injected,
+            Some(&current),
+            decision.clone(),
+        );
+        assert_eq!(refused.minimum_action, "block", "{injecting}");
+    }
     let mut deny = decision;
     deny.minimum_action = "block".into();
     deny.reason_code = "current_extension_denied".into();

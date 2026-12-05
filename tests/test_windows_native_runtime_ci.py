@@ -87,7 +87,7 @@ def test_runtime_cache_key_covers_every_build_input_outside_rust() -> None:
 
 
 def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() -> None:
-    """Bind the cache key to the release profile env and keep writes on main pushes."""
+    """Bind the cache key to the release profile env and keep writes on trusted main runs."""
     steps = composite_action_steps(RUNTIME_ACTION)
     key = _restore_step()["with"]["key"]
     assert "env.CARGO_PROFILE_RELEASE_LTO" in key
@@ -95,7 +95,8 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert save["if"] == (
         "steps.runtime-cache.outputs.cache-hit != 'true' && "
-        "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
+        "&& github.ref == 'refs/heads/main'"
     )
     assert save["with"]["key"] == "${{ steps.runtime-cache.outputs.cache-primary-key }}"
     cache_miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
@@ -142,7 +143,10 @@ def test_windows_shim_admin_lane_replays_vectors_and_runs_the_native_op() -> Non
     job = load_ci_workflow()["jobs"]["windows-shim-admin"]
     assert job["runs-on"] == "windows-latest"
     assert job["strategy"]["fail-fast"] is False
-    assert job["strategy"]["matrix"]["shim-gate"] == ["vectors", "native-op", "mcp"]
+    shim_matrix = job["strategy"]["matrix"]["shim-gate"]
+    assert "github.event_name == 'pull_request'" in shim_matrix
+    assert '["vectors", "mcp"]' in shim_matrix
+    assert '["vectors", "native-op", "mcp"]' in shim_matrix
     assert job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
     assert not any(
         key in job["env"]
@@ -182,10 +186,7 @@ def test_windows_shim_admin_lane_replays_vectors_and_runs_the_native_op() -> Non
         "cargo test --manifest-path rust/Cargo.toml --locked -p guard-command --test shim_admin_vectors"
         in vector["run"]
     )
-    assert (
-        "cargo test --manifest-path rust/Cargo.toml --locked -p hol-guard-runtime --lib shim_op"
-        in native_op["run"]
-    )
+    assert "cargo test --manifest-path rust/Cargo.toml --locked -p hol-guard-runtime --lib shim_op" in native_op["run"]
     child_tree = next(
         step for step in steps if step.get("name") == "Contain MCP server process trees in a JobObject on Windows"
     )
@@ -223,6 +224,8 @@ def test_windows_partition_union_keeps_every_original_cargo_contract() -> None:
             "guard-command --test pretool_windows_drive_path_writes",
             "guard-command --test pretool_windows_sibling_repository_writes",
             "guard-command --test pretool_windows_git_toplevel",
+            "guard-command --test pretool_windows_ansi_c_words",
+            "guard-command --test pretool_windows_tmp_write_targets",
         ],
         "native-op": [
             "hol-guard-runtime --lib shim_op",
@@ -262,7 +265,7 @@ def test_windows_partition_union_keeps_every_original_cargo_contract() -> None:
         ]
         assert selected[gate] == commands
     flattened = [command for commands in selected.values() for command in commands]
-    assert len(flattened) == len(set(flattened)) == 23
+    assert len(flattened) == len(set(flattened)) == 25
 
 
 def test_cross_platform_builds_no_native_runtime() -> None:

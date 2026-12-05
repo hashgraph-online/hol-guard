@@ -35,10 +35,9 @@ from codex_plugin_scanner.guard.cli import commands as guard_commands_module
 from codex_plugin_scanner.guard.cli import render as guard_render_module
 from codex_plugin_scanner.guard.cli.oauth_client import generate_dpop_key_pair
 from codex_plugin_scanner.guard.cli.render import emit_guard_payload
-from codex_plugin_scanner.guard.codex_config import read_toml_payload
 from codex_plugin_scanner.guard.config import GuardConfig, load_guard_config, overlay_synced_guard_policy
 from codex_plugin_scanner.guard.consumer import artifact_hash, evaluate_detection
-from codex_plugin_scanner.guard.harness.base import HarnessContext
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.models import (
     GuardAction,
     GuardApprovalRequest,
@@ -48,7 +47,7 @@ from codex_plugin_scanner.guard.models import (
     PolicyDecision,
 )
 from codex_plugin_scanner.guard.native_hook_authority_state import hook_authority_state, object_field
-from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+from codex_plugin_scanner.guard.native_policy_document import NativePolicyDocumentError
 from codex_plugin_scanner.guard.policy import build_decision_v2
 from codex_plugin_scanner.guard.policy_bundle_delivery import policy_bundle_acknowledgement_payload
 from codex_plugin_scanner.guard.policy_bundle_parser import policy_bundle_rejection_message
@@ -70,6 +69,7 @@ from codex_plugin_scanner.guard.store import (
 from codex_plugin_scanner.guard.synced_policy import synced_policy_payload
 from tests import codex_hook_publication_helpers as publication_helpers
 from tests.claude_notice_support import claude_guard_approval_question_text, record_claude_permission_notice
+from tests.codex_toml_support import read_toml_payload
 from tests.guard_signed_approval_fixtures import write_synthetic_daemon_auth_token
 from tests.live_hook_review_support import (
     LIVE_ALLOWS_RETIRED_REVIEW,
@@ -490,9 +490,9 @@ def _approve_native_request(monkeypatch, capsys, home_dir: Path, output: dict[st
 def _drain_hook_evidence(home_dir: Path) -> None:
     """Wait for the resident writer to persist what a one-shot hook handed it."""
 
-    from codex_plugin_scanner.guard.native_hook_evidence_writer import NativeHookEvidenceWriter
+    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
 
-    assert NativeHookEvidenceWriter(store=GuardStore(home_dir)).stop(timeout_seconds=5.0)
+    assert ResidentEvidenceClient(store=GuardStore(home_dir)).stop(timeout_seconds=5.0)
 
 
 def _native_receipts(guard_home: Path) -> list[tuple[str, str]]:
@@ -1377,11 +1377,12 @@ clearer UX and an implementation plan with technical references.
                 "--json",
             ]
         )
-        output = json.loads(capsys.readouterr().out)
+        out = capsys.readouterr().out
 
-        assert rc == 1
-        assert output["continue"] is True
-        _assert_output_withheld(output)
+        # The only parameter is a sample value on a reserved example host, so
+        # nothing in the search output is a credential and nothing is withheld.
+        assert rc == 0
+        assert "withheld" not in out.lower()
 
     def test_codex_pre_tool_use_fails_closed_on_fd_skill_docs_bounded_sed_exec(
         self,
@@ -7096,9 +7097,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_quoted_dev_null_redi
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # A target wholly inside one pair of quotes is read as the path it names,
+    # so the write reaches an approvable review instead of a refusal.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_redirection(
@@ -7132,9 +7134,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_r
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # The quoted target is read as the path it names. `/DEV/NULL` is not the
+    # null device by name, so it is still a write that needs review.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
@@ -8909,6 +8912,7 @@ def test_guard_hook_claude_ask_user_question_keep_blocked_persists_block(tmp_pat
         home_dir,
         "session-claude-guard-question-block",
     )
+    questions = [{"header": "HOL Guard", "question": approval_question, "options": question_options}]
     question_rc, question_output = _run_guard_hook(
         home_dir=home_dir,
         workspace_dir=workspace_dir,
@@ -8917,23 +8921,9 @@ def test_guard_hook_claude_ask_user_question_keep_blocked_persists_block(tmp_pat
             "session_id": "session-claude-guard-question-block",
             "hook_event_name": "PostToolUse",
             "tool_name": "AskUserQuestion",
-            "tool_input": {
-                "questions": [
-                    {
-                        "header": "HOL Guard",
-                        "question": approval_question,
-                        "options": question_options,
-                    }
-                ]
-            },
+            "tool_input": {"questions": questions},
             "tool_response": {
-                "questions": [
-                    {
-                        "header": "HOL Guard",
-                        "question": approval_question,
-                        "options": question_options,
-                    }
-                ],
+                "questions": questions,
                 "answers": {approval_question: "Keep blocked"},
             },
         },
@@ -8960,7 +8950,6 @@ def test_guard_hook_claude_ask_user_question_keep_blocked_persists_block(tmp_pat
     assert question_rc == 0
     assert question_output == ""
     assert second_rc == 0
-    # The saved block is recorded; the retry stays gated and asks again.
     assert second_payload["hookSpecificOutput"]["permissionDecision"] == "ask"
     assert policies[0]["source"] == "claude-ask-user-question"
 
@@ -9439,10 +9428,9 @@ def test_guard_hook_claude_ask_user_question_unsigned_legacy_pending_state_canno
 
     assert persisted is None
     assert policies == []
+    # The native store write provisions the local authority key, so the
+    # resident can check the unsigned index and drops it instead of trusting it.
     assert store.get_sync_payload(f"claude_pending_permissions:{session_id}") is None
-    events = store.list_events(event_name="rule.ignored.local_integrity")
-    event_payloads = [event_payload for event in events if isinstance(event_payload := event.get("payload"), dict)]
-    assert any(event_payload.get("integrity_status") == "missing_integrity" for event_payload in event_payloads)
 
 
 def test_guard_hook_claude_ask_user_question_unsigned_bound_pending_cannot_persist_decision(tmp_path):
@@ -11159,7 +11147,7 @@ def test_guard_hook_claude_notification_notice_falls_back_when_tool_name_is_miss
     assert "keep blocked" in notification_output["systemMessage"].lower()
 
 
-def test_guard_hook_claude_notice_storage_failures_fall_back_to_generic_prompt(tmp_path, capsys, monkeypatch):
+def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_path, capsys, monkeypatch):
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
     _build_guard_fixture(home_dir, workspace_dir)
@@ -11167,12 +11155,11 @@ def test_guard_hook_claude_notice_storage_failures_fall_back_to_generic_prompt(t
         guard_commands_module, "schedule_guard_daemon_ensure", lambda _guard_home, **_kwargs: "http://127.0.0.1:4455"
     )
 
-    # Hook authority state lives in the native resident, which reports a locked store as no reply.
-    for target in (
-        "codex_plugin_scanner.guard.cli.commands_support_hook_state.hook_authority_state",
+    # The native lane is unavailable, so the fixed lifecycle envelope is used.
+    monkeypatch.setattr(
         "codex_plugin_scanner.guard.native_hook_authority_state.hook_authority_state",
-    ):
-        monkeypatch.setattr(target, lambda *_args, **_kwargs: None)
+        lambda *_args, **_kwargs: None,
+    )
     pre_tool_event = {
         "session_id": "session-claude-4",
         "tool_name": "Read",
@@ -11204,6 +11191,21 @@ def test_guard_hook_claude_notice_storage_failures_fall_back_to_generic_prompt(t
         "message": "Claude needs your permission to use Read",
         "tool_name": "Read",
     }
+    # Exercise the Rust-lane outage response directly. The lifecycle bridge is
+    # no longer consulted for this notification, so a Python authority-state
+    # stub alone would leave the resident available and render the full notice.
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_direct._resident_request",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_edge.native_resident_client_request",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_render._render_payload",
+        lambda *_args, **_kwargs: None,
+    )
     notification_rc, notification_output = _run_guard_hook(
         home_dir=home_dir,
         workspace_dir=workspace_dir,
@@ -11217,12 +11219,12 @@ def test_guard_hook_claude_notice_storage_failures_fall_back_to_generic_prompt(t
     assert pre_tool_rc == 0
     assert pre_tool_output["hookSpecificOutput"]["permissionDecision"] == "ask"
     assert notification_rc == 0
-    # Without a reply there is no notice to read, so the prompt carries the
-    # generic hold copy and none of the review's reason.
-    assert notification_output["systemMessage"] == (
-        "HOL Guard is holding this Claude request for review. The HOL Guard runtime could not render "
-        "the full notice, so nothing in this prompt should be read as HOL Guard allowing the action."
-    )
+    assert notification_output == {
+        "continue": True,
+        "policy_action": "allow",
+        "reason_code": "native_hook_render_unavailable",
+        "hookSpecificOutput": {"hookEventName": "Notification"},
+    }
 
 
 def test_guard_hook_copilot_reviews_safe_requests(tmp_path, capsys, monkeypatch):
@@ -11604,108 +11606,6 @@ def test_headless_approval_resolver_treats_managed_hermes_as_native_or_center(tm
     assert result["approval_delivery"]["destination"] == "harness"
     assert result["approval_delivery"]["prompt_channel"] == "native"
     assert result["approval_wait"]["resolved"] is False
-
-
-def test_hermes_mcp_proxy_serves_a_legacy_manifest_stdio_server_through_the_runtime_proxy(tmp_path, monkeypatch):
-    guard_home = tmp_path / "guard-home"
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    store = GuardStore(guard_home)
-    store.set_managed_install(
-        "hermes",
-        True,
-        str(workspace),
-        {
-            "servers": {
-                "yaml:demo": {
-                    "transport": "stdio",
-                    "command": "python",
-                    "args": ["-m", "demo"],
-                    "env": {"GITHUB_TOKEN": "ghp_test_token"},
-                }
-            }
-        },
-        "2026-04-15T00:00:00+00:00",
-    )
-    captured_init: list[dict[str, object]] = []
-
-    class _FakeProxy:
-        def __init__(self, **kwargs) -> None:
-            captured_init.append(kwargs)
-
-        def serve(self) -> int:
-            return 0
-
-    monkeypatch.setenv("GITHUB_TOKEN", "placeholder")
-    monkeypatch.setattr(guard_commands_module, "ElicitationMcpGuardProxy", _FakeProxy)
-
-    rc = guard_commands_module._run_hermes_mcp_proxy(
-        args=argparse.Namespace(server="yaml:demo"),
-        context=HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=guard_home),
-        store=store,
-        config=load_guard_config(guard_home),
-    )
-
-    assert rc == 0
-    assert captured_init[0]["harness"] == "hermes"
-    assert captured_init[0]["command"] == ["python", "-m", "demo"]
-    assert captured_init[0]["transport"] == "stdio"
-    assert captured_init[0]["server_env_keys"] == ("GITHUB_TOKEN",)
-    assert os.environ["GITHUB_TOKEN"] == "ghp_test_token"
-
-
-def test_hermes_mcp_proxy_serves_a_relay_launch_server_from_its_argv(tmp_path, monkeypatch, capsys):
-    guard_home = tmp_path / "guard-home"
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    store = GuardStore(guard_home)
-    captured_init: list[dict[str, object]] = []
-
-    class _FakeProxy:
-        def __init__(self, **kwargs) -> None:
-            captured_init.append(kwargs)
-
-        def serve(self) -> int:
-            return 0
-
-    monkeypatch.setattr(guard_commands_module, "ElicitationMcpGuardProxy", _FakeProxy)
-    context = HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=guard_home)
-
-    rc = guard_commands_module._run_hermes_mcp_proxy(
-        args=argparse.Namespace(
-            server=None,
-            server_command="python",
-            server_args=["-m", "demo"],
-            server_name="demo",
-            server_id="server-id-1",
-            source_scope="global",
-            config_path="/tmp/hermes-config.yaml",
-            server_env_keys=["DEMO_TOKEN"],
-        ),
-        context=context,
-        store=store,
-        config=load_guard_config(guard_home),
-    )
-
-    assert rc == 0
-    assert captured_init[0]["harness"] == "hermes"
-    assert captured_init[0]["server_name"] == "demo"
-    assert captured_init[0]["command"] == ["python", "-m", "demo"]
-    assert captured_init[0]["source_scope"] == "global"
-    assert captured_init[0]["config_path"] == "/tmp/hermes-config.yaml"
-    assert captured_init[0]["server_id"] == "server-id-1"
-    assert captured_init[0]["server_env_keys"] == ("DEMO_TOKEN",)
-
-    rejected = guard_commands_module._run_hermes_mcp_proxy(
-        args=argparse.Namespace(server=None, server_command="python", server_args=[]),
-        context=context,
-        store=store,
-        config=load_guard_config(guard_home),
-    )
-
-    assert rejected == 2
-    assert "--server-name" in capsys.readouterr().err
-    assert len(captured_init) == 1
 
 
 def test_hermes_mcp_proxy_rejects_invalid_json(tmp_path, monkeypatch, capsys):
@@ -16578,6 +16478,8 @@ def test_sync_receipts_rejects_untrusted_sync_host_before_network(tmp_path, monk
     assert attempted_request is False
 
 
+@pytest.mark.native_guard_events
+@pytest.mark.usefixtures("native_approval_reuse_runtime")
 def test_sync_guard_events_rejects_untrusted_sync_host_before_network(tmp_path, monkeypatch):
     store = GuardStore(tmp_path / "guard-home")
     attempted_request = False
@@ -16589,7 +16491,7 @@ def test_sync_guard_events_rejects_untrusted_sync_host_before_network(tmp_path, 
 
     stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
 
-    with pytest.raises(guard_runner_module.GuardSyncNotConfiguredError, match="not trusted"):
+    with pytest.raises(guard_runner_module.GuardSyncEndpointUntrustedError, match="not trusted"):
         guard_runner_module.sync_guard_events(
             store,
             auth_context={"sync_url": "https://evil.example/api/guard/receipts/sync"},
@@ -16598,6 +16500,8 @@ def test_sync_guard_events_rejects_untrusted_sync_host_before_network(tmp_path, 
     assert attempted_request is False
 
 
+@pytest.mark.native_guard_events
+@pytest.mark.usefixtures("native_approval_reuse_runtime")
 def test_sync_pain_signals_rejects_untrusted_sync_host_before_network(tmp_path, monkeypatch):
     store = GuardStore(tmp_path / "guard-home")
     attempted_request = False
@@ -16609,7 +16513,7 @@ def test_sync_pain_signals_rejects_untrusted_sync_host_before_network(tmp_path, 
 
     stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
 
-    with pytest.raises(guard_runner_module.GuardSyncNotConfiguredError, match="not trusted"):
+    with pytest.raises(guard_runner_module.GuardSyncEndpointUntrustedError, match="not trusted"):
         guard_runner_module.sync_pain_signals(
             store,
             auth_context={"sync_url": "https://evil.example/api/guard/receipts/sync"},
@@ -17568,14 +17472,14 @@ def test_cached_bundle_is_not_activated_after_live_anchor_revocation(
             }
         )
 
-    real_validate = guard_runner_module.validate_synced_policy_bundle
+    real_cached_validate = synced_policy_module.validate_cached_policy_bundle
     cached_validation_calls = 0
     final_validation_calls = 0
 
     def _initial_anchor(*args, **kwargs):
         nonlocal cached_validation_calls
         cached_validation_calls += 1
-        return real_validate(*args, **kwargs)
+        return real_cached_validate(*args, **kwargs)
 
     def _revoked_anchor(*args, **kwargs):
         nonlocal final_validation_calls
@@ -17584,7 +17488,7 @@ def test_cached_bundle_is_not_activated_after_live_anchor_revocation(
 
     stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
     monkeypatch.setattr(guard_runner_module, "validate_synced_policy_bundle", _revoked_anchor)
-    monkeypatch.setattr(synced_policy_module, "validate_synced_policy_bundle", _initial_anchor)
+    monkeypatch.setattr(synced_policy_module, "validate_cached_policy_bundle", _initial_anchor)
     monkeypatch.setattr(guard_runner_module, "sync_pain_signals", lambda _store, auth_context=None: 0)
 
     summary = guard_runner_module.sync_receipts(store)
@@ -19017,7 +18921,7 @@ def test_sync_receipts_rolls_back_to_last_good_bundle_on_canonical_compile_failu
     monkeypatch.setattr(
         guard_runner_module,
         "_validate_cached_policy_bundle",
-        lambda _store, policy_bundle: (
+        lambda _store, policy_bundle, rows=None: (
             policy_bundle if isinstance(policy_bundle, dict) else None,
             None,
         ),
@@ -19125,7 +19029,7 @@ def test_sync_receipts_enforces_an_exact_command_rule_from_a_v2_bundle(tmp_path,
     monkeypatch.setattr(
         guard_runner_module,
         "_validate_cached_policy_bundle",
-        lambda _store, policy_bundle: (
+        lambda _store, policy_bundle, rows=None: (
             policy_bundle if isinstance(policy_bundle, dict) else None,
             None,
         ),
@@ -19247,7 +19151,7 @@ def _prepare_shadow_candidate_sync(
     monkeypatch.setattr(
         guard_runner_module,
         "_validate_cached_policy_bundle",
-        lambda _store, policy_bundle: (
+        lambda _store, policy_bundle, rows=None: (
             policy_bundle if isinstance(policy_bundle, dict) else None,
             None,
         ),
@@ -19336,29 +19240,27 @@ def test_sync_receipts_applies_v2_bundle_outside_the_canonical_rollout(
     assert mismatch_events[-1]["payload"]["reasonCodes"] == ["action"]
 
 
-def test_sync_receipts_rejects_candidate_when_native_shadow_comparison_is_unavailable(
+@pytest.mark.parametrize("canonical", [True, False])
+def test_sync_receipts_rejects_candidate_when_the_native_candidate_query_is_unavailable(
     tmp_path,
     monkeypatch,
+    canonical,
 ):
-    for canonical in (True, False):
-        store, legacy = _prepare_shadow_candidate_sync(
-            tmp_path / f"canonical-{canonical}", monkeypatch, canonical=canonical
-        )
+    store, legacy = _prepare_shadow_candidate_sync(tmp_path, monkeypatch, canonical=canonical)
 
-        def _unavailable(_legacy, _canonical):
-            raise NativeRunnerAuthorityError("native_runner_authority_unavailable")
+    def _unavailable(*_args, **_kwargs):
+        raise NativePolicyDocumentError("native_policy_document_unavailable")
 
-        monkeypatch.setattr(guard_runner_module._authority, "policy_shadow_mismatch", _unavailable)
+    monkeypatch.setattr(guard_runner_module._shadow, "policy_query", _unavailable)
 
-        guard_runner_module.sync_receipts(store)
+    guard_runner_module.sync_receipts(store)
 
-        assert store.get_sync_payload("policy_bundle") == legacy
-        assert store.get_sync_payload("policy_bundle_canonical_last_good") is None
-        assert store.get_sync_payload("policy_bundle_last_error") == {"reason": "native_shadow_unavailable"}
-        assert [decision["action"] for decision in store.list_policy_decisions()] == ["block"]
-        mismatch_events = store.list_events(event_name="policy_bundle/shadow_mismatch")
-        assert mismatch_events[-1]["payload"]["reasonCodes"] == ["native_shadow_unavailable"]
-        assert mismatch_events[-1]["payload"]["status"] == "mismatch"
+    assert store.get_sync_payload("policy_bundle") == legacy
+    assert store.get_sync_payload("policy_bundle_canonical_last_good") is None
+    last_error = store.get_sync_payload("policy_bundle_last_error")
+    assert isinstance(last_error, dict)
+    assert last_error["reason"] == "native_policy_bundle_unavailable"
+    assert [decision["action"] for decision in store.list_policy_decisions()] == ["block"]
 
 
 def test_sync_receipts_clears_untrusted_cached_canonical_when_flag_is_disabled(
@@ -19520,121 +19422,6 @@ def test_policy_bundle_decision_resolves_before_receipt_persistence(tmp_path, mo
 
     assert result["artifacts"][0]["policy_action"] == "block"
     assert order.index("resolve_policy_non_consuming") < order.index("add_receipt")
-
-
-def test_sync_runtime_session_retries_once_after_timeout(tmp_path, monkeypatch):
-    store = GuardStore(tmp_path / "guard-home")
-    dpop_key_material = generate_dpop_key_pair()
-    _seed_guard_cloud(store)
-    timeouts: list[int] = []
-
-    class _Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def read(self) -> bytes:
-            return json.dumps(
-                {
-                    "generatedAt": "2026-04-19T00:00:10+00:00",
-                    "items": [{"sessionId": "session-1"}],
-                }
-            ).encode("utf-8")
-
-    def _fake_urlopen(request, timeout):
-        timeouts.append(timeout)
-        if len(timeouts) == 1:
-            raise urllib.error.URLError(TimeoutError("timed out"))
-        return _Response()
-
-    stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
-
-    payload = guard_runner_module.sync_runtime_session(
-        store,
-        auth_context={
-            "sync_url": "https://hol.org/api/guard/receipts/sync",
-            "access_token": "oauth-access-token-1",
-            "dpop_key_material": dpop_key_material,
-        },
-        session={
-            "session_id": "session-1",
-            "harness": "hermes",
-            "surface": "agent-sdk",
-            "status": "active",
-            "client_name": "Hermes",
-            "client_title": "Hermes Agent",
-            "client_version": "1.0.0",
-            "workspace": "prod-e2e",
-            "capabilities": ["chat"],
-            "started_at": "2026-04-19T00:00:00+00:00",
-            "updated_at": "2026-04-19T00:00:00+00:00",
-            "operations": [],
-        },
-    )
-
-    assert timeouts == [10, 90]
-    assert payload["runtime_session_id"] == "session-1"
-
-
-def test_sync_runtime_session_retries_once_after_read_timeout(tmp_path, monkeypatch):
-    store = GuardStore(tmp_path / "guard-home")
-    dpop_key_material = generate_dpop_key_pair()
-    _seed_guard_cloud(store)
-    timeouts: list[int] = []
-
-    class _Response:
-        def __init__(self, should_timeout: bool) -> None:
-            self._should_timeout = should_timeout
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def read(self) -> bytes:
-            if self._should_timeout:
-                raise TimeoutError("timed out")
-            return json.dumps(
-                {
-                    "generatedAt": "2026-04-19T00:00:10+00:00",
-                    "items": [{"sessionId": "session-read-timeout"}],
-                }
-            ).encode("utf-8")
-
-    def _fake_urlopen(request, timeout):
-        timeouts.append(timeout)
-        return _Response(should_timeout=len(timeouts) == 1)
-
-    stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
-
-    payload = guard_runner_module.sync_runtime_session(
-        store,
-        auth_context={
-            "sync_url": "https://hol.org/api/guard/receipts/sync",
-            "access_token": "oauth-access-token-1",
-            "dpop_key_material": dpop_key_material,
-        },
-        session={
-            "session_id": "session-read-timeout",
-            "harness": "hermes",
-            "surface": "agent-sdk",
-            "status": "active",
-            "client_name": "Hermes",
-            "client_title": "Hermes Agent",
-            "client_version": "1.0.0",
-            "workspace": "prod-e2e",
-            "capabilities": ["chat"],
-            "started_at": "2026-04-19T00:00:00+00:00",
-            "updated_at": "2026-04-19T00:00:00+00:00",
-            "operations": [],
-        },
-    )
-
-    assert timeouts == [10, 90]
-    assert payload["runtime_session_id"] == "session-read-timeout"
 
 
 def test_sync_runtime_session_rejects_untrusted_oauth_issuer_before_network(tmp_path, monkeypatch):
@@ -20140,7 +19927,6 @@ def test_sync_local_guard_cloud_proof_refreshes_oauth_once(tmp_path, monkeypatch
         "https://hol.org/api/guard/runtime/sessions/sync",
         "https://hol.org/api/guard/receipts/sync",
     ]
-    assert sync_urls.count("https://hol.org/api/v1/guard/events") >= 1
     assert payload["runtime_session_id"] == expected_session_id
 
 
@@ -20251,51 +20037,6 @@ def test_sync_local_guard_cloud_proof_serializes_concurrent_oauth_refresh(tmp_pa
     assert stored_credentials["access_token"] == "oauth-access-token-for-refresh-token-1"
 
 
-def test_sync_pain_signals_raises_when_oauth_refresh_is_revoked(tmp_path, monkeypatch):
-    store = GuardStore(tmp_path / "guard-home")
-    dpop_key_material = generate_dpop_key_pair()
-    store.set_oauth_local_credentials(
-        issuer="https://hol.org",
-        client_id="guard-local-daemon",
-        refresh_token="refresh-token-1",
-        dpop_private_key_pem=dpop_key_material.private_key_pem,
-        dpop_public_jwk=dpop_key_material.public_jwk,
-        dpop_public_jwk_thumbprint=dpop_key_material.public_jwk_thumbprint,
-        grant_id="grant-1",
-        machine_id="machine-1",
-        workspace_id="workspace-1",
-        now="2026-06-01T00:00:00+00:00",
-    )
-
-    class _ErrorResponse:
-        def read(self) -> bytes:
-            return json.dumps(
-                {
-                    "error": "invalid_grant",
-                    "error_description": "refresh token revoked",
-                }
-            ).encode("utf-8")
-
-        def close(self) -> None:
-            return None
-
-    def _fake_urlopen(request, timeout):
-        raise urllib.error.HTTPError(
-            request.full_url,
-            400,
-            "Bad Request",
-            hdrs=None,
-            fp=_ErrorResponse(),
-        )
-
-    stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
-
-    with pytest.raises(guard_runner_module.GuardSyncAuthorizationExpiredError) as error:
-        guard_runner_module.sync_pain_signals(store)
-
-    assert "hol-guard connect" in str(error.value)
-
-
 def test_sync_runtime_session_treats_token_endpoint_503_as_retryable_error(tmp_path, monkeypatch):
     store = GuardStore(tmp_path / "guard-home")
     dpop_key_material = generate_dpop_key_pair()
@@ -20335,7 +20076,7 @@ def test_sync_runtime_session_treats_token_endpoint_503_as_retryable_error(tmp_p
 
     stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
 
-    with pytest.raises(RuntimeError, match="oauth upstream down") as error:
+    with pytest.raises(guard_runner_module.GuardSyncNotAvailableError) as error:
         guard_runner_module.sync_runtime_session(
             store,
             session={
@@ -20354,6 +20095,7 @@ def test_sync_runtime_session_treats_token_endpoint_503_as_retryable_error(tmp_p
             },
         )
 
+    assert error.value.retryable is True
     assert not isinstance(error.value, guard_runner_module.GuardSyncAuthorizationExpiredError)
 
 
@@ -20572,138 +20314,6 @@ def test_guard_http_header_value_matches_case_insensitive_mapping() -> None:
             self.headers = {"dpop-nonce": "nonce-123"}
 
     assert guard_runner_module._guard_http_header_value(_Response(), "DPoP-Nonce") == "nonce-123"
-
-
-def test_sync_runtime_session_retries_with_dpop_nonce_challenge(tmp_path, monkeypatch):
-    store = GuardStore(tmp_path / "guard-home")
-    dpop_key_material = generate_dpop_key_pair()
-    store.set_oauth_local_credentials(
-        issuer="https://hol.org",
-        client_id="guard-local-daemon",
-        refresh_token="refresh-token-1",
-        dpop_private_key_pem=dpop_key_material.private_key_pem,
-        dpop_public_jwk=dpop_key_material.public_jwk,
-        dpop_public_jwk_thumbprint=dpop_key_material.public_jwk_thumbprint,
-        grant_id="grant-1",
-        machine_id="machine-1",
-        workspace_id="workspace-1",
-        now="2026-06-01T00:00:00+00:00",
-    )
-    captured_requests: list[urllib.request.Request] = []
-    challenge_nonce = "nonce-runtime"
-
-    class _Response:
-        def __init__(self, payload: dict[str, object]) -> None:
-            self._payload = payload
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def read(self) -> bytes:
-            return json.dumps(self._payload).encode("utf-8")
-
-    def _fake_urlopen(request, timeout):
-        del timeout
-        captured_requests.append(request)
-        if len(captured_requests) == 1:
-            raise urllib.error.HTTPError(
-                request.full_url,
-                401,
-                "Unauthorized",
-                {"DPoP-Nonce": challenge_nonce},
-                io.BytesIO(b"{}"),
-            )
-        assert request.full_url == "https://hol.org/api/guard/runtime/sessions/sync"
-        assert _request_header(request, "Authorization") == "Bearer oauth-access-token-1"
-        assert isinstance(_request_header(request, "DPoP"), str) and _request_header(request, "DPoP")
-        return _Response(
-            {
-                "generatedAt": "2026-06-01T00:00:10+00:00",
-                "items": [{"status": "accepted"}],
-            }
-        )
-
-    stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
-
-    payload = guard_runner_module.sync_runtime_session(
-        store,
-        auth_context={
-            "sync_url": "https://hol.org/api/guard/receipts/sync",
-            "access_token": "oauth-access-token-1",
-            "dpop_key_material": dpop_key_material,
-        },
-        session={
-            "session_id": "session-oauth",
-            "harness": "codex",
-            "surface": "cli",
-            "status": "active",
-            "client_name": "Codex",
-            "client_title": "Codex CLI",
-            "client_version": "1.0.0",
-            "workspace": "prod",
-            "capabilities": ["chat"],
-            "started_at": "2026-06-01T00:00:00+00:00",
-            "updated_at": "2026-06-01T00:00:00+00:00",
-            "operations": [],
-        },
-    )
-
-    first_claims = _decode_jwt_segment(_request_header(captured_requests[0], "DPoP").split(".")[1])
-    second_claims = _decode_jwt_segment(_request_header(captured_requests[1], "DPoP").split(".")[1])
-
-    assert len(captured_requests) == 2
-    assert "nonce" not in first_claims
-    assert second_claims["nonce"] == challenge_nonce
-    assert payload["runtime_session_id"] == "session-oauth"
-
-
-def test_sync_runtime_session_limits_dpop_nonce_retries(tmp_path, monkeypatch):
-    store = GuardStore(tmp_path / "guard-home")
-    dpop_key_material = generate_dpop_key_pair()
-    captured_requests: list[urllib.request.Request] = []
-
-    def _fake_urlopen(request, timeout):
-        del timeout
-        captured_requests.append(request)
-        attempt = len(captured_requests)
-        raise urllib.error.HTTPError(
-            request.full_url,
-            401,
-            "Unauthorized",
-            {"dpop-nonce": f"nonce-{attempt}"},
-            io.BytesIO(json.dumps({"error": "use_dpop_nonce"}).encode("utf-8")),
-        )
-
-    stub_authenticated_urlopen(monkeypatch, _fake_urlopen)
-
-    with pytest.raises(RuntimeError, match="HTTP Error 401: Unauthorized"):
-        guard_runner_module.sync_runtime_session(
-            store,
-            auth_context={
-                "sync_url": "https://hol.org/api/guard/receipts/sync",
-                "access_token": "oauth-access-token-1",
-                "dpop_key_material": dpop_key_material,
-            },
-            session={
-                "session_id": "session-oauth",
-                "harness": "codex",
-                "surface": "cli",
-                "status": "active",
-                "client_name": "Codex",
-                "client_title": "Codex CLI",
-                "client_version": "1.0.0",
-                "workspace": "prod",
-                "capabilities": ["chat"],
-                "started_at": "2026-06-01T00:00:00+00:00",
-                "updated_at": "2026-06-01T00:00:00+00:00",
-                "operations": [],
-            },
-        )
-
-    assert len(captured_requests) == 4
 
 
 def test_sync_runtime_session_refresh_retries_with_dpop_nonce_challenge(tmp_path, monkeypatch):

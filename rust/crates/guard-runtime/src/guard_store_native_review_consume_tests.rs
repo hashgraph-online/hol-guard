@@ -17,7 +17,7 @@ fn consume(home: &std::path::Path, args: &Value) -> Value {
     call(home, args, "consume_native_review_approval")
 }
 
-fn call(home: &std::path::Path, args: &Value, method: &str) -> Value {
+pub(crate) fn call(home: &std::path::Path, args: &Value, method: &str) -> Value {
     let mut wire: Map<String, Value> = args.as_object().unwrap().clone();
     wire.entry("workspace").or_insert(Value::Null);
     let request = GuardStoreRequestV1 {
@@ -328,7 +328,7 @@ fn settling_matches_the_separate_block_check_and_spend() {
 
 /// The first recorded scenario's rows, with its matching allow turned into a
 /// matching block when `block` is set.
-fn settle_home(label: &str, block: bool) -> (std::path::PathBuf, Value) {
+pub(crate) fn settle_home(label: &str, block: bool) -> (std::path::PathBuf, Value) {
     let vectors: Value = serde_json::from_str(VECTORS).unwrap();
     let scenario = &vectors["scenarios"][0];
     let mut rows = scenario["rows"].clone();
@@ -432,4 +432,71 @@ fn a_live_resume_and_a_retry_share_one_spend() {
         }
         std::fs::remove_dir_all(home).unwrap();
     }
+}
+
+/// A retry past its hook deadline only looks: an unspent Allow once answers
+/// `"pending"` and writes nothing, the next retry still spends it, and once it
+/// is spent the look answers null.
+#[test]
+fn a_peek_reports_an_unspent_allow_without_spending_it() {
+    let (home, args) = settle_home("settle-peek-keeps-allow", false);
+    let effects = |home: &std::path::Path| {
+        dump(
+            &Connection::open(home.join("guard.db")).unwrap(),
+            "guard_continuation_effects",
+            "effect_key",
+        )
+    };
+    let mut peek = args.clone();
+    peek["spend"] = Value::Bool(false);
+    peek["peek"] = Value::Bool(true);
+    for _ in 0..2 {
+        let reply = call(&home, &peek, "settle_native_review_reuse");
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert_eq!(reply["payload"], "pending", "{reply}");
+    }
+    assert_eq!(effects(&home), serde_json::json!([]));
+    let mut spend = args.clone();
+    spend["spend"] = Value::Bool(true);
+    let reply = call(&home, &spend, "settle_native_review_reuse");
+    assert_eq!(reply["payload"], "allowed", "{reply}");
+    let reply = call(&home, &peek, "settle_native_review_reuse");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], Value::Null, "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A look never turns a Keep blocked into a pending allow.
+#[test]
+fn a_peek_still_reports_a_block() {
+    let (home, mut args) = settle_home("settle-peek-block", true);
+    args["spend"] = Value::Bool(false);
+    args["peek"] = Value::Bool(true);
+    let reply = call(&home, &args, "settle_native_review_reuse");
+    assert_eq!(reply["payload"], "blocked", "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A spend that only reaches the store after its answer-by time is a peek:
+/// the Allow once stays unspent, and a spend still in time takes it.
+#[test]
+fn a_spend_past_its_answer_by_time_keeps_the_allow() {
+    let (home, mut args) = settle_home("settle-late-spend-keeps-allow", false);
+    args["spend"] = Value::Bool(true);
+    args["spend_before_ms"] = Value::from(1);
+    let reply = call(&home, &args, "settle_native_review_reuse");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], "pending", "{reply}");
+    assert_eq!(
+        dump(
+            &Connection::open(home.join("guard.db")).unwrap(),
+            "guard_continuation_effects",
+            "effect_key"
+        ),
+        serde_json::json!([])
+    );
+    args["spend_before_ms"] = Value::from(i64::MAX);
+    let reply = call(&home, &args, "settle_native_review_reuse");
+    assert_eq!(reply["payload"], "allowed", "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
 }

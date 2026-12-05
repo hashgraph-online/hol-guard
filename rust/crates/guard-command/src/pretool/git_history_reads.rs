@@ -331,7 +331,35 @@ pub(super) fn refreshes_the_index(subcommand: &str, rest: &[String]) -> bool {
 /// Whether the read walks commits, so that a `%G` placeholder, a `pretty.*`
 /// alias carrying one or `log.showSignature` asks for a signature and runs
 /// the configured verification program. `git reflog` is the reflog walk of
-/// `git log` and reads the same configuration.
+/// `git log` and reads the same configuration. `git whatchanged` is `git log`
+/// with each commit's raw diff attached, so it reads that configuration too.
+/// `git range-diff` prints commit headers from two ranges; it is listed with
+/// them so a configured verification program cannot be reached through a
+/// spelling nobody has read Git's source for.
+/// `verify-commit` / `verify-tag` read-only signature checks: only raw/verbose
+/// flags and at least one non-empty revision operand.
+pub(crate) fn verify_read_form(rest: &[String]) -> bool {
+    let mut operands = 0usize;
+    let mut options = true;
+    for argument in rest {
+        if options && argument == "--" {
+            options = false;
+        } else if options && argument.starts_with('-') {
+            if !matches!(argument.as_str(), "--raw" | "-v" | "--verbose") {
+                return false;
+            }
+        } else if argument.is_empty() {
+            return false;
+        } else {
+            operands += 1;
+        }
+    }
+    operands > 0
+}
+
 pub(super) fn verifies_signatures(subcommand: &str) -> bool {
-    matches!(subcommand, "log" | "show" | "reflog")
+    matches!(
+        subcommand,
+        "log" | "whatchanged" | "range-diff" | "show" | "reflog" | "verify-commit" | "verify-tag"
+    )
 }

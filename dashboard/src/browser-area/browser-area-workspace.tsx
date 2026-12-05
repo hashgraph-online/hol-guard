@@ -1,0 +1,77 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { WorkspacePageHeader } from "../workspace-page-header";
+import { ExtensionsLoadError, ExtensionsLoadingState } from "../protection-center/protection-workspace-states";
+import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } from "./browser-area-api";
+import { BackToExtensions, BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
+import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
+import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
+import { SitesSection } from "./browser-area-site-sections";
+
+type Load = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; data: BrowserAreaData };
+
+/**
+ * The Browser page of the Protection Center, for daily use: live sessions and their profile
+ * posture, live grants, and what Guard remembers per site. Setup (providers, driver profiles) is
+ * in Settings > Browser. Every change goes through a daemon preview and a one-use proof; the
+ * density only changes what is shown.
+ */
+export function BrowserAreaWorkspace() {
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [density, setDensity] = useState<BrowserAreaDensity>("simple");
+  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+  const change = useBrowserChange(reload);
+
+  useEffect(() => {
+    let live = true;
+    fetchBrowserArea().then(
+      (data) => live && setLoad({ kind: "ready", data }),
+      (error: unknown) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+
+  const { start } = change;
+  const onChange = useCallback((request: ChangeRequest) => void start(request), [start]);
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <BackToExtensions />
+      <WorkspacePageHeader
+        title="Browser"
+        description="What agents do in a browser, and what Guard remembers for each site."
+        actions={
+          <>
+            <BrowserSettingsAction />
+            <DensityControl density={density} onSelect={setDensity} />
+          </>
+        }
+      />
+      <BrowserChangePanel change={change} />
+      {load.kind === "loading" ? (
+        <ExtensionsLoadingState label="Loading browser protection" />
+      ) : load.kind === "error" ? (
+        <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} onRetry={reload} />
+      ) : (
+        <>
+          <BrowserHero summary={browserHeroSummary(load.data)} />
+          <div className="space-y-10">
+            <SessionsSection sessions={load.data.sessions} density={density} />
+            <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />
+            <SitesSection
+              sections={siteSections(load.data)}
+              promptCounts={load.data.promptCounts}
+              density={density}
+              busy={change.busy}
+              onChange={onChange}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

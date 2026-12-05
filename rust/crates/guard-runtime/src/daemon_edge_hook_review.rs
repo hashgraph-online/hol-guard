@@ -20,29 +20,53 @@ use super::{authorize_token, hook_scheduler, json_response, refusals, NativeRead
 use crate::claude_hook_bridge_render::py_strip;
 use crate::pyjson::PyVal;
 use admission::{
-    client_key, exec_workdir, expires_at, lane, payload_reference, reply_event, runtime_event,
-    take_hint, truthy, Directories, Rejection, MAX_PAYLOAD_REFERENCE_BYTES,
+    client_key, exec_workdir, expires_at, lane, missing_workdir, payload, payload_reference,
+    reply_event, runtime_event, take_hint, uses_hinted_tool_budget, Directories, Rejection,
+    LATE_ANSWER_GRACE, MAX_PAYLOAD_REFERENCE_BYTES, MISSING_WORKDIR_CODE,
 };
 
 #[path = "daemon_edge_hook_admission.rs"]
 mod admission;
 #[path = "daemon_edge_hook_counters.rs"]
-mod counters;
+pub(crate) mod counters;
 #[path = "daemon_edge_hook_cursor_sink.rs"]
 mod cursor_sink;
+#[path = "daemon_edge_hook_envelopes.rs"]
+mod envelopes;
 #[path = "daemon_edge_hook_lifecycle.rs"]
 mod lifecycle;
 #[path = "daemon_edge_hook_managed.rs"]
 mod managed;
+#[path = "daemon_edge_hook_readiness.rs"]
+mod readiness;
+use envelopes::{
+    capacity_reason, envelope, fail_safe, policy_wait_outlived_deadline, prepare_refusal, refusal,
+    startup_reason,
+};
+#[cfg(test)]
+use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
 
-/// The daemon's fixed hook replies, declared once for every harness.
-const ENVELOPES: &str = include_str!(
-    "../../../../src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json"
-);
 /// `availability_harness_response`'s reason for a hook the worker never reviewed.
 const WORKER_UNAVAILABLE_REASON: &str =
     "HOL Guard could not complete the native hook decision safely.";
 const WORKER_UNAVAILABLE_CODE: &str = "native_hook_worker_unavailable";
+/// How far the hook's clock and the worker call's own may disagree. A step
+/// that went unanswered with no more than this left of the deadline and its
+/// grace spent the deadline waiting.
+const DEADLINE_SLACK: Duration = Duration::from_millis(50);
+
+/// Why a hook step gave no answer: the hook's deadline and its grace were
+/// spent waiting for it, or the worker failed with time still left. Under
+/// host load the first is the usual case, and retrying the same action
+/// clears it, so it must not read as a worker fault.
+fn unanswered_code(time_left: Duration) -> &'static str {
+    if time_left <= DEADLINE_SLACK {
+        hook_scheduler::DEADLINE_EXHAUSTED
+    } else {
+        WORKER_UNAVAILABLE_CODE
+    }
+}
+
 /// The refusal for a payload reference Guard's writer could not have left.
 const REFERENCE_REASON: &str = "HOL Guard could not authenticate the local hook payload.";
 const REFERENCE_CODE: &str = "invalid_hook_payload_reference";
@@ -50,8 +74,6 @@ const REFERENCE_CODE: &str = "invalid_hook_payload_reference";
 /// How long a readiness step may take: it prepares a workspace's policy
 /// under its own setup budget.
 const READINESS_WAIT: Duration = Duration::from_secs(60);
-/// How long past its deadline a hook still waits for a review to finish.
-const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
 
 /// What is left of a hook's deadline, plus the grace a late answer still
 /// counts within.
@@ -66,6 +88,14 @@ fn budget_left(expires: f64) -> Duration {
     let deadline = expires + LATE_ANSWER_GRACE.as_secs_f64();
     Duration::from_secs_f64((deadline - hook_scheduler::shared().now()).max(0.0))
 }
+/// The client's time hint less what the request already spent waiting on the
+/// resident's direct lane. A cold or busy resident can hold a hook for the
+/// lane's whole second; without this the daemon's review then started a
+/// fresh deadline and answered after the client had given up.
+fn hint_after(hint: Option<f64>, spent: Duration) -> Option<f64> {
+    hint.map(|seconds| (seconds - spent.as_secs_f64()).max(0.0))
+}
+
 /// How long a refused-directory audit waits for a store another writer
 /// holds, as the Python daemon's one inline attempt did.
 const AUDIT_BUSY_MS: u64 = 250;
@@ -91,29 +121,9 @@ pub(in crate::daemon_edge) fn owns(path: &str) -> bool {
     route(path).is_some()
 }
 
-/// The request body as the daemon's handler reads it, or `None` for a body it
-/// reads some other way.
-fn payload(request: &Request<'_>, body: &[u8]) -> Option<Result<Map<String, Value>, ()>> {
-    if body.is_empty() {
-        return Some(Ok(Map::new()));
-    }
-    if !request
-        .single_header("Content-Type")?
-        .contains("application/json")
-    {
-        return None;
-    }
-    let text = std::str::from_utf8(body).ok()?;
-    // A body serde rejects may still be one `json.loads` reads (`NaN`, a lone
-    // surrogate escape); only a body neither reads is refused here.
-    Some(match serde_json::from_str::<Value>(text) {
-        Ok(Value::Object(payload)) => Ok(payload),
-        Ok(_) => Ok(Map::new()),
-        Err(_) => Err(()),
-    })
-}
-
 /// The response to the hook, or `None` for a path that is not a hook route.
+/// `spent` is how long the request already waited on the resident's direct
+/// lane; it comes off the client's time hint.
 pub(in crate::daemon_edge) fn respond(
     request: &Request<'_>,
     body: &[u8],
@@ -121,6 +131,7 @@ pub(in crate::daemon_edge) fn respond(
     config: &ReadConfig,
     reads: &NativeReads,
     proof_verified: bool,
+    spent: Duration,
 ) -> Option<Vec<u8>> {
     let (harness, readiness) = route(request.path)?;
     if request.has_header("Transfer-Encoding") {
@@ -185,7 +196,7 @@ pub(in crate::daemon_edge) fn respond(
         hook.readiness(&payload)
     } else {
         let direct_miss = request.single_header("X-Guard-Direct-Miss");
-        (200, hook.runtime(payload, direct_miss), false)
+        (200, hook.runtime(payload, direct_miss, spent), false)
     };
     Some(answer(status, &body, no_store))
 }
@@ -306,101 +317,31 @@ impl Hook<'_> {
         Directories::settle(&self.config.guard_home, &self.home(), candidates)
     }
 
-    /// `POST /v1/hooks/<harness>/readiness`: prepares the workspace's policy
-    /// before a host's timed hook starts.
-    fn readiness(&self, payload: &Map<String, Value>) -> (u16, Value, bool) {
-        let not_ready = (
-            503,
-            json!({ "ready": false, "reason_code": "native_policy_not_ready" }),
-            true,
-        );
-        let invalid = |rejection: &Rejection| {
-            (
-                400,
-                json!({
-                    "ready": false,
-                    "reason_code": format!("invalid_{}", rejection.parameter.replace('-', "_")),
-                }),
-                true,
-            )
-        };
-        let guard_home = self.settle(&[("guard-home", self.param("guard-home"), None)]);
-        if let Err(rejection) = guard_home.require("guard-home") {
-            self.audit_rejection(&rejection.to_value());
-            return invalid(&rejection);
-        }
-        let candidate = self.raw_param("workspace").or_else(|| {
-            let named = payload.get("workspace");
-            if truthy(named) {
-                named
-            } else {
-                payload.get("cwd")
-            }
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-        });
-        let directories = self.settle(&[("workspace", candidate, Some("hook-workspace"))]);
-        let (workspace, rejection) = match directories.require("workspace") {
-            Ok(workspace) => (workspace, None),
-            Err(rejection) => (None, Some(rejection)),
-        };
-        // An unmanaged app's hooks never reach a workspace, so its refused
-        // workspace is not audited.
-        if self.unmanaged(&self.managed_harness(), std::time::Instant::now()) {
-            return (
-                200,
-                json!({
-                    "ready": true,
-                    "native_required": false,
-                    "workspace_acknowledged": false,
-                    "worker_ready": true,
-                }),
-                true,
-            );
-        }
-        if let Some(rejection) = rejection {
-            self.audit_rejection(&rejection.to_value());
-            return invalid(&rejection);
-        }
-        let Some(workspace) = workspace else {
-            return (
-                400,
-                json!({ "ready": false, "reason_code": "workspace_required" }),
-                true,
-            );
-        };
-        let Some(ready) = self.call("hook.ready", json!({ "workspace": workspace })) else {
-            return not_ready;
-        };
-        if ready.get("prepared") != Some(&Value::Bool(true)) {
-            return not_ready;
-        }
-        (
-            200,
-            json!({
-                "ready": true,
-                "native_required": true,
-                "native_route": "native_resident",
-                "workspace_acknowledged": true,
-                "worker_ready": true,
-            }),
-            true,
-        )
-    }
-
     /// `POST /v1/hooks/<harness>`: admits the hook under its deadline and the
     /// scheduler's capacity, and answers the worker's review or a fail-safe.
-    fn runtime(&self, mut payload: Map<String, Value>, direct_miss: Option<&str>) -> Value {
+    fn runtime(
+        &self,
+        mut payload: Map<String, Value>,
+        direct_miss: Option<&str>,
+        spent: Duration,
+    ) -> Value {
         let arrived = std::time::Instant::now();
         let event = runtime_event(&payload);
         let (hint, missing) = take_hint(&mut payload);
+        let hint = hint_after(hint, spent);
         // A hook with no time hint has a client that waits for its answer;
         // one with a hint keeps its own clock from the moment it arrived.
         if missing {
             hook_scheduler::wait_for_warm(WARM_WAIT);
         }
         let scheduler = hook_scheduler::shared();
-        let expires = expires_at(scheduler.now(), hint, missing, event == "UserPromptSubmit");
+        let expires = expires_at(
+            scheduler.now(),
+            hint,
+            missing,
+            event == "UserPromptSubmit",
+            uses_hinted_tool_budget(self.harness),
+        );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);
         let runtime_harness = self.param("runtime-harness");
@@ -411,8 +352,24 @@ impl Hook<'_> {
             .to_lowercase()
             .replace('_', "-");
         let reply_event = reply_event(&payload);
-        let fail = |reason: &str, code: &str| fail_safe(&reply_harness, &reply_event, reason, code);
+        // A start in progress names itself on every refusal that reached no
+        // verdict, so the user retries instead of repairing a healthy daemon.
+        let starting = self.reads.starting();
+        let fail = |reason: &str, code: &str| {
+            let reason = startup_reason(starting, reason, code);
+            fail_safe(&reply_harness, &reply_event, reason, code)
+        };
         let unavailable = || fail(WORKER_UNAVAILABLE_REASON, WORKER_UNAVAILABLE_CODE);
+        // A step the worker left unanswered because the hook's own deadline
+        // ran out names the deadline, so the agent retries the same action
+        // instead of reading a worker fault it cannot act on.
+        let unanswered = || match unanswered_code(budget_left(expires)) {
+            WORKER_UNAVAILABLE_CODE => unavailable(),
+            code => fail(
+                &capacity_reason(code, Path::new(&self.config.guard_home), &self.home()),
+                code,
+            ),
+        };
 
         // The daemon's direct lane (`direct_hook`) already asked the resident
         // before this route ran; what reaches here is the daemon's own review.
@@ -425,23 +382,22 @@ impl Hook<'_> {
         let capacity_harness = counters::capacity_harness(&reply_harness);
 
         let (workdir_named, workdir) = exec_workdir(&payload);
+        let payload_cwd = payload
+            .get("cwd")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let query_workspace = self.raw_param("workspace");
+        let named = [
+            workdir.clone(),
+            payload_cwd.clone(),
+            query_workspace.clone(),
+        ];
         let directories = self.settle(&[
             ("home", self.param("home"), None),
             ("guard-home", guard_home_query, None),
             ("exec-workdir", workdir, Some("exec-workdir")),
-            (
-                "workspace-payload",
-                payload
-                    .get("cwd")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                Some("hook-workspace"),
-            ),
-            (
-                "workspace-query",
-                self.raw_param("workspace"),
-                Some("hook-workspace"),
-            ),
+            ("workspace-payload", payload_cwd, Some("hook-workspace")),
+            ("workspace-query", query_workspace, Some("hook-workspace")),
         ]);
         let settled = (|| {
             let home_dir = directories.require("home")?;
@@ -462,14 +418,19 @@ impl Hook<'_> {
             };
             Ok((home_dir, guard_home, workspace))
         })();
+        let mut missing = None;
         let (home_dir, guard_home, workspace, rejection) = match settled {
             Ok((home_dir, guard_home, workspace)) => (home_dir, guard_home, workspace, None),
-            Err(rejection) => (
-                Some(self.home()),
-                Some(self.config.guard_home.clone()),
-                None,
-                Some(rejection.to_value()),
-            ),
+            Err(rejection) => {
+                let named = named.each_ref().map(Option::as_deref);
+                missing = missing_workdir(&event, &rejection, &named);
+                (
+                    Some(self.home()),
+                    Some(self.config.guard_home.clone()),
+                    None,
+                    Some(rejection.to_value()),
+                )
+            }
         };
 
         if let Some(rejection) = &rejection {
@@ -479,6 +440,11 @@ impl Hook<'_> {
         let managed_harness = self.managed_harness();
         if self.unmanaged(&managed_harness, arrived) {
             return envelope("unmanaged", &managed_harness, &[]);
+        }
+        // A command whose working directory does not exist cannot run; say so
+        // now rather than send it for approval with no workspace.
+        if let Some(reason) = missing {
+            return fail(&reason, MISSING_WORKDIR_CODE);
         }
         // A referenced payload is read only where Guard's own writer could
         // have put it, and reserves the most a reference may carry.
@@ -527,10 +493,18 @@ impl Hook<'_> {
             }),
             expires,
         ) else {
-            return unavailable();
+            return unanswered();
         };
         if let Some(refused) = prepared.get("fail_safe") {
-            return refusal(refused).map_or_else(unavailable, |(reason, code)| fail(reason, code));
+            if policy_wait_outlived_deadline(refused, remaining()) {
+                let code = hook_scheduler::DEADLINE_EXHAUSTED;
+                return fail(
+                    &capacity_reason(code, Path::new(&self.config.guard_home), &self.home()),
+                    code,
+                );
+            }
+            return prepare_refusal(&reply_harness, &reply_event, refused, &payload, starting)
+                .unwrap_or_else(unavailable);
         }
         if let Some(answer) = self.lifecycle(&reply_harness, &event, &payload, expires) {
             permit.release();
@@ -545,7 +519,6 @@ impl Hook<'_> {
                 home_dir.as_deref(),
                 guard_home.as_deref(),
             ),
-            expires,
         ) {
             permit.release();
             return answer;
@@ -565,7 +538,7 @@ impl Hook<'_> {
         // so a slow reader never holds review capacity.
         permit.release();
         let Some(review) = review else {
-            return unavailable();
+            return unanswered();
         };
         if let Some(answer) = review.get("answer").filter(|answer| answer.is_object()) {
             return answer.clone();
@@ -577,122 +550,10 @@ impl Hook<'_> {
     }
 }
 
-/// The reason and code a library step's `fail_safe` carries.
-fn refusal(refused: &Value) -> Option<(&str, &str)> {
-    Some((
-        refused.get("reason")?.as_str()?,
-        refused.get("reason_code")?.as_str()?,
-    ))
-}
-
-/// The message a capacity refusal carries. A retry usually succeeds once a
-/// cold start or a burst has passed; one that keeps failing points at a
-/// daemon that needs repair, so each message names the command for that.
-///
-/// The command names the refusing daemon's Guard home whenever it is not
-/// known to be `<home_dir>/.hol-guard`, quoted for the shell: a bare
-/// `hol-guard repair` would repair the default install and leave this one
-/// refusing. An unknown home directory cannot prove the home is the default,
-/// so it names the home too.
-fn capacity_reason(code: &str, guard_home: &Path, home_dir: &str) -> String {
-    let command = if !home_dir.is_empty() && Path::new(home_dir).join(".hol-guard") == guard_home {
-        "hol-guard repair".to_owned()
-    } else {
-        format!(
-            "hol-guard repair --guard-home {}",
-            crate::mcp_proxy_shlex::quote(&guard_home.to_string_lossy())
-        )
-    };
-    let cause = if code == hook_scheduler::DEADLINE_EXHAUSTED {
-        "HOL Guard could not complete local review within the hook deadline."
-    } else {
-        "HOL Guard is safely queueing the maximum local review workload."
-    };
-    format!("{cause} Retry this action; if it keeps failing, run `{command}`.")
-}
-
-/// The harness's answer when the hook worker could not review the hook:
-/// `fail_closed_response` with `native_hook_worker_unavailable`. Tool,
-/// permission and prompt events get a constant deny in the harness envelope;
-/// other events a constant payload that carries no verdict.
-fn fail_safe(harness: &str, event: &str, reason: &str, code: &str) -> Value {
-    let contract: Value = serde_json::from_str(ENVELOPES).unwrap_or(Value::Null);
-    let kind = event_kind(&contract, event);
-    let reason = if kind == "prompt" {
-        contract["defaults"]["prompt_reason"]
-            .as_str()
-            .unwrap_or(reason)
-    } else {
-        reason
-    };
-    envelope(
-        &kind,
-        harness,
-        &[
-            ("$reason", reason),
-            ("$reason_code", code),
-            ("$event_name", event),
-        ],
-    )
-}
-
-/// `_envelope`: the contract's reply of `kind` for the harness, else its
-/// default, with the placeholders filled.
-fn envelope(kind: &str, harness: &str, values: &[(&str, &str)]) -> Value {
-    let contract: Value = serde_json::from_str(ENVELOPES).unwrap_or(Value::Null);
-    let table = &contract["envelopes"][kind];
-    let harness = harness.trim().to_lowercase().replace('_', "-");
-    let template = table
-        .get(harness.as_str())
-        .or_else(|| table.get("*"))
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    fill(template, values)
-}
-
-/// `_event_kind`: the envelope family an event name belongs to.
-fn event_kind(contract: &Value, event: &str) -> String {
-    let compact: String = event
-        .trim()
-        .to_lowercase()
-        .chars()
-        .filter(|character| *character != '_' && *character != '-')
-        .collect();
-    if let Some(kind) = contract["events"]
-        .get(compact.as_str())
-        .and_then(Value::as_str)
-    {
-        return kind.to_owned();
-    }
-    contract["event_prefixes"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .find(|(prefix, _)| compact.starts_with(prefix.as_str()))
-        .and_then(|(_, kind)| kind.as_str())
-        .unwrap_or("lifecycle")
-        .to_owned()
-}
-
-/// The envelope with its whole-string placeholders filled.
-fn fill(template: Value, values: &[(&str, &str)]) -> Value {
-    match template {
-        Value::String(text) => values
-            .iter()
-            .find(|(placeholder, _)| *placeholder == text)
-            .map_or(Value::String(text), |(_, value)| json!(value)),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(key, value)| (key, fill(value, values)))
-                .collect(),
-        ),
-        Value::Array(items) => {
-            Value::Array(items.into_iter().map(|item| fill(item, values)).collect())
-        }
-        other => other,
-    }
-}
-
 #[cfg(test)]
 #[path = "daemon_edge_hook_review_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "daemon_edge_hook_policy_tests.rs"]
+mod policy_tests;

@@ -9,16 +9,20 @@
 //! model in the parent does.
 //!
 //! The literal directory before the first wildcard is the root of the walk.
-//! It must be a bounded directory read, and none of its components may be
-//! hidden, so the harness homes keep their own Markdown-only proof and every
-//! other dot directory keeps its review. Wildcard components follow the
-//! parent's model: only `*` and `?`, ASCII case ignored, and a hidden or
-//! non-ASCII entry a pattern would match sends the read to review. A matched
-//! directory name is checked like a matched file name: whitespace or a glob
-//! character in it would split or re-expand the word when it passes through
-//! an unquoted `$f`, so it keeps the review too. The one exception is a
-//! bracketed route directory such as `[id]` matched by a bare `*`, see
-//! `bracket_directory`.
+//! It must be a bounded directory read. Its components may be hidden, as in
+//! `~/.nvm/versions/node/v25.2.1/lib/node_modules/*/package.json`: every word
+//! the walk produces still has to clear the literal read proof, which owns
+//! the rules for dot directories below home (credential stores, a tool's own
+//! configuration, the harness homes), so the glob reads exactly what the same
+//! reads written out one by one would. Wildcard components follow the
+//! parent's model: only `*` and `?`, ASCII case ignored, a non-ASCII entry
+//! the pattern could match under some locale screened as a match, and a
+//! hidden entry a pattern would match sends the read to review. A matched directory name is checked like a
+//! matched file name: a glob character in it would re-expand the word when it
+//! passes through an unquoted `$f`, so it keeps the review too, and a space
+//! splits the word into fields that must each read on their own. The one
+//! exception is a bracketed route directory such as `[id]` matched by a bare
+//! `*`, see `bracket_directory`.
 
 use std::path::PathBuf;
 
@@ -89,14 +93,10 @@ pub(super) fn directory_glob_matches(
                 }
                 let name = entry.ok()?.file_name();
                 let name = name.to_str()?;
-                if !name.is_ascii() {
-                    return None;
-                }
-                if !super::wildcard_matches(component.as_bytes(), name.as_bytes()) {
+                if !super::may_name(component, name) {
                     continue;
                 }
                 if name.starts_with('.')
-                    || name.contains(char::is_whitespace)
                     || name.contains(['*', '?', '\\'])
                     || (name.contains(['[', ']']) && !bracket_directory(component, last))
                     || next.len() >= super::MAX_MATCHES
@@ -124,7 +124,8 @@ pub(super) fn directory_glob_matches(
             // but the read proof would resolve it under the home directory.
             (!(bare && (word.starts_with(['-', '~']) || word.contains('=')))
                 && super::readable_name(name, base)
-                && literal_read(&word, context))
+                && literal_read(&word, context)
+                && super::split_fields_readable(&word, context))
             .then_some(word)
         })
         .collect()
@@ -156,8 +157,10 @@ fn literal_read(word: &str, context: super::super::super::PathContext<'_>) -> bo
 }
 
 /// A literal component of the walk's root: the leading empty component of an
-/// absolute path, a leading `~` or `.`, or a visible name.
+/// absolute path, a leading `~` or `.`, or a plain name, which may be hidden.
+/// `..` never qualifies, since its rest is not a plain name.
 fn root_component(index: usize, component: &str) -> bool {
     (index == 0 && (component.is_empty() || component == "~" || component == "."))
-        || (!component.contains(['*', '?']) && super::plain_component(component))
+        || (!component.contains(['*', '?'])
+            && super::plain_component(component.strip_prefix('.').unwrap_or(component)))
 }

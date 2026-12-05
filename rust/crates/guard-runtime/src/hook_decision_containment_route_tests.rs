@@ -283,8 +283,21 @@ fn windows_names_the_profiles_its_sink_runs() {
             "node-tool-readonly-v1",
         ),
         (
+            "native_vitest_readonly_containment_required",
+            "vitest-readonly-v1",
+        ),
+        (
+            "native_node_test_readonly_containment_required",
+            "node-test-readonly-v1",
+        ),
+        (
             "native_pytest_readonly_containment_required",
             "pytest-readonly-v2",
+        ),
+        // A package test re-plans as the runner its script spells.
+        (
+            "native_package_test_readonly_containment_required",
+            "package-test-readonly-v1",
         ),
     ] {
         let inputs = sink_inputs("windows", "claude-code", reason, profile);
@@ -295,13 +308,6 @@ fn windows_names_the_profiles_its_sink_runs() {
         kept(&workspace_inputs("windows", "claude-code")),
         "platform_has_no_sink"
     );
-    let package = sink_inputs(
-        "windows",
-        "claude-code",
-        "native_package_test_readonly_containment_required",
-        "package-test-readonly-v1",
-    );
-    assert_eq!(kept(&package), "platform_has_no_sink");
 }
 
 #[test]
@@ -361,6 +367,42 @@ fn grok_is_routed_by_its_own_hook_and_never_on_windows() {
         kept(&workspace_inputs("macos", "muse")),
         "harness_not_routed"
     );
+}
+
+#[test]
+fn qoder_is_routed_by_its_own_hook_and_never_on_windows() {
+    // Qoder applies a `PreToolUse` `updatedInput` on an allow and rebuilds
+    // the call from it, so its hook reaches the sink the way Claude Code's
+    // does. It sends shell work as `Bash`.
+    let qoder = with(
+        workspace_inputs("macos", "qoder"),
+        "tool_name",
+        json!("Bash"),
+    );
+    assert_eq!(sink(&qoder).0.as_deref(), Some("workspace-contained-v1"));
+    let linux = with(qoder.clone(), "platform", json!("linux"));
+    assert_eq!(sink(&linux).0.as_deref(), Some("workspace-contained-v1"));
+    for (reason, profile) in [
+        (
+            "native_python_eval_readonly_containment_required",
+            "python-eval-readonly-v1",
+        ),
+        (
+            "native_node_build_output_containment_required",
+            "node-build-output-v1",
+        ),
+    ] {
+        let inputs = with(
+            sink_inputs("macos", "qoder", reason, profile),
+            "tool_name",
+            json!("Bash"),
+        );
+        assert_eq!(sink(&inputs).0.as_deref(), Some(profile), "{inputs}");
+    }
+    // Windows has no sink for Qoder, so the requirement stays an approvable
+    // review there rather than becoming a deny nothing can lift.
+    let windows = with(qoder, "platform", json!("windows"));
+    assert_eq!(kept(&windows), "platform_has_no_sink");
 }
 
 #[test]

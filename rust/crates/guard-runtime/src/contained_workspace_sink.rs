@@ -135,7 +135,9 @@ const NATIVE_REASONS: [&str; 17] = [
     "package_test_invalid_command",
 ];
 const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
-const NATIVE_BUDGET_MILLISECONDS: u64 = 9_000;
+/// Preparing a run indexes the trees it may read; on a loaded host that can
+/// outlast a hook's 9 s. Matches `BOOTSTRAP_TIMEOUT`.
+const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
 const AUTHORIZE_BUDGET: Duration = Duration::from_secs(10);
 const IDENTITY_TIMEOUT: Duration = Duration::from_secs(10);
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -440,12 +442,14 @@ fn run_workspace_contained(
 /// failure it named.
 fn native(operation: &str, mut input: Value) -> Outcome<Value> {
     input["search_path"] = Value::String(search_path());
-    let budget =
-        crate::request_context_op::Budget::bounded_milliseconds(NATIVE_BUDGET_MILLISECONDS);
-    match crate::restricted_pytest_op::evaluate(operation, &input, &budget) {
+    match crate::restricted_pytest_op::evaluate(operation, &input, &native_budget()) {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
+}
+
+fn native_budget() -> crate::request_context_op::Budget {
+    crate::request_context_op::Budget::sink_milliseconds(NATIVE_BUDGET_MILLISECONDS)
 }
 
 fn envelope(reply: Value) -> Outcome<Value> {

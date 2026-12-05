@@ -7,6 +7,14 @@
 
 #[path = "generic_omp_eval.rs"]
 mod eval;
+#[cfg(test)]
+pub(crate) use eval::loopback_browser_program;
+pub use eval::omp_eval_commit_drafts;
+pub(crate) use eval::{
+    tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
+};
+#[path = "generic_omp_goal.rs"]
+mod goal;
 #[path = "generic_omp_grep_glob.rs"]
 mod grep_glob;
 #[path = "generic_omp_host_refs.rs"]
@@ -21,6 +29,7 @@ mod yield_report;
 use super::extract::GenericSignals;
 use super::result::{generic_action, generic_result};
 use crate::native_command_controls::CompiledNativeCommandControls;
+use goal::{goal_input, goal_state};
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 pub(super) use host_refs::host_reference_reason;
 use listing_proof::{listing, search_targets, walk_inside_session};
@@ -100,6 +109,7 @@ pub(super) fn bounded_delegation_metadata(payload: &Value) -> bool {
     };
     let known_tool = match signals.tool_name.as_deref() {
         Some("task" | "wait" | "todo" | "todo_write") => true,
+        Some("goal") => goal_input(input),
         Some("learn") => learn_input(input),
         _ => false,
     };
@@ -177,6 +187,7 @@ pub(super) fn evaluate(
                 .is_empty()
                 .then(|| delegation_result(tool, context))
         }
+        "goal" => goal_state(payload, signals, context),
         "eval" => eval::evaluate(payload, signals, context),
         "edit" => todo_shaped_edit(payload, signals, context),
         "glob" | "find" | "ls" => listing(payload, signals, context),
@@ -262,6 +273,12 @@ fn delegation_result(tool: &str, context: &OmpContext<'_>) -> PreToolResultV1 {
 }
 
 /// The one tool input object. Alternate spellings must agree with it.
+/// The review reason for an eval cell that reuses a `commit` draft made in an
+/// earlier cell, if this is one.
+pub(super) fn earlier_cell_draft_reason(payload: &Value) -> Option<&'static str> {
+    eval::earlier_cell_draft_reason(payload)
+}
+
 pub(super) fn strict_tool_input(payload: &Value) -> Option<&Map<String, Value>> {
     let root = payload.as_object()?;
     let input = root.get("tool_input")?.as_object()?;
@@ -470,8 +487,10 @@ fn grep_scope(
         && !input.contains_key("type");
     let (home, cwd) = (context.path.home_dir, context.path.cwd);
     // A plain pattern that no reachable sensitive file contains cannot print
-    // a line from one, so those files need not hold the search.
-    let clearance = super::super::search_pattern_clearance::PatternClearance::new(pattern);
+    // a line from one, so those files need not hold the search. The native
+    // grep skips a file holding a NUL byte in every mode.
+    let clearance = super::super::search_pattern_clearance::PatternClearance::new(pattern)
+        .map(super::super::search_pattern_clearance::PatternClearance::stopping_at_binary);
     let globs = grep_glob::EntryProofs::default();
     let proven = |target: &str| {
         super::super::search_scope::omp_grep_scope_proven(
@@ -608,7 +627,8 @@ pub(super) fn grep_review_note(
     let clearance = strict_tool_input(payload)?
         .get("pattern")
         .and_then(Value::as_str)
-        .and_then(super::super::search_pattern_clearance::PatternClearance::new);
+        .and_then(super::super::search_pattern_clearance::PatternClearance::new)
+        .map(super::super::search_pattern_clearance::PatternClearance::stopping_at_binary);
     targets.iter().find_map(|target| {
         let blocker = super::super::search_scope::content_search_blocker(
             target,

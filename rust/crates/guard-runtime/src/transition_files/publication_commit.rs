@@ -102,10 +102,11 @@ pub(super) fn recover(call: &mut Call<'_>) -> Step<Value> {
     if payload.contains_key("publication_inverse") {
         return Err(recovery("explicit_inverse_pending"));
     }
-    if field(&payload, "phase").as_str() == Some("config_conflict") {
-        return Err(recovery("config_conflict"));
-    }
     let config = config_of(&payload)?;
+    if field(&payload, "phase").as_str() == Some("config_conflict") {
+        retire_conflict(call, &home, &payload, &config)?;
+        return Ok(json!(false));
+    }
     require_config_identity(call, &payload, &config)?;
     let changes = changes(&home, &payload, &config)?;
     // A foreign edit or newer generation of either file must survive, even
@@ -137,22 +138,55 @@ pub(super) fn recover(call: &mut Call<'_>) -> Step<Value> {
         }
     }
     remove_record(&home)?;
-    if payload.get("key_created").and_then(Value::as_bool) == Some(true) {
-        let home_text = home.to_string_lossy();
-        if let Some(reason) = codex_hook_key::answer("key_remove_if_unused", &home_text)
-            .as_ref()
-            .and_then(|answer| answer.get("error"))
-            .and_then(Value::as_str)
-        {
-            return Err(Fault::Integrity(
-                reason.to_owned(),
-                "The private Codex hook authentication key is not usable; repair the Codex \
-                 installation."
-                    .to_owned(),
-            ));
+    remove_created_key(&home, &payload)?;
+    Ok(json!(true))
+}
+
+/// A key this transaction created goes with it when no manifest uses it, so
+/// the next install does not meet a key without its manifest baseline.
+fn remove_created_key(home: &Path, payload: &Map<String, Value>) -> Step<()> {
+    if payload.get("key_created").and_then(Value::as_bool) != Some(true) {
+        return Ok(());
+    }
+    let home_text = home.to_string_lossy();
+    match codex_hook_key::answer("key_remove_if_unused", &home_text)
+        .as_ref()
+        .and_then(|answer| answer.get("error"))
+        .and_then(Value::as_str)
+    {
+        Some(reason) => Err(Fault::Integrity(
+            reason.to_owned(),
+            "The private Codex hook authentication key is not usable; repair the Codex \
+             installation."
+                .to_owned(),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// A `config_conflict` record names a publication a foreign writer overtook:
+/// the config is theirs, so the inverse is refused for good. Left in place it
+/// refuses every later install, so recovery retires it when nothing else is
+/// unresolved: no repair or explicit inverse is pending and Guard's own
+/// authority files still hold this transaction's before or after bytes.
+/// No file is touched; the next install republishes over the foreign config.
+fn retire_conflict(
+    call: &Call<'_>,
+    home: &Path,
+    payload: &Map<String, Value>,
+    config: &Path,
+) -> Step<()> {
+    if payload.contains_key("repair_plan") {
+        return Err(recovery("config_conflict"));
+    }
+    for (target, before, after) in changes(home, payload, config)?.iter().skip(1) {
+        let current = call.snapshot(target)?;
+        if &current != before && &current != after {
+            return Err(recovery("config_conflict"));
         }
     }
-    Ok(json!(true))
+    remove_record(home)?;
+    remove_created_key(home, payload)
 }
 
 /// `commit_hook_publication`, after authenticated native hook readback.
@@ -187,7 +221,10 @@ fn commit_repair(call: &mut Call<'_>) -> Step<Value> {
     let home = call.home()?;
     let mut payload = call.load(&home, false)?;
     let observation = field(call.args, "observation").clone();
-    if !observation.is_object() || !Call::proof_matches(&home, &payload, &observation)? {
+    if !observation.is_object()
+        || !super::publication_proof::ordered(call, &observation)
+        || !Call::proof_matches(&home, &payload, &observation)?
+    {
         return Err(recovery("repair_native_verification_invalid"));
     }
     payload.insert("native_verification".to_owned(), observation);
@@ -259,6 +296,7 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         "publication_restore" => publication_files::restore(call),
         "publication_remove_manifest" => publication_files::remove_manifest(call),
         "publication_lean_sessions" => super::publication_lean::lean_sessions(call),
+        "publication_short_replies" => super::publication_short_replies::short_replies(call),
         "publication_baseline" => publication_baseline::load(call),
         "publication_receipt_load" => publication_receipt::load(call),
         "publication_receipt_build" => publication_receipt::build(call),
@@ -267,18 +305,37 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         "publication_target" => super::publication_target::target(call),
         "publication_abort" => super::publication_abort::abort(call),
         "publication_repair_plan" => super::publication_repair_plan::plan(call),
+        "publication_repair_prepare" => super::publication_repair_prepare::prepare(call),
         "publication_repair_request_plan" => super::publication_repair_request::plan(call),
         "publication_merge_dependency" => super::merge_dependency::merge(call),
-        "publication_observer_binding" => super::publication_observer::binding(call),
+        "publication_observe" => super::publication_observe::observe(call),
         "publication_repair_files" => super::publication_repair_files::files(call),
         "publication_inverse_dependencies" => super::publication_repair_files::inverse(call),
         "publication_inverse_prior" => super::publication_inverse_plan::prior_op(call),
         "publication_inverse_plan" => super::publication_inverse_plan::plan_op(call),
+        "publication_inverse_journal" => super::publication_inverse_plan::journal_op(call),
         "publication_inverse_check" => super::publication_inverse_plan::check_op(call),
+        "publication_inverse_prepare" => super::publication_inverse_prepare::prepare(call),
+        "publication_inverse_verify" => super::publication_inverse_pinned::verify(call),
+        "publication_inverse_pinned" => super::publication_inverse_pinned::pinned(call),
+        "publication_inverse_bind" => super::publication_inverse_pinned::bind(call),
         "publication_inverse_record" => super::publication_inverse_publish::record_op(call),
         "publication_inverse_restore" => super::publication_inverse_publish::restore_op(call),
         "publication_request_create" => super::publication_request::create_op(call),
         "publication_request_read" => super::publication_request::read_op(call),
+        "publication_prepare_request" => super::publication_prepare_request::prepare_op(call),
+        "publication_request_policy" => super::publication_request_policy::policy_op(call),
+        "publication_inspect_runtime" => super::publication_inspect_runtime::inspect_op(call),
+        "publication_pin_executable" => super::publication_pin_executable::pin_op(call),
+        "publication_runtime_compare" => super::publication_runtime_compare::compare_op(call),
+        "publication_inverse_proof" => super::publication_proof::inverse(call),
+        "publication_coordinate" => super::publication_coordinate::coordinate(call),
+        "publication_deadline" => super::publication_authorize::deadline(call),
+        "publication_artifact_generation" => {
+            super::publication_artifact_generation::generation_op(call)
+        }
+        "publication_inverse_register" => super::publication_inverse_registry::register_op(call),
+        "publication_authorize" => super::publication_authorize::plan(call),
         "publication_repair_claim" => super::repair_claims::claim(call),
         "publication_repair_claim_check" => super::repair_claims::check(call),
         "publication_repair_publish" => super::repair_claims::publish(call),

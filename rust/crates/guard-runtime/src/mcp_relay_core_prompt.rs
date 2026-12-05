@@ -87,6 +87,8 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             if same_id(message.get("id"), id) && !is_request(&message) {
                 return Ok(Some(message));
             }
+            // Any other host message may move the page a probe described.
+            self.nested += 1;
             if is_notification(&message) {
                 self.child.send(&message)?;
                 continue;

@@ -81,11 +81,6 @@ fn prepare(
     }
     let from_install = registry::load(home, &source.settings.effective.runtime_id)?;
     let to_install = registry::load(home, &job.request.target_runtime_id)?;
-    crate::guard_config_load::cigar_updates::check_installation(
-        home,
-        settings.update_preferences(),
-        &to_install,
-    )?;
     let source_home = home.to_path_buf();
     let (from, producer) = source
         .actor
@@ -372,9 +367,8 @@ pub(super) fn run(
                 .as_ref()
                 .is_some_and(|a| Arc::ptr_eq(a, &source.actor) && !a.is_active())
             {
-                let closed = super::super::wake::closed(&state);
+                super::super::wake::record_closed(&mut state);
                 revoke_runtime(&mut state);
-                state.error = Some(closed.into());
             }
             if state
                 .upgrade

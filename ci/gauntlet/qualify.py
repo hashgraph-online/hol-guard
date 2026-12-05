@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import lane_preflight, qualify_setup
+from . import lane_preflight, qualify_roots, qualify_setup
 from .case_retry import MAX_CASE_RETRIES
 from .extension_adapters import RELEASE_ASSETS_ENV
 from .fixtures import create_numbered_dir
@@ -84,8 +84,15 @@ def attempt_argv(
     timeout: float,
     max_rounds: int,
     native_route: str | None = None,
+    fail_fast: bool = False,
 ) -> list[str]:
-    """The candidate's own runner invocation for one complete fresh attempt."""
+    """The candidate's own runner invocation for one complete fresh attempt.
+
+    The attempt runs the whole catalog unless ``fail_fast`` is asked for. Stopping at
+    the first product failure leaves every later case unexecuted, so a run that fails
+    reports one defect per round instead of all of them; the retry rules are the same
+    either way, and a product failure still ends the loop.
+    """
     argv = [
         str(python),
         "-m",
@@ -106,7 +113,7 @@ def attempt_argv(
         str(max_load),
         "--max-load-wait",
         str(max_load_wait),
-        "--fail-fast",
+        *(["--fail-fast"] if fail_fast else []),
         "--expected-source-sha",
         sha,
         "--output",
@@ -135,7 +142,7 @@ def attempt_env(base: dict[str, str], *, venv_bin: Path, sdk_root: Path, gnu_sed
 
 def attempt_work_root(parent: Path) -> Path:
     """Allocate a short copy-safe attempt workspace; never reuse an existing entry."""
-    return create_numbered_dir(qualify_setup.private_dir(parent, tighten=qualify_setup.driver_owned(parent)))
+    return create_numbered_dir(qualify_roots.private_dir(parent, tighten=qualify_roots.driver_owned(parent)))
 
 
 def _interrupted(case: dict[str, Any]) -> bool:
@@ -360,11 +367,11 @@ def main(args: Any) -> int:
         if value is not None:
             setattr(args, field, Path(value).resolve())
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run_root = (args.run_root or qualify_setup.default_tmp_root() / f"{sha[:12]}-{stamp}").resolve()
-    work_parent = (args.work_parent or qualify_setup.default_tmp_root() / "w").resolve()
+    run_root = (args.run_root or qualify_roots.default_tmp_root() / f"{sha[:12]}-{stamp}").resolve()
+    work_parent = qualify_roots.work_parent(args.work_parent, args.cache_root)
     if run_root.exists():
         raise ValueError("run root must not already exist: " + str(run_root))
-    qualify_setup.private_dir(run_root.parent, tighten=qualify_setup.driver_owned(run_root.parent))
+    qualify_roots.private_dir(run_root.parent, tighten=qualify_roots.driver_owned(run_root.parent))
     run_root.mkdir(mode=0o700, parents=True)
     (run_root / "logs").mkdir()
 
@@ -382,7 +389,7 @@ def main(args: Any) -> int:
     error = None
     try:
         with terminate_as_exit():
-            qualify_setup.private_dir(args.cache_root, tighten=qualify_setup.driver_owned(args.cache_root))
+            qualify_roots.private_dir(args.cache_root, tighten=qualify_roots.driver_owned(args.cache_root))
             with timings.measure("preflight"):
                 info = qualify_setup.preflight(REPO)
             progress(f"preflight independent_verifier={info['independent_verifier']}")
@@ -449,6 +456,7 @@ def main(args: Any) -> int:
                     work_root=work,
                     timeout=args.timeout,
                     max_rounds=args.max_inference_rounds,
+                    fail_fast=getattr(args, "fail_fast", False),
                 )
                 env = attempt_env(
                     dict(os.environ),

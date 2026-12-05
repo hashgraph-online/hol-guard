@@ -222,15 +222,19 @@ fn read_only_github_predecessor_counts_as_benign_for_git_context() {
                 cwd: Some("/tmp"),
                 cdpath_unset: false,
                 rustup_override_absent: false,
+                go_toolchain_inert: false,
                 cargo_config_inert: false,
+                cargo_compiler_inert: false,
                 npm_config_inert: false,
                 pip_config_inert: false,
                 python_environment_inert: false,
+                perl_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },
@@ -509,6 +513,7 @@ fn allows_bounded_exact_commands() {
         "date -R",
         "date -I",
         "date -d @0",
+        "date -d tomorrow",
         "date --rfc-2822",
         "date --rfc-3339=seconds",
         "pwd; date +%H:%M:%S",
@@ -583,7 +588,6 @@ fn reviews_date_mutations_and_unbounded_file_reads() {
         "date --set=tomorrow",
         "date +%s +%N",
         "date -f timestamps.txt",
-        "date -d tomorrow",
         "git remote add origin example",
         // Without `-n` Git opens the connection to the remote, which is a
         // different question than a read of the local configuration.
@@ -595,7 +599,7 @@ fn reviews_date_mutations_and_unbounded_file_reads() {
         "gh auth status --show-token",
         "cat .env",
         "head -f README.md",
-        "tail -f README.md",
+        "tail -f .env",
         "cat -",
         "cat /etc/passwd",
         "cat .aws/credentials",
@@ -774,6 +778,37 @@ fn magic_pathspecs_are_screened_by_the_path_they_name() {
     }
 }
 
+/// An exclusion pathspec after `--` only drops paths from what a git read
+/// selects, so a glob inside it selects no file and the fixed floor leaves it
+/// alone. The same text before `--`, under `--no-index`, or beside a pathspec
+/// that does select a credential keeps the floor.
+#[test]
+fn an_exclusion_pathspec_selects_nothing_for_the_secret_floor() {
+    let model = |command: &str| {
+        crate::parse_command(
+            &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+        )
+        .unwrap()
+    };
+    for command in [
+        "git grep -n needle -- src ':!*.md'",
+        "git grep -n needle -- src ':^*.json'",
+        "git grep -n needle -- src ':(exclude)*.md'",
+        "git log -p -1 -- src ':!*.lock'",
+    ] {
+        assert!(!fixed_command_floor(&model(command)), "{command}");
+    }
+    for command in [
+        "git grep -n needle -- '.en*' ':!*.md'",
+        "git grep -n needle -- src ':!*.md' .en?",
+        "git log -p -1 -- ':(top).en*' ':!*.md'",
+        "git diff --no-index ':!*.md' .en?",
+        "git diff --no-index .en? ':!*.md'",
+    ] {
+        assert!(fixed_command_floor(&model(command)), "{command}");
+    }
+}
+
 /// A `git config --get-regexp` operand is matched against the keys in the
 /// configuration file, so the fixed floor asks of it only what a search
 /// pattern is asked: does the glob's own text name a private file? The wider
@@ -875,6 +910,13 @@ fn secret_selecting_globs_are_a_fixed_floor() {
         "dd if={x\\\"y,.env} of=copy",
         // An unterminated quote leaves no proven segment to screen.
         "dd if='{x,.env} of=copy",
+        // An option's value is screened the way a bare operand is.
+        "grep -rn needle src --include=.env* -l",
+        "grep -rn needle src --include=*.env -l",
+        "rg needle src --glob=.env*",
+        // `*.log` is not a code extension, so the value still reaches a
+        // credential name the way a bare operand would.
+        "grep -rn needle src --exclude=*.log -l",
         // A `/` makes the word a path, whatever its first component holds.
         "git log -p -1 -- 'x=y/../.en*'",
         "git diff --no-index a=b/{.env,x} README.md",
@@ -894,6 +936,11 @@ fn secret_selecting_globs_are_a_fixed_floor() {
         "gh api repos/o/r/issues -f 'labels[]=bug'",
         "dd if=out/*.ts of=copy",
         "git log -p -1 -- '[[:digit:]].ts'",
+        // An option's name is not a path, so the glob after it is read as the
+        // file filter it is instead of as one long name that could expand
+        // onto a credential.
+        "grep -rn needle src --include=*.tsx -l",
+        "rg needle src --glob=*.rs",
     ] {
         assert!(!fixed_command_floor(&model(command)), "{command}");
     }

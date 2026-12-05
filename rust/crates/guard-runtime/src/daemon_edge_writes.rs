@@ -36,6 +36,8 @@ const MAX_HANDLER_LIST_ITEMS: usize = 4_096;
 
 #[path = "daemon_edge_cloud_connect.rs"]
 pub(super) mod cloud_connect;
+#[path = "daemon_edge_context_assistance.rs"]
+pub(super) mod context_assistance;
 #[path = "daemon_edge_gate.rs"]
 mod gate;
 #[path = "daemon_edge_gate_config.rs"]
@@ -43,7 +45,7 @@ mod gate_config;
 #[path = "daemon_edge_headless.rs"]
 pub(super) mod headless;
 #[path = "daemon_edge_policy_write.rs"]
-mod policy_write;
+pub(super) mod policy_write;
 #[path = "daemon_edge_protection_repair.rs"]
 mod protection_repair;
 pub(in crate::daemon_edge) use protection_repair::record_diagnostic;
@@ -83,6 +85,103 @@ pub(super) fn respond(
     reads: &NativeReads,
 ) -> Option<(u16, Value, Option<String>, bool)> {
     if request.method == "POST"
+        && (matches!(
+            request.path,
+            "/v1/agent-network/networks"
+                | "/v1/agent-network/join"
+                | "/v1/agent-network/envelopes"
+                | "/v1/agent-network/context/proposals"
+                | "/v1/agent-network/hooks/effect"
+                | "/v1/agent-network/work"
+                | "/v1/agent-network/agents"
+                | "/v1/agent-network/recovery"
+        ) || request
+            .path
+            .strip_prefix("/v1/agent-network/context/proposals/")
+            .is_some_and(|suffix| suffix.split('/').count() == 2)
+            || request
+                .path
+                .strip_prefix("/v1/agent-network/work/")
+                .is_some_and(|suffix| suffix.split('/').count() == 2)
+            || request
+                .path
+                .strip_prefix("/v1/agent-network/hooks/effect/")
+                .is_some_and(|suffix| suffix.split('/').count() == 2))
+    {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        let payload = Value::Object(payload);
+        let answer = if request.path.ends_with("/networks") {
+            crate::agent_network_local::create(config.guard_home(), &payload)
+        } else if request.path.ends_with("/join") {
+            crate::agent_network_local::join(config.guard_home(), &payload)
+        } else if request.path.ends_with("/agents") {
+            crate::agent_network_local::register_agent(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/recovery" {
+            crate::agent_network_local::recovery(
+                config.guard_home(),
+                payload.get("action").and_then(Value::as_str),
+            )
+        } else if request.path.ends_with("/context/proposals") {
+            crate::agent_network_local::propose_context(config.guard_home(), &payload)
+        } else if request.path.ends_with("/hooks/effect") {
+            crate::agent_network_local::hook_effect(config.guard_home(), &payload)
+        } else if let Some(suffix) = request.path.strip_prefix("/v1/agent-network/hooks/effect/") {
+            let mut segments = suffix.split('/');
+            let effect_digest = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            crate::agent_network_local::hook_effect_action(
+                config.guard_home(),
+                effect_digest,
+                action,
+            )
+        } else if request.path.ends_with("/work") {
+            crate::agent_network_local::work_request(config.guard_home(), &payload)
+        } else if let Some(suffix) = request.path.strip_prefix("/v1/agent-network/work/") {
+            let mut segments = suffix.split('/');
+            let work_id = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            crate::agent_network_local::work_action(config.guard_home(), work_id, action, &payload)
+        } else if let Some(suffix) = request
+            .path
+            .strip_prefix("/v1/agent-network/context/proposals/")
+        {
+            let mut segments = suffix.split('/');
+            let package_id = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            crate::agent_network_local::context_action(
+                config.guard_home(),
+                package_id,
+                action,
+                &payload,
+            )
+        } else {
+            crate::agent_network_local::admit(config.guard_home(), &payload)
+        };
+        return Some((answer.0, answer.1, caller.cors_origin, true));
+    }
+    if request.method == "POST"
+        && request
+            .path
+            .strip_prefix("/v1/agent-network/agents/")
+            .is_some_and(|suffix| suffix.split('/').count() == 2)
+    {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        let mut segments = request.path["/v1/agent-network/agents/".len()..].split('/');
+        let agent_id = segments.next().unwrap_or_default();
+        let action = segments.next().unwrap_or_default();
+        let answer = crate::agent_network_local::review_agent(
+            config.guard_home(),
+            agent_id,
+            action,
+            &Value::Object(payload),
+        );
+        return Some((answer.0, answer.1, caller.cors_origin, true));
+    }
+    if request.method == "POST"
         && matches!(
             request.path,
             "/v1/connect/requests" | "/v1/connect/complete" | "/v1/connect/result"
@@ -119,6 +218,15 @@ pub(super) fn respond(
             route_calls::respond(args, &payload, route_calls::extension_control(config))?;
         return Some((status, body, caller.cors_origin, no_store));
     }
+    if request.method == "POST" && context_assistance::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body, no_store) = context_assistance::post(request.path, &payload, config)
+            .unwrap_or((DROPPED, Value::Null, false));
+        return Some((status, body, caller.cors_origin, no_store));
+    }
     if let Some((name, args)) = (request.method == "POST")
         .then(|| route_calls::resident_route(request.path, config.user_home.as_deref()))
         .flatten()
@@ -144,6 +252,16 @@ pub(super) fn respond(
         // The gate may have run, so an unanswered write closes the connection.
         let (status, body) = answer.unwrap_or((DROPPED, Value::Null));
         return Some((status, body, caller.cors_origin, false));
+    }
+    if let Some(request_id) = (request.method == "POST")
+        .then(|| super::requests::runtime_upgrade_target(request.path))
+        .flatten()
+    {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        let (status, body) = super::requests::runtime_upgrade(request_id, &payload, config, reads)?;
+        return Some((status, body, caller.cors_origin, true));
     }
     if let Some((name, args)) = (request.method == "POST")
         .then(|| route_calls::route(request.path))

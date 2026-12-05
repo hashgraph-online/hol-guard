@@ -152,10 +152,23 @@ pub(super) fn widen(
     let capabilities = grant_capabilities(&grant.capabilities)
         .filter(|_| hash_valid)
         .ok_or_else(|| invalid("Invalid local CLI grant."))?;
-    let effective: Vec<String> = if platform == "darwin" {
+    let mut effective: Vec<String> = if platform == "darwin" {
         capabilities.to_vec()
     } else {
         Vec::new()
+    };
+    // A CLI whose name has no admissible `~/.<name>` (a shared home name such
+    // as `git`, or a script name such as `check.sh`) runs without the state
+    // capabilities and keeps their denial, as on Linux. Refusing the whole
+    // grant would fail every run the user already allowed.
+    let state = if has(&effective, STATE_READ) || has(&effective, STATE_WRITE) {
+        let state = home.and_then(|home| state_dir(&grant.name, home));
+        if state.is_none() {
+            effective.retain(|item| item != STATE_READ && item != STATE_WRITE);
+        }
+        state
+    } else {
+        None
     };
     let mut reach = Reach::of(plan, search_path, home, workspace)
         .ok_or_else(|| invalid("Invalid workspace sandbox plan."))?;
@@ -166,10 +179,7 @@ pub(super) fn widen(
         .as_array()
         .cloned()
         .unwrap_or_default();
-    if has(&effective, STATE_READ) || has(&effective, STATE_WRITE) {
-        let state = home
-            .and_then(|home| state_dir(&grant.name, home))
-            .ok_or_else(|| invalid("The granted CLI has no admissible state directory."))?;
+    if let Some(state) = state {
         read_only_roots.push(json!(state));
     }
     plan["profile_version"] = json!(GRANT_PROFILE);

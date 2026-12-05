@@ -143,6 +143,12 @@ pub(crate) fn script_tokens(
     if script.contains(['$', '`', '\n', '\r']) {
         return Err(invalid("Test shell expansion needs separate evaluation."));
     }
+    // npm on Windows runs the script through cmd.exe, whose operators,
+    // `%` and `!` expansion, `^` escapes and literal apostrophes the script
+    // lexer does not model.
+    if cfg!(not(unix)) && !crate::sfrs_shlex::shell_operator_free(script) {
+        return Err(invalid("Test shell expansion needs separate evaluation."));
+    }
     let Ok(tokens) = split_with(SCRIPT_LEXER, script) else {
         return Err(invalid("The local test script could not be parsed."));
     };
@@ -267,6 +273,7 @@ pub(crate) fn script_tokens(
 /// alone. Whether that tool is installed where the sink resolves it is a
 /// question about a directory this module never sees, so the body comes back
 /// out for the route to answer.
+#[cfg(unix)]
 pub(crate) fn script_tool_body(
     manager: &str,
     arguments: &[String],

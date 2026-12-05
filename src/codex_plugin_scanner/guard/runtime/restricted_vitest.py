@@ -12,7 +12,7 @@ from itertools import pairwise
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from ..native_restricted_pytest import native_launch_plan
+from ..native_restricted_pytest import native_launch_plan, restricted_native
 from .restricted_node_capabilities import linux_node_environment
 from .restricted_pytest_model import (
     NODE_BUILD_OUTPUT_PROFILE_VERSION,
@@ -73,6 +73,11 @@ def run_restricted_vitest(
     plan = prepared_plan or prepare_restricted_vitest(command, workspace=workspace, cwd=cwd)
     if plan.profile_version != VITEST_READ_ONLY_PROFILE_VERSION:
         raise RestrictedPytestError("vitest_restricted_invalid_command", "Unexpected Vitest profile.")
+    if plan.backend == "windows-appcontainer":
+        # The native runner stages a private copy and publishes nothing back.
+        from .restricted_node_tool import _run_windows_node_tool
+
+        return _run_windows_node_tool(plan, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr)
     return run_restricted_node_plan(
         plan,
         env=env,
@@ -86,7 +91,8 @@ def _transform_image(anchor: Path, workspace: Path, images: Path, *, required: b
     """The private esbuild image, or None when a build can run without one.
 
     A build that never loads esbuild (tsc, a plain JavaScript config) keeps
-    running when the image cannot be prepared; Vitest always needs it.
+    running when the image cannot be prepared, and so does a Jest, Mocha or
+    AVA run; Vitest and the tsx loader always need it.
     """
     from .restricted_esbuild import snapshot_esbuild
     from .restricted_node_test import nearest_project_root
@@ -136,7 +142,11 @@ def run_restricted_node_plan(
             # Executable images have a separate read-only tree. A child cannot
             # replace the image by renaming a writable scratch ancestor.
             anchor = _tsx_package_dir(plan.command) or plan.cwd
-            required = plan.profile_version == VITEST_READ_ONLY_PROFILE_VERSION
+            # Only Vitest and the tsx loader transform every file through
+            # esbuild; native authority reads which runner this plan starts.
+            required = plan.profile_version == VITEST_READ_ONLY_PROFILE_VERSION and restricted_native(
+                "transform_image_required", {"command": list(plan.command)}, bool
+            )
             esbuild = _transform_image(anchor, plan.workspace, Path(images).resolve(), required=required)
             if esbuild is not None:
                 source, image, version = esbuild

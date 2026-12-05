@@ -43,7 +43,17 @@ pub(super) fn serve_unix_managed(
         Ok(_) => return Err("native_socket_existing_path_rejected".to_owned()),
         Err(_) => return Err("native_socket_stat_failed".to_owned()),
     }
-    let listener = UnixListener::bind(&path).map_err(|_| "native_socket_bind_failed".to_owned())?;
+    // A resident for this home that just exited removes the socket directory
+    // once it is empty; if that lands between creating it and binding, make
+    // it again once.
+    let listener = match UnixListener::bind(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            socket_directory(scope, digest)?;
+            UnixListener::bind(&path)
+        }
+        bound => bound,
+    }
+    .map_err(|_| "native_socket_bind_failed".to_owned())?;
     let ownership = crate::resident_endpoint::OwnedUnixEndpoint::capture(&path, owner_lock)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
         .map_err(|_| "native_socket_permissions_failed".to_owned())?;

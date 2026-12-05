@@ -83,14 +83,18 @@ fn home_result(
             shell_home_matches: true,
             cdpath_unset: false,
             rustup_override_absent: false,
+            go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -203,14 +207,18 @@ fn the_home_projection_answers_for_a_sibling_root() {
         shell_home_matches: true,
         cdpath_unset: false,
         rustup_override_absent: false,
+        go_toolchain_inert: false,
         cargo_config_inert: false,
+        cargo_compiler_inert: false,
         npm_config_inert: false,
         pip_config_inert: false,
         python_environment_inert: false,
+        perl_environment_inert: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
         openssl_config_absent: false,
+        ffreport_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     };
@@ -287,6 +295,21 @@ fn a_status_echo_after_a_sibling_cd_stays_contained() {
             tree.display()
         ),
         format!("cd {}; npm run build; echo rc=$?", tree.display()),
+        // A report that names no status prints its own label however the run
+        // ends, so it reads nothing either.
+        format!("cd {} && npm run build; echo done", tree.display()),
+        format!("cd {} && npm run build && echo PASS", tree.display()),
+        format!("cd {} && npm run build || echo FAIL", tree.display()),
+        format!(
+            "cd {} && npm run build && echo PASS || echo FAIL",
+            tree.display()
+        ),
+        // Work after the echo is another step of the sequenced list, read
+        // from the root like the steps before it.
+        format!(
+            "cd {} && npm run build; echo \"rc=$?\" && ls dist",
+            tree.display()
+        ),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -294,21 +317,12 @@ fn a_status_echo_after_a_sibling_cd_stays_contained() {
             "{command}"
         );
     }
-    for command in [
-        // Not the tail the sink peels: no status to print, a quoting the sink
-        // cannot read, or work after the echo that the `cd` would still join.
-        format!("cd {} && npm run build; echo done", tree.display()),
-        format!("cd {} && npm run build; echo 'rc=$?'", tree.display()),
-        format!(
-            "cd {} && npm run build; echo \"rc=$?\" && ls dist",
-            tree.display()
-        ),
-    ] {
-        assert!(
-            !contained(&reason("omp", &home, &main, &command)),
-            "{command}"
-        );
-    }
+    // Not the tail the sink peels: a quoting the sink cannot read.
+    let unreadable_quoting = format!("cd {} && npm run build; echo 'rc=$?'", tree.display());
+    assert!(
+        !contained(&reason("omp", &home, &main, &unreadable_quoting)),
+        "{unreadable_quoting}"
+    );
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
@@ -317,9 +331,7 @@ fn a_sibling_cd_the_sink_would_not_rebase_keeps_its_review() {
     let (home, main, _tree) = fixture();
     let projects = main.parent().unwrap();
     for command in [
-        // A relative parent is proved only into a linked worktree of the
-        // session's repository.
-        "cd ../other && npm run build && ls dist".to_owned(),
+        // A climb into a directory with no repository has no root either.
         "cd ../plain && npm run build && ls dist".to_owned(),
         "cd .. && npm run build && ls dist".to_owned(),
         // No repository at all.
@@ -328,20 +340,6 @@ fn a_sibling_cd_the_sink_would_not_rebase_keeps_its_review() {
             projects.display()
         ),
         format!("cd {} && npm run build && ls dist", projects.display()),
-        // A pipe, or `;` anywhere but right after the `cd`, is not the list
-        // the sink peels.
-        format!(
-            "cd {}/app-report && npm run build && ls | wc -l",
-            projects.display()
-        ),
-        format!(
-            "cd {}/app-report; npm run build; ls dist",
-            projects.display()
-        ),
-        format!(
-            "cd {}/app-report && npm run build; ls dist",
-            projects.display()
-        ),
         // `;` after a cd into a plain directory still has no root to rebase.
         format!("cd {}/plain; npm run build", projects.display()),
         format!("cd {}/plain 2>/dev/null; npm run build", projects.display()),
@@ -373,6 +371,21 @@ fn a_sibling_cd_the_sink_would_not_rebase_keeps_its_review() {
             projects.display()
         )
     )));
+    // A climb into another repository beside the checkout names the same
+    // root its absolute spelling names, and runs where that spelling runs.
+    for command in [
+        "cd ../other && npm run build && ls dist".to_owned(),
+        format!(
+            "cd {}/other && npm run build && ls dist",
+            projects.display()
+        ),
+    ] {
+        assert_eq!(
+            contained(&reason("omp", &home, &main, &command)),
+            host(),
+            "{command}"
+        );
+    }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
@@ -493,6 +506,9 @@ fn one_command_below_a_sibling_root_runs_contained_from_that_root() {
             "cd {0}/web 2>/dev/null; {0}/web/node_modules/.bin/vite build",
             tree.display()
         ),
+        // A stage the sink peels is applied to the command's own output in
+        // the root, so counting its lines is the same work as bounding them.
+        format!("cd {}/scripts && ./report.sh | wc -l", tree.display()),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -525,10 +541,9 @@ fn a_command_below_a_sibling_root_reaching_outside_it_keeps_its_review() {
             tree.display(),
             config.display()
         ),
-        // Unproved, or not the list the sink rejoins.
-        "cd ../app-report/scripts && ./report.sh".to_owned(),
-        format!("cd {}/scripts; ./report.sh; ls", tree.display()),
-        format!("cd {}/scripts && ./report.sh | wc -l", tree.display()),
+        // The peel reads `cd <dir> 2>/dev/null; <core>` without a filter
+        // chain, so this spelling still reaches neither the peel nor the
+        // list the sink rejoins.
         format!(
             "cd {}/scripts 2>/dev/null; ./report.sh | wc -l",
             tree.display()
@@ -559,6 +574,17 @@ fn a_command_below_a_sibling_root_reaching_outside_it_keeps_its_review() {
         &main,
         &format!("cd {}/scripts && ./report.sh", tree.display())
     )));
+    // A climb below a sibling root runs where its absolute spelling runs.
+    for command in [
+        "cd ../app-report/scripts && ./report.sh".to_owned(),
+        format!("cd {}/scripts && ./report.sh", tree.display()),
+    ] {
+        assert_eq!(
+            contained(&reason("omp", &home, &main, &command)),
+            host(),
+            "{command}"
+        );
+    }
     // A host with a sandbox holds a Vite build to its own read-only output
     // profile instead, which `contained` reads as contained.
     if !host() {
@@ -759,47 +785,26 @@ fn a_temporary_or_enclosing_repository_is_no_sibling_root() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A stage whose words carry an operator inside quotes keeps its review.
+/// A quoted operator in a peeled stage stays contained.
 ///
-/// The classifier reads the stage the way a shell does, where `'|'` is an
-/// ordinary character. The sink rejoins a `tr` stage from its lexed words, where
-/// that character is an operator again, and refuses it. Admitting the shape
-/// here promised a containment the sink would not build, so the command
-/// failed instead of running in the sibling root.
+/// The classifier reads a stage the way a shell does, where `'|'` is an
+/// ordinary character inside quotes. A peeled stage keeps that reading: the
+/// sink hands the runtime the stage's lexed words and the runtime execs the
+/// program with them, so `-d|` and `tr '|' x` arrive as arguments and no
+/// shell reads the character again. The words a stage may carry when the
+/// sink has to write it back as text instead are screened by `rejoined_words`
+/// in `contained_output_filters`, which refuses the same spelling there.
 #[test]
-fn a_quoted_operator_in_a_rejoined_stage_keeps_its_review() {
+fn a_quoted_operator_in_a_peeled_stage_stays_contained() {
     let (home, main, _tree) = fixture();
     let projects = main.parent().unwrap();
-    let command = format!(
-        "cd {}/other && npm run build | tr '|' x",
-        projects.display()
-    );
-    assert!(
-        !contained(&reason("omp", &home, &main, &command)),
-        "{command}"
-    );
-    let _ = std::fs::remove_dir_all(home.parent().unwrap());
-}
-
-/// The same quoted operator is safe once the stage is peeled instead of rejoined.
-///
-/// A `cut` stage is one the peel runs itself: the sink hands the runtime the
-/// stage's lexed words and the runtime execs `cut` with them, so `-d|` arrives
-/// as one argument and no shell ever reads that character again. `tr` has no
-/// peel of its own and still reaches the sink as rejoined text, which is why
-/// the two spellings part company here.
-#[test]
-fn a_quoted_delimiter_in_a_peeled_stage_stays_contained() {
-    let (home, main, _tree) = fixture();
-    let projects = main.parent().unwrap();
-    let command = format!(
-        "cd {}/other && npm run build | cut -d'|' -f2",
-        projects.display()
-    );
-    assert!(
-        contained(&reason("omp", &home, &main, &command)),
-        "{command}"
-    );
+    for stage in ["cut -d'|' -f2", "tr '|' x"] {
+        let command = format!("cd {}/other && npm run build | {stage}", projects.display());
+        assert!(
+            contained(&reason("omp", &home, &main, &command)),
+            "{command}"
+        );
+    }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
@@ -809,3 +814,7 @@ mod cat;
 #[cfg(unix)]
 #[path = "workspace_contained_sibling_chain_tests.rs"]
 mod chain;
+
+#[cfg(unix)]
+#[path = "checkout_named_cd_tests.rs"]
+mod checkout_named_cd_tests;

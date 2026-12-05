@@ -1,0 +1,16 @@
+{
+  "provider": "example",
+  "model": "example-model-1.0",
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "bash", "hooks": [{"type": "command", "command": "echo user-pretool", "timeout": 5}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "echo user-prompt", "timeout": 5}]}
+    ]
+  },
+  "mcpServers": {
+    "local-stdio": {"command": "python3", "args": ["mcp/server.py"]},
+    "remote-http": {"url": "https://mcp.example.com/sse"}
+  }
+}

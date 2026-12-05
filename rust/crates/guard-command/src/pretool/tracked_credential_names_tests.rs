@@ -160,16 +160,39 @@ fn only_the_operand_occurrence_of_a_tracked_word_is_removed() {
     write_index(&project.join(".git"), &[CATALOG]);
     let word = CATALOG.to_owned();
     let text = format!("cat {CATALOG} > ../copy/{CATALOG}");
-    let rest =
-        without_tracked_words(&text, [&word], cwd(&project), false, &BTreeSet::new()).unwrap();
+    let rest = without_tracked_words(
+        &text,
+        [&word],
+        cwd(&project),
+        false,
+        &BTreeSet::new(),
+        false,
+        false,
+    )
+    .unwrap();
     assert!(rest.contains(&format!("../copy/{CATALOG}")), "{rest}");
     let quoted = format!("cat '{CATALOG}'");
-    let rest =
-        without_tracked_words(&quoted, [&word], cwd(&project), false, &BTreeSet::new()).unwrap();
+    let rest = without_tracked_words(
+        &quoted,
+        [&word],
+        cwd(&project),
+        false,
+        &BTreeSet::new(),
+        false,
+        false,
+    )
+    .unwrap();
     assert!(!rest.contains(CATALOG), "{rest}");
-    assert!(
-        without_tracked_words(&quoted, [&word], cwd(&project), true, &BTreeSet::new()).is_none()
-    );
+    assert!(without_tracked_words(
+        &quoted,
+        [&word],
+        cwd(&project),
+        true,
+        &BTreeSet::new(),
+        false,
+        false,
+    )
+    .is_none());
 }
 
 #[test]
@@ -291,6 +314,22 @@ fn a_linked_worktree_of_the_same_repository_is_proven() {
 #[cfg(test)]
 #[path = "tracked_secret_manifest_walk_tests.rs"]
 mod secret_manifest_walk;
+
+#[cfg(test)]
+#[path = "tracked_escaped_document_tests.rs"]
+mod escaped_document;
+
+#[cfg(test)]
+#[path = "tracked_program_folder_walk_tests.rs"]
+mod program_folder_walk;
+
+#[cfg(test)]
+#[path = "glob_pattern_scope_tests.rs"]
+mod glob_pattern_scope;
+
+#[cfg(test)]
+#[path = "tracked_binary_head_walk_tests.rs"]
+mod binary_head_walk;
 
 #[cfg(unix)]
 const ORDINARY: &str = "contributions/extensions/command.kubectl-get.json";

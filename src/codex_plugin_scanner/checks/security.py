@@ -833,8 +833,8 @@ def check_no_hardcoded_secrets(plugin_dir: Path, files: tuple[Path, ...] | None 
     return check_credential_access(plugin_dir, files)[0]
 
 
-def check_no_dangerous_mcp(plugin_dir: Path) -> CheckResult:
-    mcp_path = plugin_dir / ".mcp.json"
+def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
+    mcp_path = mcp_config_path or plugin_dir / ".mcp.json"
     if not path_entry_exists(mcp_path):
         return CheckResult(
             name="No dangerous MCP commands",
@@ -950,8 +950,8 @@ def _is_loopback_host(hostname: str | None) -> bool:
         return False
 
 
-def check_mcp_transport_security(plugin_dir: Path) -> CheckResult:
-    mcp_path = plugin_dir / ".mcp.json"
+def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
+    mcp_path = mcp_config_path or plugin_dir / ".mcp.json"
     if not path_entry_exists(mcp_path):
         return CheckResult(
             name="MCP remote transports are hardened",
@@ -1282,7 +1282,12 @@ def check_no_approval_bypass_defaults(
     )
 
 
-def run_security_checks(plugin_dir: Path, *, instruction_files: tuple[Path, ...] = ()) -> tuple[CheckResult, ...]:
+def run_security_checks(
+    plugin_dir: Path,
+    *,
+    instruction_files: tuple[Path, ...] = (),
+    mcp_config_path: Path | None = None,
+) -> tuple[CheckResult, ...]:
     """Run the security checks; ``instruction_files`` are read as agent instructions by the approval check."""
     uninspected: list[UninspectedBinary] = []
     credential_checks = check_credential_access(plugin_dir, uninspected=uninspected)
@@ -1290,8 +1295,8 @@ def run_security_checks(plugin_dir: Path, *, instruction_files: tuple[Path, ...]
         check_security_md(plugin_dir),
         check_license(plugin_dir),
         *credential_checks,
-        check_no_dangerous_mcp(plugin_dir),
-        check_mcp_transport_security(plugin_dir),
+        check_no_dangerous_mcp(plugin_dir, mcp_config_path),
+        check_mcp_transport_security(plugin_dir, mcp_config_path),
         check_no_approval_bypass_defaults(plugin_dir, instruction_files=instruction_files),
         *((uninspected_binary_check(plugin_dir.resolve(), uninspected),) if uninspected else ()),
     )

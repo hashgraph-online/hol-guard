@@ -24,8 +24,7 @@
 //! runs when it asks whether the Allow settles its order check, through
 //! [`allow_settles_read_order`].
 
-use super::git_output_target::{names_an_output_file, points_output_at_a_protected_file};
-
+use super::git_step_preserves::{preserves_configuration, preserves_tree};
 use super::PathContext;
 use crate::CanonicalCommandV1;
 use std::collections::BTreeSet;
@@ -36,7 +35,7 @@ use std::collections::BTreeSet;
 /// it runs. Status, diff, grep and the index listings are not here: their
 /// proof reads the tree's attributes and index, which an allowed checkout or
 /// pull changes.
-const REF_READS: &[&str] = &[
+pub(super) const REF_READS: &[&str] = &[
     "rev-parse",
     "rev-list",
     "merge-base",
@@ -57,59 +56,10 @@ const REF_READS: &[&str] = &[
 /// `branch.*` keys name no program. Only a step on this list carries a read,
 /// and only into the checkout it works in: a step whose leading `-C` points
 /// at another repository ends the run.
-const CONFIG_STABLE_STEPS: &[&str] = &[
+pub(super) const CONFIG_STABLE_STEPS: &[&str] = &[
     "add", "branch", "checkout", "commit", "fetch", "merge", "pull", "push", "reset", "restore",
     "stash", "switch", "tag",
 ];
-
-/// Git operations that rewrite no tracked file. Any other step the Git floor
-/// leaves unsettled may replace a file a configuration include names.
-const TREE_PRESERVING_STEPS: &[&str] = &["add", "branch", "commit", "fetch", "push", "tag"];
-
-/// Git verbs that write nothing a later step could read: no tracked file, no
-/// configuration, no new path at all. A step on this list leaves the program,
-/// the configuration and the bind-mounted file a later step starts exactly as
-/// Guard read them, so coverage that reads a whole extension as allowed walks
-/// past it. `diff` is left out on purpose: `git diff --output=<file>` writes
-/// wherever it is pointed, and so can replace a later step's program.
-const WRITES_NOTHING_STEPS: &[&str] = &[
-    "blame",
-    "cat-file",
-    "check-attr",
-    "check-ref-format",
-    "describe",
-    "for-each-ref",
-    "grep",
-    "log",
-    "ls-files",
-    "ls-remote",
-    "ls-tree",
-    "merge-base",
-    "name-rev",
-    "rev-list",
-    "rev-parse",
-    "shortlog",
-    "show",
-    "show-branch",
-    "show-ref",
-    "status",
-    "var",
-    "whatchanged",
-];
-
-/// Git's diff plumbing, which compares trees, the index and the working tree
-/// and prints the result. Like `git diff`, each takes `--output=<file>` and
-/// writes wherever it points, so a step qualifies only when it names no
-/// output at all; without one it prints and writes nothing, the way
-/// `git whatchanged` and `git log` do. Users reach for `git diff-tree` where
-/// Git 2.53 refuses `git whatchanged`, so leaving these out stopped a full
-/// Git Allow partway through the same read.
-const DIFF_PLUMBING_STEPS: &[&str] = &["diff-files", "diff-index", "diff-tree"];
-
-/// `git worktree` actions that write no file at a new path. Removing a linked
-/// worktree deletes files, which can drop configuration but never adds a
-/// program to it; `add` and `move` write where an absolute include may point.
-const TREE_PRESERVING_WORKTREE_ACTIONS: &[&str] = &["list", "lock", "prune", "remove", "unlock"];
 
 /// The Git ref reads and Docker listings in `model` that the steps before
 /// them leave covered.
@@ -125,6 +75,68 @@ const TREE_PRESERVING_WORKTREE_ACTIONS: &[&str] = &["list", "lock", "prune", "re
 /// config`, could repoint the directory the read runs in or the program it
 /// starts, so it ends the run.
 pub(crate) fn git_reads_after_allowed_steps(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+    benign: &BTreeSet<usize>,
+    covered: &BTreeSet<usize>,
+) -> Vec<usize> {
+    after_leading_cd(model, context, benign, covered)
+        .unwrap_or_else(|| reads_after_allowed_steps(model, context, benign, covered))
+}
+
+/// The reads carried after a leading `cd` whose remainder runs in more than
+/// one directory, judged the way the Git floor judges them.
+///
+/// After `cd <dir>;` the rest runs in `<dir>` or, when the `cd` failed, where
+/// the command started, so a read is carried only when it is carried in both.
+/// After `cd <dir> && <head>; <tail>` the head runs only in `<dir>`, and the
+/// tail runs there after the head or alone where the command started, so a
+/// head read must be carried in `<dir>` and a tail read in both: in `<dir>`
+/// behind every step before it, and in the starting directory behind the
+/// tail's own earlier steps. `None` for any other shape.
+fn after_leading_cd(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+    benign: &BTreeSet<usize>,
+    covered: &BTreeSet<usize>,
+) -> Option<Vec<usize>> {
+    if read_directory(model, context).is_some() {
+        return None;
+    }
+    let part = |part: &CanonicalCommandV1, offset: usize, cwd: Option<&str>| {
+        let shift = |indexes: &BTreeSet<usize>| -> BTreeSet<usize> {
+            indexes
+                .iter()
+                .filter_map(|index| index.checked_sub(offset))
+                .collect()
+        };
+        let part_context = PathContext {
+            cwd: cwd.or(context.cwd),
+            ..context
+        };
+        reads_after_allowed_steps(part, part_context, &shift(benign), &shift(covered))
+            .into_iter()
+            .map(|index| index + offset)
+            .collect::<BTreeSet<usize>>()
+    };
+    if let Some((cwd, rest)) = super::safe_reads::leading_semicolon_cd(model, context) {
+        let moved = part(&rest, 1, Some(&cwd));
+        let stayed = part(&rest, 1, None);
+        return Some(moved.intersection(&stayed).copied().collect());
+    }
+    let (cwd, rest, tail) = super::safe_reads::leading_and_cd(model, context)?;
+    let start = model.segments.len() - tail.segments.len();
+    let moved = part(&rest, 1, Some(&cwd));
+    let stayed = part(&tail, start, None);
+    Some(
+        moved
+            .into_iter()
+            .filter(|index| *index < start || stayed.contains(index))
+            .collect(),
+    )
+}
+
+fn reads_after_allowed_steps(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
     benign: &BTreeSet<usize>,
@@ -152,7 +164,9 @@ pub(crate) fn git_reads_after_allowed_steps(
     for (index, segment) in model.segments.iter().enumerate() {
         let git = git_segment(segment);
         if covered.contains(&index) {
-            if benign.contains(&index) {
+            if benign.contains(&index)
+                || git && carried_read(model, segment, proof_context, &routes)
+            {
                 continue;
             }
             if let Some(route) = git
@@ -165,9 +179,7 @@ pub(crate) fn git_reads_after_allowed_steps(
             break;
         }
         let read = if git {
-            ref_read(model, segment, proof_context)
-                && routed_checkout(segment, proof_context)
-                    .is_some_and(|route| routes.iter().all(|carried| *carried == route))
+            carried_read(model, segment, proof_context, &routes)
         } else {
             // A Docker listing reads no checkout, so where a Git step before
             // it worked changes nothing it looks at.
@@ -179,6 +191,20 @@ pub(crate) fn git_reads_after_allowed_steps(
         added.push(index);
     }
     added
+}
+
+/// Whether `segment` is a ref read in the checkout every carried step worked
+/// in. A covered read changes nothing the next read runs under, so it neither
+/// ends the run nor adds a checkout to it.
+fn carried_read(
+    model: &CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+    context: PathContext<'_>,
+    routes: &[std::path::PathBuf],
+) -> bool {
+    ref_read(model, segment, context)
+        && routed_checkout(segment, context)
+            .is_some_and(|route| routes.iter().all(|carried| *carried == route))
 }
 
 /// The checkout a Git segment works in, when its leading options only route
@@ -203,9 +229,9 @@ fn config_stable_route(
     context: PathContext<'_>,
 ) -> Option<std::path::PathBuf> {
     let index = crate::command_compatibility::git_command_index(&segment.arguments)?;
-    let operation = segment.arguments.get(index)?;
-    CONFIG_STABLE_STEPS
-        .contains(&operation.as_str())
+    let operation =
+        crate::command_compatibility::canonical_git_subcommand(segment.arguments.get(index)?);
+    super::git_step_preserves::config_stable_step(operation, &segment.arguments[index + 1..])
         .then(|| routed_checkout(segment, context))
         .flatten()
 }
@@ -358,49 +384,7 @@ fn globals_only_route_or_print(arguments: &[String]) -> bool {
     true
 }
 
-/// Whether a Git step, wherever its global options route it, writes no
-/// configuration a later read obeys: a step that records only `branch.*` keys
-/// ([`CONFIG_STABLE_STEPS`]) or writes nothing at all
-/// ([`WRITES_NOTHING_STEPS`]). Every other subcommand is refused, `config`
-/// among them, and so is one the shared Git parser cannot resolve — an alias
-/// runs whatever the configuration names it, which is the program this check
-/// exists to keep out.
-fn preserves_configuration(arguments: &[String]) -> bool {
-    let Some(index) = crate::command_compatibility::git_command_index(arguments) else {
-        return false;
-    };
-    match arguments.get(index).map(String::as_str) {
-        // `git worktree add` writes a configuration of its own; the actions
-        // that only list or retire a checkout leave this one's alone.
-        Some("worktree") => arguments
-            .get(index + 1)
-            .is_some_and(|action| TREE_PRESERVING_WORKTREE_ACTIONS.contains(&action.as_str())),
-        Some(operation) => {
-            CONFIG_STABLE_STEPS.contains(&operation)
-                || WRITES_NOTHING_STEPS.contains(&operation)
-                || REF_READS.contains(&operation)
-        }
-        None => false,
-    }
-}
-
-/// Whether a Git step, wherever its global options route it, rewrites no
-/// tracked file. A global option the shared Git parser does not know leaves
-/// the subcommand unknown, so the step does not qualify.
-fn preserves_tree(arguments: &[String]) -> bool {
-    let Some(index) = crate::command_compatibility::git_command_index(arguments) else {
-        return false;
-    };
-    match arguments.get(index).map(String::as_str) {
-        Some("worktree") => arguments
-            .get(index + 1)
-            .is_some_and(|action| TREE_PRESERVING_WORKTREE_ACTIONS.contains(&action.as_str())),
-        Some(operation) => TREE_PRESERVING_STEPS.contains(&operation),
-        None => false,
-    }
-}
-
-fn git_segment(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn git_segment(segment: &crate::CommandSegmentV1) -> bool {
     segment
         .executable
         .as_deref()
@@ -450,48 +434,6 @@ fn ref_read(
         // that probe for the helper context, as the floor's own order check
         // does.
         && super::segment_proof::exact_safe_segment_with_context(model, segment, true, context)
-}
-
-/// Whether `segment` leaves what a later step runs as Guard read it.
-///
-/// A Git step that rewrites tracked files can replace the program, the
-/// configuration or the bind-mounted file a later step starts, so coverage
-/// that reads a whole extension as allowed stops at it. Only a Git step whose
-/// verb rewrites nothing is answered here; every other program -- `ln`, `cp`,
-/// `mv`, `tee`, `gh pr checkout` -- can replace the same files without Guard
-/// modelling how, so it ends the walk unless the caller already proved that
-/// segment benign.
-pub(crate) fn step_preserves_later_programs(segment: &crate::CommandSegmentV1) -> bool {
-    let arguments = &segment.arguments;
-    git_segment(segment)
-        && !points_output_at_a_protected_file(arguments)
-        && (preserves_tree(arguments) || writes_nothing(arguments))
-}
-
-/// Whether `segment` is a Git step that writes its output over a file a later
-/// step runs under.
-///
-/// An extension-wide Allow answers for Git's own work, and packaging a tree
-/// into a file the workspace names -- `git archive -o snapshot.tar HEAD` --
-/// is part of that work. Pointing the same output at `.git/config`, a hook,
-/// or a path that leaves the workspace is not: it rewrites what the next Git
-/// step runs, so that step keeps the review it had.
-pub(crate) fn git_step_overwrites_what_runs_next(segment: &crate::CommandSegmentV1) -> bool {
-    git_segment(segment) && points_output_at_a_protected_file(&segment.arguments)
-}
-
-/// Whether a Git step, wherever its global options route it, writes nothing a
-/// later step reads. A global option the shared Git parser does not know
-/// leaves the subcommand unknown, so the step does not qualify.
-fn writes_nothing(arguments: &[String]) -> bool {
-    let Some(index) = crate::command_compatibility::git_command_index(arguments) else {
-        return false;
-    };
-    arguments.get(index).is_some_and(|operation| {
-        WRITES_NOTHING_STEPS.contains(&operation.as_str())
-            || (DIFF_PLUMBING_STEPS.contains(&operation.as_str())
-                && !names_an_output_file(&arguments[index + 1..]))
-    })
 }
 
 #[cfg(test)]

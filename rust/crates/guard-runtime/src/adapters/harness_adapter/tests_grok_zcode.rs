@@ -46,7 +46,7 @@ fn grok_install_writes_both_hooks_and_uninstall_removes_them() {
     let answer = home.ask(
         "grok",
         "prepare_install",
-        json!({"shim": shim(), "hook_argv": ["/py", "hook"], "retired_commands": []}),
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
     );
     let files = answer["files"].as_array().unwrap();
     assert_eq!(files.len(), 8);
@@ -86,14 +86,14 @@ fn grok_install_writes_both_hooks_and_uninstall_removes_them() {
 #[test]
 fn grok_repeated_install_does_not_back_up_its_own_hooks() {
     let home = Home::new();
-    let args = json!({"shim": shim(), "hook_argv": ["/py", "hook"], "retired_commands": []});
+    let args = json!({"shim": shim(), "hook_argv": ["/py", "hook"]});
     apply(
         home.ask("grok", "prepare_install", args)["files"]
             .as_array()
             .unwrap(),
     );
     // A later install with a moved interpreter renders a different hook.
-    let moved = json!({"shim": shim(), "hook_argv": ["/py2", "hook"], "retired_commands": []});
+    let moved = json!({"shim": shim(), "hook_argv": ["/py2", "hook"]});
     let again = home.ask("grok", "prepare_install", moved);
     let files = again["files"].as_array().unwrap();
     assert!(
@@ -104,6 +104,20 @@ fn grok_repeated_install_does_not_back_up_its_own_hooks() {
 
     let uninstall = home.ask("grok", "prepare_uninstall", json!({}));
     assert_eq!(uninstall["copies"], json!([]), "{uninstall}");
+}
+
+#[test]
+fn grok_uninstall_removes_hooks_but_marks_config_cleanup_incomplete_without_ownership_state() {
+    let home = Home::new();
+    let config = home.home().join(".grok/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "[permission]\ndeny = [\"user-rule\"]\n").unwrap();
+
+    let answer = home.ask("grok", "prepare_uninstall", json!({}));
+
+    assert_eq!(answer["refusal"], Value::Null);
+    assert_eq!(answer["finish"]["cleanup_incomplete"], true);
+    assert!(answer["deletes"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -167,6 +181,22 @@ fn zcode_runtime_signal_counts_as_installed() {
     );
     assert_eq!(answer["installed"], true);
     assert_eq!(answer["warnings"].as_array().unwrap().len(), 1);
+}
+
+/// ZCode Desktop reads Guard's hooks but installs no `zcode` command, so its
+/// own state directory stands in for the command.
+#[test]
+fn zcode_desktop_state_counts_as_the_command() {
+    let home = Home::new();
+    let env = json!({"PATH": ""});
+    let absent = home.ask_env("zcode", "detect", json!({}), env.clone());
+    assert_eq!(absent["command_available"], false);
+    let state = home.home().join(".zcode/v2/config.json");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    fs::write(&state, "{}\n").unwrap();
+    let present = home.ask_env("zcode", "detect", json!({}), env);
+    assert_eq!(present["command_available"], true);
+    assert_eq!(present["installed"], true);
 }
 
 #[test]

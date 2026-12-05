@@ -45,7 +45,9 @@ def _case():
 
 
 def test_consent_hooks_only_activate_for_the_dedicated_catalog():
-    assert all(approval_retry_omp.enabled(s) for s in load_catalog(APPROVAL_CATALOG))
+    omp_cases = [s for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles]
+    assert all(approval_retry_omp.enabled(s) for s in omp_cases)
+    assert not any(approval_retry_omp.enabled(s) for s in load_catalog(APPROVAL_CATALOG) if "browser" in s.profiles)
     assert not any(approval_retry_omp.enabled(s) for s in load_catalog())
     assert not approval_retry_omp.enabled(replace(_scenario(), profiles=("core", "approval-retry")))
     assert not approval_retry_omp.enabled(replace(_scenario(), oracle="commands"))
@@ -124,7 +126,9 @@ def test_deliberate_reviews_never_qualify_the_core_profile(monkeypatch, tmp_path
     assert report["merge_qualified"] is False
     if profile == "approval-retry":
         assert report["catalog_sha256"] == catalog_digest(APPROVAL_CATALOG)
-        assert {row["id"] for row in report["cases"]} == {s.id for s in load_catalog(APPROVAL_CATALOG)}
+        assert {row["id"] for row in report["cases"]} == {
+            s.id for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles
+        }
 
 
 def test_a_quiet_all_pass_consent_report_still_cannot_be_merge_qualified(monkeypatch, tmp_path: Path):

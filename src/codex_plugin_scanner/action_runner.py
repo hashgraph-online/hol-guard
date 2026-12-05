@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -19,13 +20,16 @@ from .cli_ui import build_plain_text, build_verification_text
 from .config import ConfigError, load_scanner_config
 from .contributor_review import contributor_review_lines
 from .github_reporting import (
+    ScanQualitySignals,
     build_scan_pr_comment_body,
+    build_scan_quality_signals,
     build_verify_pr_comment_body,
     load_pull_request_number,
     resolve_pr_comment_config,
     should_manage_pr_comment,
     upsert_pr_comment,
 )
+from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
 from .hol_ci_report import build_ci_report_body, report_folder, send_ci_report
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
 from .quality_artifact import build_quality_artifact, write_quality_artifact
@@ -323,6 +327,8 @@ def _build_step_summary_lines(
     findings: tuple[Finding, ...] = (),
     publish_hint_repository: str = "",
     publish_hint_plugin_dir: str = "",
+    guard_coverage: dict[str, object] | None = None,
+    quality_signals: ScanQualitySignals | None = None,
 ) -> tuple[str, ...]:
     lines = ["## HOL AI Plugin Scanner", "", f"- Mode: {mode}"]
     lines.append(f"- Scope: {scope}")
@@ -341,6 +347,17 @@ def _build_step_summary_lines(
     if verify_pass is not None:
         lines.append(f"- Verification pass: {'yes' if verify_pass else 'no'}")
     lines.append(f"- Submission eligible: {'yes' if submission_eligible else 'no'}")
+    if quality_signals is not None:
+        lines.append(f"- Score delta: {quality_signals.score_delta:+d} points")
+        lines.append(
+            f"- Coverage: {quality_signals.coverage_percent}% "
+            f"({quality_signals.points_covered}/{quality_signals.points_available} points)"
+        )
+        lines.append(f"- Confidence: {quality_signals.confidence}")
+        lines.append(f"- Evidence freshness: {quality_signals.freshness}")
+        lines.append(f"- Evidence age: {quality_signals.evidence_age}")
+        if quality_signals.first_remediation:
+            lines.append(f"- First remediation: {_escape_step_summary_text(quality_signals.first_remediation)}")
     if report_path:
         lines.append(f"- Report: `{report_path}`")
     if registry_payload_path:
@@ -350,6 +367,8 @@ def _build_step_summary_lines(
     if mode in {"scan", "lint", "submit"}:
         lines.extend(_build_findings_summary_lines(findings))
         lines.extend(contributor_review_lines(findings))
+    if guard_coverage is not None:
+        lines.extend(["", *guard_coverage_markdown_lines(guard_coverage)])
     if publish_hint_repository and mode != "submit":
         lines.extend(
             _build_publish_hint_lines(
@@ -442,6 +461,7 @@ def main() -> int:
         "max_severity": "",
         "findings_total": "",
         "report_path": "",
+        "universal_path": "",
         "registry_payload_path": "",
         "submission_eligible": "false",
         "submission_performed": "false",
@@ -458,6 +478,8 @@ def main() -> int:
     skipped_target_count: int | None = None
     pr_comment_body = ""
     summary_findings: tuple[Finding, ...] = ()
+    summary_guard_coverage: dict[str, object] | None = None
+    summary_quality_signals = None
 
     def finish(return_code: int) -> int:
         output_values["report_path"] = report_path_value
@@ -513,6 +535,8 @@ def main() -> int:
                     findings=summary_findings,
                     publish_hint_repository=pr_comment_listing_repository,
                     publish_hint_plugin_dir=plugin_dir,
+                    guard_coverage=summary_guard_coverage,
+                    quality_signals=summary_quality_signals,
                 ),
             )
         output_values["action_exit_code"] = str(return_code)
@@ -545,6 +569,15 @@ def main() -> int:
             _baseline_path,
         ) = _scan_with_policy(args, Path(plugin_dir).resolve())
         summary_findings = result.findings
+        summary_guard_coverage = build_guard_coverage_bridge(result)
+        scan_now = datetime.now(timezone.utc)
+        summary_quality_signals = build_scan_quality_signals(
+            result,
+            raw_score=raw_result.score,
+            effective_score=result.score,
+            source_revision=github_sha or None,
+            now=scan_now,
+        )
         scan_scope = getattr(result, "scope", "plugin")
         if scan_scope == "repository":
             local_plugin_count = len(result.plugin_results)
@@ -566,6 +599,21 @@ def main() -> int:
                 policy_pass=policy_eval.policy_pass,
                 raw_score=raw_result.score,
             )
+            universal_output = _read_env("UNIVERSAL_OUTPUT")
+            if universal_output:
+                universal_payload = build_json_payload(
+                    result,
+                    profile=resolved_profile,
+                    policy_pass=policy_eval.policy_pass,
+                    verify_pass=True,
+                    raw_score=raw_result.score,
+                    effective_score=result.score,
+                )
+                write_text_atomic_no_follow(
+                    Path(universal_output),
+                    json.dumps(universal_payload, indent=2) + "\n",
+                )
+                output_values["universal_path"] = universal_output
             pr_comment_body = build_scan_pr_comment_body(
                 result=result,
                 profile=resolved_profile,
@@ -573,6 +621,10 @@ def main() -> int:
                 style=pr_comment_style,
                 max_findings_to_render=pr_comment_max_findings,
                 listing_hint_repository=pr_comment_listing_repository,
+                raw_score=raw_result.score,
+                effective_score=result.score,
+                source_revision=github_sha or None,
+                now=scan_now,
             )
         elif mode == "lint":
             rendered = _render_lint_output(
@@ -588,6 +640,10 @@ def main() -> int:
                 style=pr_comment_style,
                 max_findings_to_render=pr_comment_max_findings,
                 listing_hint_repository=pr_comment_listing_repository,
+                raw_score=raw_result.score,
+                effective_score=result.score,
+                source_revision=github_sha or None,
+                now=scan_now,
             )
         else:
             if scan_scope != "plugin":

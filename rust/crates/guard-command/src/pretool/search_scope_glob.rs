@@ -21,6 +21,17 @@ pub(super) fn glob_matches(pattern: &str, text: &str) -> Result<bool, GlobError>
     match_from(pattern.as_bytes(), text.as_bytes(), &mut steps)
 }
 
+/// Whether `pattern` holds no wildcard, class or escape, so it matches
+/// exactly the text equal to it: `glob_matches` would compare it byte by byte.
+/// A pattern too long for `glob_matches` is not literal, so it still errs.
+pub(super) fn is_literal(pattern: &str) -> bool {
+    !pattern.is_empty()
+        && pattern.len() <= MAX_PATTERN_BYTES
+        && !pattern
+            .bytes()
+            .any(|byte| matches!(byte, b'*' | b'?' | b'[' | b'\\'))
+}
+
 fn match_from(pattern: &[u8], text: &[u8], steps: &mut usize) -> Result<bool, GlobError> {
     *steps += 1;
     if *steps > MAX_MATCH_STEPS {
@@ -185,4 +196,38 @@ pub(super) fn expand_braces(pattern: &str) -> Result<Vec<String>, GlobError> {
         }
     }
     Ok(expanded)
+}
+
+/// The path a walk of `target` must start its entries at, so that they read
+/// the way ripgrep prints them. ripgrep builds a printed path from the target
+/// as it was typed, so a relative target supplies that prefix directly and an
+/// absolute one is measured from `working`, the directory ripgrep matches a
+/// path-shaped inclusion against. `None` when the target carries no such path,
+/// and `Some("")` when `path_shaped` is false and the caller needs no prefix.
+pub(super) fn glob_match_base(
+    target: &str,
+    root: &std::path::Path,
+    path_shaped: bool,
+    working: Option<&std::path::Path>,
+) -> Option<String> {
+    if !path_shaped {
+        return Some(String::new());
+    }
+    let typed = std::path::Path::new(target);
+    // A relative target is the prefix ripgrep prints, down to its spelling:
+    // a filesystem that ignores case hands the walk a differently spelled
+    // canonical root, and rendering that one would model another search.
+    let components = if typed.is_absolute() {
+        root.strip_prefix(working?).ok()?.components()
+    } else {
+        typed.components()
+    };
+    components
+        .filter(|component| !matches!(component, std::path::Component::CurDir))
+        .map(|component| match component {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect::<Option<Vec<&str>>>()
+        .map(|names| names.join("/"))
 }
