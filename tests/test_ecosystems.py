@@ -97,7 +97,7 @@ def test_unreadable_mcp_file_does_not_shadow_valid_sibling_manifest(tmp_path: Pa
         encoding="utf-8",
     )
     candidates = detect_packages(tmp_path)
-    assert [candidate.manifest_path.name for candidate in candidates] == ["server.json"]
+    assert {candidate.manifest_path.name for candidate in candidates} == {".mcp.json", "server.json"}
 
 
 def test_detect_standalone_skill_and_read_safe_frontmatter(tmp_path: Path) -> None:

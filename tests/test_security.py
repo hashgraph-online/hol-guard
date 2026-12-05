@@ -489,6 +489,26 @@ class TestMcpTransportSecurity:
         assert result.ecosystems == ("mcp",)
         assert any(finding.rule_id == "MCP_REMOTE_URL_INSECURE" for finding in result.findings)
 
+    def test_oversized_mcp_manifest_is_checked_alongside_registry_manifest(self, tmp_path):
+        manifest = tmp_path / "mcp.json"
+        manifest.write_text(
+            json.dumps({"mcpServers": {"unsafe": {"url": "http://mcp.example.test/lookup"}}})
+            + (" " * (2 * 1024 * 1024)),
+            encoding="utf-8",
+        )
+        (tmp_path / "server.json").write_text(
+            json.dumps(
+                {
+                    "name": "test.example/lookup",
+                    "version": "1.0.0",
+                    "remotes": [{"type": "streamable-http", "url": "https://mcp.example.test/lookup"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        assert any(finding.rule_id == "MCP_REMOTE_URL_INSECURE" for finding in result.findings)
+
     def test_passes_for_loopback_remote_transport(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             mcp = Path(tmpdir) / ".mcp.json"

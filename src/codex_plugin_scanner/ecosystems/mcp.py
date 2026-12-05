@@ -47,8 +47,6 @@ class MCPAdapter:
 
     def detect(self, root: Path) -> list[PackageCandidate]:
         candidates: list[PackageCandidate] = []
-        fallback_paths: dict[Path, Path] = {}
-        valid_roots: set[Path] = set()
         for manifest_path in iter_safe_recursive_files(root, root, "*"):
             if manifest_path.name not in {".mcp.json", "mcp.json", "server.json"}:
                 continue
@@ -59,9 +57,16 @@ class MCPAdapter:
                 # treating the file as absent.
                 if readable:
                     continue
-                fallback_paths.setdefault(manifest_path.parent, manifest_path)
+                candidates.append(
+                    PackageCandidate(
+                        ecosystem=Ecosystem.MCP,
+                        package_kind="mcp-server",
+                        root_path=manifest_path.parent,
+                        manifest_path=manifest_path,
+                        detection_reason=f"found MCP declaration with unreadable metadata {manifest_path.name}",
+                    )
+                )
                 continue
-            valid_roots.add(manifest_path.parent)
             candidates.append(
                 PackageCandidate(
                     ecosystem=Ecosystem.MCP,
@@ -71,17 +76,6 @@ class MCPAdapter:
                     detection_reason=f"found standalone MCP declaration {manifest_path.name}",
                 )
             )
-        for parent, manifest_path in fallback_paths.items():
-            if parent not in valid_roots:
-                candidates.append(
-                    PackageCandidate(
-                        ecosystem=Ecosystem.MCP,
-                        package_kind="mcp-server",
-                        root_path=parent,
-                        manifest_path=manifest_path,
-                        detection_reason=f"found MCP declaration with unreadable metadata {manifest_path.name}",
-                    )
-                )
         return candidates
 
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
