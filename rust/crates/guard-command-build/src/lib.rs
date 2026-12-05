@@ -251,6 +251,8 @@ mod powershell_reads;
 pub mod pretool;
 #[path = "../../guard-command/src/prompt_analysis.rs"]
 pub mod prompt_analysis;
+#[path = "../../guard-command/src/passthrough_launcher.rs"]
+pub mod passthrough_launcher;
 #[path = "../../guard-command/src/pytest_argv.rs"]
 pub mod pytest_argv;
 #[path = "../../guard-command/src/python_heredoc_eval.rs"]

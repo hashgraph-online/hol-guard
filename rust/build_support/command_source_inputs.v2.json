@@ -976,6 +976,7 @@
       "src/pretool/write_free_steps.rs",
       "src/pretool/yaml_query_reads.rs",
       "src/pretool/write_target_screens.rs",
+      "src/passthrough_launcher.rs",
       "src/prompt_analysis.rs",
       "src/prompt_analysis_merge.rs",
       "src/public_suffix.rs",

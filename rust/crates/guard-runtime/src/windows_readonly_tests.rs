@@ -616,20 +616,48 @@ fn a_planned_tsx_test_run_imports_the_staged_loader() {
         .iter()
         .map(|word| word.to_string_lossy().into_owned())
         .collect();
+    // Node's per-file test children never report back under the LPAC token,
+    // so the test files run in the one process.
     assert_eq!(
-        arguments[..3],
+        arguments[..4],
         [
             "--preserve-symlinks",
             "--preserve-symlinks-main",
+            "--experimental-test-isolation=none",
             "--import"
         ]
     );
     assert!(
-        arguments[3].starts_with("./") && arguments[3].ends_with("/tsx/dist/loader.mjs"),
+        arguments[4].starts_with("./") && arguments[4].ends_with("/tsx/dist/loader.mjs"),
         "{arguments:?}"
     );
-    assert_eq!(arguments[4..], ["--test", "a.test.ts"], "{arguments:?}");
+    assert_eq!(arguments[5..], ["--test", "a.test.ts"], "{arguments:?}");
     assert!(launch.build.is_some_and(|build| build.outputs.is_empty()));
+}
+
+#[test]
+fn only_a_test_run_runs_its_files_in_one_process() {
+    // The same staged tsx loader without `--test` keeps Node's own options.
+    let (_directory, workspace, bin) = tsx_workspace();
+    let loader = url::Url::from_file_path(workspace.join("node_modules/tsx/dist/loader.mjs"))
+        .unwrap()
+        .to_string();
+    let command = vec![
+        bin.join("node.exe").to_string_lossy().into_owned(),
+        "--import".to_owned(),
+        loader,
+        "a.test.ts".to_owned(),
+    ];
+    let launch = parse(&test_launch(
+        &workspace,
+        crate::windows_node_test::PROFILE,
+        &command,
+    ))
+    .unwrap();
+    assert!(!launch
+        .arguments
+        .iter()
+        .any(|word| word.to_string_lossy().contains("test-isolation")));
 }
 
 #[test]

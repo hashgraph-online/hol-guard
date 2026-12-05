@@ -72,9 +72,43 @@ pub(in crate::pretool) fn contained_test_reason(
     // The core runs in its own directory, so the reading that depends on it
     // and the receipt that records it are given the same answer.
     let cwd = core_cwd(model, context);
+    #[cfg(not(unix))]
+    if let Some(launched) = launched_core(&core, context) {
+        // The sink drops the same launcher before it runs the core, so the
+        // core is the command after it, read with that command's own route.
+        let reason = super::readonly_test_reason(&launched, cwd.as_deref())
+            .filter(|reason| *reason == VITEST)?;
+        return resolved(&launched, reason, cwd, context);
+    }
     let reason =
         super::readonly_test_reason(&core, cwd.as_deref()).filter(|reason| *reason != GIT)?;
     resolved(&core, reason, cwd, context)
+}
+
+/// The core a home passthrough launcher (`~/.local/bin/run-queued -- <run>`)
+/// stands for: the run after it, parsed as itself. Windows only, where the
+/// sink peel drops the launcher; any other script stays the program.
+#[cfg(not(unix))]
+fn launched_core(
+    core: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<CanonicalCommandV1> {
+    let [segment] = core.segments.as_slice() else {
+        return None;
+    };
+    let mut words = segment.tokens.clone();
+    if words.last().is_some_and(|word| word == "2>&1") {
+        words.pop();
+    }
+    let rest = crate::passthrough_launcher::wrapped(&words, context.home_dir)?;
+    let launched = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: crate::python_heredoc_eval::posix_command(&rest),
+        dialect: core.dialect.clone(),
+        transport: core.transport.clone(),
+        extraction_provenance: core.extraction_provenance.clone(),
+    })
+    .ok()?;
+    (launched.confidence == "exact" && launched.segments.len() == 1).then_some(launched)
 }
 
 /// Whether the Windows workspace planner reads the command as a Python

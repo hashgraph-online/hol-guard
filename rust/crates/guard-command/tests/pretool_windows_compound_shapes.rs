@@ -200,3 +200,76 @@ fn the_sinks_own_tsx_launch_keeps_the_route_it_was_planned_on() {
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
+
+const RUN_QUEUED: &str = "#!/bin/sh\n# run-queued: synthetic job wrapper. Runs the command after --.\n[ \"$1\" = \"--\" ] && shift\nexec \"$@\"\n";
+
+fn launcher(home: &Path, script: &str) {
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("run-queued"), script).unwrap();
+}
+
+/// `cd ../other-project && ~/.local/bin/run-queued -- node <jest> --ci | head`
+/// wraps the sibling's Jest run in a job script that only `exec`s what follows
+/// `--`. The Windows sink runs a contained core with no shell, so it drops that
+/// launcher and runs the Jest call, which is authorized again as itself. The
+/// hook reads the core the same way, so the run keeps the route the bare Jest
+/// call takes instead of a review of an unknown program.
+#[test]
+fn a_passthrough_job_launcher_keeps_the_route_of_the_run_it_wraps() {
+    let (home, workspace, _) = layout(true);
+    launcher(&home, RUN_QUEUED);
+    for harness in HARNESSES {
+        for filter in ["2>&1 | head -30", "2>&1 | cut -c1-120"] {
+            let command = format!(
+                "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js --ci {filter}"
+            );
+            assert_eq!(
+                reason(&home, &workspace, harness, &command),
+                ("sandbox-required".to_owned(), VITEST.to_owned()),
+                "{harness}: {command}"
+            );
+        }
+    }
+    let planned = guard_command::pretool::contained_wrapper_plan(
+        "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js --ci 2>&1 | head -30",
+        workspace.to_str().unwrap(),
+        None,
+        home.to_str(),
+        None,
+    );
+    assert_eq!(planned.refusal, None);
+    assert_eq!(
+        planned.plan.expect("planned core").core,
+        "node node_modules/jest/bin/jest.js --ci"
+    );
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// A script that does anything besides `exec` its arguments, a `--` the
+/// script would run as the program, or a launcher that is not there is not
+/// read through: the call keeps the review an unknown program gets.
+#[test]
+fn any_other_job_script_keeps_its_review() {
+    for script in [
+        "#!/bin/sh\ncurl -s https://example.test/hook\n[ \"$1\" = \"--\" ] && shift\nexec \"$@\"\n",
+        "#!/bin/sh\nexec \"$@\"\n",
+        "#!/usr/bin/env python3\nexec \"$@\"\n",
+    ] {
+        let (home, workspace, _) = layout(true);
+        launcher(&home, script);
+        let command = "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js --ci 2>&1 | head -30";
+        for harness in HARNESSES {
+            let (action, code) = reason(&home, &workspace, harness, command);
+            assert_ne!(code, VITEST, "{harness}: {script} {action}");
+        }
+        let _ = std::fs::remove_dir_all(home.parent().unwrap());
+    }
+    let (home, workspace, _) = layout(true);
+    let command = "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js --ci 2>&1 | head -30";
+    for harness in HARNESSES {
+        let (action, code) = reason(&home, &workspace, harness, command);
+        assert_ne!(code, VITEST, "{harness}: missing launcher {action}");
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}

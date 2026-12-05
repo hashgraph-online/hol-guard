@@ -540,6 +540,13 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         .chain(rest[..runtime].iter().map(String::as_str))
         .map(OsString::from)
         .collect();
+    // Node's test runner starts a child Node for each test file unless told
+    // otherwise. A child started under the LPAC token never reports back, so
+    // the run waits out its deadline. Running the files in the one process
+    // keeps the same token, snapshot and loader.
+    if tsx_test && tail.iter().any(|word| word == "--test") {
+        arguments.push("--experimental-test-isolation=none".into());
+    }
     arguments.extend(lead);
     arguments.extend(tail.iter().map(OsString::from));
     Ok(Launch {

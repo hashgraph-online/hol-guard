@@ -300,7 +300,7 @@ impl Print {
                 break;
             }
             // Only `-o` prints each match; every other mode selects lines.
-            let found = matcher.matches(line, !(self.only && !self.count));
+            let found = matcher.matches(line, !self.only || self.count);
             if found.is_empty() != self.invert {
                 continue;
             }

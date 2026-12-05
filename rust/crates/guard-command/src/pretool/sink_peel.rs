@@ -235,6 +235,7 @@ pub(super) fn peel(
         tokens.drain(..3);
         if let (Some(home), Some(_)) = (home_dir, home_program) {
             expand_home_program(&mut tokens, home)?;
+            drop_passthrough_launcher(&mut tokens);
         }
         wrapped = true;
         // A `cd` below a sibling root leaves no single core to peel once a
@@ -869,6 +870,21 @@ fn home_program_after_cd(characters: &[char]) -> Option<usize> {
     index = require_blanks(characters, index)?;
     (characters.get(index) == Some(&'~') && characters.get(index + 1) == Some(&'/'))
         .then_some(index)
+}
+
+/// Drop a home passthrough launcher (`~/.local/bin/run-queued -- <command>`)
+/// from the front of the core, so the core is the command it would `exec`.
+/// The sink runs no shell to start the script, and the command it stands for
+/// is then authorized as itself; any other script is left as the program.
+fn drop_passthrough_launcher(tokens: &mut Vec<Token>) {
+    let words: Vec<String> = tokens
+        .iter()
+        .take_while(|(_, operator)| !*operator)
+        .map(|(word, _)| word.clone())
+        .collect();
+    if let Some(rest) = crate::passthrough_launcher::wrapped(&words, None) {
+        tokens.drain(..words.len() - rest.len());
+    }
 }
 
 /// Spell the core's `./<path>` program word, lexed from `~/<path>`, from home.
