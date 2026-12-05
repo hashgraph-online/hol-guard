@@ -262,6 +262,7 @@ def native_review_settle_claimed_payload(
     claimed_approval_request_id: str | None,
     spend: bool,
     spend_before_ms: int | None = None,
+    final_response: Mapping[str, object] | None = None,
 ) -> str | None:
     """Transport a claimed retry to Rust, which derives its identity facts."""
 
@@ -281,10 +282,14 @@ def native_review_settle_claimed_payload(
     }
     if spend_before_ms is not None:
         args["spend_before_ms"] = spend_before_ms
+    if final_response is not None:
+        args["final_review"] = {"approval_reuse_status": final_response.get("approval_reuse_status")}
     try:
         settled = settle(**args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
+    if final_response is not None and settled == "unchanged":
+        return "unchanged"
     return settled if settled in ("blocked", "allowed", "pending") else None
 
 
@@ -307,18 +312,22 @@ def admit_accepted_call(
     payload: Mapping[str, object],
     response: dict[str, object] | None,
 ) -> dict[str, object] | None:
-    """Record the witness for a call accepted through native review reuse."""
+    """Give the resident the final review evidence before the hook returns."""
 
-    if response is None or response.get("approval_reuse_status") != "accepted":
+    if response is None or "approval_reuse_status" not in response:
         return response
-    record = getattr(store, "record_native_admitted_call", None)
+    record = getattr(store, "record_native_review_admission", None)
     if callable(record):
         with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
             record(
                 harness=harness,
-                payload=dict(payload),
+                payload={
+                    key: payload[key]
+                    for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
+                    if key in payload
+                },
                 now=datetime.now(tz=timezone.utc).isoformat(),
-                approval_reuse_status="accepted",
+                approval_reuse_status=response["approval_reuse_status"],
             )
     return response
 

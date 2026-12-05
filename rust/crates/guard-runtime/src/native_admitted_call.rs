@@ -28,6 +28,7 @@ use crate::local_store_read::STORE_FILE_NAME;
 const DOMAIN: &[u8] = b"hol-guard.native-admitted-call.v1\0";
 const EVENT_NAME: &str = "native-review.call-admitted";
 pub(crate) const RECORD_METHOD: &str = "record_native_admitted_call";
+pub(crate) const REVIEW_METHOD: &str = "record_native_review_admission";
 pub(crate) const LOOKUP_METHOD: &str = "native_admitted_call";
 /// The longest a reviewed call may run before its output loses the witness.
 const WINDOW_MICROS: i64 = 60 * 60 * 1_000_000;
@@ -95,17 +96,22 @@ fn args_key(args: &Args) -> StoreResult<Option<(String, String)>> {
     Ok(Some((key, now)))
 }
 
-/// `record_native_admitted_call`: writes the witness for an approved call.
-/// When `approval_reuse_status` is present, only `accepted` may write. Its
-/// omission remains compatible with native direct callers. `false` when the
-/// call has no witness key, has a nonaccepted status, or already had one.
-pub(crate) fn record(connection: &Connection, args: &Args) -> StoreResult<Value> {
-    if args
-        .opt_str("approval_reuse_status")?
-        .is_some_and(|status| status != "accepted")
-    {
-        return Ok(json!(false));
+pub(crate) fn accepted(status: Option<&Value>) -> bool {
+    status.and_then(Value::as_str) == Some("accepted")
+}
+
+/// Reject unaccepted reviews before opening the store or waiting for its write lock.
+/// The original direct operation already established admission before it was called.
+pub(crate) fn declines(method: &str, args: &Map<String, Value>) -> bool {
+    match method {
+        RECORD_METHOD if !args.contains_key("approval_reuse_status") => false,
+        REVIEW_METHOD | RECORD_METHOD => !accepted(args.get("approval_reuse_status")),
+        _ => false,
     }
+}
+
+/// Writes the witness for an admitted call, once per call key.
+pub(crate) fn record(connection: &Connection, args: &Args) -> StoreResult<Value> {
     let Some((key, now)) = args_key(args)? else {
         return Ok(json!(false));
     };

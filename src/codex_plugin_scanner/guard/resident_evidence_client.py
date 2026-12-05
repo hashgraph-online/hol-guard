@@ -53,6 +53,7 @@ HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
 _FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
+_EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
 _REQUEST_SCHEMA: Final = "guard-hook-evidence-writer-request.v1"
 _RESULT_SCHEMA: Final = "guard-hook-evidence-writer-result.v1"
 # The writer queues bounded records; the resident's own submission bound plus
@@ -84,6 +85,10 @@ def _unavailable(reason: str) -> ResidentEvidenceUnavailableError:
     error = ResidentEvidenceUnavailableError(f"Resident evidence client unavailable ({reason}).")
     error.reason = reason
     return error
+
+
+def _activity_response(response: Mapping[str, object]) -> dict[str, object]:
+    return {key: response[key] for key in ("policy_action", "prompted", "approval_reuse_status") if key in response}
 
 
 def unreachable_writer_stats() -> dict[str, Any]:
@@ -125,6 +130,7 @@ class ResidentEvidenceClient:
     """
 
     supports_final_pre_tool_activity = True
+    supports_hook_edge_evidence = True
 
     def __init__(self, *, store: GuardStore) -> None:
         self._store = store
@@ -182,6 +188,7 @@ class ResidentEvidenceClient:
         activity_kind = {
             _PRE_TOOL_FEATURE: "pre_tool",
             _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
+            _EDGE_EVIDENCE_FEATURE: "hook_edge_evidence",
             _POST_TOOL_FEATURE: "post_tool",
         }.get(required_feature)
         if (
@@ -297,11 +304,7 @@ class ResidentEvidenceClient:
                 "action": "submit_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": {
-                    key: response[key]
-                    for key in ("policy_action", "prompted", "approval_reuse_status")
-                    if key in response
-                },
+                "response": _activity_response(response),
                 "receipt_id": receipt_id,
                 "settled": settled,
             },
@@ -324,16 +327,39 @@ class ResidentEvidenceClient:
                 "action": "submit_final_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": {
-                    key: response[key]
-                    for key in ("policy_action", "prompted", "approval_reuse_status")
-                    if key in response
-                },
+                "response": _activity_response(response),
                 "receipt": dict(receipt) if isinstance(receipt, Mapping) else None,
                 "receipt_id": receipt_id,
                 "settled": settled,
             },
             required_feature=_FINAL_PRE_TOOL_FEATURE,
+        )
+
+    def submit_hook_edge_evidence(
+        self,
+        *,
+        receipt: Mapping[str, object] | None,
+        receipt_recorded: bool,
+        activity: Mapping[str, object] | None,
+        activity_recorded: bool,
+    ) -> bool:
+        if activity is not None:
+            response = activity["response"]
+            if not isinstance(response, Mapping):
+                raise TypeError("A hook activity requires a response mapping.")
+            activity = {
+                **activity,
+                "response": _activity_response(response),
+            }
+        return self._queued(
+            {
+                "action": "submit_hook_edge_evidence",
+                "receipt": receipt,
+                "receipt_recorded": receipt_recorded,
+                "activity": activity,
+                "activity_recorded": activity_recorded,
+            },
+            required_feature=_EDGE_EVIDENCE_FEATURE,
         )
 
     def submit_composio_discovery(

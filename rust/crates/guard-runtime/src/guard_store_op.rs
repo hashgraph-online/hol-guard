@@ -167,6 +167,9 @@ fn evaluate_mode(
     // names, so everything below sees that method.
     let started = Instant::now();
     let method = request.method.as_str();
+    if crate::native_admitted_call::declines(method, &request.args) {
+        return Ok((Value::Bool(false), None));
+    }
     let delegated = [
         native_review_queue::METHOD,
         native_review_queue::BOUND_BASH_METHOD,
