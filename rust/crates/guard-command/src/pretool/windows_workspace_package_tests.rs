@@ -294,6 +294,37 @@ fn npm_run_with_no_manifest_at_its_prefix_is_planned_as_npm_s_failure() {
 }
 
 #[test]
+fn npm_run_after_a_step_that_can_change_the_root_is_not_planned_as_a_failure() {
+    let (_temp, root) = root();
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    write(&root.join("test_generate.py"), "print('generate')\n");
+    write(&root.join("stale.txt"), "stale");
+    // An earlier step could write the manifest npm reads, so npm's failure
+    // is not decided before it runs.
+    for (earlier, command) in [
+        (
+            "python3 test_generate.py > generate.log",
+            "python3 test_generate.py > generate.log; npm run build",
+        ),
+        ("rm -f stale.txt", "rm -f stale.txt; npm run build"),
+    ] {
+        assert!(plan(&root, "", earlier).is_some(), "{earlier}");
+        assert!(
+            !plan(&root, "", command)
+                .unwrap_or_default()
+                .iter()
+                .any(|action| matches!(action, Action::Fail { .. })),
+            "{command}"
+        );
+    }
+    // A print before it changes nothing, so the failure is still planned.
+    assert!(matches!(
+        plan(&root, "", "echo building; npm run build").as_deref(),
+        Some([Action::Print { .. }, Action::Fail { .. }])
+    ));
+}
+
+#[test]
 fn npm_run_npm_could_read_a_script_for_is_not_planned() {
     let (_temp, root) = root();
     // No prefix inside the root: npm would keep looking above it.

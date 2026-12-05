@@ -934,6 +934,15 @@ fn admissible(root: &Path, home: Option<&str>) -> bool {
 /// The directory a step runs in and the one `cd -` returns to.
 type Directories = (PathBuf, Option<PathBuf>);
 
+/// Whether a planned step leaves the root's files as they are: a print, a
+/// listing, a saved status or a change of directory.
+fn leaves_root_unchanged(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Print { .. } | Action::List { .. } | Action::SaveStatus | Action::Enter { .. }
+    )
+}
+
 fn rooted(
     items: &[Item<'_>],
     root: &Path,
@@ -1024,9 +1033,16 @@ fn rooted(
                 return None;
             }
             Action::Host(reader(tokens, &current)?)
-        } else if let Some(action) = package::filtered_run(tokens, &current, root)
-            .or_else(|| package::npm_without_manifest(tokens, &current, root))
-        {
+        } else if let Some(action) = package::filtered_run(tokens, &current, root).or_else(|| {
+            // An earlier step that can change the root could write the
+            // manifest npm reads, so the failure is planned only when every
+            // step before it leaves the root as it is.
+            steps
+                .iter()
+                .all(|step: &Step| leaves_root_unchanged(&step.action))
+                .then(|| npm::npm_without_manifest(tokens, &current, root))
+                .flatten()
+        }) {
             runs += 1;
             action
         } else {
@@ -1214,6 +1230,8 @@ fn enter(
 
 #[path = "windows_workspace_home_bun.rs"]
 mod home_bun;
+#[path = "windows_workspace_npm.rs"]
+mod npm;
 #[path = "windows_workspace_package.rs"]
 mod package;
 #[path = "windows_workspace_run.rs"]
