@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 from .manifest import load_manifest
 
 ENV_FILES = {".env", ".env.local", ".env.production"}
+_SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
 def check_readme(plugin_dir: Path) -> CheckResult:
@@ -96,54 +98,58 @@ def check_skills_directory(plugin_dir: Path) -> CheckResult:
 def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     manifest = load_manifest(plugin_dir)
     if manifest is None:
-        return CheckResult(
-            name="SKILL.md frontmatter",
-            passed=True,
-            points=0,
-            max_points=0,
-            message="Cannot parse manifest, skipping check",
-            applicable=False,
-        )
-    skills = manifest.get("skills")
-    if not skills:
-        return CheckResult(
-            name="SKILL.md frontmatter",
-            passed=True,
-            points=0,
-            max_points=0,
-            message="No skills field declared, check not applicable",
-            applicable=False,
-        )
-    if not isinstance(skills, str):
-        return CheckResult(
-            name="SKILL.md frontmatter",
-            passed=False,
-            points=0,
-            max_points=4,
-            message='Manifest "skills" field must be a string path',
-            findings=(),
-        )
-    skills_path = plugin_dir / skills
-    if not skills_path.is_dir():
-        return CheckResult(
-            name="SKILL.md frontmatter",
-            passed=True,
-            points=0,
-            max_points=0,
-            message="Skills directory not found, skipping check",
-            applicable=False,
-        )
-
-    skill_files = list(skills_path.glob("*/SKILL.md"))
-    if not skill_files:
-        return CheckResult(
-            name="SKILL.md frontmatter",
-            passed=True,
-            points=0,
-            max_points=0,
-            message="No SKILL.md files found, nothing to check",
-            applicable=False,
-        )
+        standalone = plugin_dir / "SKILL.md"
+        if standalone.is_file() and not standalone.is_symlink():
+            skill_files = [standalone]
+        else:
+            return CheckResult(
+                name="SKILL.md frontmatter",
+                passed=True,
+                points=0,
+                max_points=0,
+                message="Cannot parse manifest, skipping check",
+                applicable=False,
+            )
+    else:
+        skills = manifest.get("skills")
+        if not skills:
+            return CheckResult(
+                name="SKILL.md frontmatter",
+                passed=True,
+                points=0,
+                max_points=0,
+                message="No skills field declared, check not applicable",
+                applicable=False,
+            )
+        if not isinstance(skills, str):
+            return CheckResult(
+                name="SKILL.md frontmatter",
+                passed=False,
+                points=0,
+                max_points=4,
+                message='Manifest "skills" field must be a string path',
+                findings=(),
+            )
+        skills_root = plugin_dir / skills
+        if not skills_root.is_dir():
+            return CheckResult(
+                name="SKILL.md frontmatter",
+                passed=True,
+                points=0,
+                max_points=0,
+                message="Skills directory not found, skipping check",
+                applicable=False,
+            )
+        skill_files = list(skills_root.glob("*/SKILL.md"))
+        if not skill_files:
+            return CheckResult(
+                name="SKILL.md frontmatter",
+                passed=True,
+                points=0,
+                max_points=0,
+                message="No SKILL.md files found, nothing to check",
+                applicable=False,
+            )
 
     issues: list[str] = []
     for sf in skill_files:
@@ -151,16 +157,24 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
             content = sf.read_text(encoding="utf-8")
         except OSError:  # pragma: no cover
             continue
-        if "---" not in content:
-            issues.append(str(sf.relative_to(plugin_dir)))
+        relative = str(sf.relative_to(plugin_dir))
+        if not content.startswith("---"):
+            issues.append(f"{relative} (missing frontmatter)")
             continue
         parts = content.split("---", 2)
         if len(parts) < 3:
-            issues.append(str(sf.relative_to(plugin_dir)))
+            issues.append(f"{relative} (unterminated frontmatter)")
             continue
-        fm = parts[1]
-        if "name:" not in fm or "description:" not in fm:
-            issues.append(str(sf.relative_to(plugin_dir)))
+        fields: dict[str, str] = {}
+        for line in parts[1].splitlines():
+            key, separator, value = line.partition(":")
+            if separator and key.strip() in {"name", "description"}:
+                fields[key.strip()] = value.strip().strip("'\"")
+        skill_name = fields.get("name", "")
+        if not skill_name or not fields.get("description"):
+            issues.append(f"{relative} (name and description are required)")
+        elif not _SKILL_NAME_RE.fullmatch(skill_name) or skill_name != sf.parent.name:
+            issues.append(f"{relative} (name must match its directory and use lowercase hyphenated form)")
 
     if not issues:
         return CheckResult(

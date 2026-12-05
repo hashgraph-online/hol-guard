@@ -66,6 +66,29 @@ class TestCheckSkillFrontmatter:
         assert r.passed and r.points == 0
         assert not r.applicable
 
+    def test_validates_standalone_agent_skill_frontmatter_and_directory_name(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            skill_dir = Path(tmpdir) / "weather-skill"
+            skill_dir.mkdir()
+            (skill_dir / "SKILL.md").write_text(
+                "---\nname: weather-skill\ndescription: Read weather safely.\n---\n# Skill\n",
+                encoding="utf-8",
+            )
+            result = check_skill_frontmatter(skill_dir)
+            assert result.passed and result.points == 3
+
+    def test_rejects_standalone_skill_name_that_does_not_match_directory(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            skill_dir = Path(tmpdir) / "weather-skill"
+            skill_dir.mkdir()
+            (skill_dir / "SKILL.md").write_text(
+                "---\nname: WeatherSkill\ndescription: Read weather safely.\n---\n# Skill\n",
+                encoding="utf-8",
+            )
+            result = check_skill_frontmatter(skill_dir)
+            assert not result.passed
+            assert "name must match" in result.message
+
 
 class TestCheckNoEnvFiles:
     def test_passes_when_clean(self):
