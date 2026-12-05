@@ -34,6 +34,7 @@ const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 /// File bytes one stage may hold at once across all the files it names.
 const MAX_INPUT_TOTAL: usize = 64 * 1024 * 1024;
 const TOO_LARGE: &str = "the output is larger than Guard reads in one step";
+const INPUT_TOO_LARGE: &str = "the input is larger than Guard reads in one step";
 /// Time one plan may take; below the 30 seconds the sink gives a step.
 const DEADLINE: Duration = Duration::from_secs(20);
 /// The largest answer the resident sends back, with room for its envelope.
@@ -214,6 +215,10 @@ impl Fs {
 
     /// The bytes of one file inside the root.
     pub(crate) fn read(&self, path: &Path) -> Result<Vec<u8>, String> {
+        self.read_with_limit(path, MAX_FILE_BYTES as usize)
+    }
+
+    fn read_with_limit(&self, path: &Path, remaining: usize) -> Result<Vec<u8>, String> {
         if Instant::now() > self.deadline {
             return Err("the search is larger than Guard reads in one step".to_owned());
         }
@@ -222,8 +227,14 @@ impl Fs {
             Some(Kind::Dir) => return Err("Is a directory".to_owned()),
             None => return Err("No such file or directory".to_owned()),
         }
-        let bytes = open_read(path, self).map_err(|_| "Permission denied".to_owned())?;
-        Ok(bytes)
+        let limit = MAX_FILE_BYTES.min(remaining as u64);
+        open_read(path, self, limit).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                INPUT_TOO_LARGE.to_owned()
+            } else {
+                "Permission denied".to_owned()
+            }
+        })
     }
 }
 
@@ -260,11 +271,25 @@ fn withheld_under(path: &Path, root: &Path, patterns: &[Regex]) -> bool {
     patterns.iter().any(|pattern| pattern.is_match(&text))
 }
 
+/// Bound the read on the opened handle, even if the file grows after metadata.
+fn read_bounded(file: std::fs::File, limit: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind, Read};
+    let too_large = || Error::new(ErrorKind::InvalidData, INPUT_TOO_LARGE);
+    if file.metadata()?.len() > limit {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
 /// Open by a path whose every folder holds no link, refuse a file with a
 /// second hard link, and check the handle still lands inside the root.
 #[cfg(windows)]
-fn open_read(path: &Path, fs: &Fs) -> std::io::Result<Vec<u8>> {
-    use std::io::Read;
+fn open_read(path: &Path, fs: &Fs, limit: u64) -> std::io::Result<Vec<u8>> {
     let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
     // Both the resolved name and the opened handle's own name are checked:
     // the file may have been swapped for a link to a withheld one after
@@ -277,31 +302,23 @@ fn open_read(path: &Path, fs: &Fs) -> std::io::Result<Vec<u8>> {
     if fs.withheld_resolved(&guard_runtime_windows_process::handle_final_path(&file)?) {
         return Err(denied());
     }
-    if file.metadata()?.len() > MAX_FILE_BYTES {
-        return Err(denied());
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES).read_to_end(&mut bytes)?;
-    Ok(bytes)
+    read_bounded(file, limit)
 }
 
 /// Open without following a final link and refuse a file with a second hard
 /// link; folders above were checked by [`Fs::kind`].
 #[cfg(unix)]
-fn open_read(path: &Path, _fs: &Fs) -> std::io::Result<Vec<u8>> {
-    use std::io::Read;
+fn open_read(path: &Path, _fs: &Fs, limit: u64) -> std::io::Result<Vec<u8>> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)?;
     let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > MAX_FILE_BYTES {
+    if !metadata.is_file() || metadata.nlink() != 1 {
         return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
     }
-    let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES).read_to_end(&mut bytes)?;
-    Ok(bytes)
+    read_bounded(file, limit)
 }
 
 /// Shared by every stage of one plan.
@@ -326,16 +343,16 @@ impl Ctx<'_> {
         let mut read = Vec::new();
         let mut held = 0usize;
         for word in files {
-            if held > MAX_INPUT_TOTAL {
-                output.error(&format!("{program}: {word}: {TOO_LARGE}"));
-                output.status = 1;
-                break;
-            }
+            let remaining = MAX_INPUT_TOTAL.saturating_sub(held);
             let result = if word == "-" {
-                Ok(stdin.to_vec())
+                if stdin.len() > remaining {
+                    Err(INPUT_TOO_LARGE.to_owned())
+                } else {
+                    Ok(stdin.to_vec())
+                }
             } else {
                 match self.fs.resolve(self.cwd, word) {
-                    Some(path) => self.fs.read(&path),
+                    Some(path) => self.fs.read_with_limit(&path, remaining),
                     None => Err("No such file or directory".to_owned()),
                 }
             };
@@ -347,6 +364,11 @@ impl Ctx<'_> {
                 Err(reason) => {
                     output.error(&format!("{program}: {word}: {reason}"));
                     output.status = 1;
+                    if reason == INPUT_TOO_LARGE {
+                        // Do not let a downstream stage hide an incomplete input.
+                        output.overflow = true;
+                        break;
+                    }
                 }
             }
         }
