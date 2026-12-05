@@ -10,6 +10,11 @@ pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-unavailable-event";
 const MAX_CLI_REQUEST_BYTES: usize = 64 * 1024;
 const INVALID: &str = "native_hook_render_invalid";
+/// Shown when the resident could not answer and is being restarted. The
+/// action stays blocked; one retry usually reaches the restarted resident, so
+/// the agent need not rewrite a command that did nothing wrong.
+pub(crate) const UNAVAILABLE_REASON: &str =
+    "HOL Guard could not check this action right now. Retry the same action once.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -144,7 +149,7 @@ fn response(
     let reason = params
         .get("reason")
         .and_then(Value::as_str)
-        .unwrap_or("HOL Guard could not identify this hook event safely.");
+        .unwrap_or(UNAVAILABLE_REASON);
     let reason_code = params
         .get("reason_code")
         .and_then(Value::as_str)
@@ -164,3 +169,7 @@ fn response(
     .map(Value::Object)
     .map_err(|_| INVALID)
 }
+
+#[cfg(test)]
+#[path = "hook_render_unavailable_event_tests.rs"]
+mod tests;

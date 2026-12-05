@@ -107,9 +107,7 @@ pub(super) fn answer(
             if !unblocked(lookup, &selectors.deny, &evaluate) {
                 return None;
             }
-            if let Some(page) = &selectors.page {
-                page.remember();
-            }
+            selectors.remember_grant();
             return Some((granted(verdict), "accepted"));
         }
     }

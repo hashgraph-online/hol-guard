@@ -13,11 +13,20 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.models import PolicyDecision
+from codex_plugin_scanner.guard.native_hook_render import (
+    NativeExactCommandBlockResult,
+    native_allowed_exact_command_block_response,
+)
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
 from tests.native_review_evidence_support import with_review_evidence
 
 _BLOCKED = "npm publish"
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> GuardStore:
+    return GuardStore(tmp_path / "guard-home")
 
 
 def _allowing_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[HookWorker, GuardStore]:
@@ -67,6 +76,92 @@ def _block(store: GuardStore, *, harness: str, source: str) -> None:
     )
 
 
+def test_allowed_exact_command_check_sends_only_bounded_payload_projection(
+    store: GuardStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[dict[str, object]] = []
+
+    def render(kind: str, harness: str, params: dict[str, object], **_kwargs: object):
+        requests.append({"kind": kind, "harness": harness, "params": params})
+        return (
+            "document",
+            {
+                "value": {"reason_code": "saved_exact_command_block"},
+                "needs_lookup": False,
+                "facts_available": True,
+                "command_available": True,
+            },
+        )
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    result = native_allowed_exact_command_block_response(
+        store,
+        harness="codex",
+        payload={
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "npm publish", "extra": "discarded"},
+            "tool_response": "x" * 1000,
+        },
+        native_result={"action": {"action_type": "command"}},
+        workspace=None,
+        edge_hint=True,
+    )
+
+    assert result == NativeExactCommandBlockResult({"reason_code": "saved_exact_command_block"}, True, True)
+    assert len(requests) == 1
+    assert requests[0]["kind"] == "exact_command_block"
+    params = requests[0]["params"]
+    assert isinstance(params, dict)
+    assert params["payload"] == {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "npm publish", "extra": "discarded"},
+        "_guard_hook_harness": "codex",
+    }
+    assert "tool_response" not in params["payload"]
+
+
+def test_allowed_exact_command_check_fail_closes_when_resident_facts_are_missing(
+    store: GuardStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_render.native_render_cli", lambda *_args, **_kwargs: None
+    )
+    result = native_allowed_exact_command_block_response(
+        store,
+        harness="codex",
+        payload={"tool_name": "Bash", "tool_input": {"command": "npm publish"}},
+        native_result={"action": {"action_type": "command"}},
+        workspace=None,
+        edge_hint=True,
+    )
+    assert result == NativeExactCommandBlockResult(None, False, False)
+
+
+@pytest.mark.parametrize("lookup", [None, ("document", {"value": None, "needs_lookup": False})])
+def test_failed_lookup_after_identifying_the_command_denies_the_call(store, monkeypatch, lookup) -> None:
+    preflight = {"needs_lookup": True, "facts_available": True, "command_available": True}
+    replies = iter([("document", preflight), lookup])
+
+    def render(kind, *_args, **_kwargs):
+        return next(replies) if kind == "exact_command_block" else None
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    result = native_allowed_exact_command_block_response(
+        store,
+        harness="codex",
+        payload={"tool_name": "Bash", "tool_input": {"command": _BLOCKED}},
+        native_result={"action": {"action_type": "command"}},
+        workspace=None,
+    )
+    assert result.facts_available and result.command_available
+    assert result.response is not None
+    output = result.response["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert output["permissionDecision"] == "deny"
+
+
 @pytest.mark.parametrize(
     ("harness", "source", "reason_code"),
     [
@@ -96,4 +191,5 @@ def test_another_agents_exact_command_block_leaves_the_allow(tmp_path: Path, mon
     worker, store = _allowing_worker(tmp_path, monkeypatch)
     _block(store, harness="claude-code", source="policy-bundle-canonical")
     response = _review(worker, tmp_path, _BLOCKED)
-    assert "hookSpecificOutput" not in response or response["hookSpecificOutput"].get("permissionDecision") != "deny"
+    hook_output = response.get("hookSpecificOutput")
+    assert not isinstance(hook_output, dict) or hook_output.get("permissionDecision") != "deny"

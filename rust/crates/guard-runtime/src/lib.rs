@@ -124,6 +124,7 @@ mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
 mod browser_relay_cli;
+mod browser_relay_cover;
 mod browser_relay_decider;
 mod browser_report_prompt_command;
 mod browser_routes;
@@ -1201,6 +1202,7 @@ mod pi_glob;
 mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
+mod relay_session_handoff;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{

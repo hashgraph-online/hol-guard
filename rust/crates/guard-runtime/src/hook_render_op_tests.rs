@@ -7,6 +7,9 @@ mod availability;
 #[path = "hook_render_review_reuse_tests.rs"]
 mod review_reuse;
 
+#[path = "hook_render_exact_command_tests.rs"]
+mod exact_command;
+
 fn request(kind: &str) -> HookRenderRequestV1 {
     HookRenderRequestV1 {
         schema: guard_contracts::HOOK_RENDER_REQUEST_SCHEMA.to_owned(),
