@@ -1485,6 +1485,11 @@ transcript in the pull request (after BP-T052).
     borrow it. The row grants nothing by itself. The live case `browser-approval-relay-session-site` allows the site for the session on
     the first card and opens two more pages with no new card. Open: a relayed `protocol` call that
     never passed through a hook still carries no session, so it gets no handoff.
+  - Landed: in managed mode an allowed MCP call opens a one-use cover for its exact URL
+    (`browser_relay_cover.rs`), so the protocol relay in the same process forwards the driver's own
+    navigation to that URL without asking again. Live: `browser-approval-relay-session-site` passed
+    on the Codex lane of the approval-retry profile. One card allowed the site for the session and
+    covered all three navigations, through the hook, the MCP relay and the protocol relay.
 
 ## Phase 5: page layer (planning only)
 
@@ -1530,7 +1535,7 @@ transcript in the pull request (after BP-T052).
     `HOL_GUARD_PROVIDER_INTEGRATIONS=off`, `list`, `status` and `test` all answer
     `provider_capability_unavailable`, and the stub records no request. With no provider set up,
     `integrations list` answers no providers either way.
-- [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
+- [x] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
   - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
     `hol-guard browser explain --driver browser.playwright-mcp` answers:
@@ -1542,10 +1547,16 @@ transcript in the pull request (after BP-T052).
     - `browser_snapshot`: `browser.inspect`, risk `browser_inspection`, grant-coverable.
     - `browser_evaluate` reading `document.cookie`: `browser.privileged` with the `script_eval`
       surface, default `review (risk)`, and no temporary browser grant can cover it.
-  - Open: the testkit provider connect flow. The released CLI answers "This Guard ships no provider
-    integrations", because the testkit provider is built only behind the `testkit` feature. Its
-    connect, test and disconnect routes run in CI through `provider_integration_acceptance_tests.rs`
-    (BP-T150). The installed check follows once a provider manifest ships.
+  - Landed: the provider half, on the released 3.62.0a57 CLI. Release builds ship no provider
+    manifest, so the flow used the fixture provider `provider.fixture-shield`, served by a daemon
+    started with `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN` set to a loopback provider stub, in an isolated
+    home. `integrations connect` verified the fixture key with the stub, `integrations test` sent one
+    origin lookup that the stub recorded, and `integrations disconnect` removed the provider with no
+    further request. Two output defects were found and fixed in this pull request: `connect` named no
+    provider ("None is connected"), because the connect route answers with the provider's detail,
+    and `status` printed the key's last verification as raw milliseconds. Both now render from the
+    route's answer, with tests in `integrations_providers_cli_tests.rs`.
+
 - [ ] **BP-T204** Release-gate evidence (PRD 8.5, 8.7): core qualification `qualified: true` and
   `independent_verifier: true`; the full-task discover run on three harnesses with no new browser
   class in any `false-positives.json`; the `browser` and `approval-retry` profiles on Claude Code,
