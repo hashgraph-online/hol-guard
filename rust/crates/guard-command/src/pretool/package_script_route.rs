@@ -336,6 +336,17 @@ fn staged_runner(
 /// directories.
 #[cfg(not(unix))]
 fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool {
+    // The sink starts a tsx run as Node importing tsx's loader and asks for
+    // that launch again before it runs. With the session's own installed
+    // loader it is the `tsx` run the sink planned, so it is read as one.
+    let relaunched;
+    let argv = match sink_tsx_launch(argv, session) {
+        Some(words) => {
+            relaunched = words;
+            relaunched.as_slice()
+        }
+        None => argv,
+    };
     let Some(executable) = argv.first() else {
         return false;
     };
@@ -370,6 +381,41 @@ fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool
     }
     let (_, entries) = crate::contained_argv::runner_package_entries(tool);
     directory.starts_with(session) && staged_install(directory, session, entries)
+}
+
+/// `node --import file:///<session>/node_modules/tsx/dist/loader.mjs <rest>`,
+/// the launch the Windows sink plans for a tsx test run, read back as the
+/// `tsx <rest>` call it stands for. Only a `file:` URL to an installed tsx
+/// loader inside the session qualifies; any other import is code the run
+/// loads ahead of the tests and keeps its review.
+#[cfg(not(unix))]
+fn sink_tsx_launch(argv: &[String], session: &Path) -> Option<Vec<String>> {
+    let [executable, flag, loader, rest @ ..] = argv else {
+        return None;
+    };
+    if !matches!(crate::program_basename(executable), "node" | "nodejs") || flag != "--import" {
+        return None;
+    }
+    let url = url::Url::parse(loader).ok()?;
+    if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    let path = std::fs::canonicalize(url.to_file_path().ok()?).ok()?;
+    let dist = path.parent()?;
+    let package = dist.parent()?;
+    let modules = package.parent()?;
+    let named = |path: &Path, name: &str| path.file_name().is_some_and(|value| value == name);
+    let installed = path.is_file()
+        && named(&path, "loader.mjs")
+        && named(dist, "dist")
+        && named(package, "tsx")
+        && named(modules, "node_modules")
+        && path.starts_with(session);
+    installed.then(|| {
+        std::iter::once("tsx".to_owned())
+            .chain(rest.iter().cloned())
+            .collect()
+    })
 }
 
 /// The root a staged run copies: the session directory, or the sibling

@@ -128,3 +128,75 @@ fn bun_test_takes_the_node_test_route_under_either_spelling() {
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
+
+/// A workspace with tsx installed, a test file, and a copy of tsx outside it.
+fn tsx_layout() -> (PathBuf, PathBuf, PathBuf) {
+    let (home, workspace, sibling) = layout(false);
+    for base in [&workspace, &sibling] {
+        let dist = base.join("node_modules/tsx/dist");
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::write(dist.join("cli.mjs"), "").unwrap();
+        std::fs::write(dist.join("loader.mjs"), "").unwrap();
+        std::fs::write(
+            base.join("node_modules/tsx/package.json"),
+            "{\"name\":\"tsx\"}",
+        )
+        .unwrap();
+    }
+    let other = workspace.join("node_modules/other/dist");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("loader.mjs"), "").unwrap();
+    std::fs::create_dir_all(workspace.join("__tests__")).unwrap();
+    std::fs::write(workspace.join("__tests__/media.test.ts"), "").unwrap();
+    let node = home.join("AppData/Roaming/nvm/v22.22.2/node.exe");
+    std::fs::create_dir_all(node.parent().unwrap()).unwrap();
+    std::fs::write(&node, "").unwrap();
+    (home, workspace, sibling)
+}
+
+#[test]
+fn the_sinks_own_tsx_launch_keeps_the_route_it_was_planned_on() {
+    // The sink plans `npx tsx --test <spec>` as Node importing tsx's loader by
+    // `file:` URL and asks for that launch again before it runs; reviewing it
+    // there fails the run the route already admitted.
+    let (home, workspace, sibling) = tsx_layout();
+    let url = |path: &Path| format!("file:///{}", spelled(path));
+    let loader = url(&workspace.join("node_modules/tsx/dist/loader.mjs"));
+    let node = home
+        .join("AppData/Roaming/nvm/v22.22.2/node.exe")
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_owned();
+    for harness in HARNESSES {
+        for command in [
+            format!("'{node}' --import {loader} --test __tests__/media.test.ts"),
+            format!("node --import {loader} --test __tests__/media.test.ts"),
+            "npx tsx --test __tests__/media.test.ts".to_owned(),
+        ] {
+            assert_eq!(
+                reason(&home, &workspace, harness, &command),
+                ("sandbox-required".to_owned(), VITEST.to_owned()),
+                "{harness}: {command}"
+            );
+        }
+        // Any other import is code the run loads ahead of the tests: a loader
+        // outside the session, another package's file, or a relative path.
+        for command in [
+            format!(
+                "node --import {} --test __tests__/media.test.ts",
+                url(&sibling.join("node_modules/tsx/dist/loader.mjs"))
+            ),
+            format!(
+                "node --import {} --test __tests__/media.test.ts",
+                url(&workspace.join("node_modules/other/dist/loader.mjs"))
+            ),
+            "node --import ./node_modules/tsx/dist/loader.mjs --test __tests__/media.test.ts"
+                .to_owned(),
+            format!("node --import {loader} --test ../other-project/x.test.ts"),
+        ] {
+            let (action, code) = reason(&home, &workspace, harness, &command);
+            assert_ne!(code, VITEST, "{harness}: {command} {action}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
