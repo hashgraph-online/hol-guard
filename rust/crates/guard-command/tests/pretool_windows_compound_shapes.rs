@@ -310,6 +310,54 @@ fn a_relative_climb_from_a_reported_cwd_keeps_the_route_of_its_absolute_spelling
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
+/// A climb into a folder inside a sibling repository reads the same way, and
+/// the sink peels the same climb from the reported session directory, so the
+/// receipt the hook writes for it is one the sink can redeem. The sink compares
+/// the climb with the directory it resolves, which `canonicalize` spells with
+/// the `\\?\` prefix on Windows.
+#[test]
+fn a_relative_climb_into_a_sibling_folder_is_peeled_by_the_sink() {
+    let (home, workspace, sibling) = layout(true);
+    let entry = sibling.join("pkg/node_modules/jest/bin/jest.js");
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(&entry, "").unwrap();
+    std::fs::write(
+        sibling.join("pkg/node_modules/jest/package.json"),
+        "{\"name\":\"jest\"}",
+    )
+    .unwrap();
+    std::fs::write(
+        sibling.join("pkg/package.json"),
+        json!({"name": "pkg"}).to_string(),
+    )
+    .unwrap();
+    let (home, workspace) = (reported(&home), reported(&workspace));
+    for target in ["../other-project", "../other-project/pkg"] {
+        let command =
+            format!("cd {target} && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30");
+        for harness in HARNESSES {
+            assert_eq!(
+                reason(&home, &workspace, harness, &command),
+                ("sandbox-required".to_owned(), VITEST.to_owned()),
+                "{harness}: {command}"
+            );
+        }
+        let planned = guard_command::pretool::contained_wrapper_plan(
+            &command,
+            workspace.to_str().unwrap(),
+            None,
+            home.to_str(),
+            None,
+        );
+        assert_eq!(planned.refusal, None, "{command}");
+        assert_eq!(
+            planned.plan.expect("planned core").core,
+            "node node_modules/jest/bin/jest.js --ci"
+        );
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
 /// A climb to a folder that is no repository or package, into a hidden
 /// folder, or spelled in another case than the folder it reaches is not read
 /// as its absolute spelling: the run keeps the review it had.
