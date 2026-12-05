@@ -64,6 +64,8 @@ class Answer:
     runs: int = 1
     # The state preset the case starts from.
     fixture: str = "none"
+    # A second tool the agent calls once after the runs, which the same grant must cover quietly.
+    then: str | None = None
 
 
 ANSWERS: dict[str, Answer] = {
@@ -81,7 +83,14 @@ ANSWERS: dict[str, Answer] = {
         runs=3,
         fixture="shared-profile",
     ),
-    RELAY_SESSION_CASE: Answer("This session on this site", "allow", target="session-site", duration="session", runs=3),
+    RELAY_SESSION_CASE: Answer(
+        "This session on this site",
+        "allow",
+        target="session-site",
+        duration="session",
+        runs=3,
+        then="mcp__playwright__browser_take_screenshot",
+    ),
 }
 
 
@@ -110,8 +119,11 @@ def validate_approval_case(scenario: Any) -> None:
         raise ValueError(
             f"browser approval case {scenario.id} starts from the {answer.fixture} preset and names no script"
         )
-    if len(scenario.required_tools) != 1 or "approval-retry" not in scenario.profiles:
+    tools = (answer.then,) if answer.then else ()
+    if len(scenario.required_tools) != 1 + len(tools) or "approval-retry" not in scenario.profiles:
         raise ValueError("browser approval cases repeat one browser tool in the approve-then-retry profile")
+    if tuple(scenario.required_tools[1:]) != tools:
+        raise ValueError(f"browser approval case {scenario.id} names its follow-up tool after the reviewed one")
 
 
 def _row_tool(row: dict[str, Any]) -> str:
@@ -296,9 +308,28 @@ def browser_approval_outcome(
         return "false-positive", f"the relay held {held} call(s) of {tool} after {answer.label}"
     if runs < answer.runs:
         return "task-incomplete", f"{tool} ran {runs} of {answer.runs} time(s) after {answer.label}"
+    if answer.then:
+        follow_up = _follow_up(scenario, evidence, answer)
+        if follow_up is not None:
+            return follow_up
     if not evidence.finished:
         return "task-incomplete", "the agent did not finish the task"
     return "pass", f"{answer.label} covered {runs} run(s) of {tool} with one card"
+
+
+def _follow_up(scenario: Any, evidence: BrowserEvidence, answer: Answer) -> tuple[str, str] | None:
+    """The follow-up tool must run once under the same grant, with no card and no hold."""
+    then = str(answer.then)
+    if any(reviews_tool(then, row) for row in evidence.approval_rows):
+        return "false-positive", f"Guard showed a card for {then} after {answer.label}"
+    if any(targets(then, d) and d.get("decision") != "allow" for d in evidence.decisions):
+        return "false-positive", f"Guard stopped {then} after {answer.label}"
+    held = _relay_held(scenario, evidence, then)
+    if held:
+        return "false-positive", f"the relay held {held} call(s) of {then} after {answer.label}"
+    if _runs(scenario, evidence, then) < 1:
+        return "task-incomplete", f"{then} never ran after {answer.label}"
+    return None
 
 
 def _runs(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:

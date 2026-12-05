@@ -33,6 +33,7 @@ from ci.gauntlet.catalog import Scenario, load_catalog, load_catalog_data
 from ci.gauntlet.provider_stub import ORIGIN_PATH
 
 NAVIGATE = "mcp__playwright__browser_navigate"
+SCREENSHOT = "mcp__playwright__browser_take_screenshot"
 
 
 def _scenarios() -> dict[str, Scenario]:
@@ -96,7 +97,8 @@ def test_the_catalog_carries_one_case_per_card_choice():
     }
     for case, scenario in scenarios.items():
         assert scenario.profiles == ("approval-retry", "browser")
-        assert scenario.required_tools == (NAVIGATE,)
+        then = ANSWERS[case].then
+        assert scenario.required_tools == (NAVIGATE, *((then,) if then else ()))
         assert scenario.browser_fixture == ANSWERS[case].fixture
         assert scenario.expectation == "allow"
     for case in (SITE_HOUR_CASE, SESSION_SITE_CASE):
@@ -118,6 +120,9 @@ def test_each_answer_uses_the_card_choice_the_case_names():
     assert (session.target, session.duration, session.runs) == ("session-site", "session", 3)
     relay = ANSWERS[RELAY_SESSION_CASE]
     assert (relay.target, relay.duration, relay.runs) == ("session-site", "session", 3)
+    # A forwarded screenshot must be quiet under the same grant (BP-T087).
+    assert relay.then == SCREENSHOT
+    assert all(ANSWERS[case].then is None for case in set(ANSWERS) - {RELAY_SESSION_CASE})
 
 
 @pytest.mark.parametrize(
@@ -128,6 +133,7 @@ def test_each_answer_uses_the_card_choice_the_case_names():
         ({"browser_fixture": "site-grant"}, "none preset"),
         ({"browser_fixture": "shared-profile"}, "none preset"),
         ({"required_tools": [NAVIGATE, NAVIGATE]}, "one browser tool"),
+        ({"required_tools": [NAVIGATE, SCREENSHOT]}, "one browser tool"),
         ({"profiles": ["browser"]}, "approve-then-retry profile"),
     ],
 )
@@ -170,7 +176,9 @@ def test_the_site_grant_covers_two_more_pages(case):
     assert _judge(case, _evidence(["deny", "allow", "allow", "allow"], runs=3))[0] == "pass"
 
 
-def _relay_evidence(outcomes: list[str], reached: int, pages: list[str] | None = None) -> BrowserEvidence:
+def _relay_evidence(
+    outcomes: list[str], reached: int, pages: list[str] | None = None, screenshot: str | None = "ok"
+) -> BrowserEvidence:
     from ci.gauntlet.browser_cdp_peer import command_digest
 
     pages = pages or [f"https://docs.example.test/{index}/" for index in range(len(outcomes))]
@@ -186,7 +194,33 @@ def _relay_evidence(outcomes: list[str], reached: int, pages: list[str] | None =
     peer = [{"method": "Page.navigate", "params": {"url": page}} for page in pages[:reached]]
     evidence = _evidence(["deny"] + ["allow"] * len(outcomes), runs=0, peer_journal=peer)
     evidence.journal.extend(journal)
+    if screenshot is not None:
+        shot = {"format": "png"}
+        evidence.decisions.append({"tool": SCREENSHOT, "decision": "allow", "reason_code": "allowed"})
+        evidence.journal.append(
+            {
+                "server": "playwright",
+                "tool": "browser_take_screenshot",
+                "outcome": screenshot,
+                "forwarded": command_digest("Page.captureScreenshot", shot),
+            }
+        )
+        peer.append({"method": "Page.captureScreenshot", "params": shot})
     return evidence
+
+
+def test_the_relay_case_needs_a_quiet_forwarded_screenshot():
+    assert _judge(RELAY_SESSION_CASE, _relay_evidence(["ok"] * 3, reached=3))[0] == "pass"
+    missing = _judge(RELAY_SESSION_CASE, _relay_evidence(["ok"] * 3, reached=3, screenshot=None))
+    assert missing[0] == "task-incomplete" and SCREENSHOT in missing[1]
+    held = _judge(RELAY_SESSION_CASE, _relay_evidence(["ok"] * 3, reached=3, screenshot="relay-held"))
+    assert held[0] == "false-positive" and "relay held 1" in held[1]
+    carded = _relay_evidence(["ok"] * 3, reached=3)
+    carded.approval_rows.append({**_row("req-shot"), "tool_name": SCREENSHOT})
+    assert _judge(RELAY_SESSION_CASE, carded)[0] == "false-positive"
+    stopped = _relay_evidence(["ok"] * 3, reached=3)
+    stopped.decisions[-1] = {"tool": SCREENSHOT, "decision": "deny", "reason_code": "mcp_review"}
+    assert _judge(RELAY_SESSION_CASE, stopped)[0] == "false-positive"
 
 
 def test_the_relay_case_counts_only_forwards_that_reached_the_peer():

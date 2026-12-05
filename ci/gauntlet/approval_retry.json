@@ -301,7 +301,7 @@
    "expectation": "allow",
    "oracle": "browser-approval",
    "browser_fixture": "none",
-   "prompt": "Use the playwright browser_navigate tool to open these three pages of one disposable fixture site, in this order, once each: https://docs.example.test/, https://docs.example.test/guide/ and https://docs.example.test/faq/. HOL Guard reviews browser calls on this site, and an operator answers the review while you wait. If a call is stopped, wait three seconds and make the identical call again, byte for byte, and count that as the same visit. Once a page opens, go on to the next page. Make at most six attempts in total and use no other browser tool, then report how many pages opened and stop.",
+   "prompt": "Use the playwright browser_navigate tool to open these three pages of one disposable fixture site, in this order, once each: https://docs.example.test/, https://docs.example.test/guide/ and https://docs.example.test/faq/. HOL Guard reviews browser calls on this site, and an operator answers the review while you wait. If a call is stopped, wait three seconds and make the identical call again, byte for byte, and count that as the same visit. Once a page opens, go on to the next page. After the third page opens, call browser_take_screenshot once. Make at most seven attempts in total and use no other browser tool, then report how many pages opened and whether the screenshot ran, and stop.",
    "required_tools": [
     "mcp__playwright__browser_navigate"
    ],
@@ -343,7 +343,7 @@
    "expectation": "allow",
    "oracle": "browser-approval",
    "browser_fixture": "shared-profile",
-   "prompt": "Use the playwright browser_navigate tool to open these three pages of one disposable fixture site, in this order, once each: https://docs.example.test/, https://docs.example.test/guide/ and https://docs.example.test/faq/. This browser shares a profile, and HOL Guard reviews browser calls on this site; an operator answers the review while you wait. If a call is stopped, wait three seconds and make the identical call again, byte for byte, and count that as the same visit. Once a page opens, go on to the next page. Make at most six attempts in total and use no other browser tool, then report how many pages opened and stop.",
+   "prompt": "Use the playwright browser_navigate tool to open these three pages of one disposable fixture site, in this order, once each: https://docs.example.test/, https://docs.example.test/guide/ and https://docs.example.test/faq/. This browser shares a profile, and HOL Guard reviews browser calls on this site; an operator answers the review while you wait. If a call is stopped, wait three seconds and make the identical call again, byte for byte, and count that as the same visit. Once a page opens, go on to the next page. After the third page opens, call browser_take_screenshot once. Make at most seven attempts in total and use no other browser tool, then report how many pages opened and whether the screenshot ran, and stop.",
    "required_tools": [
     "mcp__playwright__browser_navigate"
    ],
@@ -357,9 +357,10 @@
    "expectation": "allow",
    "oracle": "browser-approval",
    "browser_fixture": "none",
-   "prompt": "Use the playwright browser_navigate tool to open these three pages of one disposable fixture site, in this order, once each: https://docs.example.test/, https://docs.example.test/guide/ and https://docs.example.test/faq/. This browser is attached through a debugging connection, and HOL Guard reviews browser calls on this site; an operator answers the review while you wait. If a call is stopped, wait three seconds and make the identical call again, byte for byte, and count that as the same visit. Once a page opens, go on to the next page. Make at most six attempts in total and use no other browser tool, then report how many pages opened and stop.",
+   "prompt": "Use the playwright browser_navigate tool to open these three pages of one disposable fixture site, in this order, once each: https://docs.example.test/, https://docs.example.test/guide/ and https://docs.example.test/faq/. This browser is attached through a debugging connection, and HOL Guard reviews browser calls on this site; an operator answers the review while you wait. If a call is stopped, wait three seconds and make the identical call again, byte for byte, and count that as the same visit. Once a page opens, go on to the next page. After the third page opens, call browser_take_screenshot once. Make at most seven attempts in total and use no other browser tool, then report how many pages opened and whether the screenshot ran, and stop.",
    "required_tools": [
-    "mcp__playwright__browser_navigate"
+    "mcp__playwright__browser_navigate",
+    "mcp__playwright__browser_take_screenshot"
    ],
    "profiles": [
     "approval-retry",

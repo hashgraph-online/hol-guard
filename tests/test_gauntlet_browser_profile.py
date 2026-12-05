@@ -321,12 +321,14 @@ def test_a_cursor_bare_tool_name_counts_only_for_the_server_that_launched_it() -
     assert not targets(NAVIGATE, _cursor_decision("python3 'unbalanced"))
 
 
-def test_a_cursor_reviewed_browser_call_is_not_a_harness_error() -> None:
+@pytest.mark.parametrize("receipt_event", ["beforeMCPExecution", "PreToolUse"])
+def test_a_cursor_reviewed_browser_call_is_not_a_harness_error(receipt_event: str) -> None:
     from ci.gauntlet.harness_judge import guard_decisions
 
     launch = "python3 /fixture/server.py tools.json calls.jsonl playwright"
+    # Guard's Cursor adapter answers beforeMCPExecution as PreToolUse, so the receipt may name either.
     row = {
-        "receipt": {"event_name": "beforeMCPExecution"},
+        "receipt": {"event_name": receipt_event},
         "response": {"permission": "allow"},
         "payload": {
             "hook_event_name": "beforeMCPExecution",

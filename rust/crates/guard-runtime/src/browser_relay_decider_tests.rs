@@ -417,3 +417,49 @@ fn armed_cover(call: &str, url: &str) {
     crate::browser_relay_cover::open(&key, url);
     crate::browser_relay_cover::arm(&serde_json::json!({"id": call}));
 }
+
+#[test]
+fn a_managed_relay_forwards_one_routine_command_on_the_page_its_call_allowed() {
+    let origin = "https://page-covered.example.test";
+    let key = serde_json::to_string("decider-page").unwrap();
+    crate::browser_relay_cover::open_page(&key, origin);
+    crate::browser_relay_cover::arm(&serde_json::json!({"id": "decider-page"}));
+    let mut managed = decider(&["block", "block", "block", "block"]).covered(true);
+    // A cookie read or a script on that page is decided as before, and spends nothing.
+    for method in ["Network.getAllCookies", "Runtime.evaluate"] {
+        assert!(matches!(
+            managed.decide(&facts(method, Some(origin), None)),
+            RelayDecision::Hold { .. }
+        ));
+    }
+    // A screenshot on another site, or a navigation to the page, is decided as before.
+    let elsewhere = facts(
+        "Page.captureScreenshot",
+        Some("https://other.example.test"),
+        None,
+    );
+    assert!(matches!(
+        managed.decide(&elsewhere),
+        RelayDecision::Hold { .. }
+    ));
+    let navigate = facts(
+        "Page.navigate",
+        None,
+        Some("https://page-covered.example.test/"),
+    );
+    assert!(matches!(
+        managed.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.authority.decided.len(), 4);
+    // One screenshot on exactly that page is forwarded without asking, and spends the cover.
+    let screenshot = facts("Page.captureScreenshot", Some(origin), None);
+    let mut unmanaged = decider(&["block"]);
+    assert!(matches!(
+        unmanaged.decide(&screenshot),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.decide(&screenshot), RelayDecision::Forward);
+    assert_eq!(managed.authority.decided.len(), 4);
+    assert!(!crate::browser_relay_cover::take_page(origin));
+}
