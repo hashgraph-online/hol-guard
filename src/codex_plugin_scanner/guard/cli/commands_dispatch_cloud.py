@@ -567,7 +567,17 @@ def _run_guard_supply_chain_command(
         return 0
     if supply_chain_command == "repair":
         try:
-            payload = repair_sync_intelligence(store, workspace_dir=workspace_dir)
+            from ..routes.supply_chain_calls import repair_all
+
+            payload = repair_all(
+                store,
+                {
+                    "payload": {
+                        "workspace_dir": str(workspace_dir) if workspace_dir is not None else None,
+                        "install_missing": False,
+                    }
+                },
+            )
         except Exception as error:
             message = (
                 f"Guard could not refresh supply-chain protection: {error}\n"
@@ -582,6 +592,9 @@ def _run_guard_supply_chain_command(
                 print(message, file=sys.stderr)
             return 1
         payload = dict(payload) if isinstance(payload, dict) else {}
+        result = payload.get("result")
+        if isinstance(result, dict):
+            payload = result
         payload.setdefault("repaired", True)
         payload.setdefault("next_steps", [])
         _emit("supply-chain-repair", payload, getattr(args, "json", False))
