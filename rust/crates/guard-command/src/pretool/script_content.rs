@@ -146,6 +146,9 @@ pub(super) struct Findings {
     /// workspace, itself or through a local module it imports
     /// (`host_reach`).
     pub(super) host_reach: bool,
+    /// Host reach by any means but code loaded under a computed name, or
+    /// through a local module the graph left unread.
+    pub(super) host_reach_beyond_dynamic_code: bool,
     /// The program's source and the local modules read with it.
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
@@ -857,11 +860,14 @@ fn assess_programs(
             };
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
             found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
+            found.host_reach_beyond_dynamic_code |=
+                fed_python && host_reach::python_reaches_host_beyond_dynamic_code(source, &graph);
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline
         // or fed.
         found.host_reach |= (fed_python && !complete) || paths.unread;
+        found.host_reach_beyond_dynamic_code |= (fed_python && !complete) || paths.unread;
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);

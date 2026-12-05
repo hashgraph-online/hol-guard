@@ -468,15 +468,30 @@ impl Graph {
 pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bool {
     let source = workspace::localize(source, &graph.workspace);
     let code = code_lines(Language::Python, &source);
-    HOST_MODULE.is_match(&code)
-        || super::constant_import::held(&code, |imports| HOST_MODULE.is_match(imports))
-        || signals_processes(&code)
+    reaches_beyond_dynamic_code(&code, graph)
         || DYNAMIC_CODE.is_match(&super::constant_import::without_constant_imports(
             &code,
             graph.imports_unshadowed,
         ))
-        || git_config_list_writes(&code)
-        || names_outside_path(&code, graph.docstrings_read)
+}
+
+/// Like [`python_reaches_host`], leaving out code loaded under a computed
+/// name (`eval`, `exec`, `import_module(name)`): what remains is a host
+/// module, a signal, a git config write or a path outside the workspace.
+pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
+    source: &str,
+    graph: &Graph,
+) -> bool {
+    let source = workspace::localize(source, &graph.workspace);
+    reaches_beyond_dynamic_code(&code_lines(Language::Python, &source), graph)
+}
+
+fn reaches_beyond_dynamic_code(code: &str, graph: &Graph) -> bool {
+    HOST_MODULE.is_match(code)
+        || super::constant_import::held(code, |imports| HOST_MODULE.is_match(imports))
+        || signals_processes(code)
+        || git_config_list_writes(code)
+        || names_outside_path(code, graph.docstrings_read)
 }
 
 #[cfg(test)]

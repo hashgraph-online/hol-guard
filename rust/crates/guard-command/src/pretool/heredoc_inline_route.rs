@@ -1,8 +1,12 @@
 //! A Python heredoc whose program reaches past the workspace keeps its review
-//! in the workspace sandbox, which exposes the host around the workspace. Its
-//! `python -c` spelling is judged as that command, with every rule that reads
-//! the program; only when that spelling runs in the read-only evaluation
-//! sandbox does the heredoc, which the sink runs the same way, take that route.
+//! in the workspace sandbox, which exposes the host around the workspace.
+//! When the only reach is code loaded under a computed name
+//! (`import_module(name)`), with every local module read, its `python -c`
+//! spelling is judged as that command, with every rule that reads the
+//! program; only when that spelling runs in the read-only evaluation sandbox
+//! does the heredoc, which the sink runs the same way, take that route. Any
+//! other reach (a host module, a signal, a path outside the workspace) keeps
+//! the review.
 
 use serde_json::Value;
 
@@ -20,7 +24,8 @@ pub(super) fn contained(
     context: crate::pretool::PathContext<'_>,
     evaluate: impl FnOnce(&Value) -> PreToolResultV1,
 ) -> Option<PreToolResultV1> {
-    if !super::super::script_content::fed::text_reaches_host(command, context) {
+    if !super::super::script_content::fed::text_reaches_host_only_by_dynamic_code(command, context)
+    {
         return None;
     }
     let argv = crate::python_heredoc_eval::python_heredoc_argv(command)?;
