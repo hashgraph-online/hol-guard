@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-# Many libraries document themselves in reStructuredText and read their own
-# docstrings back (`func.__doc__ = ...`). Markup such as `.. note::` and
-# `.. [1] https://...` then sits in a string Guard screens, where `..` looks
-# like a path out of the workspace. A heredoc that only imports the library
-# runs in the read-only evaluation sandbox, as its `python -c` spelling does.
+# Many libraries document themselves in reStructuredText and tidy their own
+# docstrings (`func.__doc__ = func.__doc__.strip()`). Guard used to count that
+# as reading a docstring back, so markup such as `.. note::` and
+# `.. [1] https://...` was screened as a string, where `..` looks like a path
+# out of the workspace. Tidying a docstring keeps it a docstring, so a heredoc
+# that only imports the library runs in the workspace sandbox.
 DOCSTRING_MODULE_CASE = "omp-native-shell-python-heredoc-imports-a-documented-library"
 DOCSTRING_MODULE_PATH = "listrecipes/__init__.py"
 DOCSTRING_MODULE = (

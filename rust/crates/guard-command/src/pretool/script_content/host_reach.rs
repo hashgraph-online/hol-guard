@@ -397,29 +397,22 @@ fn joins(between: &str) -> bool {
 /// with `+` or written next to each other are also read as the string they
 /// make; when that string is itself added to something before it, a leading
 /// `/` only separates it from that, so `base + '/' + 'sub'` stays relative.
-/// Docstrings are skipped unless `keep_docstrings` (`docstrings`); a
-/// docstring the program reads back is screened without its reStructuredText
-/// markers, so `.. note::` is not a path while the text after it still is.
+/// Docstrings are skipped unless `keep_docstrings` (`docstrings`).
 fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
     let mut reaches = false;
     let mut found = literals(code, &mut reaches);
-    found = super::docstrings::without(
-        code,
-        found,
-        |literal| (literal.start, literal.end),
-        |literal| {
-            literal.value.as_deref().is_some_and(|value| {
-                if keep_docstrings {
-                    // Read back: only markup leaves, and only when it is
-                    // all that made the docstring reach.
-                    let rest = super::docstrings::without_markup_markers(value);
-                    rest != value && !literal_reaches(&rest)
-                } else {
+    if !keep_docstrings {
+        found = super::docstrings::without(
+            code,
+            found,
+            |literal| (literal.start, literal.end),
+            |literal| {
+                literal.value.as_deref().is_some_and(|value| {
                     !literal_reaches(&super::docstrings::without_markup(value))
-                }
-            })
-        },
-    );
+                })
+            },
+        );
+    }
     if reaches {
         return true;
     }

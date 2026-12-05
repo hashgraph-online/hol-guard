@@ -21,10 +21,18 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 /// A statement that only copies one docstring onto another
-/// (`wrapper.__doc__ = wrapped.__doc__`): the value stays a docstring,
-/// unless the program defines a hook that runs on assignment.
+/// (`wrapper.__doc__ = wrapped.__doc__`), possibly tidied on the way by
+/// string methods whose arguments are plain literals
+/// (`f.__doc__ = f.__doc__.strip()`): the value stays a docstring, unless
+/// the program defines a hook that runs on assignment.
 static DOC_COPY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^[ \t]*[\w.]+\.__doc__[ \t]*=[ \t]*[\w.]+\.__doc__[ \t]*$").unwrap()
+    Regex::new(concat!(
+        r"(?m)^[ \t]*[\w.]+\.__doc__[ \t]*=[ \t]*[\w.]+\.__doc__",
+        r"(?:\.(?:strip|lstrip|rstrip|replace|expandtabs)\(",
+        r#"[ \t]*(?:(?:'[^'\\\n]*'|"[^"\\\n]*"|\d+)[ \t]*(?:,[ \t]*)?)*\))*"#,
+        r"[ \t]*$",
+    ))
+    .unwrap()
 });
 
 /// Code that hands back a docstring's value: by name, through a code
@@ -309,70 +317,9 @@ pub(super) fn without_markup(value: &str) -> String {
         .join("\n")
 }
 
-/// A docstring's value with each reStructuredText explicit markup marker
-/// taken out and the rest of its line kept, for a docstring the program reads
-/// back: `.. note:: see the guide` leaves `see the guide`, `.. [1] url` leaves
-/// `url` and `.. _name: ../notes.html` leaves `../notes.html`, so a path the
-/// markup carries is still screened while the bare `..` that opens the markup
-/// is not taken for one.
-pub(super) fn without_markup_markers(value: &str) -> String {
-    value
-        .split('\n')
-        .map(|line| {
-            let body = line.trim_start();
-            let Some(rest) = body.strip_prefix("..") else {
-                return line.to_owned();
-            };
-            if !rest.starts_with([' ', '\t']) {
-                return line.to_owned();
-            }
-            let rest = rest.trim_start();
-            let Some(marker) = rest.split_whitespace().next() else {
-                return line.to_owned();
-            };
-            let marker_end = if marker.starts_with('|') {
-                // `.. |name| replace:: text`: through the directive's `::`.
-                rest.find("::").map(|at| at + 2)
-            } else if marker.ends_with("::") || marker.starts_with(['[', '_']) {
-                Some(marker.len())
-            } else {
-                None
-            };
-            match marker_end {
-                Some(end) => rest[end..].trim_start().to_owned(),
-                None => line.to_owned(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{read, read_any, without, without_markup_markers};
-
-    #[test]
-    fn markup_markers_go_and_the_text_after_them_stays() {
-        assert_eq!(
-            without_markup_markers("    .. note:: see the guide"),
-            "see the guide"
-        );
-        assert_eq!(
-            without_markup_markers(".. [1] http://docs.example.org/x.html"),
-            "http://docs.example.org/x.html"
-        );
-        assert_eq!(
-            without_markup_markers(".. [1] ../../etc/hosts"),
-            "../../etc/hosts"
-        );
-        assert_eq!(
-            without_markup_markers(".. _notes: ../notes.html"),
-            "../notes.html"
-        );
-        assert_eq!(without_markup_markers(".. |v| replace:: ../x"), "../x");
-        assert_eq!(without_markup_markers(".. ../etc/hosts"), ".. ../etc/hosts");
-        assert_eq!(without_markup_markers("../etc/hosts"), "../etc/hosts");
-    }
+    use super::{read, read_any, without};
 
     #[test]
     fn comment_lines_are_not_reads() {
@@ -488,9 +435,18 @@ mod tests {
     #[test]
     fn copying_a_docstring_is_not_reading_it() {
         assert!(!read("wrapper.__doc__ = _wrapped.__doc__\n"));
+        assert!(!read("first.__doc__ = first.__doc__.strip()\n"));
+        assert!(!read(
+            "f.__doc__ = g.__doc__.replace('(x)', \"y\").rstrip()\n"
+        ));
         for code in [
             "print(open(f.__doc__).read())\n",
             "a.__doc__ = b.__doc__\nopen(a.__doc__)\n",
+            "f.__doc__ = f.__doc__.strip()\nos.listdir(f.__doc__.split()[0])\n",
+            "f.__doc__ = f.__doc__.split()[0]\n",
+            "f.__doc__ = f.__doc__.replace(x, y)\n",
+            "f.__doc__ = f.__doc__.strip(); open(f.__doc__)\n",
+            "f.__doc__ = f.__doc__.strip() + open(f.__doc__).read()\n",
             "import inspect\ninspect.getdoc(f)\n",
             "print(open(f.__code__.co_consts[0]).read())\n",
             "print(open(getattr(f, '__d' 'oc__')).read())\n",

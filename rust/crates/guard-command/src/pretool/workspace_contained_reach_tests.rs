@@ -203,12 +203,13 @@ fn a_heredoc_program_whose_local_module_reaches_the_host_takes_the_evaluation_ro
     assert_ne!(action, "allow", "{command}");
 }
 
-/// A library that reads `__doc__` has its docstrings screened as strings.
-/// The reStructuredText marker that opens a note or a citation (`.. note::`,
-/// `.. [1] http://...`) is not a path out of the workspace, so a heredoc that
-/// only imports that library runs in the workspace sandbox. A path written
-/// after the marker, a module that signals another process or one that hands
-/// a shell command to `os.system` keeps the review.
+/// A library that only tidies its own docstrings (`f.__doc__ =
+/// f.__doc__.strip()`) does not read them back, so the reStructuredText
+/// markers in them (`.. note::`, `.. [1] http://...`) are skipped and a
+/// heredoc that only imports the library runs in the workspace sandbox. A
+/// program that does read a docstring back, even to rebuild the marker's
+/// `..` at run time, keeps the full screen and the review, as does a module
+/// that signals another process or hands a shell command to `os.system`.
 #[test]
 fn a_heredoc_importing_a_library_with_docstring_markup_runs_in_the_workspace_sandbox() {
     const CONTAINED: &str = "native_workspace_containment_required";
@@ -227,13 +228,25 @@ fn a_heredoc_importing_a_library_with_docstring_markup_runs_in_the_workspace_san
         "\"\"\".. note:: stop\"\"\"\nimport os\n\ndef stop(pid):\n    os.kill(pid, 15)\n\nstop.__doc__ += ''\n",
     )
     .unwrap();
-    // Shell commands handed to `os.system` as strings: no path outside the
-    // workspace, so only the host-module screen keeps these reviewed.
     std::fs::write(
         ws.join("cited.py"),
         "\"\"\"Recipes.\n\n.. [1] ../../../../etc/hosts\n\"\"\"\n\nprint(__doc__)\n",
     )
     .unwrap();
+    std::fs::write(
+        ws.join("rebuilt.py"),
+        "\"\"\".. note:: x\"\"\"\nimport os\n\nlisted = os.listdir(__doc__.split()[0])\n",
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join("tidied.py"),
+        "def f():\n    \"\"\".. note:: x\"\"\"\n\nf.__doc__ = f.__doc__.strip()\n\
+         print(open(f.__doc__.split()[0] + chr(47) + 'secret.txt').read())\n",
+    )
+    .unwrap();
+    // Shell commands handed to `os.system` as strings: `os` is no host
+    // module, so the string screen (`names_outside_path`, through
+    // `command_reaches`) is what keeps these reviewed.
     std::fs::write(
         ws.join("stopper.py"),
         "\"\"\".. note:: stop\"\"\"\nimport os\n\ndef stop():\n    os.system('kill -TERM 4242')\n\nstop.__doc__ += ''\n",
@@ -277,6 +290,10 @@ fn a_heredoc_importing_a_library_with_docstring_markup_runs_in_the_workspace_san
         "python3 << 'EOF'\nimport stopper\nstopper.stop()\nEOF",
         "python3 << 'EOF'\nimport cited\nEOF",
         "python3 << 'EOF'\nimport renamer\nrenamer.rename()\nEOF",
+        "python3 << 'EOF'\nimport rebuilt\nEOF",
+        "python3 << 'EOF'\nimport tidied\nEOF",
+        "python3 << 'EOF'\n\"\"\".. note:: x\"\"\"\nimport os\nprint(os.listdir(__doc__.split()[0]))\nEOF",
+        "python3 << 'EOF'\n\"\"\".. note:: documentation\"\"\"\nprint(open(__doc__.split()[0] + chr(47) + 'secret.txt').read())\nEOF",
     ] {
         let (reason, action) = outcome(command);
         assert_ne!(reason, CONTAINED, "{command}");
