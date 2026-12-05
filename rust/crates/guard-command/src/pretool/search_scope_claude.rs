@@ -86,7 +86,7 @@ fn selected_names_proven(
     let Some(filter) = SearchFilter::from_glob_tool(pattern) else {
         return false;
     };
-    match super::unfiltered_directory_root(target, home_dir, cwd) {
+    match super::listing_root(target, home_dir, cwd) {
         // The listing walk holds selected sensitive names; the names walk
         // refuses a directory link that would list entries outside the root
         // unless that directory's own tree is proven clean.
@@ -318,6 +318,10 @@ mod dot_tests;
 #[cfg(test)]
 #[path = "program_folder_grep_tests.rs"]
 mod program_folder_grep_tests;
+
+#[cfg(test)]
+#[path = "listing_root_follows_grep_tests.rs"]
+mod listing_root_follows_grep_tests;
 
 #[cfg(test)]
 #[path = "skill_tree_search_tests.rs"]
