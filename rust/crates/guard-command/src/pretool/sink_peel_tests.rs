@@ -304,3 +304,80 @@ fn a_quoted_alternation_survives_the_peel() {
         );
     }
 }
+
+/// A pytest node id with a parameter (`::test[less]`) and a file pattern
+/// (`pkg/*.py`) are globs the shell reads before pytest does. The peel used
+/// to refuse any wrapped text holding one, and the sink then refused the
+/// whole run, so an agent's ordinary `pytest tests/x.py::t[a] | tail` was
+/// stopped. The core now carries the words the shell would pass: the
+/// matching names, or the pattern itself, quoted, when nothing matches.
+#[test]
+fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
+    let root = fixture("globs");
+    std::fs::create_dir_all(root.join("tests")).unwrap();
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    for name in ["tests/test_termui.py", "pkg/b.py", "pkg/a.py", "pkg/c.txt"] {
+        std::fs::write(root.join(name), "").unwrap();
+    }
+    for (command, core, kind, count) in [
+        (
+            "python -m pytest tests/test_termui.py::test_stem[less] -x -q 2>&1 | tail -3",
+            "python -m pytest 'tests/test_termui.py::test_stem[less]' -x -q",
+            Some("tail"),
+            3,
+        ),
+        (
+            "python -m pytest -q --doctest-modules pkg/*.py 2>&1 | tail -5",
+            "python -m pytest -q --doctest-modules pkg/a.py pkg/b.py",
+            Some("tail"),
+            5,
+        ),
+        (
+            "python -m pytest -q pkg/?.py",
+            "python -m pytest -q pkg/a.py pkg/b.py",
+            None,
+            0,
+        ),
+        (
+            "python -m pytest -q 'tests/test_termui.py' tests/*.py 2>&1 | head -20",
+            "python -m pytest -q tests/test_termui.py tests/test_termui.py",
+            Some("head"),
+            20,
+        ),
+    ] {
+        let (peeled_core, directory, peeled_kind, peeled_count) =
+            peeled(command, &root).unwrap_or_else(|| panic!("no peel for {command}"));
+        assert_eq!(peeled_core, core, "{command}");
+        assert_eq!(directory, root, "{command}");
+        assert_eq!(peeled_kind.as_deref(), kind, "{command}");
+        assert_eq!(peeled_count, count, "{command}");
+    }
+}
+
+/// A glob whose expansion the peel cannot know exactly keeps the refusal: a
+/// quoted part inside the pattern, another expansion beside it, a directory
+/// change before it, a pattern in command or redirect position, a bracket
+/// form it does not model, and a path outside the directory it reads.
+#[test]
+fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
+    let root = fixture("globs-refused");
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    std::fs::write(root.join("pkg/a.py"), "").unwrap();
+    for command in [
+        "python -m pytest pkg/'a'*.py | tail -3",
+        "python -m pytest pkg/\\a*.py | tail -3",
+        "python -m pytest $ARGS pkg/*.py | tail -3",
+        "cd pkg && python -m pytest *.py | tail -3",
+        "pk*/a.py -q | tail -3",
+        "python -m pytest pkg/[[:alpha:]].py | tail -3",
+        "python -m pytest pkg/[a-c].py | tail -3",
+        "python -m pytest /etc/*.conf | tail -3",
+        "python -m pytest ../*/a.py | tail -3",
+        "python -m pytest pkg/*.py > out* 2>&1",
+    ] {
+        assert!(
+            peel(command, root.to_str().unwrap(), None, None, false).is_err(),
+            "{command}"
+        );
+    }
+}

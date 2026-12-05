@@ -136,13 +136,17 @@ pub(super) fn peel(
         characters[tilde] = '.';
     }
     let text: String = characters.iter().collect();
-    let (mut tokens, exact) = lex(&text)?;
     let base = Path::new(cwd.unwrap_or(workspace));
+    let globbed = expanded_globs(&text, base, quiet.is_some() || rewritten_home);
+    let text = globbed.clone().unwrap_or(text);
+    let (mut tokens, exact) = lex(&text)?;
     let mut directory = PathBuf::from(workspace);
     // The text `directory` was resolved from, which decides whether a `\\?\`
     // prefix on it is the caller's or one Windows generated.
     let mut spelled = PathBuf::from(workspace);
-    let mut wrapped = report.is_some() || log.is_some();
+    // An expanded glob leaves a core that differs from the text as issued, so
+    // it is asked about again as any peeled core is.
+    let mut wrapped = report.is_some() || log.is_some() || globbed.is_some();
     let mut output: Option<ContainedOutput> = None;
 
     if tokens.first().map(word) == Some("cd") {
@@ -329,6 +333,45 @@ pub(super) fn peel(
     }))
 }
 
+/// The text with each glob word written out as the words the shell hands
+/// the program, read from `base`, the directory the shell expands them in. A
+/// pattern that matches nothing stays one word, quoted, as the shell passes
+/// it. `None` when there is nothing to expand or the expansion is not fully
+/// known: any other expansion, a glob word with a quoted part, a pattern in
+/// command or redirect position, or a directory change, after which the shell
+/// expands the words somewhere else.
+fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<String> {
+    let lexed = lex_marked(text).ok()?;
+    if entered
+        || lexed.exact
+        || lexed.inexact_beyond_globs
+        || lexed
+            .tokens
+            .iter()
+            .any(|(value, operator)| !operator && matches!(value.as_str(), "cd" | "pushd" | "popd"))
+    {
+        return None;
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let mut expanded = String::new();
+    let mut at = 0;
+    for (index, span) in lexed.globs.iter().enumerate() {
+        let Some((from, to)) = *span else {
+            continue;
+        };
+        if index == 0 || lexed.tokens[index - 1].1 {
+            return None;
+        }
+        let words =
+            super::workspace_contained::links::glob::shell_words(&lexed.tokens[index].0, base)?;
+        expanded.extend(&characters[at..from]);
+        expanded.push_str(&shlex_join(words.iter().map(String::as_str)));
+        at = to;
+    }
+    expanded.extend(&characters[at..]);
+    Some(expanded)
+}
+
 /// The directory as Python's `Path.resolve` would spell it.
 ///
 /// The sink compares this directory against its own `workspace.resolve()` and
@@ -407,35 +450,66 @@ pub(in crate::pretool) fn sibling_root(
 /// Quoted text is never an operator, so `'|'` or `'print(1)'` stay plain
 /// words.
 pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'static str> {
+    lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact))
+}
+
+/// `lex`, with what a glob expansion needs besides: for each token, the span
+/// of the text it came from when it is a word written wholly unquoted whose
+/// only expansion is a glob, and whether anything other than such words made
+/// the reading inexact.
+struct Lexed {
+    tokens: Vec<Token>,
+    exact: bool,
+    globs: Vec<Option<(usize, usize)>>,
+    inexact_beyond_globs: bool,
+}
+
+fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
     let characters: Vec<char> = command.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();
     let mut word: Option<String> = None;
     let mut exact = true;
+    let mut globs: Vec<Option<(usize, usize)>> = Vec::new();
+    let mut beyond = false;
+    // Where the current word starts, whether any of it was quoted or escaped,
+    // and whether an unquoted glob character appeared in it.
+    let (mut start, mut quoted_word, mut glob_word) = (0, false, false);
     let mut index = 0;
     while index < characters.len() {
         let character = characters[index];
+        if word.is_none() {
+            (start, quoted_word, glob_word) = (index, false, false);
+        }
         if character == ' ' || character == '\t' {
             if let Some(value) = word.take() {
                 tokens.push((value, false));
+                globs.push((glob_word && !quoted_word).then_some((start, index)));
+                beyond |= glob_word && quoted_word;
             }
             index += 1;
         } else if word.is_none() && merge_at(&characters, index) {
             tokens.push(("2>&1".to_owned(), true));
+            globs.push(None);
             index += 4;
         } else if word.is_none() && stderr_at(&characters, index) {
             tokens.push(("2>".to_owned(), true));
+            globs.push(None);
             index += 2;
         } else if OPERATOR.contains(character) {
             if let Some(value) = word.take() {
                 tokens.push((value, false));
+                globs.push((glob_word && !quoted_word).then_some((start, index)));
+                beyond |= glob_word && quoted_word;
             }
             let mut end = index;
             while end < characters.len() && OPERATOR.contains(characters[end]) {
                 end += 1;
             }
             tokens.push((characters[index..end].iter().collect(), true));
+            globs.push(None);
             index = end;
         } else if character == '\'' {
+            quoted_word = true;
             let end = characters[index + 1..]
                 .iter()
                 .position(|character| *character == '\'')
@@ -445,6 +519,7 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
                 .extend(characters[index + 1..end].iter());
             index = end + 1;
         } else if character == '"' {
+            quoted_word = true;
             let buffer = word.get_or_insert_with(String::new);
             index += 1;
             loop {
@@ -466,11 +541,13 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
                     return Err("line continuation");
                 } else if quoted == '$' || quoted == '`' {
                     exact = false;
+                    beyond = true;
                 }
                 buffer.push(quoted);
                 index += 1;
             }
         } else if character == '\\' {
+            quoted_word = true;
             if matches!(characters.get(index + 1), None | Some(&'\n')) {
                 return Err("unsupported escape");
             }
@@ -492,13 +569,18 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
         {
             // A lone `{` is the group keyword, not a brace expansion.
             tokens.push(("{".to_owned(), false));
+            globs.push(None);
             index += 1;
         } else {
-            if (character as u32) < 32
+            if matches!(character, '*' | '?' | '[') {
+                glob_word = true;
+                exact = false;
+            } else if (character as u32) < 32
                 || UNQUOTED_EXPANSION.contains(character)
                 || (word.is_none() && (character == '~' || character == '#'))
             {
                 exact = false;
+                beyond = true;
             }
             word.get_or_insert_with(String::new).push(character);
             index += 1;
@@ -506,8 +588,15 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
     }
     if let Some(value) = word.take() {
         tokens.push((value, false));
+        globs.push((glob_word && !quoted_word).then_some((start, characters.len())));
+        beyond |= glob_word && quoted_word;
     }
-    Ok((tokens, exact))
+    Ok(Lexed {
+        tokens,
+        exact,
+        globs,
+        inexact_beyond_globs: beyond,
+    })
 }
 
 /// `2>` as its own operator: a stderr redirect spelled the way the shell
