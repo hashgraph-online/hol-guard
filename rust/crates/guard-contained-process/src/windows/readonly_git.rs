@@ -137,12 +137,17 @@ mod tests {
         fs::create_dir(source.join("objects")).unwrap();
         fs::create_dir(&snapshot).unwrap();
         fs::write(source.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
-        fs::write(source.join("objects").join("synthetic-sentinel"), b"withheld").unwrap();
+        fs::write(
+            source.join("objects").join("synthetic-sentinel"),
+            b"withheld",
+        )
+        .unwrap();
 
         let keep = |relative: &Path| {
-            relative.components().next().is_some_and(|part| {
-                matches!(part.as_os_str().to_str(), Some("HEAD" | "refs"))
-            })
+            relative
+                .components()
+                .next()
+                .is_some_and(|part| matches!(part.as_os_str().to_str(), Some("HEAD" | "refs")))
         };
         copy_git_metadata(
             &workspace,
