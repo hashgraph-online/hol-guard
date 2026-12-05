@@ -78,6 +78,10 @@ struct State {
     last_used: Instant,
     woke: Option<Instant>,
     started: Option<Instant>,
+    /// Workers in a row that stopped right after starting, and when the last
+    /// one did, so a crash is retried a bounded number of times.
+    crashes: u32,
+    crashed_at: Option<Instant>,
     maintenance_started: bool,
     stopping: bool,
     epoch: guard_context_assistance::ContextEpoch,
@@ -105,6 +109,8 @@ impl Default for State {
             last_used: Instant::now(),
             woke: None,
             started: None,
+            crashes: 0,
+            crashed_at: None,
             maintenance_started: false,
             stopping: false,
             epoch: Default::default(),

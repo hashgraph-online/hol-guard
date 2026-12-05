@@ -120,8 +120,8 @@ fn a_worker_that_stops_right_after_starting_is_shown_not_rested() {
     assert_eq!(wake::closed(&state), "runtime_closed", "never started here");
     state.started = Some(Instant::now());
     assert_eq!(wake::closed(&state), "runtime_crashed");
-    state.error = Some(wake::closed(&state).into());
-    assert!(!resting(&state), "a crash is never restarted automatically");
+    wake::record_closed(&mut state);
+    assert!(!resting(&state), "a fresh crash is not restarted at once");
     state.started = Instant::now().checked_sub(Duration::from_secs(600));
     assert_eq!(
         wake::closed(&state),
@@ -390,4 +390,30 @@ fn a_prompt_follows_settings_saved_since_the_last_one() {
         generation,
         "unchanged settings are not loaded again"
     );
+}
+
+#[test]
+fn a_crash_is_retried_after_a_pause_a_bounded_number_of_times() {
+    let service = Service::default();
+    saved_on(&service);
+    let mut state = lock(&service.state).unwrap();
+    let long_ago = || Instant::now().checked_sub(Duration::from_secs(301));
+    for crash in 1..=3 {
+        state.started = Some(Instant::now());
+        wake::record_closed(&mut state);
+        assert_eq!(state.error.as_deref(), Some("runtime_crashed"));
+        assert!(!resting(&state), "crash {crash} waits before a retry");
+        state.crashed_at = long_ago();
+        assert!(resting(&state), "crash {crash} is retried after the pause");
+    }
+    state.started = Some(Instant::now());
+    wake::record_closed(&mut state);
+    state.crashed_at = long_ago();
+    assert!(!resting(&state), "a fourth crash in a row stays shown");
+    // A worker that settles before stopping clears the count.
+    state.started = Instant::now().checked_sub(Duration::from_secs(600));
+    wake::record_closed(&mut state);
+    assert_eq!(state.error.as_deref(), Some("runtime_closed"));
+    assert_eq!(state.crashes, 0);
+    assert!(resting(&state));
 }

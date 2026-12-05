@@ -96,7 +96,7 @@ pub(super) fn start_watcher(
                 if !runtime.status().active {
                     // The actor owns heartbeats/SDK calls. Only atomic liveness is
                     // read while holding the settings state.
-                    state.error = Some(wake::closed(&state).into());
+                    wake::record_closed(&mut state);
                     (revoke_runtime(&mut state), None)
                 } else if idle_elapsed(&state) {
                     (None, Some(Arc::clone(runtime)))
