@@ -6,13 +6,14 @@ import { parseContextAssistanceStatus } from "./status";
 
 const history = JSON.parse(readFileSync(new URL("./fixtures/history-development.json", import.meta.url), "utf8")).native_test.observation.history_observation.entries[0];
 for (const version of ["0.14.0", "0.14.1", "0.15.2", "0.15.0rc1", "1!0.14.1.post2", "0.15.0.dev1+build.2",
-  "0.14.3-alpha.10", "0.15.0-rc.1+build.7"]) {
+  "0.14.3-alpha.10", "0.15.0-rc.1+build.7", "1.0.0-0a.1", "1.0.0-x-y.0+001"]) {
   assert.ok(isCigarProducerVersion(version));
   assert.equal(parseContextHistoryEntry({ ...history, sdk_version: version }).sdk_version, version,
     "compatible history retains its actual producer; it is not relabeled as the current SDK");
 }
 for (const version of ["", "latest", "../0.14.1", "0.14.1\n", "0".repeat(129), 0.14, null,
-  "0.14.3-", "0.14.3-alpha..10", "0.14.3-alpha/10", "0.14.3+"]) {
+  "0.14.3-", "0.14.3-alpha..10", "0.14.3-alpha/10", "0.14.3+",
+  "0.14.3-alpha.01", "01.14.3-alpha.1", "0.014.3-rc.1", "0.14.03-rc.1"]) {
   assert.equal(isCigarProducerVersion(version), false);
   assert.throws(() => parseContextHistoryEntry({ ...history, sdk_version: version }));
 }

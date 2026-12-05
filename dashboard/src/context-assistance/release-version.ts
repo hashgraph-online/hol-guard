@@ -1,6 +1,7 @@
 const PEP440_VERSION = /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/i;
-// The engine built into Guard reports its Cargo crate version, which is SemVer (`0.14.3-alpha.10`).
-const SEMVER_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9a-z-]+(?:\.[0-9a-z-]+)*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i;
+// The engine built into Guard reports its Cargo crate version, which is SemVer 2.0 (`0.14.3-alpha.10`):
+// numeric parts and numeric pre-release identifiers carry no leading zeros.
+const SEMVER_VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i;
 
 /** Producer labels describe history; native release qualification owns execution. */
 export const isCigarProducerVersion = (value: unknown): value is string =>
