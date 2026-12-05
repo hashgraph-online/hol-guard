@@ -81,7 +81,12 @@ def _bridge_hook_output(
     guard_home: Path | None,
     deadline: float | None,
 ) -> tuple[str, str, int]:
-    """Ask Rust for the CLI output on the delivery deadline the caller supplied."""
+    """Ask Rust for CLI output, with a bounded mixed-version adapter.
+
+    The resident owns event posture and output selection. The adapter accepts
+    only a typed Rust document and keeps the old resident's passive ``{}``
+    shape quiet while that resident remains in circulation.
+    """
 
     rendered = native_cli_hook_emit(
         canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline, document=True

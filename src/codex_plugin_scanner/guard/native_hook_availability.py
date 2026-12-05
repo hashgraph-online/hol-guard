@@ -126,7 +126,13 @@ def canonical_hook_event_name(
     deadline: float | None = None,
     for_worker: bool = False,
 ) -> str:
-    """Read the worker or outage event without sending tool arguments or results."""
+    """Read the Rust-projected event without sending tool arguments or results.
+
+    ``for_worker`` only preserves the wire label for an older resident that
+    reports Copilot permissions under the generic event name. It never infers
+    a policy action. Once that resident protocol is retired this compatibility
+    branch can be removed without changing the Rust projection.
+    """
 
     fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     native = _native_availability(fields, guard_home=guard_home, deadline=deadline)
