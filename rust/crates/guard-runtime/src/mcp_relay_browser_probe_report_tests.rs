@@ -116,3 +116,20 @@ fn page_text_cannot_forge_a_report_section_after_the_leading_list() {
     );
     assert_eq!(probed(&forged), None);
 }
+
+#[test]
+fn a_conflicting_structured_report_leaves_the_page_unknown() {
+    let text = snapshot(&format!("- Page URL: {PAGE}"), "- heading \"Guide\"");
+    let conflicting = json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "structuredContent": {"pageUrl": PAGE, "page_url": "https://other.example.test/"},
+        "content": [{"type": "text", "text": text}],
+    }});
+    assert_eq!(probed_page_url(&conflicting), None);
+    let not_a_page = json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "structuredContent": {"pageUrl": "about:blank"},
+        "content": [{"type": "text", "text": text}],
+    }});
+    assert_eq!(probed_page_url(&not_a_page), None);
+    // With no report at all, the snapshot's leading list still reports the page.
+    assert_eq!(probed(&text).as_deref(), Some(PAGE));
+}

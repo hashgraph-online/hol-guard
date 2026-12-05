@@ -33,6 +33,11 @@ pub(crate) fn probed_page_url(response: &Value) -> Option<String> {
         // snapshot fence and add a report section naming another site.
         return leads_agree(response, &url).then_some(url);
     }
+    // A report that names a page but was rejected (two different URLs, or one that is not a web
+    // page) leaves the page unknown: only a probe answer with no report at all is read below.
+    if names_a_report(response) {
+        return None;
+    }
     let result = response.get("result")?;
     if result.get("isError").and_then(Value::as_bool) == Some(true) {
         return None;
@@ -52,6 +57,25 @@ pub(crate) fn probed_page_url(response: &Value) -> Option<String> {
                 .filter(|url| is_page_url(url))
                 .map(str::to_owned)
         })
+}
+
+/// Whether `response` puts any URL in a driver report position: a `pageUrl` or `page_url` key in
+/// `structuredContent`, or a report section in a text item.
+fn names_a_report(response: &Value) -> bool {
+    let structured = response
+        .pointer("/result/structuredContent")
+        .and_then(Value::as_object)
+        .is_some_and(|structured| {
+            structured.contains_key("pageUrl") || structured.contains_key("page_url")
+        });
+    structured
+        || response
+            .pointer("/result/content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .any(|text| report_urls(text).is_some_and(|urls| !urls.is_empty()))
 }
 
 fn is_page_url(url: &str) -> bool {
