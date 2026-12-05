@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..native_restricted_pytest import contained_target
 from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
-from .contained_authority import asked_again_as_wrapped, settled_authority
+from .contained_authority import asked_again_as_wrapped, carried_receipt, settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
     _peel_for_receipt,
@@ -90,6 +90,7 @@ def run_authorized_contained_test(
     home_dir: Path | None = None,
     merge_stderr: bool = False,
     wrapped: Mapping[str, object] | None = None,
+    issued: Mapping[str, object] | None = None,
 ) -> int:
     """Recheck native authority for the original input before protected execution.
 
@@ -101,6 +102,12 @@ def run_authorized_contained_test(
     workspace directory. Asked from there, authority cannot see tools
     installed further up, so a reviewed core is asked again as `wrapped`
     (as the native sink does); that answer must still name the route.
+
+    `issued` is the contained receipt the original command carried when this
+    call runs the core left after peeling leading settings. Native authority
+    may answer that bare core with a plain allow (`python3 -c ...` is an exact
+    safe command); the core then still runs contained under the receipt the
+    original was issued. A review or deny of the core still rejects.
     """
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
@@ -242,7 +249,9 @@ def run_authorized_contained_test(
         if not _contained_receipt(receipt):
             raise _reject(receipt)
         core, directory, output = peeled
-        inside = _path_is_within(directory, workspace.resolve(strict=True)) and "cwd" in payload
+        # A call with no `cwd` of its own is asked from the workspace, so
+        # asking it again as issued asks from the session folder either way.
+        inside = _path_is_within(directory, workspace.resolve(strict=True))
         if not _path_is_within(directory, workspace.resolve(strict=True)):
             sibling = sibling_project_root(directory, home=home_dir)
             if sibling is None:
@@ -338,6 +347,7 @@ def run_authorized_contained_test(
                 cwd=cwd,
                 home_dir=home_dir,
                 merge_stderr=merge_stderr,
+                issued=receipt if isinstance(receipt, Mapping) else None,
             )
 
     planned_command: list[str] | None = None
@@ -419,7 +429,7 @@ def run_authorized_contained_test(
         return exit_code
     # Authorize after planning so the live decision follows every file the
     # planner read. Rust may still pick the workspace sandbox for this shape.
-    receipt = settled_authority(authorize, payload)
+    receipt = carried_receipt(settled_authority(authorize, payload), issued)
     exit_code = run_workspace(receipt)
     if exit_code is not None:
         return exit_code
@@ -496,7 +506,7 @@ def run_authorized_contained_test(
     if inline_plan is not None:
         routed = shlex.join(planned_route_argv(inline_plan.command))
         underlying = {**payload, "tool_input": {**tool_input, "command": routed}}
-        underlying_receipt = settled_authority(authorize, underlying)
+        underlying_receipt = carried_receipt(settled_authority(authorize, underlying), issued)
         if not required(underlying_receipt):
             raise _reject(underlying_receipt)
         return run_restricted_inline_eval(

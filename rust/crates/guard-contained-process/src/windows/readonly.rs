@@ -106,6 +106,11 @@ pub struct BuildRun<'a> {
     /// snapshot is copied back afterwards, through `publish_changes`, not only
     /// the declared outputs.
     pub workspace_writes: Option<super::publish_changes::WorkspaceWrites>,
+    /// Run the executable where it is installed instead of a private copy of
+    /// its image: an all-users interpreter the container can already read,
+    /// whose libraries sit beside it. A copy of the image alone could not
+    /// load them.
+    pub executable_in_place: bool,
 }
 
 struct Limits<'a> {
@@ -160,7 +165,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
-    if run.build.is_some() || run.stage_executable {
+    // Only Node needs `registryRead` (Winsock will not start without it). A
+    // workspace Python build shares the build path but must not see HKCU.
+    if run.stage_executable {
         container.allow_registry_read()?;
     }
     if run.build.is_some() {
@@ -224,7 +231,12 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         )?;
         grant_snapshot(&container, &target)?;
     }
-    if run.build.is_some() || run.stage_executable {
+    if run.stage_executable
+        || run
+            .build
+            .as_ref()
+            .is_some_and(|build| !build.executable_in_place)
+    {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }

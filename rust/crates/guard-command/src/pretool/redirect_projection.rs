@@ -63,6 +63,9 @@ pub(super) struct RedirectProjection {
     /// write to a scratch log, and writes that file itself, so the core runs
     /// contained and the redirect never reaches the sandbox.
     pub(super) sink_log: bool,
+    /// On Windows, the workspace planner reads the raw text, `> file`
+    /// included, into a chain whose run writes that file inside the root.
+    pub(super) windows_log: bool,
 }
 
 impl RedirectProjection {
@@ -362,6 +365,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         init_chain,
         written: targets,
         sink_log: false,
+        windows_log: false,
     })
 }
 

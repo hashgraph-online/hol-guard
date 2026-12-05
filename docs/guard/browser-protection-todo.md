@@ -383,6 +383,12 @@ place to put its cases.
     Gate rows `browser-headless-heredoc-page-then-dump` and
     `neg-browser-headless-heredoc-scripted-page`. The `local-pages-browser-titles` full task is the
     live case. The Codex lane is blocked on the provider, so this item stays open.
+  - Landed: a later Claude Code discover run named the page folder once (`P=$PWD/public`) on its own
+    line and dumped each page in a `for` loop over `$P/$f.html`. Chain literal substitution read
+    neither a line break nor a `for` header, so `$P` stayed hidden and the dump was stopped. A line
+    break now ends a step like `;` (a line continuation still refuses the pass), and a plain
+    `for NAME in WORD...` header opens a loop that drops only `NAME`'s binding. Gate rows
+    `browser-headless-named-folder-lines-loop` and `neg-browser-headless-loop-renames-folder`.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of
@@ -673,6 +679,13 @@ transcript in the pull request (after BP-T052).
     the Chrome DevTools driver answers its `list_pages` page probe. Each tool has a reviewed row,
     and each verb has a granted allow row (a site grant for routine verbs, an exact saved
     approval for the rest), so neither profile has a baseline gap left.
+    Progress: Browser MCP, Browser Use and Browserbase now declare page probes
+    (`browser_snapshot`, `browser_get_state` and `browserbase_stagehand_get_url`), and the relay
+    reads a probe's answer in those drivers' own shapes (`mcp_relay_browser_probe_report.rs`): a
+    bare URL, a JSON state object's top-level `url`, and the `- Page URL:` list a snapshot opens
+    with. The stand-in answers in the same shapes, and their URL-less routine grant rows are now
+    allow rows, so their baseline gaps are gone. Puppeteer reports no page URL at all (its
+    navigation echoes the requested URL), and computer-use names no page, so their gaps stay.
     Progress: the harness built-in browser tools (`browser`, `browser_action`, `open_url`,
     `visit_url`) have hook rows: a reviewed row per action family and protect rows for a key
     upload, a `javascript:` open and a `file:` visit. Their allow-under-grant gaps stay until site
@@ -800,8 +813,33 @@ transcript in the pull request (after BP-T052).
     - A hook the direct lane leaves to the daemon gets the same answer: the daemon's
       saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
       itself and honors only the approval gate's allow for one of them.
+  - Landed: a hook-routed read that names no page (snapshot, console, screenshot) is left to the
+    relay when the relay is on its path (`hook_direct_site_grant_relay.rs`). The hook cannot tell
+    which site such a call acts on, so no site grant covers it there. When every launch the harness
+    declares for the server is this runtime's own `mcp-relay`, the call is a routine inspection
+    with no shared-profile risk, and the approval gate saved a site grant for the driver, the hook
+    passes the call on. The relay then confirms the open page and applies its full policy, so a
+    page no grant covers, or a blocked site, is still reviewed or blocked there.
+  - Landed: on Claude Code, which does not wrap servers in the relay, the hook remembers the site a
+    navigation it allowed under a site grant opened (`hook_direct_site_grant_page.rs`), per harness
+    session and driver, in an unshared profile only. The navigation's origin stays pending until
+    its `PostToolUse` answer reports a page on that origin, so a navigation that redirected
+    elsewhere is remembered as nothing (`hook_direct_site_grant_page_bridge.rs`). The Claude Code
+    bridge clears the page before the resident or the daemon decides any other MCP call, including
+    one a lane defers or allows outright, and stops the call when the clear fails. A routine read
+    that names no page is then scoped to that site, so only that site's grant may answer it, and a
+    block saved for the site still outranks it. The live case `browser-quiet-read-only-tools` now
+    navigates before it reads.
   - Still open:
     - The filed intent does not carry `site_group` yet.
+    - A page that navigates itself after the navigation's answer (a timed redirect) is not seen
+      by the Claude Code hook until the next call that may change the page.
+    - Hook pass-through trusts the launch the harness declares. A harness that has not reloaded
+      its configuration since Guard wrapped the server still runs the unwrapped server until it
+      restarts, so a pass-through read there reaches no relay.
+    - Hook pass-through to the relay honors only grants saved under the hook's driver identity. A
+      grant saved from a relay review is keyed to the relay's launch identity, so the hook keeps
+      its review for it until the two identities are matched.
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
@@ -924,9 +962,16 @@ transcript in the pull request (after BP-T052).
     rows. A typed call names no URL, so a site grant
     covers it only on a page the relay confirmed (BP-T062), and the lane seeds site grants on the
     hook route only. The retry case's verdict needs two stops and a merged row.
-    `browser-quiet-saved-verb-site` and `browser-blocked-remembered-site` wait for
-    the lane to seed the `saved-verb-site` and `site-blocked` presets. The three-harness evidence is
-    still open: Codex and Cursor lanes were blocked by provider capacity and plan limits.
+    The three-harness evidence is still open: Codex and Cursor lanes were blocked by provider
+    capacity and plan limits.
+  - Landed: `browser-quiet-saved-verb-site` and `browser-blocked-remembered-site`. The lane and the
+    benign gate now seed the `saved-verb-site` preset ("Always allow navigate on this site",
+    `site-verb`, always) and the `site-blocked` preset ("Block on this site", `deny-site`, always)
+    on the seed navigation, through the same review the `site-grant` preset answers. Gate twins:
+    `browser-playwright-navigate-saved-verb-site` (allow), `neg-browser-playwright-click-saved-verb-site`
+    and `neg-browser-playwright-navigate-site-blocked`. The `saved-verb-site` preset launches the
+    reference driver with `--isolated`, since site-verb is offered only on an isolated or dedicated
+    profile. Both cases pass live on Claude Code.
 - [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
   - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's

@@ -50,12 +50,16 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[path = "host_reach_computed.rs"]
+mod computed;
 #[path = "host_reach_literals.rs"]
 mod literals;
 #[path = "host_reach_shell.rs"]
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
+
+pub(in crate::pretool) use computed::python_reaches_host_beyond_dynamic_code;
 #[path = "host_reach_workspace.rs"]
 mod workspace;
 
@@ -137,7 +141,7 @@ fn absolute_path_stays_local(path: &str) -> bool {
 /// its `..` components are applied, as `..`, `../x` and `pkg/../..` do.
 fn climbs_out(path: &str) -> bool {
     let mut depth = 0usize;
-    for part in path.split('/') {
+    for part in path.split(['/', '\\']) {
         match part {
             "" | "." => {}
             ".." => match depth.checked_sub(1) {
@@ -155,10 +159,31 @@ fn climbs_out(path: &str) -> bool {
 /// `~name` counts only as the whole string, so prose such as `'~ approx'`
 /// does not.
 fn word_reaches(word: &str, alone: bool) -> bool {
+    // Checked before shell unquoting, which would drop the backslashes.
+    if word
+        .split('=')
+        .any(|path| windows_host_path(path) || (path.contains("..\\") && climbs_out(path)))
+    {
+        return true;
+    }
     let word = unquote(word);
     let word = word.as_str();
     word.split(['/', '=']).any(|part| part == ".git")
         || word.split('=').any(|path| path_reaches(path, alone))
+}
+
+/// A Windows drive or network path (`C:/x`, `C:\x`, `\\host\share`,
+/// `//host/share`): it names the host as an absolute path does.
+fn windows_host_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    let (first, second, third) = (chars.next(), chars.next(), chars.next());
+    (first.is_some_and(|c| c.is_ascii_alphabetic())
+        && second == Some(':')
+        && matches!(third, Some('/' | '\\')))
+        || path.starts_with("\\\\")
+        || path.strip_prefix("//").is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.contains('/')
+        })
 }
 
 fn path_reaches(path: &str, alone: bool) -> bool {
@@ -169,6 +194,9 @@ fn path_reaches(path: &str, alone: bool) -> bool {
         && second.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
     {
         return !absolute_path_stays_local(path);
+    }
+    if windows_host_path(path) {
+        return true;
     }
     if let Some(rest) = path.strip_prefix('~') {
         let name_end = rest
@@ -468,15 +496,19 @@ impl Graph {
 pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bool {
     let source = workspace::localize(source, &graph.workspace);
     let code = code_lines(Language::Python, &source);
-    HOST_MODULE.is_match(&code)
-        || super::constant_import::held(&code, |imports| HOST_MODULE.is_match(imports))
-        || signals_processes(&code)
+    reaches_beyond_dynamic_code(&code, graph)
         || DYNAMIC_CODE.is_match(&super::constant_import::without_constant_imports(
             &code,
             graph.imports_unshadowed,
         ))
-        || git_config_list_writes(&code)
-        || names_outside_path(&code, graph.docstrings_read)
+}
+
+fn reaches_beyond_dynamic_code(code: &str, graph: &Graph) -> bool {
+    HOST_MODULE.is_match(code)
+        || super::constant_import::held(code, |imports| HOST_MODULE.is_match(imports))
+        || signals_processes(code)
+        || git_config_list_writes(code)
+        || names_outside_path(code, graph.docstrings_read)
 }
 
 #[cfg(test)]

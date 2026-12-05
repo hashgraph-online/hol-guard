@@ -72,6 +72,19 @@ fn signal_receivers(code: &str) -> BTreeSet<&str> {
     names
 }
 
+/// A signal method named on any receiver, as an attribute or a string
+/// (`getattr(p, 'kill')`). A module loaded under a computed name may be `os`
+/// bound to any name, so the receiver cannot be checked.
+static SIGNAL_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\.\s*(?:kill|killpg|pthread_kill)\b|['"](?:kill|killpg|pthread_kill)['"]"#)
+        .unwrap()
+});
+
+/// Whether `code` names a signal method anywhere, whatever it is called on.
+pub(super) fn names_a_signal(code: &str) -> bool {
+    SIGNAL_NAME.is_match(code)
+}
+
 pub(super) fn signals_processes(code: &str) -> bool {
     if SIGNAL_IMPORT.is_match(code)
         || (SIGNAL_STAR_IMPORT.is_match(code) && BARE_SIGNAL_CALL.is_match(code))

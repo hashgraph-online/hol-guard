@@ -85,7 +85,6 @@ fn assignments_that_might_not_run_first_stay_unresolved() {
         "F=a && (rm $F)",
         "F=a & rm $F",
         "F=a && rm $F &",
-        "F=a && for x in 1; do rm $F; done",
         // Something inside the construct assigns, or the text leaves it open.
         "F=a; while true; do F=b; done; rm $F",
         "F=a; if true; then F=b rm $F; fi",
@@ -94,7 +93,6 @@ fn assignments_that_might_not_run_first_stay_unresolved() {
         "F=a; rm $F; done",
         "F=a; while true; do sleep 1; done | rm $F",
         "f() { F=a; } && rm $F",
-        "F=a\nrm $F",
         "F=a && cat <<EOF $F",
     ] {
         assert_eq!(substituted(command), None, "{command}");
