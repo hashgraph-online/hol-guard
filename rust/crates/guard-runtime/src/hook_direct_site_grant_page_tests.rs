@@ -1,5 +1,7 @@
 use super::super::super::tests::{binding, local_store, sign_decision, workspace, SIGNED_AT};
-use super::super::{answer, selectors, Context, SiteSelectors, BROWSER_REVIEW_CODE};
+use super::super::{
+    answer, forget_unless_browser_review, selectors, Context, SiteSelectors, BROWSER_REVIEW_CODE,
+};
 use super::*;
 use guard_command::hook_responses::Object;
 use rusqlite::params;
@@ -136,6 +138,32 @@ fn a_read_that_names_no_page_is_covered_on_the_site_a_granted_navigation_opened(
     assert_eq!(read["approval_reuse_status"], json!("accepted"));
     let (_, console) = session.run("browser_console_messages", json!({}));
     assert!(console.is_some(), "a console read stays on the page");
+
+    // A call the policy reviews as a browser action leaves the page to the site-grant step; one
+    // it allowed outright (a routine lift, a saved exact-action allow) clears it first.
+    let click = call(
+        session.id,
+        "browser_click",
+        json!({"element": "Next", "ref": "e3"}),
+    );
+    let reviewed = json!({"result": {"reason_code": BROWSER_REVIEW_CODE}}).to_string();
+    forget_unless_browser_review(HARNESS, &click, &home, reviewed.as_bytes());
+    assert!(session.snapshot().is_some());
+    let allowed = json!({"result": {"reason_code": "native_mcp_tool_allowed"}}).to_string();
+    forget_unless_browser_review(HARNESS, &click, &home, allowed.as_bytes());
+    assert_eq!(
+        session.snapshot(),
+        None,
+        "an allowed click may have left the page"
+    );
+    session.run("browser_navigate", docs.clone());
+    forget_unless_browser_review(HARNESS, &click, &home, b"not json");
+    assert_eq!(
+        session.snapshot(),
+        None,
+        "an unreadable edge clears the page"
+    );
+    session.run("browser_navigate", docs.clone());
 
     // Another harness session has not opened the page.
     let other = Session {

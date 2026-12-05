@@ -71,6 +71,24 @@ pub(crate) fn blocks(lookup: &Value, selector: &str) -> bool {
     saved_by_gate(lookup, selector, "block")
 }
 
+/// Clears the page the harness session remembered when the policy `edge` decided a call without
+/// the browser review [`site_selectors`] reads. A call the policy allowed outright (a routine
+/// browser lift or a saved exact-action allow) never reaches that step, yet a click or a
+/// navigation it allowed may leave the page.
+pub(crate) fn forget_unless_browser_review(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    edge: &[u8],
+) {
+    let reviewed = serde_json::from_slice::<Value>(edge).is_ok_and(|edge| {
+        edge.pointer("/result/reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
+    });
+    if !reviewed {
+        page::forget(harness, payload, guard_home);
+    }
+}
+
 /// [`selectors`] for a hook `payload`, shared with the daemon path's saved-approval step.
 pub(crate) fn site_selectors(
     harness: &str,

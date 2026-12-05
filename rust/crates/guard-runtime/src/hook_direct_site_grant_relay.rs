@@ -10,7 +10,8 @@
 //! - it is the plain browser review a site grant may answer ([`super::site_selectors`]);
 //! - the call is a routine inspection with no target, no shared-profile risk and a clean surface;
 //! - every launch the harness declares for the server is this runtime's own `mcp-relay`
-//!   (`policy_enforcement_browser_launch.rs`), so the relay is on the call's path;
+//!   (`policy_enforcement_browser_launch.rs`), so the relay is on the call's path, and each relay
+//!   decides with the Guard home whose grants the hook read;
 //! - the approval gate saved a site grant for the call's driver.
 //!
 //! Leaving a call to the relay grants nothing: the relay applies its full policy, so a page no
@@ -60,6 +61,7 @@ pub(crate) fn relay_decides(
         event,
         launch.workspace.filter(|cwd| !cwd.is_empty()),
         launch.home_dir.filter(|home| !home.is_empty()),
+        Path::new(guard_home),
     );
     relayed && driver_granted(Path::new(guard_home), harness, driver)
 }

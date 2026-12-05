@@ -48,8 +48,9 @@ fn declare(home: &Path, command: &str, args: &[&str]) {
     std::fs::write(home.join(".codex/config.toml"), config.to_string()).unwrap();
 }
 
-/// Guard's installer wrapping the Playwright server in this runtime's relay.
-fn declare_relayed(home: &Path) {
+/// Guard's installer wrapping the Playwright server in this runtime's relay, deciding with
+/// `guard_home`.
+fn declare_relayed(home: &Path, guard_home: &str) {
     let own = std::env::current_exe().unwrap();
     declare(
         home,
@@ -62,7 +63,7 @@ fn declare_relayed(home: &Path) {
             "guard",
             "codex-mcp-proxy",
             "--guard-home",
-            "/guard-home",
+            guard_home,
             "--server-name",
             "playwright",
             "--config-path",
@@ -121,7 +122,7 @@ fn a_read_that_names_no_page_is_left_to_the_relay_once_its_driver_has_a_site_gra
     let (path, connection) = local_store("relay-site-grant");
     let home = path.parent().unwrap().to_str().unwrap().to_owned();
     let workspace = workspace("relay-site-grant");
-    declare_relayed(Path::new(&home));
+    declare_relayed(Path::new(&home), &home);
     let make = |tool: &str, input: Value| Call {
         payload: call(tool, input),
         home: home.clone(),
@@ -157,6 +158,13 @@ fn a_read_that_names_no_page_is_left_to_the_relay_once_its_driver_has_a_site_gra
     // A script, or a call that names its page, is never left to the relay this way.
     assert!(!evaluate.selectors().relay);
     assert!(!navigate.selectors().relay);
+
+    // A relay told another Guard home would decide with another policy: the review stands.
+    let other = tempfile::tempdir().unwrap();
+    declare_relayed(Path::new(&home), other.path().to_str().unwrap());
+    assert!(!snapshot.selectors().relay);
+    declare_relayed(Path::new(&home), &home);
+    assert!(snapshot.selectors().relay);
 
     // A launch the relay does not wrap keeps the review, whatever the grant.
     declare(Path::new(&home), "npx", &["@playwright/mcp"]);

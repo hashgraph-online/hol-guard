@@ -76,18 +76,20 @@ pub(crate) fn hook_launch_args(
 }
 
 /// Whether a hook browser call's server reads as [`hook_launch_args`] reads it and every launch
-/// the harness declares for it is wrapped in this runtime's own relay (BP-T065).
+/// the harness declares for it is wrapped in this runtime's own relay (BP-T065), deciding with
+/// `guard_home`.
 pub(crate) fn hook_launch_relayed(
     payload: &Value,
     harness: &str,
     event: &str,
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
+    guard_home: &std::path::Path,
 ) -> bool {
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
         let mut relayed = false;
         let args = hook_browser_launch_args(request, |server| {
-            relayed = server_relayed(harness, server, cwd, home_dir);
+            relayed = server_relayed(harness, server, cwd, home_dir, guard_home);
             server_launches(harness, server, cwd, home_dir)
         });
         relayed && matches!(args, Ok(Some(_)))

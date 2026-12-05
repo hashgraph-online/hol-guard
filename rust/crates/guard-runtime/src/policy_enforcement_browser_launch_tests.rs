@@ -450,7 +450,8 @@ fn a_relay_launched_by_any_other_executable_keeps_the_review() {
 fn only_a_server_every_entry_wraps_in_this_runtimes_relay_reads_as_relayed() {
     let own = std::env::current_exe().expect("test executable");
     let own = own.to_str().expect("printable");
-    let relayed_here = |entry: &Value| {
+    let guard_home = tempfile::tempdir().expect("guard home");
+    let relayed_with = |entry: &Value, home: &Path| {
         let fixture = Fixture::new(entry);
         let session = fixture.session();
         set_test_home(Some(fixture.home.path().to_path_buf()));
@@ -459,12 +460,24 @@ fn only_a_server_every_entry_wraps_in_this_runtimes_relay_reads_as_relayed() {
             LaunchLookup::Server("playwright"),
             Some(&session),
             None,
+            home,
         );
         set_test_home(None);
         found
     };
+    let relayed_here = |entry: &Value| relayed_with(entry, Path::new("/guard-home"));
     let wraps = ["--command", "npx", "--arg=@playwright/mcp"];
-    assert!(relayed_here(&relayed(own, &wraps)));
+    // `relayed` names `/guard-home`: only a hook reading that same home leaves calls to it.
+    let named = guard_home.path().to_str().expect("printable");
+    let at_home = relayed(own, &wraps)
+        .to_string()
+        .replace("/guard-home", named);
+    let at_home: Value = serde_json::from_str(&at_home).unwrap();
+    assert!(relayed_with(&at_home, guard_home.path()));
+    let elsewhere = tempfile::tempdir().expect("another home");
+    assert!(!relayed_with(&at_home, elsewhere.path()));
+    // A home that does not exist reads as no relay.
+    assert!(!relayed_here(&relayed(own, &wraps)));
     assert!(!relayed_here(&plain()));
     let attach = [&wraps[..], &["--server-env-key", "PLAYWRIGHT_CDP_ENDPOINT"]].concat();
     assert!(!relayed_here(&relayed(own, &attach)));

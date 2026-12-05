@@ -93,13 +93,19 @@ pub(super) fn server_launches(
 
 /// Whether every entry `harness`'s configuration declares for `server` is a readable local launch
 /// wrapped in this runtime's own relay (BP-T065), so the relay sees each call to it and decides it
-/// with the page it confirms. `false` whenever [`server_launches`] finds no launch.
+/// with the page it confirms. Each relay must decide with `guard_home`, the home whose grants and
+/// blocks the hook read: a relay told another home would apply another policy. `false` whenever
+/// [`server_launches`] finds no launch.
 pub(super) fn server_relayed(
     harness: &str,
     lookup: LaunchLookup<'_>,
     cwd: Option<&str>,
     home_dir: Option<&str>,
+    guard_home: &Path,
 ) -> bool {
+    let Ok(guard_home) = std::fs::canonicalize(guard_home) else {
+        return false;
+    };
     declared_entries(harness, lookup, cwd, home_dir).is_some_and(|entries| {
         entries.iter().all(|entry| {
             let args: Option<Vec<String>> = match entry.get("args") {
@@ -112,7 +118,11 @@ pub(super) fn server_relayed(
             let command = entry.get("command").and_then(Value::as_str);
             matches!(
                 (command, args),
-                (Some(command), Some(args)) if matches!(relayed_launch(command, &args), Relayed::Launch(_))
+                (Some(command), Some(args)) if matches!(
+                    relayed_launch(command, &args),
+                    Relayed::Launch(relay)
+                        if std::fs::canonicalize(&relay.guard_home).is_ok_and(|home| home == guard_home)
+                )
             ) && local_launch(entry).is_some()
         })
     })
