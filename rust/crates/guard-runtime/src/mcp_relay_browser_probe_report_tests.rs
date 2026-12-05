@@ -133,3 +133,14 @@ fn a_conflicting_structured_report_leaves_the_page_unknown() {
     // With no report at all, the snapshot's leading list still reports the page.
     assert_eq!(probed(&text).as_deref(), Some(PAGE));
 }
+
+#[test]
+fn a_second_conflicting_leading_line_leaves_the_page_unknown() {
+    let text = format!(
+        "- Page URL: {PAGE}\n- Page URL: https://other.example.test/\n### Page state\n- Page URL: {PAGE}"
+    );
+    assert_eq!(probed(&text), None);
+    let agreeing =
+        format!("- Page URL: {PAGE}\n- Page URL: {PAGE}\n### Page state\n- Page URL: {PAGE}");
+    assert_eq!(probed(&agreeing).as_deref(), Some(PAGE));
+}

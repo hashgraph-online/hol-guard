@@ -84,7 +84,7 @@ fn is_page_url(url: &str) -> bool {
         && web_page_origin(url).is_some()
 }
 
-/// Whether every text item's leading `Page URL:` line, if it has one, names `url`.
+/// Whether every text item's leading `Page URL:` lines, if it has any, name `url`.
 fn leads_agree(response: &Value, url: &str) -> bool {
     let texts = response
         .pointer("/result/content")
@@ -95,21 +95,15 @@ fn leads_agree(response: &Value, url: &str) -> bool {
         .filter_map(|item| item.get("text").and_then(Value::as_str));
     texts
         .into_iter()
-        .all(|text| lead_url(text).is_none_or(|lead| lead == url))
+        .all(|text| lead_urls(text).all(|lead| lead == url))
 }
 
-/// The first `Page URL:` line before the first fence or heading.
-fn lead_url(text: &str) -> Option<&str> {
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if fence_marker(trimmed).is_some() || heading_title(trimmed).is_some() {
-            return None;
-        }
-        if let Some(url) = labelled_url(trimmed) {
-            return Some(url);
-        }
-    }
-    None
+/// Every `Page URL:` line before the first fence or heading.
+fn lead_urls(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .map(str::trim)
+        .take_while(|line| fence_marker(line).is_none() && heading_title(line).is_none())
+        .filter_map(labelled_url)
 }
 
 /// The whole text as one web page URL.
