@@ -41493,6 +41493,23 @@
       "expect": "allow"
     },
     {
+      "id": "browser-headless-file-page-dump-beside-mkdir",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p docs && chromium --headless --dump-dom \"file://$PWD/site/index.html\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "browser-headless-file-pages-title-loop",
       "fix_area": "browser",
       "harnesses": [

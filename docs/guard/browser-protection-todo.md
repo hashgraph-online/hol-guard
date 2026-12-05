@@ -398,6 +398,12 @@ place to put its cases.
     Gate rows `browser-headless-heredoc-title-loop-discarded-errors`,
     `browser-headless-file-page-loop-discards-errors`, `browser-headless-heredoc-loop-merges-errors`,
     `neg-browser-headless-peer-errors-into-page` and `neg-browser-headless-loop-errors-into-page`.
+  - Landed: an Oh My Pi discover run stopped `mkdir -p docs && chromium --headless --dump-dom
+    "file://$PWD/site/index.html"`. A plain `mkdir` of relative directories makes only directories,
+    so it cannot create or link the page beside it; the dump now accepts it as a peer when the dump
+    names no profile, and the chain admits `mkdir` beside a headless browser step. A `mkdir` of an
+    absolute, parent or expanded path, one with options, or one beside a named profile keeps the
+    review. Gate row `browser-headless-file-page-dump-beside-mkdir`.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of

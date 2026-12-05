@@ -54,7 +54,7 @@
 //! that one spelling.
 
 /// The Chromium-family executables this screen reads.
-const BROWSERS: &[&str] = &[
+pub(super) const BROWSERS: &[&str] = &[
     "chromium",
     "chromium-browser",
     "google-chrome",
@@ -99,7 +99,21 @@ pub(super) fn no_peer_creates_page(
         .segments
         .iter()
         .filter(|other| other.span != segment.span)
-        .all(|other| super::search::grep::creates_nothing(other) || profileless_file_dump(other))
+        .all(|other| {
+            super::search::grep::creates_nothing(other)
+                || profileless_file_dump(other)
+                || (names_no_profile(segment)
+                    && super::headless_browser_peers::plain_directory_make(other))
+        })
+}
+
+/// Whether the dump names no profile directory, so a directory another step
+/// makes cannot become the profile it runs on.
+fn names_no_profile(segment: &crate::CommandSegmentV1) -> bool {
+    !segment
+        .arguments
+        .iter()
+        .any(|argument| argument.starts_with("--user-data-dir"))
 }
 
 /// Another step of the line that is itself a headless dump of one file page
@@ -118,10 +132,7 @@ fn profileless_file_dump(segment: &crate::CommandSegmentV1) -> bool {
     segment.wrapper_chain.is_empty()
         && !segment.path_overridden
         && quiet_redirects_only(&segment.text)
-        && !segment
-            .arguments
-            .iter()
-            .any(|argument| argument.starts_with("--user-data-dir"))
+        && names_no_profile(segment)
         && headless_dump(
             basename,
             &without_quiet_redirects(&segment.arguments),
@@ -147,7 +158,7 @@ fn without_quiet_redirects(arguments: &[String]) -> Vec<String> {
 /// The redirects that only discard or merge a step's output.
 const QUIET_REDIRECTS: [&str; 3] = ["2>/dev/null", ">/dev/null", "2>&1"];
 
-fn quiet_redirects_only(text: &str) -> bool {
+pub(super) fn quiet_redirects_only(text: &str) -> bool {
     text.split_whitespace()
         .all(|word| !word.contains(['<', '>']) || QUIET_REDIRECTS.contains(&word))
 }

@@ -277,3 +277,25 @@ fn a_dump_that_only_discards_or_merges_its_errors_still_proceeds() {
         assert_ne!(shell(&home, command), "allow", "{command:?}");
     }
 }
+
+#[test]
+fn a_dump_beside_a_plain_directory_make_still_proceeds() {
+    let home = home();
+    for command in [
+        "mkdir -p docs && chromium --headless --dump-dom \"file://$PWD/public/index.html\"",
+        "mkdir -p docs/notes build; chromium --headless --dump-dom file://$PWD/public/about.html",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command:?}");
+    }
+    for command in [
+        // The made directory can become the profile the dump runs on.
+        "mkdir -p tmp-profile && chromium --headless --user-data-dir=tmp-profile --dump-dom file://$PWD/public/index.html",
+        // A directory outside the workspace, a parent step, or an expansion.
+        "mkdir -p /tmp/x && chromium --headless --dump-dom file://$PWD/public/index.html",
+        "mkdir -p ../x && chromium --headless --dump-dom file://$PWD/public/index.html",
+        "mkdir -p $D && chromium --headless --dump-dom file://$PWD/public/index.html",
+        "mkdir -m 777 docs && chromium --headless --dump-dom file://$PWD/public/index.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command:?}");
+    }
+}
