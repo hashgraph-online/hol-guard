@@ -217,7 +217,11 @@ def follow_pointer(value, pointer):
     assert pointer.startswith("/")
     for part in pointer.split("/")[1:]:
         key = part.replace("~1", "/").replace("~0", "~")
-        value = value[int(key)] if isinstance(value, list) else value[key]
+        if isinstance(value, list):
+            assert key.isascii() and key.isdecimal() and (key == "0" or not key.startswith("0"))
+            value = value[int(key)]
+        else:
+            value = value[key]
     return value
 
 

@@ -50,8 +50,8 @@ The normal contribution contains
 
 ```text
 contributions/secret-providers/provider.<slug>.json
-contracts/extensions/trust/provider.<slug>.v1.json      generated
-tests/fixtures/secret-provider-<slug>.v1.json
+contracts/secret-providers/provider.<slug>.trust.v1.json      generated
+tests/fixtures/secret-providers/provider.<slug>.v1.json
 docs/guard/secret-providers/<slug>.md
 ```
 

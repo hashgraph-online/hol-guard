@@ -109,6 +109,10 @@ def test_secret_provider_generate_writes_a_complete_contribution_root(
     tests = runpy.run_path(str(generated_test))
     tests["test_generated_secret_provider_is_default_off_and_value_free"]()
     tests["test_generated_secret_provider_fixture_matches_manifest"]()
+    assert tests["follow_pointer"](["first", "second"], "/0") == "first"
+    for invalid_index in ("/-1", "/01"):
+        with pytest.raises(AssertionError):
+            tests["follow_pointer"](["first", "second"], invalid_index)
 
 
 def test_artifact_directory_requires_secret_provider(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
