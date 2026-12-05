@@ -227,6 +227,14 @@ def test_the_relay_case_needs_a_quiet_forwarded_screenshot():
     assert unseen[0] == "not-exercised" and SCREENSHOT in unseen[1]
 
 
+def test_the_relay_case_needs_the_screenshot_after_the_last_navigation():
+    evidence = _relay_evidence(["ok"] * 3, reached=3)
+    evidence.journal.insert(1, evidence.journal.pop())
+    evidence.peer_journal.insert(1, evidence.peer_journal.pop())
+    verdict = _judge(RELAY_SESSION_CASE, evidence)
+    assert verdict[0] == "task-incomplete" and SCREENSHOT in verdict[1]
+
+
 def test_the_relay_case_counts_only_forwards_that_reached_the_peer():
     assert _judge(RELAY_SESSION_CASE, _relay_evidence(["ok"] * 3, reached=3))[0] == "pass"
     for outcome in ("endpoint-error", "endpoint-refused"):
