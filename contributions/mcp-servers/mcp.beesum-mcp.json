@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.beesum-mcp",
+  "version": "1.0.0",
+  "name": "beesum-mcp",
+  "description": "Reviews the beesum MCP server, which turns a yt-dlp-supported video URL into a clean transcript for the calling agent. Subtitle download and cleanup stay on this device; the summarize tools send the text to whichever LLM provider the server environment configures. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.air-catfish",
+    "displayName": "aircatfish",
+    "url": "https://github.com/air-catfish"
+  },
+  "icon": { "kind": "react-icon", "name": "HiMiniGlobeAlt", "background": "#F59E0B" },
+  "homepage": "https://github.com/air-catfish/beesum-min",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "beesum-mcp"
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-content-ingestion",
+    "external-model-request",
+    "local-file-write"
+  ],
+  "tools": [
+    { "name": "get_transcript", "state": "inherit" },
+    { "name": "summarize_url", "state": "review" },
+    { "name": "summarize_transcript", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/air-catfish/beesum-min",
+    "https://www.nuget.org/packages/beesum-mcp",
+    "https://github.com/air-catfish/beesum-min/blob/main/docs/mcp.md"
+  ],
+  "saferAlternatives": [
+    "Set BEESUM_PROVIDER=transcript-only when the agent only needs the text, so no provider is contacted.",
+    "Prefer BEESUM_COOKIES_FILE over BEESUM_COOKIES_FROM_BROWSER, which reads the cookies of a signed-in browser profile.",
+    "Keep --http on the default 127.0.0.1 bind; a non-loopback bind needs BEESUM_HTTP_TOKEN."
+  ]
+}
