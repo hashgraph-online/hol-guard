@@ -333,16 +333,20 @@ pub(crate) fn delegate_with_request_id(
     // reserve skips the lookup and queues an ordinary review.
     let mut built = review_request::build(&query).map_err(|_| REFUSED)?;
     let spent = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let lookup_budget = || {
+    let lookup_budget = |spent_ms: u64| {
         ask.as_ref()
             .map_or_else(
-                || call_budget_ms.saturating_sub(WRITE_RESERVE_MS),
-                |ask| ask.budget_ms(call_budget_ms, spent()),
+                || {
+                    call_budget_ms
+                        .saturating_sub(WRITE_RESERVE_MS)
+                        .saturating_sub(spent_ms)
+                },
+                |ask| ask.budget_ms(call_budget_ms, spent_ms),
             )
             .min(LOOKUP_BUSY_TIMEOUT_MS)
     };
     let connector =
-        if lookup_budget() > 0 && crate::connector_setup::is_non_recognition(reason_code) {
+        if lookup_budget(0) > 0 && crate::connector_setup::is_non_recognition(reason_code) {
             lookup
                 .or_else(|| {
                     if bound_bash {
@@ -357,7 +361,7 @@ pub(crate) fn delegate_with_request_id(
                     )
                 })
                 .and_then(|lookup| {
-                    let remaining = lookup_budget();
+                    let remaining = lookup_budget(spent());
                     (remaining > 0)
                         .then(|| look_up(lookup, remaining))
                         .flatten()
