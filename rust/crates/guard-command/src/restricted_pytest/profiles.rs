@@ -267,6 +267,7 @@ fn compose_macos_profile(
         ),
         "(allow signal (target self) (target children))".to_owned(),
         "(allow sysctl-read)".to_owned(),
+        workspace_profile::PYTHON_SEMAPHORES.to_owned(),
         "(allow file-read-data (literal \"/\"))".to_owned(),
         format!(
             "(allow file-read-metadata {})",

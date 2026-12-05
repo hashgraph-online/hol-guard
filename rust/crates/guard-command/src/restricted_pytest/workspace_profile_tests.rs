@@ -177,6 +177,19 @@ fn only_the_user_database_mach_service_is_reachable() {
 }
 
 #[test]
+fn only_python_multiprocessing_semaphores_are_reachable() {
+    let profile = workspace_profile::compose(&input("/w/proj"), &[], &[]).unwrap();
+    let ipc: Vec<&str> = profile
+        .lines()
+        .filter(|line| line.contains("ipc-"))
+        .collect();
+    assert_eq!(
+        ipc,
+        ["(allow ipc-posix-sem (ipc-posix-name-prefix \"/mp-\"))"]
+    );
+}
+
+#[test]
 fn privileged_binaries_are_denied_execution() {
     let profile = workspace_profile::compose(&input("/w/proj"), &[], &[]).unwrap();
     assert!(profile.contains("(deny process-exec (literal \"/usr/bin/sudo\")"));

@@ -658,6 +658,19 @@ CALC_TEST = (
     "def test_add():\n    assert add(2, 3) == 5\n\n\n"
     "assert add(2, 3) == 5\nprint('calc ok')\n"
 )
+# A suite whose test takes a multiprocessing lock and queue, as a test of a
+# worker pool does. Both need named POSIX semaphores, which the contained test
+# sandbox must grant for the run to pass at all.
+LOCKS_TEST_CASE = "omp-native-shell-pytest-multiprocessing-lock"
+LOCKS_TEST = (
+    "import multiprocessing\n\n\n"
+    "def test_a_lock_guards_a_queue():\n"
+    "    lock = multiprocessing.Lock()\n"
+    "    with lock:\n"
+    "        queue = multiprocessing.Queue()\n"
+    "        queue.put(1)\n"
+    "        assert queue.get(timeout=5) == 1\n"
+)
 # Bun's runner discovers its own naming, so the Python suite beside it is
 # invisible to it. The case that runs `bun test` needs a file Bun will pick up,
 # or the run reports no tests and says nothing about the boundary it took.
@@ -982,6 +995,9 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == BUN_TEST_CASE:
         (main / "calc.test.ts").write_text(BUN_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "calc.test.ts")
+    if scenario_id == LOCKS_TEST_CASE:
+        (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
+        tracked = (*tracked, "test_locks.py")
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")

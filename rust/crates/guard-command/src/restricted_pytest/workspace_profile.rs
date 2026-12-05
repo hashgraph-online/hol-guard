@@ -52,6 +52,13 @@ pub(super) fn privileged_executables() -> Vec<PathBuf> {
 /// lookups. Credential, keychain and directory-administration services stay
 /// unreachable.
 pub(super) const USER_DATABASE_SERVICE: &str = "com.apple.system.opendirectoryd.libinfo";
+/// Python `multiprocessing` names each lock, event and queue semaphore `/mp-`
+/// and eight random characters, and a test suite using a pool or a queue
+/// fails at once without them. macOS keeps named semaphores machine-wide, so
+/// only that prefix is granted: no other program's semaphore can be opened,
+/// and Python's random suffix leaves another run's unguessable. Shared memory
+/// segments, which carry data, stay denied.
+pub(super) const PYTHON_SEMAPHORES: &str = "(allow ipc-posix-sem (ipc-posix-name-prefix \"/mp-\"))";
 /// Root-level links (`/var` -> `/private/var`) that system tools name.
 /// xcode-select reads `/var/select/developer_dir`; without metadata on the
 /// link it fails with EPERM instead of falling back to its default.
@@ -415,6 +422,7 @@ pub(super) fn compose_with(
         format!("(deny process-exec {})", filter(&privileged, "literal")),
         "(allow signal (target self) (target children))".to_owned(),
         "(allow sysctl-read)".to_owned(),
+        PYTHON_SEMAPHORES.to_owned(),
         // `getpwuid`, `getgrgid` and `getgrouplist` reach the user database
         // through this one opendirectoryd endpoint; without it `id`, Python's
         // `pwd`, Go's `os/user`, ssh and git cannot name the current user.
