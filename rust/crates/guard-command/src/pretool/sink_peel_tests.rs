@@ -357,7 +357,8 @@ fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
 /// A glob whose expansion the peel cannot know exactly keeps the refusal: a
 /// quoted part inside the pattern, another expansion beside it, a directory
 /// change before it, a pattern in command or redirect position, a bracket
-/// form it does not model, and a path outside the directory it reads.
+/// form it does not model, a path outside the directory it reads, and a
+/// pattern in an output filter.
 #[test]
 fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
     let root = fixture("globs-refused");
@@ -381,6 +382,8 @@ fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
         "python -m pytest /etc/*.conf | tail -3",
         "python -m pytest ../*/a.py | tail -3",
         "python -m pytest pkg/*.py > out* 2>&1",
+        // A filter after the core's `|` is read as written.
+        "python -m pytest pkg/a.py 2>&1 | grep pk*",
     ] {
         assert!(
             peel(command, root.to_str().unwrap(), None, None, false).is_err(),

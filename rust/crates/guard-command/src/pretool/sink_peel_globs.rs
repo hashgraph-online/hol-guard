@@ -13,9 +13,14 @@ use crate::pretool::workspace_contained::links::glob::shell_words;
 /// it. `None` when there is nothing to expand or the expansion is not fully
 /// known: any other expansion, a glob word with a quoted part, a pattern in
 /// an assignment, in command or in redirect position, a directory change,
-/// after which the shell expands the words somewhere else, or names whose
-/// order depends on the shell's locale.
+/// after which the shell expands the words somewhere else, names whose
+/// order depends on the shell's locale, or a glob in an output filter after
+/// the core's first `|`, which the filter check reads as written. Windows
+/// shells hand `*` to the program, so nothing is expanded there.
 pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
     let lexed = lex_marked(text).ok()?;
     if entered
         || lexed.exact
@@ -33,9 +38,11 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
     // Whether the next word still precedes the command name: at the start, and
     // after any operator, including a redirect whose target comes next.
     let mut leading = true;
+    let mut piped = false;
     for ((value, operator), span) in lexed.tokens.iter().zip(&lexed.globs) {
         if *operator {
             leading = true;
+            piped |= value.starts_with('|');
             continue;
         }
         // Bash expands no glob in a leading `NAME=value` assignment, nor does
@@ -46,7 +53,7 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
         let Some((from, to)) = *span else {
             continue;
         };
-        if before_arguments {
+        if before_arguments || piped {
             return None;
         }
         let words = shell_words(value, base)?;
