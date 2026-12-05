@@ -2,7 +2,7 @@
 //! its arguments as the private copy of the root reads them, and what the
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
-use super::{plain, remove, Program, Run, Stderr};
+use super::{plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -269,6 +269,9 @@ fn program<'a>(
     if !first.contains(['/', '\\']) {
         return None;
     }
+    if let Some(launcher) = pytest_launcher(first, current, root) {
+        return Some((Program::Pytest { launcher }, rest));
+    }
     installed_file(first, current, root)?;
     let spelled = Path::new(first);
     let tool = spelled.file_name()?.to_str()?.to_ascii_lowercase();
@@ -276,6 +279,46 @@ fn program<'a>(
         && SHIMMED_TOOLS.contains(&tool.as_str())
         && spelled.extension().is_none())
     .then_some((Program::Shim { tool }, rest))
+}
+
+/// The names a virtual environment gives its pytest launcher.
+const PYTEST_LAUNCHERS: &[&str] = &["pytest", "pytest.exe", "py.test", "py.test.exe"];
+/// The folders a virtual environment keeps its launchers in.
+const ENVIRONMENT_BINARIES: &[&str] = &["bin", "Scripts"];
+
+/// The launcher a `<environment>/<bin|Scripts>/pytest` word names, when it is
+/// a plain relative path to a file inside `root` whose folder belongs to a
+/// virtual environment (`pyvenv.cfg` beside it). Which interpreter that
+/// environment runs, and whether the profile can contain it, is decided by the
+/// sink's pytest planner, as for the same command on its own.
+fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
+    let name = first.rsplit('/').next()?;
+    if !PYTEST_LAUNCHERS
+        .iter()
+        .any(|launcher| name.eq_ignore_ascii_case(launcher))
+        || !plain(first)
+        || first.starts_with(['-', '/', '~', '$'])
+        || first.contains(['\\', ':', '%'])
+        || !crate::contained_argv::workspace_script_path(first)
+        || first.split('/').any(device_name)
+    {
+        return None;
+    }
+    let entry = remove::removable(first, current, root, false)?;
+    if !std::fs::metadata(&entry).ok()?.is_file() {
+        return None;
+    }
+    let binaries = entry.parent()?;
+    let folder = binaries.file_name()?.to_str()?;
+    let environment = binaries.parent()?;
+    (ENVIRONMENT_BINARIES
+        .iter()
+        .any(|named| folder.eq_ignore_ascii_case(named))
+        && within(environment, root)
+        && python_resolved(environment, environment.to_path_buf())
+            != python_resolved(root, root.to_path_buf())
+        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file()))
+    .then(|| first.to_owned())
 }
 
 /// The file a `python3 <script>` names, when it is a plain `.py` file inside
