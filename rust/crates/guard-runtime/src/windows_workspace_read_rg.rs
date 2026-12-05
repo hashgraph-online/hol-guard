@@ -329,6 +329,7 @@ pub(crate) fn rg(words: &[String], _stdin: &[u8], ctx: &Ctx<'_>) -> Output {
             let count = print.search(&matcher, Some(shown.as_str()), named, &bytes, &mut part);
             if count > 0 {
                 matched = true;
+                output.overflow |= part.overflow;
                 output.out(&part.stdout);
             }
         }
