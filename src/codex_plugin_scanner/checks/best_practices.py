@@ -5,37 +5,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import yaml
-
 from ..models import CheckResult, Finding, Severity
+from ..path_support import is_safe_relative_path
+from ..skill_frontmatter import read_skill_metadata
 from .manifest import load_manifest
 
 ENV_FILES = {".env", ".env.local", ".env.production"}
 _SKILL_NAME_RE = re.compile(r"^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$")
-
-
-def _parse_skill_frontmatter(content: str) -> dict[str, object] | None:
-    """Parse bounded YAML frontmatter without treating delimiters in values as closing markers."""
-
-    lines = content.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return None
-    closing_index = next(
-        (index for index, line in enumerate(lines[1:], start=1) if line.rstrip(" \t") == "---"),
-        None,
-    )
-    if closing_index is None:
-        return None
-    frontmatter = "\n".join(lines[1:closing_index])
-    if len(frontmatter) > 32_768:
-        return None
-    if any(line.lstrip().startswith("<<:") for line in frontmatter.splitlines()):
-        return None
-    try:
-        parsed = yaml.safe_load(frontmatter)
-    except (AttributeError, KeyError, RecursionError, ValueError, yaml.YAMLError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
 
 
 def check_readme(plugin_dir: Path) -> CheckResult:
@@ -148,13 +124,13 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 message="No skills field declared, check not applicable",
                 applicable=False,
             )
-        if not isinstance(skills, str):
+        if not isinstance(skills, str) or not is_safe_relative_path(plugin_dir, skills):
             return CheckResult(
                 name="SKILL.md frontmatter",
                 passed=False,
                 points=0,
                 max_points=4,
-                message='Manifest "skills" field must be a string path',
+                message='Manifest "skills" field must be a string path within the plugin',
                 findings=(),
             )
         skills_root = plugin_dir / skills
@@ -167,7 +143,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 message="Skills directory not found, skipping check",
                 applicable=False,
             )
-        skill_files = list(skills_root.glob("*/SKILL.md"))
+        skill_files = sorted(skills_root.glob("*/SKILL.md"))
         if not skill_files:
             return CheckResult(
                 name="SKILL.md frontmatter",
@@ -182,11 +158,10 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     for sf in skill_files:
         relative = str(sf.relative_to(plugin_dir))
         try:
-            content = sf.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):  # pragma: no cover
+            fields = read_skill_metadata(plugin_dir, sf)
+        except (OSError, UnicodeError, RuntimeError):
             issues.append((relative, "file could not be read"))
             continue
-        fields = _parse_skill_frontmatter(content)
         if fields is None:
             issues.append((relative, "frontmatter is missing or invalid"))
             continue
@@ -197,6 +172,8 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
             issues.append((relative, "name and description are required"))
         elif standalone_mode and (not _SKILL_NAME_RE.fullmatch(skill_name) or skill_name != sf.parent.name):
             issues.append((relative, "name must match its directory and use lowercase hyphenated form"))
+        elif standalone_mode and len(description) > 1024:
+            issues.append((relative, "description must be at most 1024 characters"))
 
     if not issues:
         return CheckResult(

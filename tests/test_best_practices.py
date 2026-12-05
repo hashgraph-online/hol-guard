@@ -3,6 +3,8 @@
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.checks.best_practices import (
     check_codexignore,
     check_no_env_files,
@@ -72,7 +74,7 @@ class TestCheckSkillFrontmatter:
             skill_dir = Path(tmpdir) / "weather-skill"
             skill_dir.mkdir()
             (skill_dir / "SKILL.md").write_text(
-                "---\nname: weather-skill\ndescription: Read weather safely.\n---\n# Skill\n",
+                "---\nname: weather-skill # skill ID\ndescription: |\n  ---\n  Read weather safely.\n--- \n# Skill\n",
                 encoding="utf-8",
             )
             result = check_skill_frontmatter(skill_dir)
@@ -117,6 +119,22 @@ class TestCheckSkillFrontmatter:
             result = scan_plugin(skill_dir)
             assert "skill" in result.ecosystems
             assert any(finding.rule_id == "SKILL_FRONTMATTER_INVALID" for finding in result.findings)
+
+    @pytest.mark.parametrize(
+        "metadata",
+        ["extra: {<<: {note: example}}", "extra:\n  <<: {note: example}", "description: " + "a" * 1025],
+    )
+    def test_rejects_unsupported_skill_metadata(self, tmp_path, metadata):
+        skill_dir = tmp_path / "weather-skill"
+        skill_dir.mkdir()
+        frontmatter = f"name: weather-skill\n{metadata}\n"
+        if not metadata.startswith("description:"):
+            frontmatter += "description: Read weather safely.\n"
+        (skill_dir / "SKILL.md").write_text(f"---\n{frontmatter}---\n# Skill\n", encoding="utf-8")
+
+        result = check_skill_frontmatter(skill_dir)
+        assert not result.passed
+        assert result.findings[0].file_path == "SKILL.md"
 
 
 class TestCheckNoEnvFiles:
