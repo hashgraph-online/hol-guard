@@ -679,7 +679,25 @@
         "incompleteIntegrationCount": {"type": "integer", "minimum": 0},
         "pointsCovered": {"type": "integer", "minimum": 0},
         "pointsAvailable": {"type": "integer", "minimum": 0},
-        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100}
+        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "analyzerGapCount": {"type": "integer", "minimum": 0},
+        "analyzerGaps": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/analyzerGap"}
+        }
+      }
+    },
+    "analyzerGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "status"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "enum": ["analyzer_unavailable", "analyzer_timeout", "analyzer_failed", "analyzer_skipped", "analyzer_incomplete"]},
+        "name": {"type": "string", "minLength": 1},
+        "status": {"type": "string", "minLength": 1},
+        "analyzer": {"type": "string", "minLength": 1},
+        "analyzers": {"type": "array", "items": {"type": "string", "minLength": 1}}
       }
     },
     "scoreDimension": {
