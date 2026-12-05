@@ -212,3 +212,24 @@ fn workspace_programs_stay_contained() {
         assert!(!python_reaches_host(source), "{source}");
     }
 }
+
+#[test]
+fn only_a_computed_import_is_left_out_of_the_reach_beyond_dynamic_code() {
+    let beyond = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    let computed = "import importlib\nm = importlib.import_module(name)\nprint(m.VERSION)\n";
+    assert!(super::python_reaches_host(
+        computed,
+        &super::Graph::of(&[computed])
+    ));
+    assert!(!beyond(computed));
+    for source in [
+        "print(eval(\"__import__('os').getcwd()\"))\n",
+        "exec(code)\n",
+        "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
+        "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+    ] {
+        assert!(beyond(source), "{source}");
+    }
+}

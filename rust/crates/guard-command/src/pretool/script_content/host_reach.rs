@@ -50,12 +50,16 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[path = "host_reach_computed.rs"]
+mod computed;
 #[path = "host_reach_literals.rs"]
 mod literals;
 #[path = "host_reach_shell.rs"]
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
+
+pub(in crate::pretool) use computed::python_reaches_host_beyond_dynamic_code;
 #[path = "host_reach_workspace.rs"]
 mod workspace;
 
@@ -473,17 +477,6 @@ pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bo
             &code,
             graph.imports_unshadowed,
         ))
-}
-
-/// Like [`python_reaches_host`], leaving out code loaded under a computed
-/// name (`eval`, `exec`, `import_module(name)`): what remains is a host
-/// module, a signal, a git config write or a path outside the workspace.
-pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
-    source: &str,
-    graph: &Graph,
-) -> bool {
-    let source = workspace::localize(source, &graph.workspace);
-    reaches_beyond_dynamic_code(&code_lines(Language::Python, &source), graph)
 }
 
 fn reaches_beyond_dynamic_code(code: &str, graph: &Graph) -> bool {
