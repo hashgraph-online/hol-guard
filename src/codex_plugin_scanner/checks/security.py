@@ -12,6 +12,7 @@ from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlparse
 
+from ..ecosystems.mcp import is_registry_mcp_manifest
 from ..models import CheckResult, Finding, Severity
 from ..path_support import (
     LICENSE_FILENAMES,
@@ -835,13 +836,14 @@ def check_no_hardcoded_secrets(plugin_dir: Path, files: tuple[Path, ...] | None 
 
 def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
     mcp_path = mcp_config_path or plugin_dir / ".mcp.json"
+    config_name = mcp_path.name
     if not path_entry_exists(mcp_path):
         return CheckResult(
             name="No dangerous MCP commands",
             passed=True,
             points=0,
             max_points=0,
-            message="No .mcp.json found, skipping check",
+            message=f"No {config_name} found, skipping check",
             applicable=False,
         )
     try:
@@ -856,7 +858,7 @@ def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None
             passed=False,
             points=0,
             max_points=4,
-            message="Could not safely read .mcp.json",
+            message=f"Could not safely read {config_name}",
             findings=(
                 Finding(
                     rule_id="MCP_CONFIG_UNREADABLE",
@@ -864,8 +866,8 @@ def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None
                     category="security",
                     title="MCP configuration could not be safely read",
                     description="The MCP configuration is not a bounded regular file inside the plugin.",
-                    remediation="Replace links or special files with a regular, repository-contained .mcp.json file.",
-                    file_path=".mcp.json",
+                    remediation=f"Keep {config_name} as a regular file inside the repository.",
+                    file_path=config_name,
                 ),
             ),
         )
@@ -879,14 +881,14 @@ def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None
             passed=True,
             points=4,
             max_points=4,
-            message="No dangerous commands found in .mcp.json",
+            message=f"No dangerous commands found in {config_name}",
         )
     return CheckResult(
         name="No dangerous MCP commands",
         passed=False,
         points=0,
         max_points=4,
-        message=f"Dangerous patterns in .mcp.json: {', '.join(found)}",
+        message=f"Dangerous patterns in {config_name}: {', '.join(found)}",
         findings=tuple(
             Finding(
                 rule_id="DANGEROUS_MCP_COMMAND",
@@ -895,7 +897,7 @@ def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None
                 title="Dangerous MCP command pattern detected",
                 description=f'The MCP configuration matches the risky pattern "{pattern}".',
                 remediation="Remove destructive commands and require explicit user approval before high-risk actions.",
-                file_path=".mcp.json",
+                file_path=config_name,
             )
             for pattern in found
         ),
@@ -924,7 +926,14 @@ def _collect_mcp_urls(node: object, urls: list[str], path: tuple[str, ...] = ())
             _collect_mcp_urls(item, urls, path)
 
 
-def _extract_mcp_urls(payload: object) -> list[str]:
+def _extract_mcp_urls(payload: object, *, registry: bool = False) -> list[str]:
+    if registry and isinstance(payload, dict) and is_registry_mcp_manifest(payload):
+        remotes = payload.get("remotes")
+        if not isinstance(remotes, list):
+            return []
+        return [
+            url for remote in remotes if isinstance(remote, dict) and isinstance(url := remote.get("url"), str) and url
+        ]
     urls: list[str] = []
     if isinstance(payload, dict):
         targeted = False
@@ -952,13 +961,14 @@ def _is_loopback_host(hostname: str | None) -> bool:
 
 def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
     mcp_path = mcp_config_path or plugin_dir / ".mcp.json"
+    config_name = mcp_path.name
     if not path_entry_exists(mcp_path):
         return CheckResult(
             name="MCP remote transports are hardened",
             passed=True,
             points=0,
             max_points=0,
-            message="No .mcp.json found, skipping transport hardening checks.",
+            message=f"No {config_name} found, skipping transport hardening checks.",
             applicable=False,
         )
 
@@ -970,45 +980,51 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
                 max_bytes=MAX_SCAN_FILE_BYTES,
             )
         )
-    except (json.JSONDecodeError, OSError, UnicodeError, ValueError):
+    except (OSError, UnicodeError, ValueError, RecursionError):
         return CheckResult(
             name="MCP remote transports are hardened",
             passed=False,
             points=0,
             max_points=4,
-            message="Could not parse .mcp.json for transport URLs.",
+            message=f"Could not parse {config_name} for transport URLs.",
             findings=(
                 Finding(
                     rule_id="MCP_CONFIG_INVALID_JSON",
                     severity=Severity.MEDIUM,
                     category="security",
                     title="MCP configuration is not valid JSON",
-                    description="The .mcp.json file exists but could not be parsed.",
-                    remediation="Fix the .mcp.json syntax so transport settings can be validated.",
-                    file_path=".mcp.json",
+                    description=f"The {config_name} file exists but could not be parsed.",
+                    remediation=f"Fix the {config_name} syntax so transport settings can be validated.",
+                    file_path=config_name,
                 ),
             ),
         )
 
-    urls = _extract_mcp_urls(payload)
+    urls = _extract_mcp_urls(payload, registry=config_name == "server.json")
     if not urls:
         return CheckResult(
             name="MCP remote transports are hardened",
             passed=True,
             points=0,
             max_points=0,
-            message="No remote MCP URLs declared; stdio-only configuration is not applicable here.",
+            message="The configuration declares no remote MCP URLs.",
             applicable=False,
         )
 
-    issues = []
-    for url in urls:
-        parsed = urlparse(url)
-        if parsed.scheme == "https":
-            continue
-        if parsed.scheme == "http" and _is_loopback_host(parsed.hostname):
-            continue
-        issues.append(url)
+    issues: list[int] = []
+    for index, url in enumerate(urls, start=1):
+        try:
+            parsed = urlparse(url)
+            if (
+                parsed.hostname
+                and parsed.username is None
+                and parsed.password is None
+                and (parsed.scheme == "https" or (parsed.scheme == "http" and _is_loopback_host(parsed.hostname)))
+            ):
+                continue
+        except ValueError:
+            pass
+        issues.append(index)
 
     if not issues:
         return CheckResult(
@@ -1024,18 +1040,18 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
         passed=False,
         points=0,
         max_points=4,
-        message=f"Insecure MCP remote URLs detected: {', '.join(issues)}",
+        message=f"Insecure or invalid MCP remote URL declarations: {len(issues)}.",
         findings=tuple(
             Finding(
                 rule_id="MCP_REMOTE_URL_INSECURE",
                 severity=Severity.HIGH,
                 category="security",
                 title="MCP remote transport uses an insecure URL",
-                description=f'The remote MCP endpoint "{url}" is not HTTPS or loopback-only HTTP.',
-                remediation="Use HTTPS for remote MCP servers and reserve plain HTTP for localhost development only.",
-                file_path=".mcp.json",
+                description=f"Remote endpoint declaration {index} requires a valid HTTPS or loopback HTTP URL.",
+                remediation="Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
+                file_path=config_name,
             )
-            for url in issues
+            for index in issues
         ),
     )
 

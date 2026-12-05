@@ -41,6 +41,49 @@ def test_detect_standalone_mcp_declaration(tmp_path: Path) -> None:
     assert packages[0].package_kind == "mcp-server"
 
 
+@pytest.mark.parametrize(
+    "distribution",
+    [
+        {"remotes": [{"type": "streamable-http", "url": "https://mcp.example.test/lookup"}]},
+        {
+            "packages": [
+                {
+                    "registryType": "npm",
+                    "identifier": "@sample/lookup",
+                    "version": "1.0.0",
+                    "transport": {"type": "stdio"},
+                },
+            ],
+        },
+    ],
+)
+def test_scans_mcp_registry_distributions_without_plugin_manifest(tmp_path: Path, distribution: dict) -> None:
+    manifest = {
+        "name": "test.example/lookup",
+        "description": "Look up example values",
+        "version": "2.0.0",
+        **distribution,
+    }
+    (tmp_path / "server.json").write_text(json.dumps(manifest), encoding="utf-8")
+    candidates = detect_packages(tmp_path)
+    assert [package.ecosystem for package in candidates] == [Ecosystem.MCP]
+    adapter = next(adapter for adapter in get_default_adapters() if adapter.ecosystem_id is Ecosystem.MCP)
+    package = adapter.parse(candidates[0])
+    assert package.name == "test.example/lookup"
+    assert package.version == "2.0.0"
+    assert package.components["mcp_servers"] == ("test.example/lookup",)
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    assert result.ecosystems == ("mcp",)
+
+
+def test_unrelated_server_configuration_is_not_detected_as_mcp(tmp_path: Path) -> None:
+    (tmp_path / "server.json").write_text(
+        '{"name":"sample-server","version":"1.0.0","packages":["sample"]}',
+        encoding="utf-8",
+    )
+    assert detect_packages(tmp_path) == []
+
+
 def test_detect_standalone_skill_and_read_safe_frontmatter(tmp_path: Path) -> None:
     skill = tmp_path / "skills" / "release-notes" / "SKILL.md"
     skill.parent.mkdir(parents=True)

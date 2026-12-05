@@ -424,6 +424,28 @@ class TestMcpTransportSecurity:
             r = check_mcp_transport_security(Path(tmpdir))
             assert not r.passed and r.points == 0
 
+    def test_checks_registry_remote_urls_without_exposing_values(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",'
+            '"repository":{"url":"http://code.example.test/sample"},'
+            '"remotes":[{"type":"streamable-http","url":"https://mcp.example.test/lookup"}]}',
+            encoding="utf-8",
+        )
+        assert check_mcp_transport_security(tmp_path, manifest).passed
+
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8").replace(
+                "https://mcp.example.test/lookup",
+                "http://mcp.example.test/lookup?example=sample-private-value",
+            ),
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+        assert result.findings[0].file_path == "server.json"
+        assert "sample-private-value" not in repr(result)
+
     def test_passes_for_loopback_remote_transport(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             mcp = Path(tmpdir) / ".mcp.json"
