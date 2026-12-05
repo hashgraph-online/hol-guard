@@ -69,3 +69,59 @@ fn other_polls_keep_their_review() {
         assert_eq!(flatten(command), None, "{command}");
     }
 }
+
+/// A poll may leave through a `case` on the value it read, and the value may
+/// come from a command given quoted words that expand nothing, the way an
+/// agent waits on a CI run.
+#[test]
+fn a_poll_may_leave_through_a_case() {
+    for (command, flat) in [
+        (
+            r#"while true; do s=$(gh run view 4751 --repo example-org/widgets --json status,conclusion --jq '.status + " " + .conclusion'); case "$s" in completed*) echo "CI $s"; break;; esac; sleep 60; done"#,
+            r#"s=$(gh run view 4751 --repo example-org/widgets --json status,conclusion --jq '.status + " " + .conclusion'); echo "CI $s"; sleep 60"#,
+        ),
+        (
+            r#"while :; do state=$(gh pr view 12 --json state --jq .state); case "$state" in MERGED|CLOSED) break;; *) echo "still $state"; sleep 30;; esac; done"#,
+            r#"state=$(gh pr view 12 --json state --jq .state); echo "still $state"; sleep 30"#,
+        ),
+        (
+            r#"until false; do s="$(gh run view 7 --json status --jq ".status")"; case $s in completed) echo finished; break;; in_progress|queued) echo waiting;; esac; sleep 15; done; gh run view 7"#,
+            r#"s="$(gh run view 7 --json status --jq .status)"; echo finished; echo waiting; sleep 15; gh run view 7"#,
+        ),
+        (
+            r#"while true; do t=$(date +%H); case $t in 18) break;; esac; sleep 300; done"#,
+            r#"t=$(date +%H); sleep 300"#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
+/// A `case` exit keeps the review whenever one pass would not stand for it.
+#[test]
+fn other_case_exits_keep_their_review() {
+    for command in [
+        // No arm leaves, or a staying arm runs work.
+        r#"while true; do s=$(date +%s); case $s in 1*) echo one;; esac; sleep 1; done"#,
+        r#"while true; do s=$(date +%s); case $s in 1*) break;; *) npm test;; esac; sleep 1; done"#,
+        r#"while true; do s=$(date +%s); case $s in 1*) break; echo after;; esac; sleep 1; done"#,
+        // The word reads a name the pass never bound, or runs a command.
+        r#"while true; do case $HOME in /x*) break;; esac; sleep 1; done"#,
+        r#"while true; do case $(cat state.txt) in done) break;; esac; sleep 1; done"#,
+        // No pause on a pass that stays.
+        r#"while true; do s=$(date +%s); case $s in 1*) break;; esac; done"#,
+        r#"while true; do s=$(date +%s); case $s in 1*) break;; 2*) sleep 1;; esac; done"#,
+        // A fallthrough arm, a second exit, a binding after the exit, or a
+        // redirected case.
+        r#"while true; do s=$(date +%s); case $s in 1*) echo a;& 2*) break;; esac; sleep 1; done"#,
+        r#"while true; do s=$(date +%s); test -f a && break; case $s in 1*) break;; esac; sleep 1; done"#,
+        r#"while true; do s=$(date +%s); case $s in 1*) break;; esac; s=README.md; sleep 1; done"#,
+        r#"while true; do s=$(date +%s); case $s in 1*) break;; esac > out.txt; sleep 1; done"#,
+        r#"while true; do s=$(date +%s); case $s in 1*) break;; esac; case $s in 2*) break;; esac; sleep 1; done"#,
+        // A substitution whose quotes expand something.
+        r#"while true; do s=$(gh run view 7 --jq "$q"); case $s in done) break;; esac; sleep 1; done"#,
+        r#"while true; do s=$(gh run view 7 --jq '.a' "$(id)"); case $s in done) break;; esac; sleep 1; done"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
+    }
+}

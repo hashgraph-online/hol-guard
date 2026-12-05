@@ -136,7 +136,18 @@ fn inline_span(
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut last_inlined = assignment.value_end;
     for at in occurrences(chars, &assignment.name) {
-        if at == assignment.name_start {
+        // The substitution runs in a subshell, so a plain word in its own
+        // text, such as `state` in `state=$(gh pr view --json state)`, can
+        // neither read nor set the name. An expansion, a subscript or
+        // arithmetic, which reads a bare name, still refuses.
+        let own_word = at > assignment.name_start
+            && at < assignment.value_end
+            && !assignment.raw.contains("((")
+            && matches!(
+                chars[at - 1],
+                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '='
+            );
+        if at == assignment.name_start || own_word {
             continue;
         }
         if at <= assignment.value_end
