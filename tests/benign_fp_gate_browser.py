@@ -12,6 +12,8 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
   makes the same call once first and leaves its review unanswered; ``site-grant`` navigates to
   another page of the row's origin first (the page the row starts on, for a row that does not
   navigate) and answers that review with a one-hour ``site`` grant, as the approval card would;
+  ``saved-verb-site`` seeds the same navigation and answers it with "Always allow navigate on this
+  site" (``site-verb``); ``site-blocked`` seeds it and answers "Block on this site" (``deny-site``);
   ``saved-exact`` makes the same call once first and answers its review with Always allow for that
   exact call. Every other preset names the feature that wires it and fails the row until it lands.
 - ``page`` names the scripted page the driver starts on. It reaches the driver through a
@@ -60,7 +62,19 @@ PENDING_SAME_CALL = "pending-same-call"
 SITE_GRANT = "site-grant"
 # PRD 8.2: an earlier identical call was answered with Always allow for that exact call.
 SAVED_EXACT = "saved-exact"
-SEEDED_STATES = frozenset({PENDING_SAME_CALL, SITE_GRANT, SAVED_EXACT})
+# PRD 5.6: an earlier navigation on the same site was answered with "Always allow <verb> on <site>".
+SAVED_VERB_SITE = "saved-verb-site"
+# BP-T064: an earlier navigation on the same site was answered with "Block on this site".
+SITE_BLOCKED = "site-blocked"
+# The site presets: the seed navigates to another page of the row's origin and answers its review
+# with (action, grant target, duration), as the approval card's choice would.
+SITE_ANSWERS = {
+    SITE_GRANT: ("allow", "site", "1h"),
+    SAVED_VERB_SITE: ("allow", "site-verb", "always"),
+    SITE_BLOCKED: ("block", "deny-site", "always"),
+}
+SITE_STATES = frozenset(SITE_ANSWERS)
+SEEDED_STATES = frozenset({PENDING_SAME_CALL, SAVED_EXACT, *SITE_STATES})
 WIRED_STATES = frozenset({"none", *SEEDED_STATES})
 # The page of the row's origin the ``site-grant`` seed navigates to.
 SITE_GRANT_SEED_PATH = "/guide/getting-started"
@@ -184,14 +198,14 @@ def lead_case(case: Any) -> Any | None:
     call that names no URL (BP-T062). A fresh session has no answer yet, so the row first makes its
     granted seed navigation in the same session, as an agent opens a page before it acts on it.
     """
-    if case.state != SITE_GRANT or _row_url(case) or _relayed(case):
+    if case.state not in SITE_STATES or _row_url(case) or _relayed(case):
         return None
     return _site_grant_seed(case)
 
 
 def seed_case(case: Any) -> Any:
     """The call a seeded row makes first: the same call, or for ``site-grant`` the seed navigation."""
-    if case.state != SITE_GRANT:
+    if case.state not in SITE_STATES:
         return case
     return _site_grant_seed(case)
 
@@ -239,24 +253,25 @@ def save_exact(store: Any, before: dict[str, int]) -> None:
     )
 
 
-def grant_site(store: Any, before: dict[str, int]) -> None:
-    """Answer the one review the seed call queued with a one-hour ``site`` grant."""
+def grant_site(store: Any, before: dict[str, int], state: str = SITE_GRANT) -> None:
+    """Answer the one review the seed call queued with the site choice ``state`` names."""
     from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 
-    pending = [_seeded_review(store, before, SITE_GRANT)]
+    action, target, duration = SITE_ANSWERS[state]
+    pending = [_seeded_review(store, before, state)]
     try:
         apply_approval_resolution(
             store=store,
             request_id=pending[0],
-            action="allow",
+            action=action,
             scope="artifact",
             workspace=None,
-            reason="benign gate site grant",
-            mcp_grant_target="site",
-            mcp_grant_duration="1h",
+            reason=f"benign gate {state}",
+            mcp_grant_target=target,
+            mcp_grant_duration=duration,
         )
     except ValueError as error:
-        raise RuntimeError(f"the site grant was refused ({error}): {_intent_facts(store, pending[0])}") from error
+        raise RuntimeError(f"the {state} answer was refused ({error}): {_intent_facts(store, pending[0])}") from error
 
 
 def _intent_facts(store: Any, request_id: str) -> dict[str, Any]:
@@ -279,7 +294,7 @@ def site_grant_cleared(case: Any, store: Any, republish: Callable[[], None]) -> 
     for an hour. Left in place, it answers the next row's seed navigation on that origin before it
     queues a review, so that row could not seed its own grant.
     """
-    if case.state != SITE_GRANT:
+    if case.state not in SITE_STATES:
         yield
         return
     before = _decision_ids(store)
@@ -339,7 +354,7 @@ def seed_call(
         return seed, before
     # A granted row's seed has to queue its review, so its row is awaited even when the relay's
     # answer was slow to name the stop; a loaded runner can drain it after the default ten seconds.
-    granted = case.state in (SAVED_EXACT, SITE_GRANT)
+    granted = case.state == SAVED_EXACT or case.state in SITE_STATES
     await_rows(store, set(before), waiting=granted or "error" in seed, changed_from=before, seconds=30.0)
     if case.state == PENDING_SAME_CALL:
         return None, before
@@ -347,7 +362,7 @@ def seed_call(
         if case.state == SAVED_EXACT:
             save_exact(store, before)
         else:
-            grant_site(store, before)
+            grant_site(store, before, case.state)
     except RuntimeError as error:
         raise RuntimeError(f"{error}; seed answer {_answer_facts(seed)}") from error
     # The relay verifies a saved row against the integrity state the daemon last published; a row

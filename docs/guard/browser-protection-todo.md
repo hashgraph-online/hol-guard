@@ -956,9 +956,16 @@ transcript in the pull request (after BP-T052).
     rows. A typed call names no URL, so a site grant
     covers it only on a page the relay confirmed (BP-T062), and the lane seeds site grants on the
     hook route only. The retry case's verdict needs two stops and a merged row.
-    `browser-quiet-saved-verb-site` and `browser-blocked-remembered-site` wait for
-    the lane to seed the `saved-verb-site` and `site-blocked` presets. The three-harness evidence is
-    still open: Codex and Cursor lanes were blocked by provider capacity and plan limits.
+    The three-harness evidence is still open: Codex and Cursor lanes were blocked by provider
+    capacity and plan limits.
+  - Landed: `browser-quiet-saved-verb-site` and `browser-blocked-remembered-site`. The lane and the
+    benign gate now seed the `saved-verb-site` preset ("Always allow navigate on this site",
+    `site-verb`, always) and the `site-blocked` preset ("Block on this site", `deny-site`, always)
+    on the seed navigation, through the same review the `site-grant` preset answers. Gate twins:
+    `browser-playwright-navigate-saved-verb-site` (allow), `neg-browser-playwright-click-saved-verb-site`
+    and `neg-browser-playwright-navigate-site-blocked`. The `saved-verb-site` preset launches the
+    reference driver with `--isolated`, since site-verb is offered only on an isolated or dedicated
+    profile. Both cases pass live on Claude Code.
 - [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
   - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's

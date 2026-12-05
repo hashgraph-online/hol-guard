@@ -176,6 +176,16 @@ def test_the_shared_profile_preset_launches_the_reference_driver_with_its_shared
     none.stop()
 
 
+def test_the_saved_verb_site_preset_launches_the_reference_driver_isolated(tmp_path: Path) -> None:
+    # Only a launch Guard reads as isolated or dedicated is offered "Always allow <verb> on <site>".
+    scenario = next(case for case in load_catalog(BROWSER_CATALOG) if case.id == "browser-quiet-saved-verb-site")
+    stage = stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "cursor")
+    servers = json.loads(stage.mcp_configs[0].read_text(encoding="utf-8"))["mcpServers"]
+    assert servers["playwright"]["args"][-1] == "--isolated"
+    assert "--isolated" not in servers["sitehand"]["args"]
+    stage.stop()
+
+
 @pytest.mark.skipif(os.name != "posix", reason="the fixture launcher is a POSIX shell script")
 def test_the_reference_driver_is_launched_as_its_profiles_package(tmp_path: Path) -> None:
     stage = stage_browser_case(_BLOCKED, tmp_path / "home", tmp_path / "out", "claude-code")
