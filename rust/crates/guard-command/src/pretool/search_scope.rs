@@ -359,8 +359,13 @@ pub(super) fn omp_grep_scope_proven(
 /// to a narrower set of starting folders, such as a crate unpacked under
 /// `~/.cargo/registry/src`. The walk below still decides what it may reach.
 fn listing_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
-    unfiltered_directory_root(target, home_dir, cwd)
-        .or_else(|| verified_directory_root(target, home_dir, cwd))
+    // The fallback joins a `~` spelling to the working folder, while the
+    // host expands it to the home folder, so it would prove the wrong tree.
+    unfiltered_directory_root(target, home_dir, cwd).or_else(|| {
+        (!target.starts_with('~'))
+            .then(|| verified_directory_root(target, home_dir, cwd))
+            .flatten()
+    })
 }
 
 fn unfiltered_directory_root(

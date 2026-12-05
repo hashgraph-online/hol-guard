@@ -210,3 +210,25 @@ fn credential_folders_and_the_home_folder_still_ask() {
         }
     }
 }
+
+#[test]
+fn a_home_spelled_crate_folder_is_not_proven_by_a_working_folder_copy() {
+    let fixture = Fixture::new("tilde");
+    let crate_folder = format!("{INDEX}/tinyjson-1.0.4");
+    // A folder literally named `~` in the project holds a clean copy, while
+    // the home crate the host actually walks holds a credential file.
+    let decoy = fixture.project.join("~").join(&crate_folder).join("src");
+    fs::create_dir_all(&decoy).unwrap();
+    fs::write(decoy.join("lib.rs"), "pub fn from_str() {}\n").unwrap();
+    fs::write(
+        fixture.home.join(&crate_folder).join("credentials.json"),
+        "fn from_str fixture-value-not-a-real-one\n",
+    )
+    .unwrap();
+    let path = format!("~/{crate_folder}");
+    for (call, action) in fixture.listings(&path, "**/*") {
+        if call.starts_with("omp ") {
+            assert_ne!(action, "allow", "{call}");
+        }
+    }
+}
