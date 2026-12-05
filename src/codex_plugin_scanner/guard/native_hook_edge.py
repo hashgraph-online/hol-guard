@@ -8,13 +8,14 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypedDict, TypeGuard, cast
+from typing import Any, cast
 
 from .native_approval_errors import resident_refusal_code
 from .native_resident_client import (
     native_resident_client_request,
     record_native_resident_client_failure_code,
 )
+from .native_review_payload_facts import review_payload_facts
 from .native_route_receipt import record_native_hook_result
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
@@ -90,31 +91,6 @@ def _capture_deadline(deadline: float | None) -> tuple[float, int]:
 def _native_error_code(payload: object) -> str | None:
     """Accept only the resident's finite error envelope for local diagnostics."""
     return resident_refusal_code(payload)
-
-
-class ReviewPayloadFacts(TypedDict):
-    is_command: bool
-    tool_name: str
-    launch_target: str
-    artifact_id: str
-    connector_candidate: bool
-    receipt_only: bool
-    package_review_reason: str | None
-
-
-def _is_review_payload_facts(facts: object) -> TypeGuard[ReviewPayloadFacts]:
-    return (
-        isinstance(facts, dict)
-        and set(facts) == ReviewPayloadFacts.__required_keys__
-        and all(isinstance(facts[key], bool) for key in ("is_command", "connector_candidate", "receipt_only"))
-        and all(isinstance(facts[key], str) and facts[key] for key in ("tool_name", "launch_target", "artifact_id"))
-        and isinstance(facts["package_review_reason"], str | None)
-    )
-
-
-def review_payload_facts(evidence: Mapping[str, object] | None) -> ReviewPayloadFacts | None:
-    facts = evidence.get("payload_facts") if evidence is not None else None
-    return facts if _is_review_payload_facts(facts) else None
 
 
 def review_evidence_parts(
