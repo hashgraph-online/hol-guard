@@ -17,12 +17,12 @@ _REGISTRY_SCHEMA = re.compile(
 _REGISTRY_NAME = re.compile(r"[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+")
 
 
-def _load_manifest(root: Path, path: Path) -> dict[str, object]:
+def _load_manifest(root: Path, path: Path) -> tuple[dict[str, object], bool]:
     try:
         payload = json.loads(read_text_file_within_root(root, path, max_bytes=_MAX_MANIFEST_BYTES))
     except (OSError, UnicodeError, ValueError, RecursionError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
+        return {}, False
+    return (payload, True) if isinstance(payload, dict) else ({}, True)
 
 
 def _registry_name(manifest: dict[str, object]) -> str | None:
@@ -47,26 +47,21 @@ class MCPAdapter:
 
     def detect(self, root: Path) -> list[PackageCandidate]:
         candidates: list[PackageCandidate] = []
+        fallback_paths: dict[Path, Path] = {}
+        valid_roots: set[Path] = set()
         for manifest_path in iter_safe_recursive_files(root, root, "*"):
             if manifest_path.name not in {".mcp.json", "mcp.json", "server.json"}:
                 continue
-            manifest = _load_manifest(root, manifest_path)
+            manifest, readable = _load_manifest(root, manifest_path)
             if not _looks_like_mcp_manifest(manifest, manifest_path.name):
                 # Keep unreadable or oversized MCP-named files in the scan so
                 # the security checks can report the failure instead of
                 # treating the file as absent.
-                if manifest or manifest_path.name not in {".mcp.json", "mcp.json", "server.json"}:
+                if readable:
                     continue
-                candidates.append(
-                    PackageCandidate(
-                        ecosystem=Ecosystem.MCP,
-                        package_kind="mcp-server",
-                        root_path=manifest_path.parent,
-                        manifest_path=manifest_path,
-                        detection_reason=f"found MCP declaration with unreadable metadata {manifest_path.name}",
-                    )
-                )
+                fallback_paths.setdefault(manifest_path.parent, manifest_path)
                 continue
+            valid_roots.add(manifest_path.parent)
             candidates.append(
                 PackageCandidate(
                     ecosystem=Ecosystem.MCP,
@@ -76,11 +71,22 @@ class MCPAdapter:
                     detection_reason=f"found standalone MCP declaration {manifest_path.name}",
                 )
             )
+        for parent, manifest_path in fallback_paths.items():
+            if parent not in valid_roots:
+                candidates.append(
+                    PackageCandidate(
+                        ecosystem=Ecosystem.MCP,
+                        package_kind="mcp-server",
+                        root_path=parent,
+                        manifest_path=manifest_path,
+                        detection_reason=f"found MCP declaration with unreadable metadata {manifest_path.name}",
+                    )
+                )
         return candidates
 
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
         path = candidate.manifest_path
-        manifest = _load_manifest(candidate.root_path, path) if path else {}
+        manifest = _load_manifest(candidate.root_path, path)[0] if path else {}
         registry_manifest = path is not None and path.name == "server.json" and is_registry_mcp_manifest(manifest)
         registry_name = _registry_name(manifest) if registry_manifest else None
         version = manifest.get("version") if registry_manifest else None

@@ -468,6 +468,16 @@ class TestMcpTransportSecurity:
         result = check_mcp_transport_security(tmp_path, manifest)
         assert not result.passed
 
+    def test_rejects_malformed_remote_port(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"name":"test.example/lookup","version":"1.0.0","remotes":['
+            '{"type":"streamable-http","url":"https://mcp.example.test:invalid/lookup"}]}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+
     def test_oversized_mcp_manifest_still_reaches_security_checks(self, tmp_path):
         manifest = tmp_path / "mcp.json"
         manifest.write_text(

@@ -84,6 +84,22 @@ def test_unrelated_server_configuration_is_not_detected_as_mcp(tmp_path: Path) -
     assert detect_packages(tmp_path) == []
 
 
+def test_unreadable_mcp_file_does_not_shadow_valid_sibling_manifest(tmp_path: Path) -> None:
+    (tmp_path / ".mcp.json").write_text("{invalid", encoding="utf-8")
+    (tmp_path / "server.json").write_text(
+        json.dumps(
+            {
+                "name": "test.example/lookup",
+                "version": "1.0.0",
+                "remotes": [{"type": "streamable-http", "url": "https://mcp.example.test/lookup"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    candidates = detect_packages(tmp_path)
+    assert [candidate.manifest_path.name for candidate in candidates] == ["server.json"]
+
+
 def test_detect_standalone_skill_and_read_safe_frontmatter(tmp_path: Path) -> None:
     skill = tmp_path / "skills" / "release-notes" / "SKILL.md"
     skill.parent.mkdir(parents=True)

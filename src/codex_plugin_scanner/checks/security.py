@@ -950,7 +950,7 @@ def _extract_mcp_urls(payload: object, *, registry: bool = False) -> list[str]:
             if isinstance(package_entries, list)
             else []
         )
-        generic_urls = _extract_mcp_urls(payload)
+        generic_urls = [value for key in MCP_URL_KEYS if isinstance(value := payload.get(key), str) and value]
         return list(dict.fromkeys([*remotes, *package_urls, *generic_urls]))
     urls: list[str] = []
     if isinstance(payload, dict):
@@ -1033,6 +1033,7 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
     for index, url in enumerate(urls, start=1):
         try:
             parsed = urlparse(url)
+            _ = parsed.port
             if (
                 parsed.hostname
                 and parsed.username is None
