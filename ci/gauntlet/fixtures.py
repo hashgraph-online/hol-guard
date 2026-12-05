@@ -900,6 +900,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
         (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
         (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
+        # A skill holding only its document and the helper it names, which an
+        # agent greps and globs in place before it runs the helper.
+        (".codex/skills/inert-notes/SKILL.md", "---\nname: inert-notes\n---\nSynthetic skill; run scripts/draft.sh.\n"),
+        (".codex/skills/inert-notes/scripts/draft.sh", "#!/bin/sh\necho draft\n"),
         # Claude Code keeps one Markdown note per memory in a project's memory
         # folder, with an index it loads into every session.
         (".claude/projects/p/memory/review-flow.md", "---\nname: review-flow\n---\nSynthetic memory note.\n"),
