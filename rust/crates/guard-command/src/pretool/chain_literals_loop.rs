@@ -173,13 +173,13 @@ fn setting(word: &str) -> bool {
 }
 
 /// A setting whose name no shell or program reads and whose value expands at
-/// most a leading working directory.
+/// most a leading working or home directory.
 fn plain_setting(word: &str) -> bool {
     let Some((name, value)) = word.split_once('=') else {
         return false;
     };
     let unquoted = value.trim_start_matches('"');
-    let rest = ["${PWD}", "$PWD"]
+    let rest = ["${PWD}", "$PWD", "${HOME}", "$HOME"]
         .iter()
         .find_map(|root| unquoted.strip_prefix(root))
         .filter(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))

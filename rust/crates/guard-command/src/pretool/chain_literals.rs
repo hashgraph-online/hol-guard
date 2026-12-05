@@ -193,8 +193,9 @@ fn project(
         .filter(|_| context.shell_home_matches)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
-    // The raw text decides whether a `for` loop's settings may be written in.
-    let Some(substituted) = loops::settings_hold(&command)
+    // The text before substitution decides whether a `for` loop's settings may be
+    // written in. `$HOME` and `$PWD` are already projected there; nothing is dropped.
+    let Some(substituted) = loops::settings_hold(base)
         .then(|| substitute_in(base, Some(context)))
         .flatten()
         .or(homed)

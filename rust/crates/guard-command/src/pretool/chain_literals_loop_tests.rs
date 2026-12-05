@@ -178,3 +178,24 @@ fn line_breaks_and_plain_for_headers_keep_the_literal() {
         assert_eq!(substituted(command), None, "{command:?}");
     }
 }
+
+/// A setting before a `for` loop may start at the working or home directory,
+/// which the shell sets and Guard projects; any other expansion holds.
+#[test]
+fn a_loop_setting_may_start_at_the_home_or_working_directory() {
+    for command in [
+        "H=${HOME}/other-project/copies; mkdir -p $H && for f in notes; do cp $f.md $H/; done",
+        "H=$HOME/copies; for f in notes; do cp $f.md $H/; done",
+        "H=\"${PWD}/copies\"; for f in notes; do cp $f.md $H/; done",
+    ] {
+        assert!(super::settings_hold(command), "{command:?}");
+    }
+    for command in [
+        "H=$HOMEDIR/copies; for f in notes; do cp $f.md $H/; done",
+        "H=${HOME}x; for f in notes; do cp $f.md $H/; done",
+        "H=${HOME}/$(id -u); for f in notes; do cp $f.md $H/; done",
+        "H=$OTHER/copies; for f in notes; do cp $f.md $H/; done",
+    ] {
+        assert!(!super::settings_hold(command), "{command:?}");
+    }
+}
