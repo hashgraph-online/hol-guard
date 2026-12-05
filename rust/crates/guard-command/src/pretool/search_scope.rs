@@ -359,7 +359,8 @@ fn unfiltered_directory_root(
     cwd: Option<&str>,
 ) -> Option<PathBuf> {
     if !(super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd)
-        || super::search::metadata_directory_target(target, home_dir, cwd))
+        || super::search::metadata_directory_target(target, home_dir, cwd)
+        || super::search::skill_tree_search_root(target, home_dir, cwd))
     {
         return None;
     }
@@ -458,9 +459,12 @@ fn verified_directory_root(
     }
     // A recursive search through `..` reaches a sibling tree whose ignore
     // rules were never inspected.
+    // A `~` skill root is left out: this root joins it to the working folder.
     if target.split(['/', '\\']).any(|part| part == "..")
         || !(super::safe_reads::bounded_read_target(target, home_dir, cwd, true)
-            || super::search::metadata_directory_target(target, home_dir, cwd))
+            || super::search::metadata_directory_target(target, home_dir, cwd)
+            || (!target.starts_with('~')
+                && super::search::skill_tree_search_root(target, home_dir, cwd)))
     {
         return None;
     }

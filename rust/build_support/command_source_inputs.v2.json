@@ -901,6 +901,7 @@
       "src/pretool/windows_workspace.rs",
       "src/pretool/windows_workspace_control.rs",
       "src/pretool/windows_workspace_home_bun.rs",
+      "src/pretool/windows_workspace_npm.rs",
       "src/pretool/windows_workspace_package.rs",
       "src/pretool/windows_workspace_reader.rs",
       "src/pretool/windows_workspace_remove.rs",

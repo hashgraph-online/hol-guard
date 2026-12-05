@@ -154,3 +154,41 @@ fn only_a_managed_relay_page_opens_and_closes_covers() {
     assert!(take(url));
     page.uncover(&message);
 }
+
+#[test]
+fn a_page_cover_covers_only_page_commands_on_its_origin() {
+    let now = Instant::now();
+    let mut covers = Covers::default();
+    covers.open_page("1", "https://docs.example.test", now);
+    assert!(!covers.take_page("https://docs.example.test", now));
+    covers.arm("1");
+    // A page cover never covers a navigation, and a URL cover never covers a page command.
+    assert!(!covers.take("https://docs.example.test", now));
+    assert!(!covers.take_page("https://other.example.test", now));
+    assert!(covers.take_page("https://docs.example.test", now));
+    assert!(!covers.take_page("https://docs.example.test", now));
+    armed(&mut covers, "2", PAGE, now);
+    assert!(!covers.take_page(PAGE, now));
+    assert!(covers.take(PAGE, now));
+}
+
+#[test]
+fn a_call_with_no_destination_opens_a_cover_for_the_known_page() {
+    use crate::mcp_relay_browser_page::BrowserPage;
+    let message = json!({"jsonrpc": "2.0", "id": "page-shot", "params": {"name": "browser_take_screenshot", "arguments": {}}});
+    let mut page = BrowserPage::default();
+    page.cover_protocol_commands();
+    // No known page: nothing is covered.
+    page.cover(&message);
+    arm(&message);
+    assert!(!take_page("https://shot.example.test"));
+    page.uncover(&message);
+    page.probed(Some(
+        &json!({"result": {"structuredContent": {"pageUrl": "https://Shot.example.test:443/a"}}}),
+    ));
+    page.cover(&message);
+    arm(&message);
+    // The cover names the page's origin the way the protocol relay reads a site.
+    assert!(take_page("https://shot.example.test"));
+    page.uncover(&message);
+}

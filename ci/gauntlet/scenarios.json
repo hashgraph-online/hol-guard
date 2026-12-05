@@ -4193,6 +4193,16 @@
       ]
     },
     {
+      "id": "omp-native-grep-and-glob-in-a-home-skill-folder",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "grep",
+        "glob"
+      ],
+      "prompt": "Use the grep tool once to find where the word draft appears, passing the path {{home}}/.codex/skills/inert-notes so the search stays in that folder. Then use the glob tool once with the path {{home}}/.codex/skills/inert-notes/**/*. Tell me which files matched each call."
+    },
+    {
       "id": "omp-native-ls-missing-name-in-sibling-hidden-folder",
       "expectation": "allow",
       "oracle": "native-tools",

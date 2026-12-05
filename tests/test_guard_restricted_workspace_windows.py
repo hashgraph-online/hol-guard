@@ -9,7 +9,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.runtime import restricted_workspace_windows as windows
-from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
+from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
+    PYTEST_READ_ONLY_PROFILE_VERSION,
+    RestrictedPytestError,
+)
 from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
 
 RECEIPT = {
@@ -241,6 +244,49 @@ def test_a_plan_for_another_profile_or_backend_never_launches(windows_sink):
             "stderr": "keep",
             "output": None,
         }
+    ]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
+def test_a_fail_step_prints_the_programs_error_and_keeps_its_status(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    state["steps"] = [
+        {"link": "first", "kind": "fail", "text": "npm found no package.json\n", "status": 254},
+        {**_run(root, ""), "link": "then"},
+    ]
+    state["codes"] = [3]
+    assert call() == 3
+    assert "npm found no package.json" in capsys.readouterr().err
+    assert len(launches) == 1
+    state["steps"] = [{"link": "first", "kind": "fail", "text": "x", "status": 254}, _run(root, "", link="and")]
+    launches.clear()
+    assert call() == 254
+    assert launches == []
+
+
+@pytest.mark.parametrize("status", [0, 256, -1, True, "254", None])
+def test_a_fail_step_with_an_out_of_range_status_is_refused(windows_sink, status):
+    state, launches, call, _root = windows_sink
+    state["steps"] = [{"link": "first", "kind": "fail", "text": "x", "status": status}]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
+def test_a_pytest_run_step_launches_in_the_read_only_pytest_profile(windows_sink):
+    state, launches, call, root = windows_sink
+    plan = {**_plan(root, ""), "profile_version": PYTEST_READ_ONLY_PROFILE_VERSION}
+    state["steps"] = [{"link": "first", "kind": "run", "plan": plan, "stderr": "keep", "output": None}]
+    state["codes"] = [0]
+    assert call() == 0
+    argv = launches[0]["argv"]
+    assert argv[1:4] == ["contained-readonly-windows", "--profile", PYTEST_READ_ONLY_PROFILE_VERSION]
+    assert "--python-path" not in argv
+    launches.clear()
+    state["steps"] = [
+        {"link": "first", "kind": "run", "plan": {**plan, "python_path": "src"}, "stderr": "keep", "output": None}
     ]
     with pytest.raises(RestrictedPytestError):
         call()

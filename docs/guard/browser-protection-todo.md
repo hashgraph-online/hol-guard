@@ -1456,7 +1456,7 @@ transcript in the pull request (after BP-T052).
     origin answer, and otherwise queues a lookup that carries the set. The daemon pass sends it as
     the `page.script_hashes` fact. A script answer only tightens, and no shipped provider declares
     the capability yet, so no decision changes today.
-- [ ] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
+- [x] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
   held and denied (`browser-blocked`); routine navigation flows under a site grant with zero
   interruptions (`browser-quiet`); a forwarded screenshot is quiet under a grant. The relay cases use
   a scripted protocol peer in `ci/gauntlet/browser_fixtures.py`, not a real browser. Gate rows for
@@ -1466,9 +1466,18 @@ transcript in the pull request (after BP-T052).
     screenshot, a script). With nothing set up, the navigation is a policy block and the others are
     held as connector setup. `ci/gauntlet/browser_cdp_peer.py` is the scripted peer, and
     a `cdp_relay` case runs the reference driver in managed mode against it on the Codex and Cursor
-    lanes. Three cases (`browser-relay-*`) judge what reached the peer, and the browser budgets report
-    each budget with the relay on and off. Open: the cases run under `site-grant`, which the harness
-    lane does not seed yet, so the live budget evidence waits on that preset.
+    lanes. The relay cases judge what reached the peer, and the browser budgets report each budget
+    with the relay on and off.
+  - Landed: the relay cases no longer start from the `site-grant` preset. Under the relay's
+    remote-debugging profile Guard refuses a timed site grant and only a `session-site` grant given
+    on a card covers a call (PRD 5.5), so no preset could seed them, and the catalog now refuses a
+    relay case on that preset. The quiet relay flow is `browser-approval-relay-session-site`: one
+    "This session on this site" card covers three navigations and then a forwarded screenshot,
+    with no new card and no relay hold. `browser-relay-blocked-cookie-read` starts from the `none`
+    preset. In managed mode an allowed call that names no URL now opens a one-use page cover for
+    the known page's origin (`browser_relay_cover.rs`): the protocol relay spends it on one
+    command with no destination on exactly that origin, and only when the command is a routine one
+    with no sensitive surface, so a cookie read, a script or input is decided as before.
   - Landed: the resident now normalizes a relayed `protocol` call to a browser intent
     (`browser_relay_intent.rs`). Its kind and sensitive surfaces come from the CDP verb table
     through `relay_action`, its destination is `params.url` for `Page.navigate` and

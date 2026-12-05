@@ -322,3 +322,7 @@ mod program_folder_grep_tests;
 #[cfg(test)]
 #[path = "metadata_root_grep_tests.rs"]
 mod metadata_root_grep_tests;
+
+#[cfg(test)]
+#[path = "skill_tree_search_tests.rs"]
+mod skill_tree_search_tests;

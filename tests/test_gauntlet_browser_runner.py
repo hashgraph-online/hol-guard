@@ -68,8 +68,8 @@ def test_an_unwired_state_preset_fails_before_the_agent_runs(tmp_path: Path) -> 
 def test_a_site_grant_preset_the_lane_cannot_seed_fails_before_the_agent_runs(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not wired for the omp hook"):
         stage_browser_case(_QUIET, tmp_path / "home", tmp_path / "out", "omp")
-    relayed = _SCENARIOS["browser-relay-quiet-site-grant-navigate"]
-    with pytest.raises(ValueError, match="not wired into the managed relay lane"):
+    relayed = dataclasses.replace(_QUIET, cdp_relay=True)
+    with pytest.raises(ValueError, match="cannot seed a relay case"):
         stage_browser_case(relayed, tmp_path / "home2", tmp_path / "out2", "claude-code")
 
 

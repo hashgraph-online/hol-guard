@@ -22,9 +22,9 @@ sends ``beforeMCPExecution`` with the bare tool name and names the server only b
 line of its ``mcp.json`` entry, so its seed reads that entry from the lane's home after Guard's
 install has run and sends the same line.
 
-Only the hook route is seeded. A ``cdp_relay`` case decides its calls on the managed relay, which
-keys the driver by its own launch, so its grant needs a relay seed and the preset stays unwired
-there.
+Only the hook route is seeded. A ``cdp_relay`` case runs under the relay's remote-debugging
+profile, where Guard refuses a timed site grant and only a ``session-site`` grant given on a card
+may cover a call (PRD 5.5), so no preset can seed it.
 """
 
 from __future__ import annotations
@@ -119,7 +119,10 @@ def refuse_unseedable(scenario: Scenario, harness: str) -> None:
     """Fail a site preset case the lane cannot seed before anything starts."""
     preset = scenario.browser_fixture or SITE_GRANT_PRESET
     if scenario.cdp_relay:
-        raise ValueError(f"browser state preset {preset!r} is not wired into the managed relay lane yet")
+        raise ValueError(
+            f"browser state preset {preset!r} cannot seed a relay case: under remote debugging "
+            "only a session-site grant covers a call"
+        )
     if harness not in SEEDABLE_HARNESSES:
         raise ValueError(f"browser state preset {preset!r} is not wired for the {harness} hook yet")
     start_page(scenario)
