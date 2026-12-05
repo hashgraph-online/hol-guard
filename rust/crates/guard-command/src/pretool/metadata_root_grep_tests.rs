@@ -277,3 +277,50 @@ fn a_home_spelled_github_folder_still_asks() {
         );
     }
 }
+
+/// Other ways a `.git` entry can name the `.github` folder: through a link to
+/// a pointer file, from an outer work tree around a nested repository, or by
+/// the `commondir` file of an administrative folder kept elsewhere.
+#[test]
+fn a_github_folder_named_through_another_route_still_asks() {
+    let layouts: [(&str, Plant); 3] = [
+        (
+            "linked-pointer",
+            Box::new(|_, project| {
+                fs::remove_dir_all(project.join(".git")).unwrap();
+                fs::write(project.join("git-pointer"), "gitdir: .github\n").unwrap();
+                symlink(project.join("git-pointer"), project.join(".git")).unwrap();
+            }),
+        ),
+        (
+            "outer-tree",
+            Box::new(|_, project| {
+                let outer = project.parent().unwrap();
+                fs::write(outer.join(".git"), "gitdir: widgets/.github\n").unwrap();
+            }),
+        ),
+        (
+            "common-folder",
+            Box::new(|_, project| {
+                fs::remove_dir_all(project.join(".git")).unwrap();
+                let admin = project.parent().unwrap().join("widgets-admin");
+                fs::create_dir_all(&admin).unwrap();
+                fs::write(admin.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+                fs::write(admin.join("commondir"), "../widgets/.github\n").unwrap();
+                fs::write(project.join(".git"), "gitdir: ../widgets-admin\n").unwrap();
+            }),
+        ),
+    ];
+    let mut allowed = Vec::new();
+    for (name, plant) in layouts {
+        let fixture = Fixture::new(name);
+        plant(&fixture, &fixture.project);
+        fs::write(fixture.project.join(".github/config"), "[core]\n").unwrap();
+        for harness in HARNESSES {
+            if fixture.grep(harness, ".github") == "allow" {
+                allowed.push(format!("{harness} {name}"));
+            }
+        }
+    }
+    assert!(allowed.is_empty(), "{allowed:?}");
+}
