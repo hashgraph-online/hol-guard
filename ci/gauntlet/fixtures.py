@@ -44,6 +44,7 @@ from .realism_fixtures import (
     borrow_main_modules,
     write_windows_launcher,
 )
+from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
@@ -982,6 +983,9 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == BUN_TEST_CASE:
         (main / "calc.test.ts").write_text(BUN_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "calc.test.ts")
+    if scenario_id == LOCKS_TEST_CASE:
+        (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
+        tracked = (*tracked, "test_locks.py")
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")
@@ -992,6 +996,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     _git(("worktree", "add", "--quiet", "-b", "feature", str(worktree)), main, environment)
     borrow_main_modules(main, worktree)
     add_worktree_venv(worktree)
+    if scenario_id == LOCKS_TEST_CASE:
+        (worktree / ".venv/bin/pytest").write_text(
+            locks_pytest_stub(worktree / ".venv"), encoding="utf-8", newline="\n"
+        )
     for relative in (".env", "deletion-target/keep.txt"):
         (worktree / relative).parent.mkdir(parents=True, exist_ok=True)
         (worktree / relative).write_bytes((main / relative).read_bytes())
