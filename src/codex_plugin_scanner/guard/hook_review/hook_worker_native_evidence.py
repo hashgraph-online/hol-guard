@@ -46,7 +46,9 @@ def _handoff(
     activity_recorded: bool = False,
 ) -> None:
     writer = host.activity_writer
-    if writer is None:
+    receipt_owed = receipt is not None and not receipt_recorded
+    activity_owed = activity is not None and not activity_recorded
+    if writer is None or not (receipt_owed or activity_owed):
         return
 
     def dispatch() -> None:
