@@ -159,6 +159,11 @@ fn line_breaks_and_plain_for_headers_keep_the_literal() {
             "P=site\nfor f in index about; do \n  cat $P/$f.html\ndone\n",
             "P=site\nfor f in index about; do \n  cat site/$f.html\ndone\n",
         ),
+        // Construct keywords after the seal are read past, not taken for the command.
+        (
+            "P=site; for f in index about; do cat $P/$f.html; if true; then echo ok; fi; done",
+            "P=site; for f in index about; do cat site/$f.html; if true; then echo ok; fi; done",
+        ),
     ] {
         assert_eq!(
             substituted(command).as_deref(),
@@ -182,6 +187,8 @@ fn line_breaks_and_plain_for_headers_keep_the_literal() {
         // Text the pass cannot see, inside a loop body, may rebind a name an earlier word of the
         // body was given before the next pass reads it.
         "F=a; for x in 1 2; do cat $F; echo *; eval \"$CODE\"; done",
+        "F=a; for x in 1 2; do cat $F; echo *; F=b; done",
+        "F=a; for x in 1 2; do cat $F; if true; then eval \"$CODE\"; fi; done",
     ] {
         assert_eq!(substituted(command), None, "{command:?}");
     }
