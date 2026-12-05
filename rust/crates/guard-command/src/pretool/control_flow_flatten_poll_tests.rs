@@ -118,10 +118,35 @@ fn other_case_exits_keep_their_review() {
         r#"while true; do s=$(date +%s); case $s in 1*) break;; esac; s=README.md; sleep 1; done"#,
         r#"while true; do s=$(date +%s); case $s in 1*) break;; esac > out.txt; sleep 1; done"#,
         r#"while true; do s=$(date +%s); case $s in 1*) break;; esac; case $s in 2*) break;; esac; sleep 1; done"#,
+        // A leaving arm that binds a name or changes the directory: only one
+        // arm runs, so a later command reads the value of the arm that ran.
+        r#"while true; do s=$(gh pr view 12 --json state --jq .state); case "$s" in OPEN) f=/tmp/x/.ssh/id_rsa; break;; *) f=README.md; break;; esac; sleep 1; done; cat "$f""#,
+        r#"while true; do s=$(date +%s); case $s in 1*) f=docs/; break;; *) sleep 1;; esac; done; cat "${f}h/key""#,
+        r#"while true; do s=$(date +%s); case $s in 1*) cd /tmp/x; break;; 2*) cd docs; break;; *) sleep 1;; esac; done; cat notes"#,
+        r#"while true; do s=$(date +%s); case $s in 1*) export F=a; break;; *) sleep 1;; esac; done"#,
         // A substitution whose quotes expand something.
         r#"while true; do s=$(gh run view 7 --jq "$q"); case $s in done) break;; esac; sleep 1; done"#,
         r#"while true; do s=$(gh run view 7 --jq '.a' "$(id)"); case $s in done) break;; esac; sleep 1; done"#,
     ] {
         assert_eq!(flatten(command), None, "{command}");
+    }
+}
+
+/// A `case` written after the loop's `done` belongs to the list after the
+/// loop. It is never read as the poll's exit, so its arms are never dropped
+/// from the text the ordinary proofs judge.
+#[test]
+fn a_case_after_the_loop_is_not_its_exit() {
+    for command in [
+        r#"while true; do t=$(date +%s); test -n "$t" && break; sleep 1; done; case x in *) rm -rf ~/notes;; esac"#,
+        r#"while true; do t=$(date +%s); if [ -n "$t" ]; then break; fi; sleep 1; done
+case x in *) rm -rf ~/notes;; esac"#,
+    ] {
+        let flat = flatten(command);
+        assert!(
+            flat.as_deref()
+                .is_none_or(|flat| flat.contains("rm -rf ~/notes") && !flat.contains('\u{2}')),
+            "{command}: {flat:?}"
+        );
     }
 }

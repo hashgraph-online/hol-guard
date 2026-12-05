@@ -156,7 +156,11 @@ fn case_exit_parts(
                 return None;
             }
             if leaving {
-                if !plain_step(step, bound) {
+                // Only one arm runs, but the flat list holds every arm, so a
+                // leaving arm that binds a name or changes the directory
+                // would hand a later command the value of an arm that never
+                // ran.
+                if !plain_step(step, bound) || changes_state(step) {
                     return None;
                 }
             } else if only_waits(step) {
@@ -190,6 +194,12 @@ fn asks(test: &str, bound: &[String]) -> bool {
 /// the ordinary proofs read, as long as it reads only names this pass bound.
 fn plain_step(step: &str, bound: &[String]) -> bool {
     !step.is_empty() && !starts_with_control(step) && reads_only(step, bound, true)
+}
+
+/// Whether any stage of `step` binds a name or changes the shell's state.
+fn changes_state(step: &str) -> bool {
+    step.split('|')
+        .any(|stage| super::command_word_changes_shell_state(stage.trim()))
 }
 
 /// `echo` or `printf` with no redirection, which prints a progress line each

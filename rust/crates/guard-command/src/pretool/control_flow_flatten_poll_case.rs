@@ -100,6 +100,11 @@ fn case_start(body: &str) -> Option<usize> {
                 boundary = false;
             }
             _ => {
+                // The loop's own `done` closes the body. A `case` after it
+                // belongs to the list that follows the loop, not to a pass.
+                if boundary && closes_loop(&body[index..]) {
+                    return None;
+                }
                 if boundary && keyword(&body[index..], "case").is_some() {
                     return Some(index);
                 }
@@ -113,4 +118,13 @@ fn case_start(body: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether `text` starts with the `done` that closes the loop.
+fn closes_loop(text: &str) -> bool {
+    text.strip_prefix("done").is_some_and(|rest| {
+        rest.chars().next().is_none_or(|next| {
+            matches!(next, ' ' | '\t' | '\n' | ';' | '|' | '&' | ')' | '<' | '>')
+        })
+    })
 }
