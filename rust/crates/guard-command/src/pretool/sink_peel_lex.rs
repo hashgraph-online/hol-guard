@@ -198,8 +198,8 @@ fn stderr_at(characters: &[char], index: usize) -> bool {
 /// `2>&1` as its own operator: the one redirection the sink applies itself.
 fn merge_at(characters: &[char], index: usize) -> bool {
     characters.get(index..index + 4) == Some(&['2', '>', '&', '1'][..])
-        && matches!(
+        && (matches!(
             characters.get(index + 4).copied(),
-            None | Some(' ' | '\t' | '|')
-        )
+            None | Some(' ' | '\t' | '|' | ';')
+        ) || characters.get(index + 4..index + 6) == Some(&['&', '&'][..]))
 }
