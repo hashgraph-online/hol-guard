@@ -20,7 +20,10 @@ def _parse_skill_frontmatter(content: str) -> dict[str, object] | None:
     lines = content.splitlines()
     if not lines or lines[0].strip() != "---":
         return None
-    closing_index = next((index for index, line in enumerate(lines[1:], start=1) if line == "---"), None)
+    closing_index = next(
+        (index for index, line in enumerate(lines[1:], start=1) if line.rstrip(" \t") == "---"),
+        None,
+    )
     if closing_index is None:
         return None
     frontmatter = "\n".join(lines[1:closing_index])
