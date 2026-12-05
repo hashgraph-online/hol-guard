@@ -80,6 +80,13 @@ pub(crate) fn qoder_waited(
     if !settled || answer.get("decision").and_then(Value::as_str) != Some("allow") {
         return None;
     }
+    // The rewrite is built before the claim, so an answer the bridge cannot
+    // carry leaves the Allow unspent for the retry instead of burning it on a
+    // deny.
+    let text = serde_json::to_string(&Value::Object(answer)).ok()?;
+    let PyVal::Dict(rewritten) = pyjson::parse(&text).ok()? else {
+        return None;
+    };
     // The live resume and an identical retry are two uses of one Allow once.
     // Claim it before the allow crosses back; a claim that loses, or a store
     // the bridge cannot write, keeps the daemon's deny envelope so the call
@@ -87,11 +94,7 @@ pub(crate) fn qoder_waited(
     if !spend_live_resume(guard_home, &request_id, deadline) {
         return None;
     }
-    let text = serde_json::to_string(&Value::Object(answer)).ok()?;
-    match pyjson::parse(&text).ok()? {
-        PyVal::Dict(rewritten) => Some(rewritten),
-        _ => None,
-    }
+    Some(rewritten)
 }
 
 /// The bridge's claim of the retry authority the resumed allow spends, under
