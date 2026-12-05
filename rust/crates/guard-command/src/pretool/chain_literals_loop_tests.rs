@@ -122,6 +122,11 @@ fn refused_shapes() {
         vec![("for f of a", false, false)],
         vec![("for IFS in a", false, false)],
         vec![("for PWD in a", false, false)],
+        // The unroller's name rule: no uppercase name, no name zsh ties to a search path, no
+        // proxy variable.
+        vec![("for PATH in a", false, false)],
+        vec![("for path in a", false, false)],
+        vec![("for http_proxy in a", false, false)],
         vec![("for 1x in a", false, false)],
         vec![("for f in $x", false, false)],
         vec![("for f in 'a b'", false, false)],
@@ -174,6 +179,9 @@ fn line_breaks_and_plain_for_headers_keep_the_literal() {
         // A nested header rebinds its name on each outer pass.
         "F=a; for x in 1 2; do cat $F; for F in b; do true; done; done",
         "F=a; for x in 1 2; do cat $F; for y in b; do true; done; done",
+        // Text the pass cannot see, inside a loop body, may rebind a name an earlier word of the
+        // body was given before the next pass reads it.
+        "F=a; for x in 1 2; do cat $F; echo *; eval \"$CODE\"; done",
     ] {
         assert_eq!(substituted(command), None, "{command:?}");
     }
@@ -187,6 +195,8 @@ fn a_loop_setting_may_start_only_at_the_working_directory() {
         "H=$PWD/copies; for f in notes; do cp $f.md $H/; done",
         "H=copies; for f in notes; do cp $f.md $H/; done",
         "H=\"${PWD}/copies\"; for f in notes; do cp $f.md $H/; done",
+        // An option spelled with `=` assigns nothing.
+        "P=site; for f in index about; do chromium --headless --virtual-time-budget=1000 --dump-dom file://$P/$f.html; done",
     ] {
         assert!(super::settings_hold(command), "{command:?}");
     }
@@ -198,6 +208,7 @@ fn a_loop_setting_may_start_only_at_the_working_directory() {
         "H=$PWDX/copies; for f in notes; do cp $f.md $H/; done",
         "H=/home/user/other-project/copies; for f in notes; do cp $f.md $H/; done",
         "H=\"/srv/copies\"; for f in notes; do cp $f.md $H/; done",
+        "H='/srv/copies'; for f in notes; do cp $f.md $H/; done",
         "H=~/copies; for f in notes; do cp $f.md $H/; done",
         "H=$HOMEDIR/copies; for f in notes; do cp $f.md $H/; done",
         "H=${PWD}/$(id -u); for f in notes; do cp $f.md $H/; done",

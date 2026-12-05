@@ -18,7 +18,11 @@
 //! in index about; do chromium --headless --dump-dom file://$P/$f.html;
 //! done`. The header runs no command and sets only `NAME`, whose binding it
 //! drops. Its words must be plain text, so no expansion, quote or glob, and
-//! the name may not be `IFS` or `PWD`. Any other `for` refuses the pass.
+//! the name must be an ordinary lowercase variable, the rule the loop unroller
+//! applies, so a header never rebinds `PATH`, `IFS`, `PWD` or another name a
+//! shell or program reads. Any other `for` refuses the pass.
+
+use std::collections::HashMap;
 
 /// Keywords that open a loop or a conditional body.
 const OPENERS: &[&str] = &["while", "until", "if"];
@@ -95,12 +99,39 @@ impl Constructs {
     }
 }
 
+/// Whether a step after the seal, inside a loop body still open, leaves every
+/// name alone. The body runs again, so a step that could rebind a name, or a
+/// nested header that rebinds its own, would change what an earlier,
+/// substituted word reads on the next pass.
+pub(super) fn rebinding_free_after_seal(
+    chars: &[char],
+    keyed: &Keyed,
+    stages: &[Vec<(usize, usize)>],
+) -> Option<()> {
+    if matches!(keyed, Keyed::Header { .. }) {
+        return None;
+    }
+    for stage in stages {
+        let leading = stage
+            .iter()
+            .take_while(|&&(start, end)| super::assignment(&chars[start..end]).is_some())
+            .count();
+        if let Some(&word) = stage.get(leading) {
+            super::rebinding_free(chars, word, &stage[leading + 1..], &HashMap::new())?;
+        }
+    }
+    Some(())
+}
+
 /// The loop name of a plain `for NAME in WORD...` header.
 fn header(words: &[String]) -> Option<String> {
     let [_, name, keyword, list @ ..] = words else {
         return None;
     };
-    let plain_name = super::identifier(name) && name != "IFS" && name != "PWD";
+    // The same names the unroller admits: an ordinary lowercase variable that no shell or
+    // program reads, so binding it changes nothing a command in the body runs with.
+    let plain_name = crate::pretool::for_loop_unroll::valid_identifier(name)
+        && crate::pretool::for_loop_unroll::ordinary_loop_name(name);
     let plain_words = !list.is_empty()
         && list.iter().all(|word| {
             word.chars().all(|c| {
@@ -133,7 +164,7 @@ pub(super) fn settings_hold(command: &str) -> bool {
     let mut constructs = Constructs::default();
     for (stages, _) in &list {
         let words: Vec<String> = stages[0].iter().map(text).collect();
-        let assigns = stages.iter().flatten().any(|word| text(word).contains('='));
+        let assigns = stages.iter().flatten().any(|word| setting(&text(word)));
         let skip = match constructs.item(&words, stages.len() > 1, assigns) {
             Some(Keyed::Command { skip }) => skip,
             Some(Keyed::Close | Keyed::Header { .. }) => continue,
@@ -178,7 +209,7 @@ fn plain_setting(word: &str) -> bool {
     let Some((name, value)) = word.split_once('=') else {
         return false;
     };
-    let unquoted = value.trim_start_matches('"');
+    let unquoted = value.trim_start_matches(['"', '\'']);
     let rest = ["${PWD}", "$PWD"]
         .iter()
         .find_map(|root| unquoted.strip_prefix(root))

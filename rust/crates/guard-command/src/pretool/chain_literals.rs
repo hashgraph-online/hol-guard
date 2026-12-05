@@ -286,7 +286,10 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
         let keyed = constructs.item(&texts, piped, assigns)?;
         if sealed_rest {
             // Nothing after the seal is substituted; only the constructs it
-            // still closes are read.
+            // still closes are read, though an open loop body is still checked.
+            if !constructs.closed() {
+                loops::rebinding_free_after_seal(&chars, &keyed, &stages)?;
+            }
             continue;
         }
         let (skip, closes) = match keyed {
