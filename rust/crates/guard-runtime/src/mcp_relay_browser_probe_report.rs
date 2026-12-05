@@ -84,7 +84,7 @@ fn is_page_url(url: &str) -> bool {
         && web_page_origin(url).is_some()
 }
 
-/// Whether every text item's leading `Page URL:` lines, if it has any, name `url`.
+/// Whether every `Page URL:` line outside a fence, in every text item, names `url`.
 fn leads_agree(response: &Value, url: &str) -> bool {
     let texts = response
         .pointer("/result/content")
@@ -95,38 +95,13 @@ fn leads_agree(response: &Value, url: &str) -> bool {
         .filter_map(|item| item.get("text").and_then(Value::as_str));
     texts
         .into_iter()
-        .all(|text| lead_urls(text).all(|lead| lead == url))
+        .all(|text| unfenced_urls(text).iter().all(|(_, line)| *line == url))
 }
 
-/// Every `Page URL:` line before the first fence or heading.
-fn lead_urls(text: &str) -> impl Iterator<Item = &str> {
-    text.lines()
-        .map(str::trim)
-        .take_while(|line| fence_marker(line).is_none() && heading_title(line).is_none())
-        .filter_map(labelled_url)
-}
-
-/// The whole text as one web page URL.
-fn bare_url(text: &str) -> Option<String> {
-    let text = text.trim();
-    is_page_url(text).then(|| text.to_owned())
-}
-
-/// The top-level `url` of a JSON object text.
-fn json_state_url(text: &str) -> Option<String> {
-    let trimmed = text.trim();
-    if !trimmed.starts_with('{') {
-        return None;
-    }
-    let state: Value = serde_json::from_str(trimmed).ok()?;
-    state.get("url")?.as_str().map(str::to_owned)
-}
-
-/// The `Page URL:` line of the list a snapshot opens with, when every such line outside a fence
-/// names the same URL.
-fn leading_list_url(text: &str) -> Option<&str> {
-    report_urls(text)?;
-    let mut leading: Option<&str> = None;
+/// Every `Page URL:` line outside a fence, each with whether it sits before the first fence or
+/// heading.
+fn unfenced_urls(text: &str) -> Vec<(bool, &str)> {
+    let mut urls = Vec::new();
     let mut in_lead = true;
     let mut fence: Option<(char, usize)> = None;
     for line in text.lines() {
@@ -153,17 +128,36 @@ fn leading_list_url(text: &str) -> Option<&str> {
             in_lead = false;
             continue;
         }
-        let Some(url) = labelled_url(trimmed) else {
-            continue;
-        };
-        match leading {
-            Some(seen) if seen != url => return None,
-            Some(_) => {}
-            None if in_lead => leading = Some(url),
-            None => return None,
+        if let Some(url) = labelled_url(trimmed) {
+            urls.push((in_lead, url));
         }
     }
-    leading
+    urls
+}
+
+/// The whole text as one web page URL.
+fn bare_url(text: &str) -> Option<String> {
+    let text = text.trim();
+    is_page_url(text).then(|| text.to_owned())
+}
+
+/// The top-level `url` of a JSON object text.
+fn json_state_url(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let state: Value = serde_json::from_str(trimmed).ok()?;
+    state.get("url")?.as_str().map(str::to_owned)
+}
+
+/// The `Page URL:` line of the list a snapshot opens with, when every such line outside a fence
+/// names the same URL.
+fn leading_list_url(text: &str) -> Option<&str> {
+    report_urls(text)?;
+    let urls = unfenced_urls(text);
+    let (lead, first) = *urls.first()?;
+    (lead && urls.iter().all(|(_, url)| *url == first)).then_some(first)
 }
 
 #[cfg(test)]

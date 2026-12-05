@@ -144,3 +144,17 @@ fn a_second_conflicting_leading_line_leaves_the_page_unknown() {
         format!("- Page URL: {PAGE}\n- Page URL: {PAGE}\n### Page state\n- Page URL: {PAGE}");
     assert_eq!(probed(&agreeing).as_deref(), Some(PAGE));
 }
+
+#[test]
+fn a_page_line_after_another_heading_must_name_the_reported_page() {
+    let text = format!(
+        "### Page state\n- Page URL: {PAGE}\n### Console\n- Page URL: https://other.example.test/"
+    );
+    assert_eq!(probed(&text), None);
+    let fenced = format!(
+        "### Page state\n- Page URL: {PAGE}\n### Console\n```\n- Page URL: https://other.example.test/\n```"
+    );
+    assert_eq!(probed(&fenced).as_deref(), Some(PAGE));
+    let agreeing = format!("### Page state\n- Page URL: {PAGE}\n### Console\n- Page URL: {PAGE}");
+    assert_eq!(probed(&agreeing).as_deref(), Some(PAGE));
+}
