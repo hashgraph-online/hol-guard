@@ -53,6 +53,11 @@ fn an_assigned_value_is_judged_where_it_runs_and_where_it_is_read() {
             "cd /tmp; gh pr view 7 --repo example-org/widgets --json headRefName --jq .headRefName",
         ),
         (
+            "state=$(gh pr view 12 --json state --jq '.state'); echo \"$state\"",
+            format!("gh pr view 12 --json state --jq '.state'; echo \"{shown}\""),
+            "gh pr view 12 --json state --jq '.state'",
+        ),
+        (
             "cd /tmp && PRIOR=$(gh api user --jq .login) && echo \"$PRIOR\"",
             format!("cd /tmp && gh api user --jq .login && echo \"{shown}\""),
             "cd /tmp && gh api user --jq .login",
@@ -194,6 +199,12 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "p=$(cd ./public) && cat config.txt",
         "p=$(export A=1); echo $p",
         "p=$(x=1); echo $p",
+        // The name read inside its own body: an expansion, a subscript or
+        // arithmetic would see the earlier value where the body first ran.
+        "n=$(gh pr view $n); echo $n",
+        "n=$(gh pr view ${n}); echo $n",
+        "n=$(seq $(( n + 1 ))); echo $n",
+        "n=$(echo ${a[n]}); echo $n",
         // A capitalised name, possibly exported, reaches a program that
         // starts hooks or other programs.
         "REF=$(git rev-parse HEAD); git push origin main",
