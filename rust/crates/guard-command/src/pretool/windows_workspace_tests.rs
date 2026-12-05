@@ -712,7 +712,9 @@ fn readers_beside_a_python_heredoc_run_in_the_copy_and_git_steps_are_judged_alon
             "ls -l /usr/bin/env; python3 - <<'PY'\nprint('ok')\nPY",
             vec!["ls -l /usr/bin/env"],
             vec![],
-            "ls -l /usr/bin/env ; python3 - <<'PY'\nprint('ok')\nPY",
+            // A reader that leaves the workspace is a host step, so it is
+            // judged on its own and not with the sandboxed part.
+            "python3 - <<'PY'\nprint('ok')\nPY",
         ),
         (
             "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF\nls README.md && rg -n -i 'title|name' README.md; wc -l README.md; printf 'done\\n'",

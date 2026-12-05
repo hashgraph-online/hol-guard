@@ -136,7 +136,7 @@ fn a_bin_entry_outside_its_package_or_not_a_script_is_refused() {
 }
 
 #[test]
-fn bunx_keeps_a_bin_whose_shebang_names_another_runtime() {
+fn a_bin_whose_shebang_names_another_runtime_keeps_its_review() {
     let (_temp, root) = installed(
         "tool",
         r#"{"tool": "bin/tool.js"}"#,
@@ -144,8 +144,10 @@ fn bunx_keeps_a_bin_whose_shebang_names_another_runtime() {
         "#!/usr/bin/env bun",
     );
     shim(&root, "tool");
+    // The sink starts a bin under plain `node`, which is not what this
+    // shebang asks for under either runner.
     assert_eq!(entry_of(&root, "bunx tool"), None);
-    assert!(entry_of(&root, "npx tool").is_some());
+    assert_eq!(entry_of(&root, "npx tool"), None);
 }
 
 /// `cd packages/app && npx tsc`: the bin is hoisted to the workspace root, and

@@ -131,7 +131,9 @@ pub(super) fn for_loop(command: &str) -> Option<String> {
         .iter()
         .map(|word| substitute(body, name, word))
         .collect::<Option<Vec<_>>>()?;
-    Some(runs.join("; "))
+    // ` ; ` and not `; `: a body that ends in `)` would otherwise touch the
+    // `;`, and the lexer reads `);` as one operator no list reader knows.
+    Some(runs.join(" ; "))
 }
 
 /// `if [ -d PATH ]; then BODY; fi` (or `-f`) as `BODY` when the test holds in

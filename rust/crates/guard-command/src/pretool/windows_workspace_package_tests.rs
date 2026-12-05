@@ -105,6 +105,8 @@ fn a_selector_naming_a_declared_project_starts_its_own_tool_in_its_directory() {
             vec!["run", "--reporter=dot"],
         ),
         ("pnpm --filter ./packages/app exec vitest run", vec!["run"]),
+        // Quotes around a plain name leave the same selector.
+        ("pnpm --filter 'app' exec vitest run", vec!["run"]),
         ("pnpm --filter app run test", vec!["run"]),
         (
             "pnpm --filter=app run test src/a.test.ts",
@@ -186,7 +188,6 @@ fn selectors_and_verbs_this_reading_cannot_answer_for_keep_their_review() {
         // Shell syntax around the manager.
         "pnpm --filter app exec vitest run > out.txt",
         "pnpm --filter app exec vitest run | tail -5",
-        "pnpm --filter 'app' exec vitest run",
     ] {
         assert!(plan(&root, "", command).is_none(), "{command}");
     }

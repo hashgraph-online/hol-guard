@@ -252,6 +252,8 @@ fn a_workspace_python_script_run_may_send_its_output_to_a_file_and_be_read_back(
         "python3 -u test_calc.py > calc.log",
         "python -I -S test_calc.py > calc.log 2>&1",
         "python3 tests/test_edge.py > calc.log",
+        // Quotes around a plain script name leave the same word.
+        "python3 'test_calc.py' > calc.log",
     ] {
         assert!(chain(&f, command).is_some(), "{command}");
     }
@@ -287,12 +289,11 @@ fn a_python_script_run_that_leaves_the_root_or_is_not_one_plain_file_is_not_read
         "python3 tests > calc.log".to_owned(),
         "python3 test_calc.txt > calc.log".to_owned(),
         "python3 -- test_calc.py > calc.log".to_owned(),
-        // An argument after the script, another module or flag, or a quote.
+        // An argument after the script, another module or flag, or an expansion.
         "python3 test_calc.py extra > calc.log".to_owned(),
         "python3 -m pytest > calc.log".to_owned(),
         "python3 -X dev test_calc.py > calc.log".to_owned(),
         "python3 -B test_calc.py > calc.log".to_owned(),
-        "python3 'test_calc.py' > calc.log".to_owned(),
         "python3 $SCRIPT > calc.log".to_owned(),
         "python3 test_$(echo calc).py > calc.log".to_owned(),
         "python3 ~/test_calc.py > calc.log".to_owned(),
