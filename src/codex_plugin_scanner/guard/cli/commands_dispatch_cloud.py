@@ -502,6 +502,7 @@ def _run_guard_supply_chain_command(
         _emit("supply-chain-audit", payload, getattr(args, "json", False))
         return exit_code
     if supply_chain_command == "sync":
+        auth_context: dict[str, object] | None = None
         try:
             auth_context = _cloud_guard_sync_auth_context(store)
             payload = _validated_supply_chain_sync_payload(
