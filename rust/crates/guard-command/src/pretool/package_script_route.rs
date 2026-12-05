@@ -48,6 +48,17 @@ pub(in crate::pretool) fn contained_test_reason(
     // `bun node_modules/<package>/<entry>` is the run `node` names.
     let spelled = bun_package_entry::node_spelling(model);
     let model = spelled.as_ref().unwrap_or(model);
+    // The Windows sink resolves a leading `cd ../<dir>` from the session
+    // directory and runs the rest from the directory it reaches, so the climb
+    // is read as the absolute `cd` it stands for, as the workspace route does
+    // on macOS and Linux. The projection proves the climb and then holds the
+    // absolute spelling to the proof every absolute `cd` faces.
+    #[cfg(windows)]
+    if let Some(projected) =
+        crate::pretool::workspace_contained::climb_cd::as_absolute_climb(model, context)
+    {
+        return contained_test_reason(&projected.model, context);
+    }
     if let Some(reason) = super::readonly_test_reason(model, context.cwd.map(Path::new)) {
         return resolved(model, reason, context.cwd.map(PathBuf::from), context);
     }

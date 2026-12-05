@@ -316,7 +316,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
   );
 
   return (
-    <div className="min-h-screen bg-white text-brand-dark">
+    <div className="min-h-dvh bg-white text-brand-dark">
       <ShellNavigation
         queuedCount={queuedCount}
         view={props.view}

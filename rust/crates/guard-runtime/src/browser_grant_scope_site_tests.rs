@@ -109,3 +109,83 @@ fn a_recorded_schema_change_ends_the_hook_grants_on_the_resident_path() {
         .any(|selector| selector.starts_with("browser-grant:v2:")));
     assert!(hooked.iter().all(|selector| !tried.contains(selector)));
 }
+
+const HANDED: &str = "dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44";
+
+/// The selectors only the hook's grant bound to harness session `digest` names.
+fn hook_session_grants(home: &Path, digest: &str) -> Vec<String> {
+    let hooked = as_hook_filed(&relay_filed(), "codex").expect("hook form");
+    let hash = driver_identity_hash(home, &hooked).expect("hook driver identity");
+    let arguments = arguments_map(&super::super::tests::subject().arguments);
+    let mut scoped = scoped_intent(&hooked, Some(&hash), &arguments, "codex", None);
+    scoped["session_ref_digest"] = Value::String(digest.to_owned());
+    let unbound = hook_grants(home, "codex");
+    site_grant_selectors(&scoped, &RISKS)
+        .into_iter()
+        .filter(|selector| !unbound.contains(selector))
+        .collect()
+}
+
+/// Records the hook's handoff of `digest` for the fixture's call.
+fn hand_over(home: &Path, digest: &str) {
+    let hooked = as_hook_filed(&relay_filed(), "codex").expect("hook form");
+    let text = |key| hooked[key].as_str().expect("named").to_owned();
+    let arguments = arguments_map(&super::super::tests::subject().arguments);
+    let call = crate::relay_session_handoff::call_digest(
+        "codex",
+        &text("mcp_server_identity_hash"),
+        &text("mcp_tool_name"),
+        &arguments,
+    )
+    .expect("call digest");
+    crate::relay_session_handoff::Handoff {
+        guard_home: home.to_path_buf(),
+        call_digest: call,
+        session_ref_digest: digest.to_owned(),
+        server_identity_hash: text("mcp_server_identity_hash"),
+    }
+    .record();
+}
+
+#[test]
+fn a_session_the_hook_handed_over_scopes_its_grants_on_the_relay() {
+    let home = tempfile::tempdir().expect("home");
+    let bound = hook_session_grants(home.path(), HANDED);
+    assert!(!bound.is_empty(), "a session-site grant names the session");
+    let noise = "a".repeat(32);
+    let before = settled(Some(&noise), Some(home.path()));
+    assert!(bound.iter().all(|selector| !before.contains(selector)));
+    hand_over(home.path(), HANDED);
+    let tried = settled(Some(&noise), Some(home.path()));
+    assert!(
+        bound.iter().all(|selector| tried.contains(selector)),
+        "{tried:?}"
+    );
+    let other = hook_session_grants(home.path(), &"e".repeat(64));
+    assert!(other.iter().all(|selector| !tried.contains(selector)));
+}
+
+#[test]
+fn a_call_outside_a_relay_session_takes_no_handoff() {
+    let home = tempfile::tempdir().expect("home");
+    hand_over(home.path(), HANDED);
+    let bound = hook_session_grants(home.path(), HANDED);
+    let tried = settled(None, Some(home.path()));
+    assert!(bound.iter().all(|selector| !tried.contains(selector)));
+}
+
+#[test]
+fn another_relay_cannot_borrow_a_handed_session() {
+    let home = tempfile::tempdir().expect("home");
+    let bound = hook_session_grants(home.path(), HANDED);
+    hand_over(home.path(), HANDED);
+    let owner = settled(Some(&"a".repeat(32)), Some(home.path()));
+    assert!(bound.iter().all(|selector| owner.contains(selector)));
+    // Another relay that sends the identical call gets nothing, now or after a fresh handoff.
+    let other = "b".repeat(32);
+    let borrowed = settled(Some(&other), Some(home.path()));
+    assert!(bound.iter().all(|selector| !borrowed.contains(selector)));
+    hand_over(home.path(), HANDED);
+    let borrowed = settled(Some(&other), Some(home.path()));
+    assert!(bound.iter().all(|selector| !borrowed.contains(selector)));
+}

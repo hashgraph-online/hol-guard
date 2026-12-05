@@ -38,6 +38,9 @@ pub(crate) struct AuthorityDecider<A> {
     catalog: RelayCatalog,
     guard_origins: Vec<String>,
     next_id: u64,
+    /// Managed mode: the MCP relay in this process opens covers for the calls it allowed
+    /// (`browser_relay_cover.rs`).
+    covered: bool,
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -53,7 +56,25 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             catalog,
             guard_origins,
             next_id: 0,
+            covered: false,
         }
+    }
+
+    /// Whether the MCP relay in this process covers the commands its allowed calls cause.
+    pub(crate) fn covered(mut self, covered: bool) -> Self {
+        self.covered = covered;
+        self
+    }
+
+    /// The command goes to exactly the destination of a call the MCP relay in this process
+    /// allowed and has in flight, and spends that call's cover.
+    fn takes_cover(&self, facts: &CommandFacts) -> bool {
+        self.covered
+            && facts.url_bearing
+            && facts
+                .destination
+                .as_deref()
+                .is_some_and(crate::browser_relay_cover::take)
     }
 
     fn guard_page(&self, facts: &CommandFacts) -> Option<String> {
@@ -182,6 +203,9 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         if let Some(reason) = self.guard_page(facts) {
             return hold(&reason);
         }
+        if self.takes_cover(facts) {
+            return RelayDecision::Forward;
+        }
         self.next_id += 1;
         let params = call_params(facts);
         let message = json!({
@@ -190,17 +214,25 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
             "method": "tools/call",
             "params": Value::Object(params.clone()),
         });
+        // The resident rebuilds the arguments in the order the call names them, as the MCP relay
+        // reads it from the frame; with no order it cannot send a call of two or more arguments.
+        let order: Vec<String> = params
+            .get("arguments")
+            .and_then(Value::as_object)
+            .map(|arguments| arguments.keys().cloned().collect())
+            .unwrap_or_default();
         let before = page_report(page_before(facts), &facts.script_hashes);
         self.authority.page_probed(before.as_ref());
         let mut probed = false;
         loop {
-            let verdict = match self
-                .authority
-                .decide(&message, &params, None, &self.catalog)
-            {
-                ToolCallVerdict::Claim(ticket) => self.authority.claim(ticket),
-                verdict => verdict,
-            };
+            let verdict =
+                match self
+                    .authority
+                    .decide(&message, &params, Some(&order), &self.catalog)
+                {
+                    ToolCallVerdict::Claim(ticket) => self.authority.claim(ticket),
+                    verdict => verdict,
+                };
             let decision = match verdict {
                 ToolCallVerdict::Forward(ticket) => {
                     let mut answered = page_report(page_after(facts), &[])
