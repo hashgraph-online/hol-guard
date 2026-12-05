@@ -95,6 +95,10 @@ pub(crate) fn evaluate_with_store(
             saved_approval::answer(&request.harness, params, store)
                 .map(|document| cli_payload(CliOutcome::Document(document)))
         }
+        Some(params) if request.kind == "exact_command_block" => {
+            saved_approval::exact_command_block_answer(&request.harness, params, store)
+                .map(|document| cli_payload(CliOutcome::Document(document)))
+        }
         _ => render(request, store),
     };
     let (status, code, payload) = match result {
