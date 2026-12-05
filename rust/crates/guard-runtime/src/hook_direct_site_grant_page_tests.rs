@@ -1,3 +1,4 @@
+use super::super::super::review_request::browser::HookLaunch;
 use super::super::super::tests::{binding, local_store, sign_decision, workspace, SIGNED_AT};
 use super::super::{
     answer, forget_unless_browser_review, selectors, Context, SiteSelectors, BROWSER_REVIEW_CODE,
@@ -106,6 +107,32 @@ impl Session<'_> {
     fn snapshot(&self) -> Option<Value> {
         self.run("browser_snapshot", json!({})).1
     }
+
+    fn launch(&self) -> HookLaunch<'_> {
+        HookLaunch {
+            workspace: Some(&self.workspace),
+            home_dir: Some(&self.home),
+        }
+    }
+
+    /// A navigation's `PostToolUse`, its answer reporting `page`.
+    fn answered(&self, input: Value, page: &str) {
+        let mut payload = call(self.id, "browser_navigate", input);
+        payload.insert("hook_event_name".to_owned(), json!("PostToolUse"));
+        payload.insert(
+            "tool_response".to_owned(),
+            json!([{"type": "text", "text": format!("### Page state\n- Page URL: {page}\n")}]),
+        );
+        bridge::confirm(HARNESS, &payload, Path::new(&self.home), self.launch());
+    }
+
+    /// A navigation decided and answered on the page it asked for.
+    fn navigate(&self, input: Value) -> (SiteSelectors, Option<Value>) {
+        let decided = self.run("browser_navigate", input.clone());
+        let page = input["url"].as_str().unwrap().to_owned();
+        self.answered(input, &page);
+        decided
+    }
 }
 
 #[cfg(unix)]
@@ -124,7 +151,7 @@ fn a_read_that_names_no_page_is_covered_on_the_site_a_granted_navigation_opened(
     // Nothing remembered yet: the read keeps its review.
     assert_eq!(session.snapshot(), None);
     // A navigation no grant covers is reviewed and remembers nothing.
-    let (opened, answered) = session.run("browser_navigate", docs.clone());
+    let (opened, answered) = session.navigate(docs.clone());
     assert_eq!(answered, None);
     assert!(opened.page.is_some(), "{opened:?}");
     assert_eq!(session.snapshot(), None);
@@ -132,6 +159,14 @@ fn a_read_that_names_no_page_is_covered_on_the_site_a_granted_navigation_opened(
     save(&connection, &site(&opened), "allow");
     let (_, answered) = session.run("browser_navigate", docs.clone());
     assert!(answered.is_some(), "the site grant allows the navigation");
+    // Until the navigation's answer confirms the page, nothing is scoped to it.
+    assert_eq!(session.snapshot(), None);
+    // A navigation that redirected to another site confirms nothing.
+    session.answered(docs.clone(), "https://elsewhere.example.test/landing");
+    assert_eq!(session.snapshot(), None);
+    session.answered(docs.clone(), "https://docs.example.test/guide");
+    assert_eq!(session.snapshot(), None, "a pending page is confirmed once");
+    session.navigate(docs.clone());
     let read = session
         .snapshot()
         .expect("the grant covers a read of the page it opened");
@@ -156,14 +191,14 @@ fn a_read_that_names_no_page_is_covered_on_the_site_a_granted_navigation_opened(
         None,
         "an allowed click may have left the page"
     );
-    session.run("browser_navigate", docs.clone());
+    session.navigate(docs.clone());
     forget_unless_browser_review(HARNESS, &click, &home, b"not json");
     assert_eq!(
         session.snapshot(),
         None,
         "an unreadable edge clears the page"
     );
-    session.run("browser_navigate", docs.clone());
+    session.navigate(docs.clone());
 
     // Another harness session has not opened the page.
     let other = Session {
@@ -177,18 +212,15 @@ fn a_read_that_names_no_page_is_covered_on_the_site_a_granted_navigation_opened(
     // A click may leave the page: the read is reviewed until a granted navigation again.
     session.run("browser_click", json!({"element": "Next", "ref": "e7"}));
     assert_eq!(session.snapshot(), None);
-    session.run("browser_navigate", docs.clone());
+    session.navigate(docs.clone());
     assert!(session.snapshot().is_some());
     // A navigation to a site no grant covers forgets the page before it is decided.
-    let (_, elsewhere) = session.run(
-        "browser_navigate",
-        json!({"url": "https://other.example.test/"}),
-    );
+    let (_, elsewhere) = session.navigate(json!({"url": "https://other.example.test/"}));
     assert_eq!(elsewhere, None);
     assert_eq!(session.snapshot(), None);
 
     // A block saved for the remembered site outranks the grant.
-    let (blocked, _) = session.run("browser_navigate", docs);
+    let (blocked, _) = session.navigate(docs);
     assert!(session.snapshot().is_some());
     let deny = blocked
         .deny

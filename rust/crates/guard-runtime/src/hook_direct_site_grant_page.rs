@@ -6,9 +6,12 @@
 //! page (`hook_direct_site_grant_relay.rs`). Claude Code does not, so its hook remembers the page
 //! itself:
 //!
-//! - a navigation a site grant allowed records its origin for the harness session and driver;
-//! - every other browser MCP call the hook reviews, whatever it decides, clears what the harness
-//!   session recorded first, because a click, a form or a script may leave the page;
+//! - a navigation a site grant allowed records its origin as pending; its answer confirms it only
+//!   when the page the driver reports is on that origin, so a redirect leaves nothing to reuse
+//!   ([`bridge::confirm`]);
+//! - every other browser MCP call clears what the harness session recorded before any lane decides
+//!   it, because a click, a form or a script may leave the page. A clear that fails stops the call
+//!   ([`bridge::settle`]);
 //! - a routine, read-only call that names no page is then scoped to the recorded origin, and only
 //!   the site selectors of that origin may answer it.
 //!
@@ -37,6 +40,7 @@ const NAVIGATION_INTENT: &str = "browser.navigation";
 const SHARED_PROFILE_RISK: &str = "browser_shared_profile";
 /// Keeps these sessions apart from the shell-launched ones `browser_debug_ports.rs` records.
 const DOMAIN: &str = "hol-guard.hook-browser-page.v1";
+const PENDING_DOMAIN: &str = "hol-guard.hook-browser-page-pending.v1";
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// A navigation's page, recorded once a site grant allows the navigation.
@@ -60,7 +64,7 @@ impl Page {
         let _ = record_browser_session(
             &connection,
             &BrowserSessionObservation {
-                session_digest: &session_digest(&self.driver, &self.harness_session),
+                session_digest: &pending_digest(&self.driver, &self.harness_session),
                 harness: HARNESS,
                 harness_session_digest: &self.harness_session,
                 driver_identity_hash: &self.driver,
@@ -181,6 +185,11 @@ fn session_digest(driver: &str, harness_session: &str) -> String {
     hex_digest(&format!("{DOMAIN}\0{driver}\0{harness_session}"))
 }
 
+/// A granted navigation's page before its answer confirmed it ([`bridge::confirm`]).
+fn pending_digest(driver: &str, harness_session: &str) -> String {
+    hex_digest(&format!("{PENDING_DOMAIN}\0{driver}\0{harness_session}"))
+}
+
 fn writable(store: &Path) -> Option<Connection> {
     let connection = Connection::open(store).ok()?;
     connection.busy_timeout(BUSY_TIMEOUT).ok()?;
@@ -195,6 +204,9 @@ fn now_unix() -> i64 {
             i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
         })
 }
+
+#[path = "hook_direct_site_grant_page_bridge.rs"]
+pub(crate) mod bridge;
 
 #[cfg(test)]
 #[path = "hook_direct_site_grant_page_tests.rs"]

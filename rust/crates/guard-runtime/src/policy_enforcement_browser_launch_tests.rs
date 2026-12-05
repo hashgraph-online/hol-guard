@@ -465,21 +465,26 @@ fn only_a_server_every_entry_wraps_in_this_runtimes_relay_reads_as_relayed() {
         set_test_home(None);
         found
     };
-    let relayed_here = |entry: &Value| relayed_with(entry, Path::new("/guard-home"));
     let wraps = ["--command", "npx", "--arg=@playwright/mcp"];
-    // `relayed` names `/guard-home`: only a hook reading that same home leaves calls to it.
-    let named = guard_home.path().to_str().expect("printable");
-    let at_home = relayed(own, &wraps)
-        .to_string()
-        .replace("/guard-home", named);
-    let at_home: Value = serde_json::from_str(&at_home).unwrap();
-    assert!(relayed_with(&at_home, guard_home.path()));
+    // `relayed` names `/guard-home`: each entry is moved to the real home, escaped as JSON text
+    // (a Windows path holds backslashes), so only the launch checks can tell the entries apart.
+    let named = serde_json::to_string(guard_home.path().to_str().expect("printable")).unwrap();
+    let named = &named[1..named.len() - 1];
+    let at_home = |entry: Value| -> Value {
+        serde_json::from_str(&entry.to_string().replace("/guard-home", named)).unwrap()
+    };
+    let relayed_here = |entry: Value| relayed_with(&at_home(entry), guard_home.path());
+    assert!(relayed_here(relayed(own, &wraps)));
     let elsewhere = tempfile::tempdir().expect("another home");
-    assert!(!relayed_with(&at_home, elsewhere.path()));
+    assert!(!relayed_with(
+        &at_home(relayed(own, &wraps)),
+        elsewhere.path()
+    ));
     // A home that does not exist reads as no relay.
-    assert!(!relayed_here(&relayed(own, &wraps)));
-    assert!(!relayed_here(&plain()));
+    let missing = guard_home.path().join("missing");
+    assert!(!relayed_with(&at_home(relayed(own, &wraps)), &missing));
+    assert!(!relayed_here(plain()));
     let attach = [&wraps[..], &["--server-env-key", "PLAYWRIGHT_CDP_ENDPOINT"]].concat();
-    assert!(!relayed_here(&relayed(own, &attach)));
-    assert!(!relayed_here(&relayed("hol-guard-runtime", &wraps)));
+    assert!(!relayed_here(relayed(own, &attach)));
+    assert!(!relayed_here(relayed("hol-guard-runtime", &wraps)));
 }

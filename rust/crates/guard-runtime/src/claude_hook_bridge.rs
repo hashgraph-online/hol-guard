@@ -12,6 +12,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::claude_hook_bridge_browser_page as browser_page;
 use crate::claude_hook_bridge_harness::{attributed_query, current_cursor_run};
 use crate::claude_hook_bridge_http::{remaining, MINIMUM_OPERATION};
 use crate::claude_hook_bridge_input::read_hook_input;
@@ -440,7 +441,20 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
         io_timeout,
     };
     match state_path_for_query(&config.state_path, &config.query) {
-        Ok(state_path) => bridge.respond(&state_path),
+        Ok(state_path) => {
+            let guard_home = state_path.parent().map(Path::to_path_buf);
+            if let Some(stopped) = guard_home
+                .as_deref()
+                .and_then(|home| browser_page::before(bridge.harness, &bridge.data, home))
+            {
+                return Some(stopped);
+            }
+            let response = bridge.respond(&state_path);
+            if let Some(home) = guard_home.as_deref() {
+                browser_page::after(bridge.harness, &bridge.data, home);
+            }
+            response
+        }
         // A config whose state path does not match its Guard home is refused.
         Err(reason) => Some(degraded(&reason, &bridge.data)),
     }

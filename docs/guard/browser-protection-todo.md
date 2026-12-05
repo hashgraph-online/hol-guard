@@ -799,15 +799,21 @@ transcript in the pull request (after BP-T052).
     page no grant covers, or a blocked site, is still reviewed or blocked there.
   - Landed: on Claude Code, which does not wrap servers in the relay, the hook remembers the site a
     navigation it allowed under a site grant opened (`hook_direct_site_grant_page.rs`), per harness
-    session and driver, in an unshared profile only. Any other browser MCP call clears it first,
-    including one the policy allowed outright (a routine lift or a saved exact-action allow). The
-    hook records the origin the navigation asked for, not the page the browser confirmed, so a
-    granted site that redirects elsewhere still reads as the granted origin until the next call
-    that may change the page. A routine read that names no page is then scoped to that site, so only that
-    site's grant may answer it, and a block saved for the site still outranks it. The live case
-    `browser-quiet-read-only-tools` now navigates before it reads.
+    session and driver, in an unshared profile only. The navigation's origin stays pending until
+    its `PostToolUse` answer reports a page on that origin, so a navigation that redirected
+    elsewhere is remembered as nothing (`hook_direct_site_grant_page_bridge.rs`). The Claude Code
+    bridge clears the page before the resident or the daemon decides any other MCP call, including
+    one a lane defers or allows outright, and stops the call when the clear fails. A routine read
+    that names no page is then scoped to that site, so only that site's grant may answer it, and a
+    block saved for the site still outranks it. The live case `browser-quiet-read-only-tools` now
+    navigates before it reads.
   - Still open:
     - The filed intent does not carry `site_group` yet.
+    - A page that navigates itself after the navigation's answer (a timed redirect) is not seen
+      by the Claude Code hook until the next call that may change the page.
+    - Hook pass-through trusts the launch the harness declares. A harness that has not reloaded
+      its configuration since Guard wrapped the server still runs the unwrapped server until it
+      restarts, so a pass-through read there reaches no relay.
     - Hook pass-through to the relay honors only grants saved under the hook's driver identity. A
       grant saved from a relay review is keyed to the relay's launch identity, so the hook keeps
       its review for it until the two identities are matched.
