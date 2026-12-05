@@ -26,8 +26,8 @@ pub(in crate::pretool) fn join(
     // route intact: the redirect is peeled before anything runs.
     // On Windows the workspace planner writes `> file` itself, so the
     // redirect leaves the projection's own workspace route in place.
-    let windows_log = projection.windows_log
-        && projected.reason_code == "native_workspace_containment_required";
+    let windows_log =
+        projection.windows_log && projected.reason_code == "native_workspace_containment_required";
     let sink_log = (projection.sink_log || windows_log)
         && projected.minimum_action == "sandbox-required"
         && !projected.action.sensitive_target

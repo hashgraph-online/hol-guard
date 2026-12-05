@@ -267,16 +267,32 @@ fn leading_number(line: &[u8]) -> (bool, &[u8], &[u8]) {
     let line = &line[start..];
     let negative = line.starts_with(b"-");
     let digits = line.strip_prefix(b"-").unwrap_or(line);
-    let end = digits.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let end = digits
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
     let (whole, tail) = digits.split_at(end);
-    let start = whole.iter().position(|&byte| byte != b'0').unwrap_or(whole.len());
+    let start = whole
+        .iter()
+        .position(|&byte| byte != b'0')
+        .unwrap_or(whole.len());
     let whole = &whole[start..];
     let fraction = tail.strip_prefix(b".").unwrap_or_default();
-    let end = fraction.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let end = fraction
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
     let fraction = &fraction[..end];
-    let end = fraction.iter().rposition(|&byte| byte != b'0').map_or(0, |i| i + 1);
+    let end = fraction
+        .iter()
+        .rposition(|&byte| byte != b'0')
+        .map_or(0, |i| i + 1);
     let fraction = &fraction[..end];
-    (negative && !(whole.is_empty() && fraction.is_empty()), whole, fraction)
+    (
+        negative && !(whole.is_empty() && fraction.is_empty()),
+        whole,
+        fraction,
+    )
 }
 
 fn compare_numbers(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
