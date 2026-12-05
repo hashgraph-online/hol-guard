@@ -59,6 +59,19 @@ pub(in crate::pretool) fn contained_test_reason(
             return Some(reason);
         }
     }
+    // A heredoc program that reaches past the workspace keeps its review in
+    // the workspace sandbox, which exposes the host around the workspace. The
+    // same program as `python -c` runs in the read-only evaluation sandbox,
+    // which exposes neither the host nor a writable workspace, so the heredoc
+    // takes that run's route instead of stopping. Any other heredoc keeps the
+    // workspace route it has today.
+    if cfg!(unix)
+        && super::super::script_content::fed::text_reaches_host(&model.normalized_text, context)
+    {
+        if let Some(reason) = python_heredoc_reason(model, context) {
+            return Some(reason);
+        }
+    }
     let Some(core) = contained_core(model, context) else {
         // A `cd` into a project that carries a manifest and no repository
         // roots the read-only package-test sandbox, and nothing else.
@@ -792,5 +805,60 @@ mod heredoc_tests {
             assert_eq!(reason(command, "posix"), None, "{command:?}");
         }
         assert_eq!(reason("python3 - <<'PY'\nprint(1)\nPY", "powershell"), None);
+    }
+
+    /// A heredoc program that reaches past the workspace, here through a
+    /// local module that imports by a computed name, is routed to the
+    /// read-only evaluation sandbox its `python -c` spelling runs in.
+    #[cfg(unix)]
+    #[test]
+    fn a_heredoc_that_reaches_the_host_takes_the_evaluation_route() {
+        let directory = tempfile::Builder::new()
+            .prefix("heredoc-reach-")
+            .tempdir()
+            .unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("probe.py"),
+            "from importlib import import_module\n\ndef load(name):\n    return import_module(name)\n",
+        )
+        .unwrap();
+        // A repository roots the workspace the local module is read from.
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+        let cwd = root.to_str().unwrap().to_owned();
+        let home = root.parent().unwrap().to_str().unwrap().to_owned();
+        let routed = |command: &str| {
+            let model = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: command.to_owned(),
+                dialect: "posix".into(),
+                transport: "shell_string".into(),
+                extraction_provenance: "guard-shell".into(),
+            })
+            .unwrap();
+            super::contained_test_reason(
+                &model,
+                PathContext {
+                    home_dir: Some(&home),
+                    cwd: Some(&cwd),
+                    ..Default::default()
+                },
+            )
+        };
+        for command in [
+            "python3 << 'EOF'\nimport probe\nprint(probe.load('json'))\nEOF",
+            "python3 - <<'EOF'\nfrom importlib import import_module\nfor name in ['json']:\n    print(import_module(name))\nEOF",
+        ] {
+            assert_eq!(
+                routed(command),
+                Some("native_python_eval_readonly_containment_required"),
+                "{command:?}"
+            );
+        }
+        // A second command after the heredoc is not the one program `-c` runs.
+        assert_ne!(
+            routed("python3 - <<'EOF'\nimport probe\nEOF\nrm -rf build"),
+            Some("native_python_eval_readonly_containment_required")
+        );
     }
 }

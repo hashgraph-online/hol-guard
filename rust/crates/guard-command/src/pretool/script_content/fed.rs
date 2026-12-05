@@ -66,6 +66,17 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
     })
 }
 
+/// Whether `command` is Python fed on standard input whose program, itself or
+/// through a local module, reaches past the workspace (`host_reach`). Such a
+/// program keeps its review in the workspace sandbox, which exposes the host
+/// around the workspace.
+pub(in crate::pretool) fn text_reaches_host(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    assessed(command, context, |found| found.host_reach)
+}
+
 fn assessed(
     command: &str,
     context: crate::pretool::PathContext<'_>,

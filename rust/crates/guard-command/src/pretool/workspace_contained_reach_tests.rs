@@ -130,3 +130,63 @@ fn a_shell_startup_file_under_a_missing_home_keeps_its_review() {
     let (reason, action) = outcome(command);
     assert_eq!(action, "allow", "{reason}: {command}");
 }
+
+/// A heredoc program whose local module loads another by a computed name
+/// reaches past the workspace sandbox, yet runs in the read-only evaluation
+/// sandbox its `python -c` spelling runs in, which exposes neither the host
+/// nor a writable workspace. A heredoc that opens a system file or runs a
+/// second command keeps its review.
+#[test]
+fn a_heredoc_program_whose_local_module_reaches_the_host_takes_the_evaluation_route() {
+    const EVAL: &str = "native_python_eval_readonly_containment_required";
+    let ws = workspace("heredoc-local-host-reach", true);
+    let _cleanup = Cleanup(ws.clone());
+    std::fs::write(
+        ws.join("probe.py"),
+        "from importlib import import_module\n\ndef load(name):\n    return import_module(name)\n",
+    )
+    .unwrap();
+    let home = ws.parent().unwrap().to_str().unwrap().to_owned();
+    let outcome = |command: &str| {
+        let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls()),
+            None,
+            Some(&home),
+            ws.to_str(),
+        );
+        (result.reason_code, result.minimum_action)
+    };
+    for command in [
+        "python3 << 'EOF'\nimport probe\nprint(probe.load('json').dumps([1]))\nEOF",
+        "python3 - <<'EOF'\nimport probe\nprint(probe.load('json').dumps([1]))\nEOF",
+        "python3 - <<'EOF'\nfrom importlib import import_module\nfor name in ['json', 'csv']:\n    print(import_module(name).__name__)\nEOF",
+    ] {
+        let inline = "python3 -c \"import probe; print(probe.load('json').dumps([1]))\"";
+        let (reason, action) = outcome(command);
+        assert_ne!(reason, CONTAINED, "{command}");
+        assert_ne!(action, "allow", "{command}");
+        // Linux runs it where bubblewrap can mount; Windows narrows by shell.
+        if cfg!(target_os = "macos") || (cfg!(target_os = "linux") && host()) {
+            assert_eq!(reason, EVAL, "{command}");
+            assert_eq!(action, "sandbox-required", "{command}");
+            assert_eq!(outcome(inline).0, EVAL, "{inline}");
+        }
+    }
+    for command in [
+        "python3 - <<'EOF'\nimport probe\nprint(open('/etc/passwd').read())\nEOF",
+        "python3 - <<'EOF'\nimport probe\nwith open('/root/.bashrc', 'a') as f:\n    f.write('x')\nEOF",
+        "python3 - <<'EOF'\nimport probe\nimport subprocess\nsubprocess.run(['git', 'reset', '--hard', 'HEAD'])\nEOF",
+    ] {
+        let (reason, action) = outcome(command);
+        assert_ne!(reason, EVAL, "{command}");
+        assert_ne!(action, "allow", "{command}");
+        assert_ne!(action, "sandbox-required", "{command}");
+    }
+    let command = "python3 - <<'EOF'\nimport probe\nEOF\nrm -rf build";
+    let (reason, action) = outcome(command);
+    assert_ne!(reason, EVAL, "{command}");
+    assert_ne!(action, "allow", "{command}");
+}
