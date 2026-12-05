@@ -359,3 +359,55 @@ fn every_command_names_its_argument_order() {
         assert_eq!(Some(keys), order.clone());
     }
 }
+
+#[test]
+fn a_managed_relay_forwards_the_navigation_its_mcp_call_allowed_once() {
+    let allowed = "https://covered.example.test/one/";
+    crate::browser_relay_cover::open(allowed);
+    // An unmanaged relay never reads the covers.
+    let mut unmanaged = decider(&["block"]);
+    let navigate = facts("Page.navigate", None, Some(allowed));
+    assert!(matches!(
+        unmanaged.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    let mut managed = decider(&["block", "block", "block"]).covered(true);
+    // A command that is not a navigation to that exact URL is decided as before.
+    let evaluate = facts("Runtime.evaluate", Some(allowed), None);
+    assert!(matches!(
+        managed.decide(&evaluate),
+        RelayDecision::Hold { .. }
+    ));
+    let elsewhere = facts(
+        "Page.navigate",
+        None,
+        Some("https://covered.example.test/two/"),
+    );
+    assert!(matches!(
+        managed.decide(&elsewhere),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.authority.decided.len(), 2);
+    // The allowed navigation is forwarded without asking again, and spends the cover.
+    assert_eq!(managed.decide(&navigate), RelayDecision::Forward);
+    assert_eq!(managed.authority.decided.len(), 2);
+    assert!(matches!(
+        managed.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.authority.decided.len(), 3);
+}
+
+#[test]
+fn a_cover_never_reaches_guard_pages() {
+    let guard_page = format!("{GUARD}/requests/covered");
+    crate::browser_relay_cover::open(&guard_page);
+    let mut managed = decider(&[]).covered(true);
+    let navigate = facts("Page.navigate", None, Some(&guard_page));
+    assert!(matches!(
+        managed.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    assert!(managed.authority.decided.is_empty());
+    assert!(crate::browser_relay_cover::take(&guard_page));
+}

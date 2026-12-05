@@ -38,6 +38,9 @@ pub(crate) struct AuthorityDecider<A> {
     catalog: RelayCatalog,
     guard_origins: Vec<String>,
     next_id: u64,
+    /// Managed mode: the MCP relay in this process opens covers for the calls it allowed
+    /// (`browser_relay_cover.rs`).
+    covered: bool,
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -53,7 +56,25 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             catalog,
             guard_origins,
             next_id: 0,
+            covered: false,
         }
+    }
+
+    /// Whether the MCP relay in this process covers the commands its allowed calls cause.
+    pub(crate) fn covered(mut self, covered: bool) -> Self {
+        self.covered = covered;
+        self
+    }
+
+    /// The command goes to exactly the destination of a call the MCP relay in this process
+    /// allowed and has in flight, and spends that call's cover.
+    fn takes_cover(&self, facts: &CommandFacts) -> bool {
+        self.covered
+            && facts.url_bearing
+            && facts
+                .destination
+                .as_deref()
+                .is_some_and(crate::browser_relay_cover::take)
     }
 
     fn guard_page(&self, facts: &CommandFacts) -> Option<String> {
@@ -181,6 +202,9 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
         if let Some(reason) = self.guard_page(facts) {
             return hold(&reason);
+        }
+        if self.takes_cover(facts) {
+            return RelayDecision::Forward;
         }
         self.next_id += 1;
         let params = call_params(facts);

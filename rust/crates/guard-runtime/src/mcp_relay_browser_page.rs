@@ -22,7 +22,7 @@
 //! Only a known page is sent with a decide request, and only a page with an
 //! origin (`about:blank` names none) is known.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::browser_page_scope::web_page_origin;
 use crate::mcp_relay_browser_probe_report::probed_page_url;
@@ -66,6 +66,9 @@ pub(crate) struct BrowserPage {
     /// The page probe answered (or went unanswered) since the last decide, so the decide that
     /// asked for it may not ask again (BP-T057).
     probe_answered: bool,
+    /// This relay started the protocol relay in its own process (managed mode), so an allowed
+    /// call's destination covers the driver's command to it (`browser_relay_cover.rs`).
+    covering: bool,
 }
 
 impl BrowserPage {
@@ -96,6 +99,33 @@ impl BrowserPage {
     pub(crate) fn may_probe(&mut self) -> bool {
         let answered = std::mem::take(&mut self.probe_answered);
         !answered && self.in_flight == 0 && self.url.is_none()
+    }
+
+    /// The protocol relay runs in this process, so allowed calls open covers.
+    pub(crate) fn cover_protocol_commands(&mut self) {
+        self.covering = true;
+    }
+
+    /// An allowed call with `params` is about to be written: it covers its destination.
+    pub(crate) fn cover(&self, params: &Map<String, Value>) {
+        if let Some(url) = self
+            .covering
+            .then(|| crate::browser_relay_cover::call_destination(params))
+            .flatten()
+        {
+            crate::browser_relay_cover::open(url);
+        }
+    }
+
+    /// The call `message` was answered or not written, so its cover closes.
+    pub(crate) fn uncover(&self, message: &Value) {
+        let params = message.get("params").and_then(Value::as_object);
+        if let Some(url) = params
+            .filter(|_| self.covering)
+            .and_then(crate::browser_relay_cover::call_destination)
+        {
+            crate::browser_relay_cover::close(url);
+        }
     }
 
     /// A decided call is about to be written to the child.

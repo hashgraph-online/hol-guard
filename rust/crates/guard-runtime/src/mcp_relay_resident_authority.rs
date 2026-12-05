@@ -120,10 +120,13 @@ impl RelayAuthority for ResidentRelayAuthority {
         };
         match verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
-            ToolCallVerdict::Forward(_) => match granted_page {
-                Some(url) => self.page.forwarding_on_confirmed(&url),
-                None => self.page.forwarding(),
-            },
+            ToolCallVerdict::Forward(_) => {
+                self.page.cover(params);
+                match granted_page {
+                    Some(url) => self.page.forwarding_on_confirmed(&url),
+                    None => self.page.forwarding(),
+                }
+            }
             _ => {}
         }
         verdict
@@ -151,6 +154,9 @@ impl RelayAuthority for ResidentRelayAuthority {
         }
         match answered.as_deref().and_then(reply) {
             Some(Reply::Forward { ticket: evidence }) => {
+                if let Some(params) = ticket.message.get("params").and_then(Value::as_object) {
+                    self.page.cover(params);
+                }
                 self.page.forwarding();
                 ToolCallVerdict::Forward(ForwardTicket {
                     message: ticket.message,
@@ -188,6 +194,7 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn boundary_changed(&mut self, ticket: ForwardTicket) -> Value {
         // The call was never written, so its evidence is never committed.
+        self.page.uncover(&ticket.message);
         self.page.not_written();
         let params = ticket
             .message
@@ -200,6 +207,7 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn complete(&mut self, ticket: ForwardTicket, response: Value) -> Value {
         self.commits.due.extend(ticket.evidence);
+        self.page.uncover(&ticket.message);
         self.page.answered(&response);
         response
     }

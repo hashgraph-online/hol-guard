@@ -53,6 +53,15 @@ impl ResidentRelayAuthority {
         self
     }
 
+    /// Managed mode started the protocol relay in this process: allowed calls cover the driver's
+    /// command to their destination (`browser_relay_cover.rs`).
+    pub(crate) fn covering(mut self, managed: bool) -> Self {
+        if managed {
+            self.page.cover_protocol_commands();
+        }
+        self
+    }
+
     /// Before the session's first call only: wait for the lane the startup
     /// gate found not ready.
     pub(super) fn warm_up(&mut self) {
