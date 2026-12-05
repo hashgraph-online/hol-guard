@@ -180,11 +180,7 @@ fn evaluate_mode(
             owner,
             budget_ms,
             Some(&request.request_id),
-            |ask| {
-                crate::hook_direct::saved_decision::review_queue::connector::queued_lookup(
-                    &ask.request(request),
-                )
-            },
+            |ask, budget_ms| ask.lookup(request, budget_ms),
         )
     })
     .transpose()?;
