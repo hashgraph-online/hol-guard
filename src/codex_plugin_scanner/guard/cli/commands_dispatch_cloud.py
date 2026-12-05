@@ -532,10 +532,23 @@ def _run_guard_supply_chain_command(
             except Exception:
                 repaired = None
             if isinstance(repaired, dict) and repaired:
-                repaired["automatic_repair"] = True
-                repaired.setdefault("next_steps", [])
-                _emit("supply-chain-sync", repaired, getattr(args, "json", False))
-                return 0
+                try:
+                    retry_payload = _validated_supply_chain_sync_payload(
+                        sync_supply_chain_cloud_state(
+                            store,
+                            auth_context=auth_context,
+                            workspace_dir=workspace_dir,
+                        )
+                    )
+                except RuntimeError:
+                    retry_payload = None
+                if isinstance(retry_payload, dict):
+                    retry_payload["automatic_repair"] = True
+                    retry_payload["supply_chain"] = build_local_supply_chain_posture(
+                        store, config, now=_now()
+                    )
+                    _emit("supply-chain-sync", retry_payload, getattr(args, "json", False))
+                    return 0
             message = (
                 f"{error}\n"
                 "Repair path: run `hol-guard supply-chain repair`. "
