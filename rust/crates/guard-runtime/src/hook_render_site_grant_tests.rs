@@ -254,3 +254,46 @@ fn the_bound_harness_home_names_the_launch_the_selectors_read() {
     assert!(site_wide(&selectors_for("--isolated")));
     assert!(!site_wide(&selectors_for("--shared")));
 }
+
+/// With no bound lane, the home the hook reported names the launch, so the site-wide grant the
+/// review offered is the one the render path reads. A bound home still wins.
+#[test]
+fn the_hook_home_names_the_launch_when_no_lane_is_bound() {
+    let home = tempfile::tempdir().expect("user home");
+    let state = json!({"mcpServers": {"playwright": {
+        "command": "npx", "args": ["-y", "@playwright/mcp"],
+    }}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    let session = home.path().join("project");
+    std::fs::create_dir(&session).expect("session");
+    let guard_home = tempfile::tempdir().expect("guard home");
+    let reported = home.path().to_str().expect("utf-8 home");
+    let mut hook = inputs("https://docs.example.test/guide", "native_mcp_tool_review");
+    hook["payload"]["cwd"] = json!(session.to_str().expect("utf-8 session"));
+    hook.insert("home_dir".to_owned(), json!(reported));
+
+    assert_eq!(launch_home(None, &hook).as_deref(), Some(reported));
+    assert_eq!(
+        launch_home(Some("/bound/home".to_owned()), &hook).as_deref(),
+        Some("/bound/home")
+    );
+    let mut unnamed = hook.clone();
+    unnamed.insert("home_dir".to_owned(), json!(""));
+    assert_eq!(launch_home(None, &unnamed), None);
+
+    let launch = launch_home(None, &hook);
+    let found = selectors(
+        HARNESS,
+        &hook,
+        guard_home.path().to_str().expect("utf-8 guard home"),
+        launch.as_deref(),
+    );
+    assert!(
+        found
+            .grant
+            .iter()
+            .any(|selector| selector.contains(":site:") && !selector.contains(":session:")),
+        "{:?}",
+        found.grant
+    );
+}

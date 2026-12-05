@@ -153,12 +153,38 @@ fn with_hook_server_identity(intent: &mut Value, harness: &str) {
     else {
         return;
     };
+    let hash = hook_server_identity_hash(harness, server);
+    fields.insert("mcp_server_identity_hash".to_owned(), Value::String(hash));
+}
+
+/// The server identity a hook files a browser call under. A hook sees the
+/// server name but not its launch, so the identity is the name alone.
+pub(crate) fn hook_server_identity_hash(harness: &str, server: &str) -> String {
     let command = format!("{HOOK_SERVER_PREFIX}{harness}:{server}");
-    let identity = build_mcp_server_identity("", &command, &[], "hook", None, &[]);
-    fields.insert(
-        "mcp_server_identity_hash".to_owned(),
-        Value::String(identity.identity_hash),
-    );
+    build_mcp_server_identity("", &command, &[], "hook", None, &[]).identity_hash
+}
+
+/// `filed` as the hook of `harness` files the same call: the hook identity of
+/// its server, and no schema hash, since a hook sees no catalog. `None` when
+/// the call names no server, or already carries the hook identity.
+pub(crate) fn as_hook_filed(filed: &Value, harness: &str) -> Option<Value> {
+    let server = filed.get("mcp_server_name").and_then(Value::as_str)?;
+    if harness.trim().is_empty() || server.trim().is_empty() {
+        return None;
+    }
+    let hash = hook_server_identity_hash(harness, server);
+    if filed
+        .get("mcp_server_identity_hash")
+        .and_then(Value::as_str)
+        == Some(hash.as_str())
+    {
+        return None;
+    }
+    let mut hooked = filed.clone();
+    let fields = hooked.as_object_mut()?;
+    fields.insert("mcp_server_identity_hash".to_owned(), Value::String(hash));
+    fields.remove("mcp_schema_hash");
+    Some(hooked)
 }
 
 /// The row's `risk_signals`: for a provider-caused review, the provider signals the hook's

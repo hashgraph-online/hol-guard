@@ -339,14 +339,53 @@ pub(crate) fn labelled_url(line: &str) -> Option<&str> {
     Some(line[PAGE_URL_LABEL.len()..].trim()).filter(|url| !url.is_empty())
 }
 
-/// The URL of a DevTools page list entry `<index>: <url> [selected]`.
+/// The URL of a DevTools page list entry: `<index>: <url> [selected]` for a
+/// page with no title, `<index>: <title> (<url>) [selected]` for one with a
+/// title. A URL holds no whitespace, so the last ` (` starts it, whatever the
+/// page put in its title.
 fn selected_url(line: &str) -> Option<&str> {
     let line = line.trim_start_matches(['-', '*']).trim();
     let entry = line.strip_suffix(SELECTED_MARKER)?.trim_end();
     let (index, url) = entry.split_once(':')?;
-    (!index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| url.trim())
-        .filter(|url| !url.is_empty())
+    if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let url = url.trim();
+    let url = match url
+        .strip_suffix(')')
+        .and_then(|titled| titled.rsplit_once(" ("))
+    {
+        // An untitled opaque URL can hold ` (...)` itself, as
+        // `data:text/html, (https://bank.example/)` does, so a "title" that
+        // opens with a URL scheme names no page.
+        Some((title, _)) if opens_with_scheme(title.trim()) => return None,
+        Some((_, url)) => url,
+        None => url,
+    };
+    Some(url).filter(|url| !url.is_empty())
+}
+
+/// Whether `text` opens with `<scheme>:` the way a URL does and a title such
+/// as `Docs: Setup` does not. A known opaque scheme counts even when a space
+/// follows its colon, since an opaque path keeps interior spaces
+/// (`data: ,x` or `javascript: void(0)`).
+fn opens_with_scheme(text: &str) -> bool {
+    let Some((scheme, rest)) = text.split_once(':') else {
+        return false;
+    };
+    let mut bytes = scheme.bytes();
+    let well_formed = bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'));
+    well_formed && (!rest.starts_with(char::is_whitespace) || is_opaque_scheme(scheme))
+}
+
+fn is_opaque_scheme(scheme: &str) -> bool {
+    const OPAQUE: [&str; 4] = ["blob", "data", "javascript", "vbscript"];
+    OPAQUE
+        .iter()
+        .any(|opaque| scheme.eq_ignore_ascii_case(opaque))
 }
 
 #[cfg(test)]

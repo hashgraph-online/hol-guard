@@ -40,7 +40,15 @@
       "description": "Click",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "Element uid from the page snapshot"
+          }
+        },
+        "required": [
+          "uid"
+        ]
       }
     },
     {
@@ -48,7 +56,18 @@
       "description": "Click at",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ]
       }
     },
     {
@@ -64,7 +83,14 @@
       "description": "Close page",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "pageId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pageId"
+        ]
       }
     },
     {
@@ -152,10 +178,18 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "uid": {
+            "type": "string",
+            "description": "Element uid from the page snapshot"
+          },
           "value": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "uid",
+          "value"
+        ]
       }
     },
     {
@@ -163,7 +197,21 @@
       "description": "Fill form",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "elements": {
+            "type": "array"
+          },
+          "pageId": {
+            "type": "number"
+          },
+          "includeSnapshot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "elements",
+          "pageId"
+        ]
       }
     },
     {
@@ -510,7 +558,32 @@
       "description": "Mock network",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "pageId": {
+            "type": "number"
+          },
+          "route": {
+            "type": "string"
+          },
+          "abort": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "allowOrigin": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pageId"
+        ]
       }
     },
     {
@@ -672,7 +745,20 @@
       "description": "Remove network mock",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "pageId": {
+            "type": "number"
+          },
+          "route": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pageId"
+        ]
       }
     },
     {
@@ -680,7 +766,22 @@
       "description": "Resize page",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "height": {
+            "type": "number"
+          },
+          "pageId": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "height",
+          "pageId",
+          "width"
+        ]
       }
     },
     {
@@ -837,10 +938,24 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "filePath": {
+          "filePaths": {
+            "type": "array"
+          },
+          "pageId": {
+            "type": "number"
+          },
+          "uid": {
             "type": "string"
+          },
+          "includeSnapshot": {
+            "type": "boolean"
           }
-        }
+        },
+        "required": [
+          "filePaths",
+          "pageId",
+          "uid"
+        ]
       }
     },
     {

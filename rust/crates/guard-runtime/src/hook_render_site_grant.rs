@@ -45,6 +45,20 @@ pub(super) fn selectors(
     site_selectors(harness, payload, guard_home, launch, review)
 }
 
+/// The harness home whose launch the selectors read: the home the lane was bound to, else the
+/// home the hook reported to the daemon, which the review it answers was read under. A daemon
+/// whose own home differs from the hook's binds no lane, and reading this process's home then
+/// misses the launch, so the call would carry the shared-profile risk its review never had.
+pub(super) fn launch_home(bound: Option<String>, inputs: &Object) -> Option<String> {
+    bound.or_else(|| {
+        inputs
+            .get("home_dir")
+            .and_then(Value::as_str)
+            .filter(|home| !home.is_empty())
+            .map(str::to_owned)
+    })
+}
+
 /// Whether a grant is saved under any of `selectors`. An unreadable store reads as none, so the
 /// review stands.
 pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {

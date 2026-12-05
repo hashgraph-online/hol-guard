@@ -40,7 +40,9 @@ use crate::browser_grant_eligibility::{grant_tier, surface_clean};
 use crate::browser_session_schema::{ensure_browser_session_schema, is_digest};
 use crate::browser_site_grant::{site_scope, site_selector, site_targets};
 use crate::local_store_read::STORE_FILE_NAME;
-use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase, Stop, ERR_OBSERVATION};
+#[cfg(test)]
+use crate::mcp_tool_policy_flow::Stop;
+use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase};
 use crate::mcp_tool_policy_grants::{category_for, grant_selectors};
 
 pub(crate) const NEED_KIND: &str = "browser_driver_scope";
@@ -439,42 +441,9 @@ pub(crate) fn selectors_in_order(
     Ok(selectors)
 }
 
-/// The site selectors, tried before the legacy ones. The driver identity
-/// comes from the resident's ledger through a need; with no identity the
-/// list is empty.
-fn site_selectors_for(
-    ctx: &Ctx,
-    phase: Phase,
-    subject: &McpToolPolicySubjectV1,
-    intent: Option<&BrowserAutomationIntentV1>,
-    risks: &[String],
-) -> Flow<Vec<String>> {
-    let Some(filed) = intent.and_then(filed_intent) else {
-        return Ok(Vec::new());
-    };
-    let Some(need) = filed
-        .as_object()
-        .and_then(|fields| need(phase.as_str(), fields))
-    else {
-        return Ok(Vec::new());
-    };
-    let answered = ctx.ask(need)?;
-    let hash = match answered.get("driver_identity_hash") {
-        Some(Value::String(hash)) => hash.as_str(),
-        Some(Value::Null) => return Ok(Vec::new()),
-        _ => return Err(Stop::Fail(ERR_OBSERVATION)),
-    };
-    let arguments = arguments_map(&subject.arguments);
-    let mut scoped = scoped_intent(
-        &filed,
-        Some(hash),
-        &arguments,
-        &subject.harness,
-        ctx.page_url,
-    );
-    with_session(&mut scoped, subject.noise_session.as_deref());
-    Ok(site_grant_selectors(&scoped, risks))
-}
+#[path = "browser_grant_scope_site.rs"]
+mod site;
+use site::site_selectors_for;
 
 #[cfg(test)]
 #[path = "browser_grant_scope_tests.rs"]

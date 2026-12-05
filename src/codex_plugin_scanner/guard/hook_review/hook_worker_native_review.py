@@ -9,8 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..native_hook_render import native_recording_only_for_binding
-from ..native_hook_review_binding import native_review_settle
-from ..native_payload_facts import native_hook_facts
+from ..native_hook_review_binding import native_review_settle_claimed_payload
 from ..native_policy_fence_window import (
     POLICY_SOURCE_FENCE_ERROR,
     POLICY_UPDATE_PENDING_REASON,
@@ -315,26 +314,21 @@ def _review_native_edge_once(
                 if not accepted:
                     response = _record_native_pre_activity(worker, harness, payload, response, deferred_receipt)
                 else:
-                    facts = native_hook_facts(payload, guard_home, deadline=deadline, harness=harness)
-                    spent = None
-                    if facts is not None:
-                        spent = native_review_settle(
-                            worker.store,
-                            harness=harness,
-                            tool_name=facts.tool_name,
-                            artifact_id=facts.artifact_id or f"{harness}:native-pretool:{facts.tool_name}",
-                            launch_target=facts.launch_target,
-                            workspace=workspace,
-                            identity=claimed_saved_allow_hash,
-                            spend=True,
-                            claimed_saved_allow_hash=claimed_saved_allow_hash,
-                            claimed_approval_request_id=claimed_approval_request_id,
-                            # The hook's answer-by time: a spend the store only
-                            # reaches after it keeps the approval for a retry.
-                            spend_before_ms=(
-                                None if deadline is None else int((time.time() + deadline - time.monotonic()) * 1000)
-                            ),
-                        )
+                    spent = native_review_settle_claimed_payload(
+                        worker.store,
+                        harness=harness,
+                        payload=payload,
+                        workspace=workspace,
+                        identity=claimed_saved_allow_hash,
+                        claimed_saved_allow_hash=claimed_saved_allow_hash,
+                        claimed_approval_request_id=claimed_approval_request_id,
+                        spend=True,
+                        # The hook's answer-by time: a spend the store only
+                        # reaches after it keeps the approval for a retry.
+                        spend_before_ms=(
+                            None if deadline is None else int((time.time() + deadline - time.monotonic()) * 1000)
+                        ),
+                    )
                     if spent == "pending":
                         from .hook_native_review_approval import kept_for_retry
 

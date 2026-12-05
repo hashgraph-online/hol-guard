@@ -59,7 +59,8 @@ pub(super) fn answer(
     let site = match check {
         Check::Action { .. } => {
             let bound = store.and_then(PolicySnapshotStore::direct_lane_home_dir);
-            site_grant::selectors(harness, inputs, home, bound.as_deref())
+            let launch = site_grant::launch_home(bound, inputs);
+            site_grant::selectors(harness, inputs, home, launch.as_deref())
         }
         Check::Command(_) => Default::default(),
     };

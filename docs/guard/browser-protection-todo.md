@@ -662,8 +662,7 @@ transcript in the pull request (after BP-T052).
     Progress: the stand-in serves every tool of the Playwright and Chrome DevTools profiles, and
     the Chrome DevTools driver answers its `list_pages` page probe. Each tool has a reviewed row,
     and each verb has a granted allow row (a site grant for routine verbs, an exact saved
-    approval for the rest), so neither profile has a baseline gap left. The harness built-in
-    profile's tools arrive as harness tools, not MCP calls, so the MCP rows cannot pin them yet.
+    approval for the rest), so neither profile has a baseline gap left.
     Progress: Browser MCP, Browser Use and Browserbase now declare page probes
     (`browser_snapshot`, `browser_get_state` and `browserbase_stagehand_get_url`), and the relay
     reads a probe's answer in those drivers' own shapes (`mcp_relay_browser_probe_report.rs`): a
@@ -1497,6 +1496,8 @@ transcript in the pull request (after BP-T052).
     gate cannot model a server's launch line, so the wrapper and package-name parts are held by Rust
     tests and the Cursor and Codex lanes of `browser-quiet-site-grant-navigate`.
     `ci/gauntlet/known_gaps.json` has no entries.
+  - Landed: an eighth class, a Codex relay-wrapped server that never read the hook's site grant
+    (#9321), shares the same gate row and live case. Its Rust tests cover the cross-route lookup.
   - Open: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has no gate
     row, because the benign gate's MCP rows cannot seed a provider answer yet.
 - [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped

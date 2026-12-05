@@ -6,7 +6,6 @@ import {
   HiMiniKey,
   HiMiniLockClosed,
   HiMiniMagnifyingGlass,
-  HiMiniPlus,
   HiMiniShieldCheck,
   HiMiniTrash,
 } from "react-icons/hi2";
@@ -28,7 +27,6 @@ type ReferencesSectionProps = {
   deletingId: string | null;
   onRefresh: () => void;
   onOpenImport: () => void;
-  onOpenManual: () => void;
   onVerify: (item: VaultReferenceRecord) => void;
   onDelete: (item: VaultReferenceRecord) => void;
 };
@@ -54,7 +52,6 @@ export function VaultReferencesSection({
   deletingId,
   onRefresh,
   onOpenImport,
-  onOpenManual,
   onVerify,
   onDelete,
 }: ReferencesSectionProps) {
@@ -319,38 +316,27 @@ export function VaultReferencesSection({
           </div>
         </>
       ) : (
-        <div className="grid gap-5 p-5 sm:grid-cols-[auto_1fr] sm:items-center sm:p-8">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-dashed border-brand-dark/25 bg-surface-1 text-brand-blue">
-            <HiMiniKey className="h-8 w-8" aria-hidden="true" />
+        <div className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-8">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-brand-dark/25 bg-surface-1 text-brand-blue">
+            <HiMiniKey className="h-6 w-6" aria-hidden="true" />
           </div>
-          <div>
-            <h3 className="text-lg font-semibold text-brand-dark">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-semibold text-brand-dark">
               No keys in Vault yet.
             </h3>
             <p className="mt-1 max-w-[68ch] text-sm leading-6 text-brand-dark/75">
               Import a project <code className="font-mono">.env</code> file to
-              seal its keys into {storeName} in seconds, or add a single token
-              from your terminal.
+              seal its keys into {storeName} in seconds.
             </p>
-            <div className="mt-4 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={onOpenImport}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark"
-              >
-                <HiMiniArrowUpTray className="h-4 w-4" aria-hidden="true" />
-                Import .env file
-              </button>
-              <button
-                type="button"
-                onClick={onOpenManual}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1"
-              >
-                <HiMiniPlus className="h-4 w-4" aria-hidden="true" />
-                Add via terminal
-              </button>
-            </div>
           </div>
+          <button
+            type="button"
+            onClick={onOpenImport}
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark"
+          >
+            <HiMiniArrowUpTray className="h-4 w-4" aria-hidden="true" />
+            Import .env file
+          </button>
         </div>
       )}
     </section>

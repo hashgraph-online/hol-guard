@@ -245,6 +245,26 @@ fn launch_target(
     format!("tool:{tool_name}")
 }
 
+/// The bounded identity facts a claimed native retry needs to settle its
+/// approval. Keep this projection beside the existing payload-facts owner so
+/// store settlement and hook transport use the same grammar.
+pub(crate) struct ReviewFacts {
+    pub(crate) tool_name: String,
+    pub(crate) launch_target: String,
+}
+
+pub(crate) fn review_facts(payload: &Value) -> Option<ReviewFacts> {
+    let payload = payload.as_object()?;
+    let input = tool_input(payload);
+    let command = command(payload, input.as_ref());
+    let tool_name = tool_name(payload);
+    let launch_target = launch_target(input.as_ref(), command.as_deref(), &tool_name);
+    Some(ReviewFacts {
+        tool_name,
+        launch_target,
+    })
+}
+
 pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, String> {
     if request.schema != REQUEST_SCHEMA
         || request.request_id.is_empty()

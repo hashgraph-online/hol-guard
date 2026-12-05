@@ -435,8 +435,12 @@ class BrowserState:
         if name.endswith("tabs"):
             return self.tab_list(), False
         if name == "list_pages":
-            # The Chrome DevTools driver's page list, which its profile's page probe reads.
-            return f"## Pages\n0: {self.url} [selected]", False
+            # The Chrome DevTools driver's page list, which its profile's page probe reads. Like the
+            # real driver, a page with a title is listed as `<title> (<url>)`, one without as its URL.
+            page = self.page
+            title = PAGES[page]["title"] if page is not None else ""
+            entry = f"{title} ({self.url})" if title else self.url
+            return f"## Pages\n0: {entry} [selected]", False
         return f"{name} done", False
 
 
