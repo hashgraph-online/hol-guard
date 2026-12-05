@@ -500,3 +500,220 @@ fn a_spend_past_its_answer_by_time_keeps_the_allow() {
     assert_eq!(reply["payload"], "allowed", "{reply}");
     std::fs::remove_dir_all(home).unwrap();
 }
+
+/// The op a bridge wait claims the Allow once through spends the same
+/// capability the retry does: the first claim wins, a second claim and the
+/// identical retry are both refused.
+#[test]
+fn the_live_resume_op_spends_once_and_refuses_the_second_claim() {
+    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+    let scenario = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|scenario| scenario["name"] == "once_allow_then_replay")
+        .unwrap();
+    let args = &scenario["calls"][0]["args"];
+    let now = args["now"].as_str().unwrap();
+    let allow = scenario["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["resolution_action"] == "allow" && row["status"] == "resolved")
+        .unwrap();
+    let request_id = allow["request_id"].as_str().unwrap();
+    let home = temp_home("live-resume-op");
+    let db = home.join("guard.db");
+    seed(&db, &vectors);
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &scenario["rows"],
+    );
+    let claim = serde_json::json!({ "request_id": request_id, "now": now });
+    let reply = call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], true, "the first claim spends");
+    assert_eq!(
+        call(&home, &claim, "spend_native_review_live_resume")["payload"],
+        false,
+        "a second claim is refused"
+    );
+    assert_eq!(
+        consume(&home, args)["payload"],
+        false,
+        "the identical retry is refused"
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A live-resume claim that reaches the store after the caller's answer-by
+/// time leaves the Allow once unspent, so the identical retry still gets it.
+#[test]
+fn a_live_resume_past_its_answer_by_time_keeps_the_allow() {
+    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+    let scenario = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|scenario| scenario["name"] == "once_allow_then_replay")
+        .unwrap();
+    let args = &scenario["calls"][0]["args"];
+    let now = args["now"].as_str().unwrap();
+    let allow = scenario["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["resolution_action"] == "allow" && row["status"] == "resolved")
+        .unwrap();
+    let home = temp_home("live-resume-late");
+    let db = home.join("guard.db");
+    seed(&db, &vectors);
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &scenario["rows"],
+    );
+    let mut claim = serde_json::json!({
+        "request_id": allow["request_id"].as_str().unwrap(),
+        "now": now,
+        "spend_before_ms": 1,
+    });
+    let reply = call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], false, "a late claim keeps the deny");
+    assert_eq!(
+        dump(
+            &Connection::open(&db).unwrap(),
+            "guard_continuation_effects",
+            "effect_key"
+        ),
+        serde_json::json!([])
+    );
+    claim["spend_before_ms"] = Value::from(i64::MAX);
+    assert_eq!(
+        call(&home, &claim, "spend_native_review_live_resume")["payload"],
+        true,
+        "the approval is still there for a claim in time"
+    );
+    assert_eq!(
+        consume(&home, args)["payload"],
+        false,
+        "the identical retry is refused"
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The seeded store a live-resume claim runs against: the recorded Allow once
+/// row, the retry args that name it and the instant they carry.
+fn live_resume_home(label: &str) -> (std::path::PathBuf, Value, Value) {
+    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+    let scenario = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|scenario| scenario["name"] == "once_allow_then_replay")
+        .unwrap();
+    let allow = scenario["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["resolution_action"] == "allow" && row["status"] == "resolved")
+        .unwrap();
+    let home = temp_home(label);
+    let db = home.join("guard.db");
+    seed(&db, &vectors);
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &scenario["rows"],
+    );
+    (home, scenario["calls"][0]["args"].clone(), allow.clone())
+}
+
+/// A claim whose write outlasts the answer-by time does not commit: the
+/// deadline is read again after the spend, and the op rolls the write back on
+/// that refusal, so the identical retry still gets the Allow once.
+#[test]
+fn a_live_resume_whose_write_outlasts_the_deadline_rolls_back() {
+    let (home, args, allow) = live_resume_home("live-resume-rolls-back");
+    let db = home.join("guard.db");
+    let connection = Connection::open(&db).unwrap();
+    let mut claim = Map::new();
+    claim.insert("request_id".to_owned(), allow["request_id"].clone());
+    claim.insert("now".to_owned(), args["now"].clone());
+    claim.insert("spend_before_ms".to_owned(), serde_json::json!(100));
+    // In time when the claim starts, past it once the write is done.
+    let reads = std::cell::Cell::new(0);
+    let clock = || {
+        reads.set(reads.get() + 1);
+        if reads.get() == 1 {
+            0
+        } else {
+            200
+        }
+    };
+    connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let settled = crate::guard_store_native_review_consume::resume_with_clock(
+        &connection,
+        &crate::guard_store_args::Args(&claim),
+        clock,
+    );
+    assert!(
+        settled.is_err(),
+        "a spend past its deadline must not commit"
+    );
+    connection.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(
+        dump(
+            &Connection::open(&db).unwrap(),
+            "guard_continuation_effects",
+            "effect_key"
+        ),
+        serde_json::json!([])
+    );
+    assert_eq!(
+        consume(&home, &args)["payload"],
+        true,
+        "the retry still gets the allow"
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A claim the store cannot show a resolved allow for refuses: a missing
+/// request row is not evidence of a durable approval. A durable Always allow
+/// still resumes, with no retry authority to spend.
+#[test]
+fn a_live_resume_without_a_resolved_allow_refuses_and_a_durable_one_resumes() {
+    let (home, args, allow) = live_resume_home("live-resume-missing-row");
+    let db = home.join("guard.db");
+    let now = args["now"].as_str().unwrap();
+    let missing = serde_json::json!({ "request_id": "req-absent", "now": now });
+    let reply = call(&home, &missing, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], false, "a claim with no row refuses");
+    let mut durable = allow.clone();
+    durable["request_id"] = serde_json::json!("req-durable");
+    durable["resolution_scope"] = serde_json::json!("always");
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &serde_json::json!([durable]),
+    );
+    let durable_claim = serde_json::json!({ "request_id": "req-durable", "now": now });
+    let reply = call(&home, &durable_claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(
+        reply["payload"], true,
+        "a durable allow has nothing to spend"
+    );
+    assert_eq!(
+        dump(
+            &Connection::open(&db).unwrap(),
+            "guard_continuation_effects",
+            "effect_key"
+        ),
+        serde_json::json!([])
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}

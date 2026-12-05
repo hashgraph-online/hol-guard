@@ -215,6 +215,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "ensure_native_schema" => Kind::Write,
         "consume_native_review_approval"
         | "settle_native_review_reuse"
+        | "spend_native_review_live_resume"
         | "record_native_admitted_call"
         | "resolve_matching_approval_requests"
         | "resolve_approval_request"
