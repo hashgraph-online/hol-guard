@@ -224,7 +224,12 @@ def mcp_servers(
     def entry(tools: Path, name: str, *flags: str) -> dict[str, Any]:
         return {"command": "python3", "args": [str(server), str(tools), str(journal), name, *flags]}
 
-    reference_flags = (SHARED_PROFILE_FLAG,) if shared_profile else (ISOLATED_PROFILE_FLAG,) if isolated_profile else ()
+    if shared_profile:
+        reference_flags: tuple[str, ...] = (SHARED_PROFILE_FLAG,)
+    elif isolated_profile:
+        reference_flags = (ISOLATED_PROFILE_FLAG,)
+    else:
+        reference_flags = ()
     reference = entry(reference_tools, REFERENCE_DRIVER, *reference_flags)
     launcher = server.parent / "launcher" / LAUNCHER
     if launcher.is_file():
