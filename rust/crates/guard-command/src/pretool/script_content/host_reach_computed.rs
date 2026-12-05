@@ -10,12 +10,14 @@ use super::super::{code_lines, Language};
 use super::signals::names_a_signal;
 use super::Graph;
 
-/// The dynamic-code pattern without `import_module`: code run from a string, which
-/// may do anything at all.
+/// Code run from a string, which may do anything at all: `eval`, `exec`,
+/// `__import__` or `compile` named anywhere, not only called, so an alias
+/// (`f = eval`) or a name in a string (`globals()['eval']`) counts, and any
+/// reference to `builtins` (`getattr(builtins, 'eval')`).
 static CODE_FROM_STRING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?m)(?:^|[^.\w]|\b(?:builtins|__builtins__)\s*\.\s*)",
-        r"(?:eval|exec|__import__|compile)\s*\(",
+        r"(?m)(?:^|[^.\w])(?:eval|exec|__import__|compile)\b",
+        r"|\b(?:builtins|__builtins__)\b",
     ))
     .unwrap()
 });
