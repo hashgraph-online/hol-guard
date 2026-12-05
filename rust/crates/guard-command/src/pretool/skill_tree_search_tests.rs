@@ -17,6 +17,7 @@ struct Fixture {
     root: PathBuf,
     home: PathBuf,
     project: PathBuf,
+    session: PathBuf,
 }
 
 impl Fixture {
@@ -55,6 +56,7 @@ impl Fixture {
         Self {
             home: fs::canonicalize(&home).unwrap(),
             project: fs::canonicalize(&project).unwrap(),
+            session: fs::canonicalize(&project).unwrap(),
             root,
         }
     }
@@ -75,13 +77,13 @@ impl Fixture {
                 "hook_event_name": "PreToolUse",
                 "tool_name": tool,
                 "tool_input": input,
-                "cwd": self.project.to_string_lossy(),
+                "cwd": self.session.to_string_lossy(),
             }),
             Some(&controls),
             None,
             crate::pretool::PathContext {
                 home_dir: self.home.to_str(),
-                cwd: self.project.to_str(),
+                cwd: self.session.to_str(),
                 ..Default::default()
             },
             Some(&env),
@@ -221,4 +223,42 @@ fn tool_homes_outside_their_skill_trees_still_ask() {
             assert_ne!(action, "allow", "{folder}: {call}");
         }
     }
+}
+
+/// A session started in the home folder sees the home skill trees as its
+/// own checkout's trees. A content search there must still find only skill
+/// documents and scripts, and a `$HOME` spelling, which the search joins to the working
+/// folder, is never proven by the home tree.
+#[test]
+fn a_home_session_still_checks_the_home_skill_tree() {
+    for (plant, name) in [
+        ("release-notes/data.json", "data"),
+        ("release-notes/README.txt", "notes"),
+    ] {
+        let mut fixture = Fixture::new(name);
+        fixture.session = fixture.home.clone();
+        let planted = fixture.home.join(".claude/skills").join(plant);
+        fs::write(&planted, "draft fixture-value-not-a-real-one\n").unwrap();
+        for folder in [".claude/skills/release-notes", ".claude/skills"] {
+            for (call, (action, _)) in fixture.calls(&fixture.path(folder)) {
+                if !prints_contents(&call) {
+                    continue;
+                }
+                assert_ne!(action, "allow", "{plant}: {folder}: {call}");
+            }
+        }
+    }
+    let fixture = Fixture::new("dollar");
+    for (call, (action, _)) in fixture.calls("$HOME/.claude/skills/release-notes") {
+        if !prints_contents(&call) {
+            continue;
+        }
+        assert_ne!(action, "allow", "{call}");
+    }
+}
+
+/// A content search. A names-only listing of a skill tree prints the names a
+/// plain directory listing of it already shows.
+fn prints_contents(call: &str) -> bool {
+    call.contains(" Grep ") || call.contains(" grep ")
 }

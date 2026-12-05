@@ -211,7 +211,9 @@ pub(in crate::pretool) fn skill_tree_search_root(
         cwd,
         ..Default::default()
     };
-    if !skill_listing_root(target, context, true) {
+    // `$HOME` expands to home here, but the search joins it to the working
+    // folder, so the walk would start somewhere this check never looked.
+    if target.contains('$') || !skill_listing_root(target, context, true) {
         return false;
     }
     let Some(root) =
@@ -219,7 +221,18 @@ pub(in crate::pretool) fn skill_tree_search_root(
     else {
         return false;
     };
-    project_skill_tree(&root, context) || {
+    // A session started in the home folder, or above it, would take the home
+    // skill trees for its own checkout's and skip the skill-only check.
+    let session_holds_home = cwd
+        .zip(home_dir)
+        .and_then(|(cwd, home)| {
+            Some((
+                std::fs::canonicalize(cwd).ok()?,
+                std::fs::canonicalize(home).ok()?,
+            ))
+        })
+        .is_none_or(|(cwd, home)| home.starts_with(cwd));
+    (!session_holds_home && project_skill_tree(&root, context)) || {
         let mut budget = MAX_SKILL_TREE_ENTRIES;
         holds_only_skill_files(&root, home_dir, 0, &mut budget)
     }
