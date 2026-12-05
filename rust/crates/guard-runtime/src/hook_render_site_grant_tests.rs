@@ -96,7 +96,11 @@ fn a_saved_row_under_a_site_selector_asks_for_the_lookup() {
              artifact_hash text)",
         )
         .unwrap();
-    let wanted = vec!["browser-grant:site:a".to_owned()];
+    let only = |selector: &str| SiteSelectors {
+        grant: vec![selector.to_owned()],
+        ..SiteSelectors::default()
+    };
+    let wanted = only("browser-grant:site:a");
     assert!(!saved(&store, HARNESS, &wanted));
     connection
         .execute(
@@ -105,11 +109,12 @@ fn a_saved_row_under_a_site_selector_asks_for_the_lookup() {
         )
         .unwrap();
     assert!(saved(&store, HARNESS, &wanted));
-    assert!(!saved(
-        &store,
-        HARNESS,
-        &["browser-grant:site:b".to_owned()]
-    ));
+    assert!(!saved(&store, HARNESS, &only("browser-grant:site:b")));
+    let relayed = SiteSelectors {
+        relay: true,
+        ..SiteSelectors::default()
+    };
+    assert!(saved(&home.path().join("missing.db"), HARNESS, &relayed));
     assert!(!saved(&store, "codex", &wanted));
     assert!(!saved(&home.path().join("missing.db"), HARNESS, &wanted));
 }
@@ -296,4 +301,21 @@ fn the_hook_home_names_the_launch_when_no_lane_is_bound() {
         "{:?}",
         found.grant
     );
+}
+
+#[test]
+fn a_call_the_relay_decides_is_passed_on_without_a_lookup() {
+    let home = tempfile::tempdir().unwrap();
+    let mut lookup = lookup_request(&home.path().join("guard.db"));
+    let relayed = SiteSelectors {
+        relay: true,
+        ..SiteSelectors::default()
+    };
+    let verdict = object(review("native_mcp_tool_review"));
+    let never = |_: &PolicyDecisionLookupRequestV1| -> Result<Value, String> {
+        panic!("the relay decides the call")
+    };
+    let (passed, status) = answer(&mut lookup, &verdict, &relayed, never).unwrap();
+    assert_eq!(status, "accepted");
+    assert_eq!(passed["reason_code"], json!(relay::RELAY_REASON_CODE));
 }

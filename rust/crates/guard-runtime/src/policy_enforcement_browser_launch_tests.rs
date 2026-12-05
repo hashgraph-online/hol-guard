@@ -1,6 +1,6 @@
 //! BP-T163: which harness configuration entries give the hook a launch it can read.
 
-use super::{server_launches, set_test_home, LaunchLookup};
+use super::{server_launches, server_relayed, set_test_home, LaunchLookup};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -444,4 +444,47 @@ fn a_relay_launched_by_any_other_executable_keeps_the_review() {
         &["--command", "npx", "--arg=@playwright/mcp"],
     );
     assert!(!wrapped_package(&relative));
+}
+
+#[test]
+fn only_a_server_every_entry_wraps_in_this_runtimes_relay_reads_as_relayed() {
+    let own = std::env::current_exe().expect("test executable");
+    let own = own.to_str().expect("printable");
+    let guard_home = tempfile::tempdir().expect("guard home");
+    let relayed_with = |entry: &Value, home: &Path| {
+        let fixture = Fixture::new(entry);
+        let session = fixture.session();
+        set_test_home(Some(fixture.home.path().to_path_buf()));
+        let found = server_relayed(
+            "codex",
+            LaunchLookup::Server("playwright"),
+            Some(&session),
+            None,
+            home,
+        );
+        set_test_home(None);
+        found
+    };
+    let wraps = ["--command", "npx", "--arg=@playwright/mcp"];
+    // `relayed` names `/guard-home`: each entry is moved to the real home, escaped as JSON text
+    // (a Windows path holds backslashes), so only the launch checks can tell the entries apart.
+    let named = serde_json::to_string(guard_home.path().to_str().expect("printable")).unwrap();
+    let named = &named[1..named.len() - 1];
+    let at_home = |entry: Value| -> Value {
+        serde_json::from_str(&entry.to_string().replace("/guard-home", named)).unwrap()
+    };
+    let relayed_here = |entry: Value| relayed_with(&at_home(entry), guard_home.path());
+    assert!(relayed_here(relayed(own, &wraps)));
+    let elsewhere = tempfile::tempdir().expect("another home");
+    assert!(!relayed_with(
+        &at_home(relayed(own, &wraps)),
+        elsewhere.path()
+    ));
+    // A home that does not exist reads as no relay.
+    let missing = guard_home.path().join("missing");
+    assert!(!relayed_with(&at_home(relayed(own, &wraps)), &missing));
+    assert!(!relayed_here(plain()));
+    let attach = [&wraps[..], &["--server-env-key", "PLAYWRIGHT_CDP_ENDPOINT"]].concat();
+    assert!(!relayed_here(relayed(own, &attach)));
+    assert!(!relayed_here(relayed("hol-guard-runtime", &wraps)));
 }
