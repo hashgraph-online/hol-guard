@@ -1,7 +1,7 @@
 //! Programs whose only reach past the workspace is one the read-only
 //! evaluation sandbox contains: a module imported under a computed name
 //! (`import_module(name)`), or, in a local module the program imports, a
-//! string that names a path outside the workspace.
+//! docstring the module reads back.
 
 use std::sync::LazyLock;
 
@@ -46,12 +46,13 @@ pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
 }
 
 /// Like [`python_reaches_host_beyond_dynamic_code`] for a local module the
-/// program imports, leaving out also the strings that name a path outside the
-/// workspace, docstrings read back among them: the read-only evaluation
-/// sandbox exposes no path past the workspace to read or write. A library's
-/// reStructuredText markup (`.. note::`, `.. [1] http://...`) names `..`
-/// that way whenever some module reads `__doc__`. A host module, a signal, a
-/// Git configuration write or code run from a string still counts.
+/// program imports, leaving out also the docstrings it reads back: the
+/// read-only evaluation sandbox exposes no path past the workspace to read or
+/// write, and a library's reStructuredText markup (`.. note::`,
+/// `.. [1] http://...`) names `..` that way whenever some module reads
+/// `__doc__`. Every other string keeps the screen, shell commands handed to
+/// `os.system` among them, as do a host module, a signal, a Git configuration
+/// write and code run from a string.
 pub(in crate::pretool) fn module_reaches_host_beyond_evaluation(
     source: &str,
     graph: &Graph,
@@ -64,6 +65,7 @@ pub(in crate::pretool) fn module_reaches_host_beyond_evaluation(
         })
         || super::signals_processes(&code)
         || super::git_config_list_writes(&code)
+        || super::names_outside_path(&code, false)
         || names_a_signal(&source)
         || names_a_signal(&code)
         || CODE_FROM_STRING.is_match(&super::super::constant_import::without_constant_imports(

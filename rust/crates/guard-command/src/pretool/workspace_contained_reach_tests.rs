@@ -227,6 +227,18 @@ fn a_heredoc_importing_a_library_with_docstring_markup_takes_the_evaluation_rout
         "\"\"\".. note:: stop\"\"\"\nimport os\n\ndef stop(pid):\n    os.kill(pid, 15)\n\nstop.__doc__ += ''\n",
     )
     .unwrap();
+    // Shell commands handed to `os.system` as strings: no path outside the
+    // workspace, so only the host-module screen keeps these reviewed.
+    std::fs::write(
+        ws.join("stopper.py"),
+        "\"\"\".. note:: stop\"\"\"\nimport os\n\ndef stop():\n    os.system('kill -TERM 4242')\n\nstop.__doc__ += ''\n",
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join("renamer.py"),
+        "\"\"\".. note:: rename\"\"\"\nimport os\n\ndef rename():\n    os.system('git config user.name changed')\n\nrename.__doc__ += ''\n",
+    )
+    .unwrap();
     let home = ws.parent().unwrap().to_str().unwrap().to_owned();
     let outcome = |command: &str| {
         let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
@@ -257,6 +269,8 @@ fn a_heredoc_importing_a_library_with_docstring_markup_takes_the_evaluation_rout
         "python3 << 'EOF'\nimport recipes\nimport os\nprint(os.listdir('..'))\nEOF",
         "python3 << 'EOF'\nimport recipes\nprint(open('/etc/hosts').read())\nEOF",
         "python3 << 'EOF'\nimport signals\nsignals.stop(1)\nEOF",
+        "python3 << 'EOF'\nimport stopper\nstopper.stop()\nEOF",
+        "python3 << 'EOF'\nimport renamer\nrenamer.rename()\nEOF",
     ] {
         let (reason, action) = outcome(command);
         assert_ne!(reason, EVAL, "{command}");
