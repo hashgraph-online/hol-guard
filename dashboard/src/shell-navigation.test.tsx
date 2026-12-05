@@ -377,6 +377,10 @@ assert(
   "A tall modal scrolls between the insets instead of overflowing above the top one",
 );
 assert(
+  source("./swarm/swarm.css").includes("max-height: min(100%, calc(100dvh - 32px))"),
+  "The composer's own unlayered cap outranks the modal utility, so it has to respect the inset space too",
+);
+assert(
   bulkDrawerSource.includes("pt-[env(safe-area-inset-top)]") &&
     bulkDrawerSource.includes("pb-[env(safe-area-inset-bottom)]"),
   "The bulk decision sheet reserves both insets, so its first line clears the status bar",
