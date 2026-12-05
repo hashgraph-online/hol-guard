@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .checks.best_practices import run_best_practice_checks
+from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks
 from .checks.code_quality import run_code_quality_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
@@ -553,6 +553,16 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             quality_checks = _maybe_rebase_checks(
                 run_code_quality_checks(package_root), package_root, scan_root_resolved, needs_rebase
             )
+            if package.ecosystem is Ecosystem.SKILL:
+                skill_checks = (
+                    _maybe_rebase_checks(
+                        (check_skill_frontmatter(package_root),),
+                        package_root,
+                        scan_root_resolved,
+                        needs_rebase,
+                    )
+                    + skill_checks
+                )
             label = "MCP Server" if package.ecosystem is Ecosystem.MCP else "Agent Skill"
             categories.extend(
                 (
