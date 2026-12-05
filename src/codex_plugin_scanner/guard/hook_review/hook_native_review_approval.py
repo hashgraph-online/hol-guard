@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
-import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -140,6 +139,7 @@ def pause_native_pre_tool_for_approval(
         workspace=workspace,
         deadline=deadline,
         payload=payload,
+        home_dir=home_dir,
     )
     if saved is not None:
         return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
@@ -314,11 +314,13 @@ def queue_native_pre_tool_review(
     queue = getattr(store, "queue_native_review", None)
     if not callable(queue):
         return None
-    request_id = uuid.uuid4().hex
     review = {
         "result": dict(native_result),
         "native_receipt": dict(native_receipt) if native_receipt is not None else None,
-        "request_id": request_id,
+        # The authenticated resident store call owns the approval-row id.
+        # Older residents reject the missing identifier and the hook fails
+        # closed instead of queuing an unbound review.
+        "request_id": None,
         "approval_center_url": (
             native_review_approval_center_url(store) if approval_center_url is None else approval_center_url
         ),
@@ -347,7 +349,7 @@ def queue_native_pre_tool_review(
         # Exception messages can contain private tool input; log only the error class and, for
         # native adapter outages, its fixed reason code (unavailable, deadline, size).
         reason = error.code if isinstance(error, NativeHookAdapterError) else type(error).__name__
-        _LOGGER.warning("Native review presentation failed for %s (%s)", request_id, reason)
+        _LOGGER.warning("Native review presentation failed for native review (%s)", reason)
         return None
     now = datetime.now(tz=timezone.utc).isoformat()
     try:
@@ -374,7 +376,7 @@ def queue_native_pre_tool_review(
         # The action fails closed. Only the store's fixed reason code, never an
         # exception message that can carry tool input, reaches the log.
         reason = error.reason if isinstance(error, NativeGuardStoreUnavailable) else type(error).__name__
-        _LOGGER.warning("Native review queue failed for %s (%s)", request_id, reason)
+        _LOGGER.warning("Native review queue failed for native review (%s)", reason)
         return None
     return stored if isinstance(stored, dict) else None
 

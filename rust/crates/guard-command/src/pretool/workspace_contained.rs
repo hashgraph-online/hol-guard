@@ -62,7 +62,7 @@ pub(super) mod kill;
 #[path = "workspace_contained_launch.rs"]
 mod launch;
 #[path = "workspace_contained_links.rs"]
-mod links;
+pub(in crate::pretool) mod links;
 #[path = "workspace_contained_lookups.rs"]
 mod lookups;
 #[path = "workspace_contained_package.rs"]

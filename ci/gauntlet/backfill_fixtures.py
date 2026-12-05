@@ -26,6 +26,9 @@ STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # A grep over a folder that commits scanner vectors in a credential-named file.
 COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
+# A grep across a project that commits test vectors in a program folder named
+# for credentials, for a word that never occurs in them.
+PROGRAM_FOLDER_VECTORS_CASE = "omp-native-grep-word-across-program-folder-vectors"
 # A grep over a folder that commits a gzip token stream named for its tokens.
 COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
 # Printed source whose placeholder values, code-span settings and labelled
@@ -44,6 +47,9 @@ WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
 HIDDEN_SCRIPT_CASE = "omp-native-cat-hidden-project-script-in-sibling-checkout"
 # The sibling checkout that case reads, below the fixture home.
 HIDDEN_SCRIPT_CHECKOUT = ("Code", "acme-platform")
+# A recursive glob in a project whose node_modules holds a package linked in
+# from beside it, the way `npm link` leaves one.
+LINKED_PACKAGE_CASE = "omp-native-glob-markdown-through-linked-package"
 # A grep over a committed runbook named for what it rotates whose text holds a
 # backslash, then a glob over `.github` in a checkout with a branch named for it.
 ESCAPED_RUNBOOK_CASE = "omp-native-grep-escaped-runbook-then-glob-workflows"
@@ -222,6 +228,14 @@ def token_stream_archive() -> bytes:
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
+        value = "ghp_" + "Zq3W" * 9
+        return {
+            "crates/tool/src/lib.rs": b"pub fn parse_vectors() -> usize { 0 }\n",
+            "crates/tool/testdata/secrets_cli/secrets_cli_vectors.json": (
+                '{"cases": [{"input": "' + value + '", "expect": "redacted"}]}\n'
+            ).encode(),
+        }
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
             "docs/screens/README.md": b"Screens for the login and policy review flows.\n",
@@ -375,3 +389,18 @@ def add_backfill_shapes(workspace: Path, environment: dict[str, str], scenario_i
                 timeout=15,
             )
         (workspace / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8", newline="\n")
+
+
+def add_linked_package(home: Path, workspace: Path, scenario_id: str | None) -> None:
+    """Link a package checked out beside the project into its node_modules, as `npm link` does."""
+    if scenario_id != LINKED_PACKAGE_CASE:
+        return
+    package = home / "shared-ui-kit"
+    package.mkdir(parents=True)
+    (package / "README.md").write_text("# shared-ui-kit\n", encoding="utf-8", newline="\n")
+    (package / "index.js").write_text("module.exports = {};\n", encoding="utf-8", newline="\n")
+    (package / "package.json").write_text('{"name": "shared-ui-kit"}\n', encoding="utf-8", newline="\n")
+    modules = workspace / "node_modules"
+    modules.mkdir(exist_ok=True)
+    (modules / "shared-ui-kit").symlink_to(package, target_is_directory=True)
+    (workspace / ".env.local").write_text("APP_URL=http://localhost:3000\n", encoding="utf-8", newline="\n")

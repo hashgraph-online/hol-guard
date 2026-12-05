@@ -9,7 +9,6 @@ of using it up on an attempt nobody receives.
 from __future__ import annotations
 
 import time
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -42,12 +41,7 @@ def _run(tmp_path: Any, monkeypatch: Any, answer: str | None) -> tuple[dict[str,
         "_review_native_edge_with_snapshot",
         lambda **_k: ({"policy_action": "allow", "approval_reuse_status": "accepted"}, True),
     )
-    monkeypatch.setattr(review_module, "native_review_settle", settle)
-    monkeypatch.setattr(
-        review_module,
-        "native_hook_facts",
-        lambda *_a, **_k: SimpleNamespace(tool_name="Bash", artifact_id="codex:bash", launch_target="git"),
-    )
+    monkeypatch.setattr(review_module, "native_review_settle_claimed_payload", settle)
     monkeypatch.setattr(review_module, "native_recording_only_for_binding", lambda *_a, **_k: False)
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker_native._record_native_pre_activity",

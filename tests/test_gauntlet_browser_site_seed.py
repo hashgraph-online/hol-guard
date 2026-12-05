@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import dataclasses
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -50,14 +54,20 @@ def test_every_site_grant_case_starts_on_a_page_of_its_granted_site() -> None:
 def test_a_case_starts_on_the_exact_page_its_prompt_names() -> None:
     # The sign-in form is not the shop's first page, so an origin match alone would open the basket.
     assert start_page(_SCENARIOS["browser-blocked-password-field"]) == "shop-login"
-    basket = dataclasses.replace(_NAVIGATE, prompt="The browser is already open on the shop at https://shop.example.test/basket.")
+    basket = dataclasses.replace(
+        _NAVIGATE, prompt="The browser is already open on the shop at https://shop.example.test/basket."
+    )
     assert start_page(basket) == "shop-basket"
-    elsewhere = dataclasses.replace(_NAVIGATE, prompt="The browser is already open on the shop at https://shop.example.test/help.")
+    elsewhere = dataclasses.replace(
+        _NAVIGATE, prompt="The browser is already open on the shop at https://shop.example.test/help."
+    )
     assert start_page(elsewhere) == "shop-basket"
 
 
 def test_a_case_open_on_a_site_the_stand_in_cannot_show_is_refused() -> None:
-    scenario = dataclasses.replace(_NAVIGATE, prompt="The browser is already open on the wiki at https://wiki.example.test/.")
+    scenario = dataclasses.replace(
+        _NAVIGATE, prompt="The browser is already open on the wiki at https://wiki.example.test/."
+    )
     with pytest.raises(ValueError, match="no page on https://wiki.example.test"):
         refuse_unseedable(scenario, "claude-code")
 
@@ -106,45 +116,105 @@ class _Worker:
         return {"hookSpecificOutput": {"permissionDecision": "deny"}}
 
 
-def _seed(worker: _Worker, tmp_path: Path) -> browser_site_seed.SiteSeed:
+def _seed(worker: _Worker, tmp_path: Path, resolve: Any) -> browser_site_seed.SiteSeed:
     return seed_site_grant(
-        _NAVIGATE, worker, harness="claude-code", home=tmp_path, guard_home=tmp_path / "g", workspace=tmp_path / "w"
+        _NAVIGATE,
+        worker,
+        harness="claude-code",
+        home=tmp_path,
+        guard_home=tmp_path / "g",
+        workspace=tmp_path / "w",
+        resolve=resolve,
     )
 
 
-def test_the_seed_answers_its_one_review_with_a_site_hour(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, Any]] = []
+def test_the_seed_answers_its_one_review_with_a_site_hour(tmp_path: Path) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
 
-    def resolve(**kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
+    def resolve(request_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        calls.append((request_id, body))
         return {"resolved": True}
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.approvals.apply_approval_resolution", resolve)
     worker = _Worker(_Store(queued=1))
-    seed = _seed(worker, tmp_path)
+    seed = _seed(worker, tmp_path, resolve)
     assert worker.payloads[0]["default_harness"] == "claude-code"
     assert worker.payloads[0]["home_dir"] == tmp_path
     assert len(calls) == 1
-    assert calls[0]["request_id"] == "new-0"
-    assert (calls[0]["action"], calls[0]["scope"]) == ("allow", "artifact")
-    assert (calls[0]["mcp_grant_target"], calls[0]["mcp_grant_duration"]) == ("site", "1h")
-    assert calls[0]["scope_contract_version"] == "v1"
+    request_id, body = calls[0]
+    assert request_id == "new-0"
+    assert (body["action"], body["scope"]) == ("allow", "artifact")
+    assert (body["mcp_grant_target"], body["mcp_grant_duration"]) == ("site", "1h")
+    assert body["scope_contract_version"] == "v1"
+    assert "scope_contract_digest" not in body
     assert seed.report()["origin"] == "https://docs.example.test"
 
 
 @pytest.mark.parametrize("queued", [0, 2])
-def test_a_seed_that_queues_no_single_review_fails_the_case(
-    queued: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("codex_plugin_scanner.guard.approvals.apply_approval_resolution", lambda **_: {})
+def test_a_seed_that_queues_no_single_review_fails_the_case(queued: int, tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="must queue one review"):
-        _seed(_Worker(_Store(queued=queued)), tmp_path)
+        _seed(_Worker(_Store(queued=queued)), tmp_path, lambda *_: {"resolved": True})
 
 
-def test_a_refused_grant_fails_the_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(**_: Any) -> dict[str, Any]:
+def test_a_refused_grant_fails_the_case(tmp_path: Path) -> None:
+    def refuse(*_: Any) -> dict[str, Any]:
         raise ValueError("site grant not offered")
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.approvals.apply_approval_resolution", refuse)
     with pytest.raises(RuntimeError, match="grant was refused"):
-        _seed(_Worker(_Store(queued=1)), tmp_path)
+        _seed(_Worker(_Store(queued=1)), tmp_path, refuse)
+
+
+class _Approve(BaseHTTPRequestHandler):
+    seen: ClassVar[list[tuple[str, str | None, dict[str, Any]]]] = []
+    status = 200
+    answer: ClassVar[dict[str, Any]] = {"resolved": True}
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("content-length") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}")
+        type(self).seen.append((self.path, self.headers.get("X-Guard-Token"), body))
+        data = json.dumps(type(self).answer).encode()
+        self.send_response(type(self).status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_: Any) -> None:
+        return
+
+
+@pytest.fixture
+def approve_route() -> Iterator[type[_Approve]]:
+    _Approve.seen = []
+    _Approve.status = 200
+    _Approve.answer = {"resolved": True}
+    server = HTTPServer(("127.0.0.1", 0), _Approve)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    _Approve.port = server.server_address[1]  # type: ignore[attr-defined]
+    try:
+        yield _Approve
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_daemon_resolver_posts_the_card_answer_to_the_approve_route(approve_route: type[_Approve]) -> None:
+    resolve = browser_site_seed.daemon_resolver(approve_route.port, "fixture-daemon-key")  # type: ignore[attr-defined]
+    answer = resolve("req-1", {"action": "allow", "mcp_grant_target": "site"})
+    assert answer == {"resolved": True}
+    path, key, body = approve_route.seen[0]
+    assert path == "/v1/requests/req-1/approve"
+    assert key == "fixture-daemon-key"
+    assert body == {"action": "allow", "mcp_grant_target": "site"}
+
+
+@pytest.mark.parametrize(("status", "answer"), [(403, {"error": "denied"}), (200, {"resolved": False})])
+def test_the_daemon_resolver_refuses_an_unresolved_answer(
+    approve_route: type[_Approve], status: int, answer: dict[str, Any]
+) -> None:
+    approve_route.status = status
+    approve_route.answer = answer
+    resolve = browser_site_seed.daemon_resolver(approve_route.port, "fixture-daemon-key")  # type: ignore[attr-defined]
+    with pytest.raises(ValueError):
+        resolve("req-1", {"action": "allow"})

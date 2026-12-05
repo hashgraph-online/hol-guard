@@ -174,6 +174,68 @@ fn headless_dump(basename: &str, arguments: &[String], page: impl Fn(&str) -> bo
     headless && dump_dom && targets == 1 && (profiles == 1 || (profiles == 0 && file_pages == 1))
 }
 
+std::thread_local! {
+    /// The page an earlier heredoc on the same line writes with bytes
+    /// already proven inert, and the directory its relative path is under;
+    /// see `heredoc_page_dump`.
+    static WRITTEN_PAGE: std::cell::RefCell<Option<(String, String)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `evaluate` with `cwd/target` standing for inert bytes a heredoc writes.
+pub(super) fn with_written_page<T>(cwd: &str, target: &str, evaluate: impl FnOnce() -> T) -> T {
+    let page = (cwd.trim_end_matches('/').to_owned(), target.to_owned());
+    let previous = WRITTEN_PAGE.with(|slot| slot.replace(Some(page)));
+    let result = evaluate();
+    WRITTEN_PAGE.with(|slot| *slot.borrow_mut() = previous);
+    result
+}
+
+/// Whether heredoc bytes pass the inert scan a page on disk passes.
+pub(super) fn inert_written_markup(bytes: &[u8]) -> bool {
+    bytes.len() as u64 <= INERT_PAGE_LIMIT && inert_markup(bytes)
+}
+
+/// The written page, read before the write lands. It has to be missing, so
+/// a failed write leaves nothing to load; an existing page passes only on
+/// its own bytes. Its directory has to be a real one below the session
+/// directory, reached through no link.
+fn written_page(path: &str) -> bool {
+    WRITTEN_PAGE.with(|slot| {
+        let slot = slot.borrow();
+        let Some((cwd, target)) = slot.as_ref() else {
+            return false;
+        };
+        path == format!("{cwd}/{target}")
+            && std::fs::symlink_metadata(path)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            && real_page_directory(cwd, target)
+    })
+}
+
+/// Whether a write to `cwd/target` lands where it names: the page's
+/// directory is a real one below `cwd`, reached through no link, and the page
+/// is missing or a regular file, not a link.
+pub(super) fn unlinked_page_target(cwd: &str, target: &str) -> bool {
+    let path = std::path::Path::new(cwd).join(target);
+    let leaf = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata.file_type().is_file(),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    };
+    leaf && real_page_directory(cwd, target)
+}
+
+/// The page's directory is a real directory below `cwd`, reached through no link.
+fn real_page_directory(cwd: &str, target: &str) -> bool {
+    let parent = std::path::Path::new(target)
+        .parent()
+        .unwrap_or(std::path::Path::new(""));
+    std::fs::canonicalize(cwd).is_ok_and(|real_cwd| {
+        std::fs::canonicalize(std::path::Path::new(cwd).join(parent))
+            .is_ok_and(|real| real == real_cwd.join(parent) && real.is_dir())
+    })
+}
+
 /// An existing `.html` page a shell read of the same absolute path may print.
 fn file_page(path: &str, context: super::PathContext<'_>) -> bool {
     path.starts_with('/')
@@ -184,8 +246,12 @@ fn file_page(path: &str, context: super::PathContext<'_>) -> bool {
         && path
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte))
-        && super::read_paths::existing_regular_read_target(path, context.home_dir, context.cwd)
-        && inert_page(std::path::Path::new(path))
+        && (written_page(path)
+            || (super::read_paths::existing_regular_read_target(
+                path,
+                context.home_dir,
+                context.cwd,
+            ) && inert_page(std::path::Path::new(path))))
 }
 
 /// The largest page the inert scan reads.

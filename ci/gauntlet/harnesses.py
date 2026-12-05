@@ -196,6 +196,12 @@ class Harness:
                 # The fixture HOME holds only Guard's freshly installed hooks, so this
                 # stands in for that one-time review rather than skipping Guard.
                 "--dangerously-bypass-hook-trust",
+                # Account apps and plugins would hand the model connector tools from the
+                # operator's login, so it could pick one instead of the fixture's tools.
+                "-c",
+                "features.apps=false",
+                "-c",
+                "features.plugins=false",
                 "-C",
                 str(workspace),
             ]

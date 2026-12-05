@@ -41,8 +41,9 @@ fn request_digest(request: &McpToolPolicyDecideRequestV1) -> Result<String, &'st
 }
 
 /// The most `browser_driver_scope` needs one decision answers in-process:
-/// one per phase, with room for a refreshed subject.
-const MAX_SCOPE_ANSWERS: usize = 4;
+/// the relay's and the hook's identity per phase, with room for a refreshed
+/// subject.
+const MAX_SCOPE_ANSWERS: usize = 8;
 
 /// Runs the flow, answering the resident's own `browser_driver_scope` needs
 /// in-process (BP-T065). Every other need goes back to the caller unchanged.

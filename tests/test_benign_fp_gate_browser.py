@@ -12,8 +12,8 @@ from ci.gauntlet.browser_driver_server import START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_tools
 from tests.benign_fp_gate_browser import (
     BROWSER_STATES,
+    NAVIGATE_TOOLS,
     PENDING_SAME_CALL,
-    REFERENCE_NAVIGATE_TOOL,
     SAVED_EXACT,
     SITE_GRANT,
     SITE_GRANT_SEED_PATH,
@@ -187,8 +187,23 @@ def test_a_site_grant_row_that_does_not_navigate_seeds_a_navigation_on_its_start
         }
     )
     seeded = seed_case(case)
-    assert (seeded.server, seeded.tool) == ("playwright", REFERENCE_NAVIGATE_TOOL)
+    assert (seeded.server, seeded.tool) == ("playwright", NAVIGATE_TOOLS["playwright"])
     assert seeded.arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+
+
+@pytest.mark.parametrize(("server", "tool"), [("puppeteer", "puppeteer_navigate"), ("browsermcp", "browser_navigate")])
+def test_a_profiled_driver_seeds_a_site_grant_with_its_own_navigation(server: str, tool: str) -> None:
+    case = McpCase("browser-row", server, "browser_screenshot", {}, "allow", SITE_GRANT, "docs-article")
+    seeded = seed_case(case)
+    assert (seeded.server, seeded.tool) == (server, tool)
+    assert seeded.arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+    assert {entry["name"] for entry in recorded_tools(server)} >= {tool}
+
+
+def test_a_driver_with_no_navigation_cannot_seed_a_site_grant_without_a_url() -> None:
+    case = McpCase("browser-row", "sitehand", "read_page", {}, "allow", SITE_GRANT, "docs-article")
+    with pytest.raises(ValueError, match="no navigation"):
+        seed_case(case)
 
 
 def test_a_site_grant_row_with_no_page_and_no_url_is_refused() -> None:

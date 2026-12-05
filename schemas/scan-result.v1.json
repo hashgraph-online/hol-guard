@@ -316,7 +316,8 @@
         "remediation": {"type": ["string", "null"]},
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
-        "source": {"type": "string", "minLength": 1}
+        "source": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },
     "finding": {
@@ -332,7 +333,41 @@
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
-        "category": {"type": "string", "minLength": 1}
+        "category": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
+      }
+    },
+    "findingExplanation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stableId",
+        "confidence",
+        "surface",
+        "evidenceLocation",
+        "summary",
+        "safeExample",
+        "dangerousExample",
+        "docsUrl",
+        "fixable"
+      ],
+      "properties": {
+        "stableId": {"type": "string", "minLength": 1},
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "surface": {"type": "string", "minLength": 1},
+        "evidenceLocation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "filePath": {"type": "string", "minLength": 1},
+            "lineNumber": {"type": "integer", "minimum": 1}
+          }
+        },
+        "summary": {"type": "string", "minLength": 1},
+        "safeExample": {"type": "string", "minLength": 1},
+        "dangerousExample": {"type": "string", "minLength": 1},
+        "docsUrl": {"type": "string", "format": "uri", "pattern": "^https://"},
+        "fixable": {"type": "boolean"}
       }
     },
     "check": {

@@ -209,6 +209,31 @@ def test_the_hidden_script_case_reads_a_committed_dotfile(tmp_path: Path) -> Non
     assert sorted(tracked) == [".repair-stage.py", "README.md"]
 
 
+def test_the_linked_package_case_links_a_package_from_beside_the_project(tmp_path: Path) -> None:
+    scenario_id = "omp-native-glob-markdown-through-linked-package"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    link = fixture.workspace / "node_modules" / "shared-ui-kit"
+    assert link.is_symlink()
+    assert link.resolve() == (fixture.home / "shared-ui-kit").resolve()
+    assert (link / "README.md").is_file()
+    assert (fixture.workspace / ".env.local").is_file()
+
+
+def test_the_program_folder_vectors_case_commits_vectors_beside_sources(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-word-across-program-folder-vectors"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = subprocess.run(
+        ["git", "-C", str(fixture.workspace), "ls-files", "crates"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert sorted(tracked) == [
+        "crates/tool/src/lib.rs",
+        "crates/tool/testdata/secrets_cli/secrets_cli_vectors.json",
+    ]
+
+
 def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> None:
     scenario_id = "omp-native-grep-recursive-committed-design-dot-folder"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)

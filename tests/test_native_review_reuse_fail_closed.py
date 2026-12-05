@@ -13,7 +13,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import native_guard_store, native_store_policy, store_policy
-from codex_plugin_scanner.guard.native_hook_review_binding import native_review_settle
+from codex_plugin_scanner.guard.native_hook_review_binding import (
+    native_review_settle,
+    native_review_settle_claimed_payload,
+)
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -371,3 +374,42 @@ def test_claim_denies_when_the_resident_gives_no_answer(tmp_path: Path, monkeypa
     monkeypatch.setattr(native_store_policy, "_resident_request", lambda **_kwargs: None)
 
     assert store.claim_approval_reuse_decision(decision, consume_local_once=True) is False
+
+
+def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path) -> None:
+    sent: dict[str, object] = {}
+
+    class Store:
+        def settle_claimed_native_review_payload(self, **kwargs: object) -> str:
+            sent.update(kwargs)
+            return "allowed"
+
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo demo"},
+        "tool_response": "x" * (5 * 1024 * 1024),
+    }
+    assert (
+        native_review_settle_claimed_payload(
+            Store(),
+            harness="codex",
+            payload=payload,
+            workspace=tmp_path,
+            identity=_IDENTITY,
+            claimed_saved_allow_hash=_IDENTITY,
+            claimed_approval_request_id="request-1",
+            spend=True,
+            spend_before_ms=123,
+        )
+        == "allowed"
+    )
+    assert sent["payload"] == {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo demo"},
+        "_guard_hook_harness": "codex",
+    }
+    assert "artifact_id" not in sent
+    assert "launch_target" not in sent
+    assert sent["spend_before_ms"] == 123

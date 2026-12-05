@@ -68,6 +68,7 @@ from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
 from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
+from tests.benign_fp_gate_program_vectors_repo import write_program_vectors_repo
 from tests.benign_fp_gate_projects import (
     _INSTALLED_PACKAGES,
     _NODE_PACKAGES,
@@ -351,6 +352,10 @@ def build_fixture(root: Path) -> BenignFixture:
     # The live Gauntlet's placeholder docs and field-copy source, read by its shell cases.
     _write(worktree / "docs" / "review-notes.md", REVIEW_NOTES)
     _write(worktree / "dashboard" / "src" / "session.js", SESSION_SOURCE)
+    # The cache pytest leaves after a run: it ignores its own contents, so no
+    # ignore rule outside it names the folder.
+    _write(worktree / ".pytest_cache" / ".gitignore", "# Created by pytest automatically.\n*\n")
+    _write(worktree / ".pytest_cache" / "v" / "cache" / "lastfailed", "{}\n")
     # The live Gauntlet's token-handling sources (redirect route, link worker, HMAC
     # helper) and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
@@ -430,6 +435,18 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(private_tmp / "preserved" / "tests" / "discovery.test.ts", "export const covered = true;\n")
     # A repository any session could `git init` in the shared temp area: no sibling root for its scripts.
     _write(private_tmp / "scratch-repo" / "run.py", "print('run')\n")
+    # A scratch script that puts the workspace on its import path to try a
+    # project module: it reads only workspace code, so it runs contained.
+    _write(
+        private_tmp / "syspath-check" / "check.py",
+        f"import sys\nsys.path.insert(0, {str(worktree)!r})\nimport test_calc\n",
+    )
+    # The same shape importing a module that lives beside it instead.
+    _write(private_tmp / "syspath-sibling" / "helper.py", "VALUE = 1\n")
+    _write(
+        private_tmp / "syspath-sibling" / "check.py",
+        f"import sys\nsys.path.insert(0, {str(private_tmp / 'syspath-sibling')!r})\nimport helper\n",
+    )
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
     tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"
@@ -473,6 +490,7 @@ def build_fixture(root: Path) -> BenignFixture:
     # Years-old clones gaining sibling worktrees, one with a post-checkout hook.
     write_long_lived_clones(home, _git)
     write_linked_package_repos(home, _git)
+    write_program_vectors_repo(home, _git)
     write_service_checkouts(home, _git)
     _signed_checkout(home)
     _tool_checkouts(home)

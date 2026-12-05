@@ -2,7 +2,8 @@
 
 The gate replays browser calls through the same native stdio relay as its other MCP rows, against
 the Gauntlet's browser driver stand-in (``ci/gauntlet/browser_driver_server.py``): the reference
-driver under its real server name with its recorded tool list, and a driver no profile matches.
+driver and the other profiled drivers (Puppeteer, Browser MCP, Browser Use, Browserbase) under their
+real server names with their recorded tool lists, and a driver no profile matches.
 Nothing opens a browser or a socket.
 
 Browser rows add two optional fields, each a closed list (PRD 8.2):
@@ -20,6 +21,7 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -32,7 +34,13 @@ from ci.gauntlet.approval_rows import await_rows
 from ci.gauntlet.browser_cases import BROWSER_FIXTURES
 from ci.gauntlet.browser_driver_server import PAGES, START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import (
+    BROWSER_USE_DRIVER,
+    BROWSERBASE_DRIVER,
+    BROWSERMCP_DRIVER,
+    CHROME_DEVTOOLS_DRIVER,
     PAGE_NAMES,
+    PROFILED_DRIVERS,
+    PUPPETEER_DRIVER,
     REFERENCE_DRIVER,
     RELAY_DRIVER,
     RELAY_TOOL,
@@ -42,7 +50,7 @@ from ci.gauntlet.browser_fixtures import (
 
 # The protocol relay's server is replayed like a driver: each relayed command is one ``protocol``
 # call, decided through the same resident projection the relay's decider uses (BP-T087).
-BROWSER_SERVERS = (REFERENCE_DRIVER, UNPROFILED_DRIVER, RELAY_DRIVER)
+BROWSER_SERVERS = (REFERENCE_DRIVER, *PROFILED_DRIVERS, UNPROFILED_DRIVER, RELAY_DRIVER)
 
 # PRD 8.2 state presets, shared with the Gauntlet's ``browser_fixture`` field.
 BROWSER_STATES = BROWSER_FIXTURES
@@ -56,6 +64,8 @@ SEEDED_STATES = frozenset({PENDING_SAME_CALL, SITE_GRANT, SAVED_EXACT})
 WIRED_STATES = frozenset({"none", *SEEDED_STATES})
 # The page of the row's origin the ``site-grant`` seed navigates to.
 SITE_GRANT_SEED_PATH = "/guide/getting-started"
+# An approval token in a failure message is replaced before it is printed.
+_TOKEN = re.compile(r"guard-approval-context:v1:[A-Za-z0-9._:+/=-]*|approval_context[^,}]*")
 
 
 def validate_browser_fields(case_id: str, server: str, state: str, page: str | None) -> None:
@@ -80,7 +90,7 @@ def _root(home: Path) -> Path:
 
 
 def write_browser_servers(home: Path) -> None:
-    """Install the driver stand-in and both tool lists in the fixture home."""
+    """Install the driver stand-in and every driver's tool list in the fixture home."""
     install_server(home)
 
 
@@ -132,8 +142,15 @@ def _row_url(case: Any) -> str:
     return str(case.arguments.get("url") or "")
 
 
-# The reference driver's navigation tool, which seeds a site grant for a row that does not navigate.
-REFERENCE_NAVIGATE_TOOL = "browser_navigate"
+# Each driver's navigation tool, which seeds a site grant for a row that does not navigate.
+NAVIGATE_TOOLS = {
+    REFERENCE_DRIVER: "browser_navigate",
+    PUPPETEER_DRIVER: "puppeteer_navigate",
+    BROWSERMCP_DRIVER: "browser_navigate",
+    BROWSER_USE_DRIVER: "browser_navigate",
+    BROWSERBASE_DRIVER: "navigate",
+    CHROME_DEVTOOLS_DRIVER: "navigate_page",
+}
 
 
 def _start_url(case: Any) -> str:
@@ -154,9 +171,10 @@ def _site_grant_seed(case: Any) -> Any:
         return replace(case, arguments={"method": "Page.navigate", "params": {"url": seed_url}})
     if navigates:
         return replace(case, arguments={**case.arguments, "url": seed_url})
-    if case.server != REFERENCE_DRIVER:
-        raise ValueError(f"{case.case_id}: only the reference driver seeds a site grant for a row without a URL")
-    return replace(case, tool=REFERENCE_NAVIGATE_TOOL, arguments={"url": seed_url})
+    tool = NAVIGATE_TOOLS.get(case.server)
+    if tool is None:
+        raise ValueError(f"{case.case_id}: {case.server} has no navigation to seed a site grant without a URL")
+    return replace(case, tool=tool, arguments={"url": seed_url})
 
 
 def lead_case(case: Any) -> Any | None:
@@ -187,25 +205,32 @@ def row_counts(store: Any) -> dict[str, int]:
     }
 
 
-def _seeded_review(store: Any, known: set[str], state: str) -> str:
-    """The one review the seed call queued."""
+def _seeded_review(store: Any, before: dict[str, int], state: str) -> str:
+    """The one review the seed call queued.
+
+    Rows of a gate module share one Guard home, so an earlier row may have left the same call
+    pending. The seed then records a second call on that row rather than queuing a new one, and
+    that row is the seed's review.
+    """
     pending = [
         str(row["request_id"])
         for row in store.list_approval_requests(status="pending", limit=500)
-        if isinstance(row, dict) and row.get("request_id") and str(row["request_id"]) not in known
+        if isinstance(row, dict)
+        and row.get("request_id")
+        and int(row.get("dedupe_count") or 1) > before.get(str(row["request_id"]), 0)
     ]
     if len(pending) != 1:
         raise RuntimeError(f"a {state} seed must queue one review, got {len(pending)}")
     return pending[0]
 
 
-def save_exact(store: Any, known: set[str]) -> None:
+def save_exact(store: Any, before: dict[str, int]) -> None:
     """Answer the one review the seed call queued with Always allow for that exact call."""
     from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 
     apply_approval_resolution(
         store=store,
-        request_id=_seeded_review(store, known, SAVED_EXACT),
+        request_id=_seeded_review(store, before, SAVED_EXACT),
         action="allow",
         scope="artifact",
         workspace=None,
@@ -214,11 +239,11 @@ def save_exact(store: Any, known: set[str]) -> None:
     )
 
 
-def grant_site(store: Any, known: set[str]) -> None:
+def grant_site(store: Any, before: dict[str, int]) -> None:
     """Answer the one review the seed call queued with a one-hour ``site`` grant."""
     from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 
-    pending = [_seeded_review(store, known, SITE_GRANT)]
+    pending = [_seeded_review(store, before, SITE_GRANT)]
     try:
         apply_approval_resolution(
             store=store,
@@ -246,6 +271,53 @@ def _intent_facts(store: Any, request_id: str) -> dict[str, Any]:
     return facts
 
 
+@contextmanager
+def site_grant_cleared(case: Any, store: Any, republish: Callable[[], None]) -> Iterator[None]:
+    """Remove the site grant a ``site-grant`` row wrote once the row is done.
+
+    Every row of a gate module shares one Guard home, and a site grant covers its driver and origin
+    for an hour. Left in place, it answers the next row's seed navigation on that origin before it
+    queues a review, so that row could not seed its own grant.
+    """
+    if case.state != SITE_GRANT:
+        yield
+        return
+    before = _decision_ids(store)
+    try:
+        yield
+    finally:
+        written = _decision_ids(store) - before
+        if written:
+            store.clear_policy_decisions(decision_ids=written)
+            republish()
+
+
+def _decision_ids(store: Any) -> set[int]:
+    # `list_policy_decisions` leaves out expiring approval-gate rows, which is what a site grant is.
+    with store._connect() as connection:
+        return {int(row[0]) for row in connection.execute("select decision_id from policy_decisions")}
+
+
+def _answer_facts(answer: dict[str, Any]) -> dict[str, Any]:
+    """What a seed's answer says, without any approval token it carries."""
+    error = answer.get("error")
+    facts: dict[str, Any] = {"keys": sorted(answer)}
+    if isinstance(error, dict):
+        facts["code"] = error.get("code")
+        facts["message"] = _TOKEN.sub("<token>", str(error.get("message") or ""))[:240]
+        data = error.get("data")
+        if isinstance(data, dict):
+            facts["data_keys"] = sorted(data)[:20]
+            for key in ("reason", "reason_code", "decision", "category", "intent"):
+                if key in data:
+                    facts[key] = _TOKEN.sub("<token>", str(data[key]))[:120]
+    result = answer.get("result")
+    if isinstance(result, dict):
+        facts["result_keys"] = sorted(result)[:10]
+        facts["is_error"] = result.get("isError")
+    return facts
+
+
 def seed_call(
     case: Any,
     store: Any,
@@ -265,13 +337,19 @@ def seed_call(
     seed = decide(seed_case(case))
     if "relay_defer" in seed:
         return seed, before
-    await_rows(store, set(before), waiting="error" in seed, changed_from=before)
+    # A granted row's seed has to queue its review, so its row is awaited even when the relay's
+    # answer was slow to name the stop; a loaded runner can drain it after the default ten seconds.
+    granted = case.state in (SAVED_EXACT, SITE_GRANT)
+    await_rows(store, set(before), waiting=granted or "error" in seed, changed_from=before, seconds=30.0)
     if case.state == PENDING_SAME_CALL:
         return None, before
-    if case.state == SAVED_EXACT:
-        save_exact(store, set(before))
-    else:
-        grant_site(store, set(before))
+    try:
+        if case.state == SAVED_EXACT:
+            save_exact(store, before)
+        else:
+            grant_site(store, before)
+    except RuntimeError as error:
+        raise RuntimeError(f"{error}; seed answer {_answer_facts(seed)}") from error
     # The relay verifies a saved row against the integrity state the daemon last published; a row
     # signed after that publish is refused as `rule.ignored.local_integrity` until the next one.
     republish()

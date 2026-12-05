@@ -24,10 +24,12 @@ export function EnvSelectStep({
   normalizedScope,
   parseError,
   onSelectFile,
+  onPasteContent,
 }: {
   normalizedScope: string;
   parseError: string | null;
   onSelectFile: (file: File | null | undefined) => void;
+  onPasteContent: (content: string) => void;
 }) {
   const [dragActive, setDragActive] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
@@ -65,10 +67,21 @@ export function EnvSelectStep({
           <code className="font-mono">export KEY=VALUE</code> lines up to 512
           KB. Guard reads key names only for preview.
         </p>
+        <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-brand-dark/60">
+          Dotfiles hide in the file dialog by default — press{" "}
+          <kbd className="rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold">
+            ⌘⇧.
+          </kbd>{" "}
+          on macOS or{" "}
+          <kbd className="rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold">
+            Ctrl+H
+          </kbd>{" "}
+          on Linux to reveal <code className="font-mono">.env</code>, or paste
+          the file contents below instead.
+        </p>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".env,.env.*,text/plain"
           className="sr-only"
           aria-label="Choose .env file"
           onChange={(event) => {
@@ -132,7 +145,40 @@ export function EnvSelectStep({
       </div>
 
       <details className="rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75">
-        <summary className="cursor-pointer list-none font-semibold text-brand-dark">
+        <summary className="cursor-pointer list-none font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-2">
+            <HiMiniClipboardDocument
+              className="h-4 w-4 text-brand-blue"
+              aria-hidden="true"
+            />
+            Can&apos;t pick a hidden file? Paste the file contents instead
+          </span>
+        </summary>
+        <p className="mt-2 leading-5">
+          Open the <code className="font-mono">.env</code> file in your editor,
+          copy everything, click the box below, and paste. Nothing appears on
+          screen — the text is captured before it can display, parsed locally
+          in memory, and cleared immediately.
+        </p>
+        <textarea
+          value=""
+          rows={2}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Click here and paste — nothing will be shown"
+          aria-label="Paste .env file contents; pasted text is never displayed"
+          onPaste={(event) => {
+            event.preventDefault();
+            const content = event.clipboardData.getData("text/plain");
+            if (content.trim()) onPasteContent(content);
+          }}
+          onChange={() => {}}
+          className="mt-2.5 w-full cursor-pointer rounded-lg border border-dashed border-brand-blue/50 bg-white p-2.5 text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/50 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
+        />
+      </details>
+
+      <details className="rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75">
+        <summary className="cursor-pointer list-none font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
           <span className="inline-flex items-center gap-2">
             <HiMiniCommandLine
               className="h-4 w-4 text-brand-blue"
