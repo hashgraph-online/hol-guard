@@ -256,7 +256,7 @@
               "ahp-devtunnel-cli.cmd",
               "ahp-devtunnel-cli.exe"
              ],
-             "fail_secure_unknown_options": false,
+             "fail_secure_unknown_options": true,
              "forbidden_flags": [
               "--help",
               "-h"
@@ -282,7 +282,7 @@
              "required_flags": [
               "--dry-run"
              ],
-             "required_flags_in_all_arguments": false,
+             "required_flags_in_all_arguments": true,
              "required_option_values": [],
              "subcommands": [
               "send"
@@ -298,7 +298,7 @@
               "ahp-devtunnel-cli.cmd",
               "ahp-devtunnel-cli.exe"
              ],
-             "fail_secure_unknown_options": false,
+             "fail_secure_unknown_options": true,
              "forbidden_flags": [
               "--help",
               "-h"
@@ -324,7 +324,7 @@
              "required_flags": [
               "--dry-run"
              ],
-             "required_flags_in_all_arguments": false,
+             "required_flags_in_all_arguments": true,
              "required_option_values": [],
              "subcommands": [
               "prompt"
@@ -452,7 +452,7 @@
               "ahp-devtunnel-cli.cmd",
               "ahp-devtunnel-cli.exe"
              ],
-             "fail_secure_unknown_options": false,
+             "fail_secure_unknown_options": true,
              "forbidden_flags": [
               "--help",
               "-h"
@@ -475,7 +475,7 @@
              "required_flags": [
               "--dry-run"
              ],
-             "required_flags_in_all_arguments": false,
+             "required_flags_in_all_arguments": true,
              "required_option_values": [],
              "subcommands": [
               "spawn"
@@ -491,7 +491,7 @@
               "ahp-devtunnel-cli.cmd",
               "ahp-devtunnel-cli.exe"
              ],
-             "fail_secure_unknown_options": false,
+             "fail_secure_unknown_options": true,
              "forbidden_flags": [
               "--help",
               "-h"
@@ -514,7 +514,7 @@
              "required_flags": [
               "--dry-run"
              ],
-             "required_flags_in_all_arguments": false,
+             "required_flags_in_all_arguments": true,
              "required_option_values": [],
              "subcommands": [
               "spawn-send"
@@ -600,7 +600,7 @@
               "ahp-devtunnel-cli.cmd",
               "ahp-devtunnel-cli.exe"
              ],
-             "fail_secure_unknown_options": false,
+             "fail_secure_unknown_options": true,
              "forbidden_flags": [
               "--help",
               "-h"
@@ -618,7 +618,7 @@
              "required_flags": [
               "--dry-run"
              ],
-             "required_flags_in_all_arguments": false,
+             "required_flags_in_all_arguments": true,
              "required_option_values": [],
              "subcommands": [
               "archive"
