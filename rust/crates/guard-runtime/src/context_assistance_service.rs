@@ -283,6 +283,7 @@ impl Service {
             });
             state.error = None;
             // Both checks may publish a new worker; its crash window starts now.
+            wake::clear_settled_streak(&mut state);
             state.started = Some(Instant::now());
             (
                 generation,

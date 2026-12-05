@@ -41,12 +41,33 @@ pub(super) fn record_closed(state: &mut State) {
     state.error = Some(closed.into());
 }
 
-/// Records a worker Guard rested after it sat idle. It ran long enough to go
-/// idle, so it was healthy, and the crash streak before it is cleared.
+/// Records a worker Guard rested after it sat idle. The idle timeout can be
+/// shorter than [`SETTLED`], so only a worker that ran past it clears the
+/// crash streak; a shorter run keeps the count it inherited.
 pub(super) fn record_idle(state: &mut State) {
+    if ran_past_settle(state) {
+        clear_streak(state);
+    }
+    state.error = Some("runtime_idle".into());
+}
+
+/// Clears the crash streak when the live worker has run past [`SETTLED`].
+/// Called before a new worker replaces it, so a healthy run is not charged
+/// with the crashes before it. A crashed worker leaves no live runtime, so
+/// its stale start time never counts as settled.
+pub(super) fn clear_settled_streak(state: &mut State) {
+    if state.runtime.is_some() && ran_past_settle(state) {
+        clear_streak(state);
+    }
+}
+
+fn ran_past_settle(state: &State) -> bool {
+    state.started.is_some_and(|at| at.elapsed() >= SETTLED)
+}
+
+fn clear_streak(state: &mut State) {
     state.crashes = 0;
     state.crashed_at = None;
-    state.error = Some("runtime_idle".into());
 }
 
 /// Whether a crash may be retried: one stop can come from a busy machine

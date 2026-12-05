@@ -446,7 +446,11 @@ fn an_idle_rest_clears_the_crash_streak() {
         wake::record_closed(&mut state);
     }
     assert_eq!(state.crashes, 3);
-    // A replacement that ran until it went idle was healthy.
+    // An idle timeout shorter than the settle window proves nothing.
+    wake::record_idle(&mut state);
+    assert_eq!(state.crashes, 3);
+    // A replacement that ran past it before going idle was healthy.
+    state.started = Instant::now().checked_sub(Duration::from_secs(600));
     wake::record_idle(&mut state);
     assert_eq!(state.crashes, 0);
     assert!(state.crashed_at.is_none());
@@ -458,4 +462,19 @@ fn an_idle_rest_clears_the_crash_streak() {
     assert_eq!(state.crashes, 1);
     state.crashed_at = Instant::now().checked_sub(Duration::from_secs(301));
     assert!(resting(&state));
+}
+
+#[test]
+fn a_crashed_worker_s_old_start_never_clears_the_streak_on_replacement() {
+    let service = Service::default();
+    saved_on(&service);
+    let mut state = lock(&service.state).unwrap();
+    for _ in 0..3 {
+        state.started = Some(Instant::now());
+        wake::record_closed(&mut state);
+    }
+    // No live worker: an old start time is a crashed run, not a settled one.
+    state.started = Instant::now().checked_sub(Duration::from_secs(600));
+    wake::clear_settled_streak(&mut state);
+    assert_eq!(state.crashes, 3);
 }
