@@ -162,6 +162,7 @@ impl Finder<'_> {
                     .map(|word| word.replace("{}", shown))
                     .collect();
                 let run = tool(&argv, b"", self.ctx);
+                self.output.overflow |= run.overflow;
                 self.output.out(&run.stdout);
                 self.output.stderr.extend_from_slice(&run.stderr);
                 run.status == 0
@@ -260,6 +261,7 @@ pub(crate) fn find(words: &[String], ctx: &Ctx<'_>) -> Output {
         let mut argv = command.clone();
         argv.extend(names);
         let run = tool(&argv, b"", ctx);
+        finder.output.overflow |= run.overflow;
         finder.output.out(&run.stdout);
         finder.output.stderr.extend_from_slice(&run.stderr);
         failed |= run.status != 0;
