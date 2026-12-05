@@ -265,3 +265,40 @@ fn a_launch_that_may_load_another_file_than_its_operand_keeps_the_failure() {
         assert!(runs_only_scripts_it_wrote(text, context), "{text:?}");
     }
 }
+
+/// Agents often enter the project first, write a scratch test to an absolute
+/// path and run it on the next line. The `cd` places no file, so the launch
+/// still runs only the program this text spells.
+#[test]
+fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
+    let controls = controls(serde_json::json!([]), false);
+    let project = tempfile::tempdir().unwrap();
+    let project = project.path().to_str().unwrap();
+    let command = format!(
+        "cd {project} && cat > {DIR}/g.py <<'PY'\nimport json\nprint(1)\nPY\n\npython3 {DIR}/g.py"
+    );
+    let (action, code) = decision(&controls, &command);
+    assert_eq!(
+        (action.as_str(), code.as_str()),
+        ("review", "native_command_review_required"),
+        "{command}"
+    );
+
+    let root = tempfile::tempdir().unwrap();
+    let context = context(root.path());
+    for text in [
+        // A substitution in the `cd` operand could place the file first.
+        format!("cd \"$(cp old.py {DIR}/g.py)\" && cat > {DIR}/g.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/g.py"),
+        format!("cd $(install -m 444 old.py {DIR}/g.py)\ncat > {DIR}/g.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/g.py"),
+        // A relative script after a `cd` is looked up where the shell went.
+        "cd sub && cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py".to_owned(),
+        // A `cd` between the write and the launch is still a step in between.
+        format!("cat > {DIR}/g.py <<'PY'\nprint(1)\nPY\ncd sub\npython3 {DIR}/g.py"),
+    ] {
+        assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+    assert!(runs_only_scripts_it_wrote(
+        &format!("cd sub && cat > {DIR}/g.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/g.py"),
+        context
+    ));
+}

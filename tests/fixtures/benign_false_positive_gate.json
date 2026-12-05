@@ -46095,6 +46095,38 @@
       "expect": "allow_or_review"
     },
     {
+      "id": "heredoc-written-script-then-run-after-entering-the-project",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && cat > /tmp/hg-gate-summary-check/context_check.py <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\n\npython3 /tmp/hg-gate-summary-check/context_check.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-heredoc-written-script-after-a-cd-whose-operand-runs-a-copy",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd \"$(cp other.py /tmp/hg-gate-summary-check/context_check.py)\" && cat > /tmp/hg-gate-summary-check/context_check.py <<'PY'\nprint(1)\nPY\npython3 /tmp/hg-gate-summary-check/context_check.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "heredoc-written-script-and-then-run",
       "fix_area": "shell",
       "harnesses": [

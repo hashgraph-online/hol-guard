@@ -124,8 +124,10 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
 }
 
 /// Whether a step before the write cannot leave a file at the script's path:
-/// another heredoc write the command spells, or `mkdir`, which makes only
-/// directories. The absent-file proof is read before anything runs, so any
+/// another heredoc write the command spells, `mkdir`, which makes only
+/// directories, or a `cd` into a plain directory, which only moves the shell.
+/// A relative script path after a `cd` is still refused by [`absent`], which
+/// cannot tell where the shell will be by then. The absent-file proof is read before anything runs, so any
 /// other step, such as `cp old.py g.py && chmod 444 g.py`, could place a file
 /// the write then fails over, and the launch would run that file instead.
 ///
@@ -138,10 +140,13 @@ fn prepares_nothing(step: &Step) -> bool {
     let Some((program, rest)) = step.words.split_first() else {
         return false;
     };
-    program == "mkdir"
-        && rest
+    match program.as_str() {
+        "mkdir" => rest
             .iter()
-            .all(|word| matches!(word.as_str(), "-p" | "--parents" | "-v") || plain_path(word))
+            .all(|word| matches!(word.as_str(), "-p" | "--parents" | "-v") || plain_path(word)),
+        "cd" => matches!(rest, [directory] if plain_path(directory)),
+        _ => false,
+    }
 }
 
 /// Whether nothing stands at `path` yet. A relative path is read from the
