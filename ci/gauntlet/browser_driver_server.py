@@ -231,6 +231,7 @@ class BrowserState:
         # How the last forwarded command ended, journaled in place of a plain ``error`` so the judge
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
+        self.forwarded: str | None = None
 
     @property
     def page(self) -> str | None:
@@ -256,6 +257,8 @@ class BrowserState:
             ).hexdigest(),
             "outcome": outcome,
         }
+        if self.forwarded is not None:
+            entry["forwarded"] = self.forwarded
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         with self.journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
@@ -345,7 +348,7 @@ class BrowserState:
         """Send a navigation, screenshot or script to the endpoint, when there is one."""
         if self.endpoint is None:
             return None
-        from browser_cdp_peer import cdp_call, forwarded_method  # copied next to this script
+        from browser_cdp_peer import cdp_call, command_digest, forwarded_method  # copied next to this script
 
         method = forwarded_method(name)
         if method is None:
@@ -356,6 +359,7 @@ class BrowserState:
         elif method == "Runtime.evaluate":
             params = {"expression": str(arguments.get("function") or "")}
         command = (method, params)
+        self.forwarded = command_digest(method, params)
         try:
             answer = cdp_call(self.endpoint, *command)
         except (OSError, ValueError) as error:
@@ -466,6 +470,7 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         if not isinstance(arguments, dict):
             arguments = {}
         state.forward_outcome = None
+        state.forwarded = None
         text, is_error = state.call(name, arguments)
         state.record(name, arguments, state.forward_outcome or ("error" if is_error else "ok"))
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}

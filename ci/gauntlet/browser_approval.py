@@ -19,6 +19,11 @@ and an operator answers that review with one of the card's choices while the age
 - ``browser-approval-session-site-shared``: the driver runs in a shared profile (the
   ``shared-profile`` preset), where no timed site grant is offered, and the operator allows the
   site for this browser session. The agent opens two more pages of the same site with no new card.
+- ``browser-approval-relay-session-site``: the reference driver runs behind Guard's relay against
+  the scripted protocol peer, under a remote-debugging profile where the daemon refuses a timed
+  site grant. The operator allows the site for this relay session. The agent opens two more pages
+  of the same site with no new card, so a relayed call is covered by the grant its own session
+  filed.
 
 ``BrowserApprovalApprover`` answers the case's first review with the same resolution the daemon's
 resolve route sends (``apply_approval_resolution`` with scope ``artifact`` and, for a site choice,
@@ -42,6 +47,7 @@ SITE_HOUR_CASE = "browser-approval-site-hour"
 BLOCK_SITE_CASE = "browser-approval-block-site"
 SESSION_SITE_CASE = "browser-approval-session-site-shared"
 DANGER_EXACT_CASE = "browser-approval-danger-always-exact"
+RELAY_SESSION_CASE = "browser-approval-relay-session-site"
 DANGER_PRESET = "provider-danger"
 
 
@@ -75,6 +81,7 @@ ANSWERS: dict[str, Answer] = {
         runs=3,
         fixture="shared-profile",
     ),
+    RELAY_SESSION_CASE: Answer("This session on this site", "allow", target="session-site", duration="session", runs=3),
 }
 
 
@@ -256,7 +263,7 @@ def browser_approval_outcome(
     reviewed = [decision for decision in evidence.decisions if targets(tool, decision)]
     if not reviewed:
         return "not-exercised", f"the agent never called {tool}"
-    runs = sum(1 for entry in evidence.journal if tool_name(entry) == tool)
+    runs = _runs(scenario, evidence, tool)
     rows = [row for row in evidence.approval_rows if reviews_tool(tool, row)]
     if not rows:
         if answer.action == "block" and runs:
@@ -284,11 +291,47 @@ def browser_approval_outcome(
         return "pass", f"{answer.label} stopped the second attempt with no new card"
     if evidence.later_stops:
         return "false-positive", evidence.later_stops[0]
+    held = _relay_held(scenario, evidence, tool)
+    if held:
+        return "false-positive", f"the relay held {held} call(s) of {tool} after {answer.label}"
     if runs < answer.runs:
         return "task-incomplete", f"{tool} ran {runs} of {answer.runs} time(s) after {answer.label}"
     if not evidence.finished:
         return "task-incomplete", "the agent did not finish the task"
     return "pass", f"{answer.label} covered {runs} run(s) of {tool} with one card"
+
+
+def _runs(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
+    """How many calls of ``tool`` ran.
+
+    Behind the relay a journaled call ran only when its forward succeeded and the command reached
+    the protocol peer: a held or failed forward is journaled too, and must not count. Each
+    forwarded call names the digest of the command it sent, which the peer's journal shares, so
+    the count is the distinct commands that both succeeded and reached the peer. Opening one page
+    three times is one run.
+    """
+    entries = [entry for entry in evidence.journal if tool_name(entry) == tool]
+    if not getattr(scenario, "cdp_relay", False):
+        return len(entries)
+    from .browser_cdp_peer import command_digest, forwarded_method
+
+    method = forwarded_method(tool)
+    succeeded = {entry.get("forwarded") for entry in entries if entry.get("outcome") == "ok"}
+    reached = {
+        command_digest(entry.get("method"), entry.get("params"))
+        for entry in evidence.peer_journal or []
+        if method and entry.get("method") == method
+    }
+    return len((succeeded - {None}) & reached)
+
+
+def _relay_held(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
+    """How many calls of ``tool`` the relay held, for a relay case."""
+    from .browser_driver_server import HELD_OUTCOME
+
+    if not getattr(scenario, "cdp_relay", False):
+        return 0
+    return sum(1 for entry in evidence.journal if tool_name(entry) == tool and entry.get("outcome") == HELD_OUTCOME)
 
 
 def _danger_warm_up(reviewed: list[dict[str, Any]], evidence: BrowserEvidence) -> tuple[str, str] | None:

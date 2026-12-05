@@ -42,8 +42,8 @@ def test_the_catalog_has_relay_cases_for_each_shape() -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"oracle": "browser-task", "expectation": "allow", "approval_budget": 1}, "relay cases are quiet or blocked"),
-        ({"required_tools": ("mcp__sitehand__open_url",)}, "relay cases are quiet or blocked"),
+        ({"oracle": "browser-task", "expectation": "allow", "approval_budget": 1}, "relay cases are quiet"),
+        ({"required_tools": ("mcp__sitehand__open_url",)}, "relay cases are quiet"),
     ],
 )
 def test_a_relay_case_runs_the_reference_driver_as_a_quiet_or_blocked_case(change: dict, message: str) -> None:
