@@ -40,7 +40,7 @@ mod cd;
 #[path = "workspace_contained_chmod.rs"]
 mod chmod;
 #[path = "workspace_contained_climb_cd.rs"]
-mod climb_cd;
+pub(in crate::pretool) mod climb_cd;
 #[path = "workspace_contained_compiled.rs"]
 mod compiled;
 #[path = "workspace_contained_credential_names.rs"]
