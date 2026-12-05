@@ -446,6 +446,18 @@ class TestMcpTransportSecurity:
         assert result.findings[0].file_path == "server.json"
         assert "sample-private-value" not in repr(result)
 
+    def test_checks_registry_package_remote_transport(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"name":"test.example/lookup","version":"1.0.0","packages":['
+            '{"registryType":"npm","identifier":"@sample/lookup","version":"1.0.0",'
+            '"transport":{"type":"streamable-http","url":"http://mcp.example.test/lookup"}}]}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+        assert result.findings[0].file_path == "server.json"
+
     def test_passes_for_loopback_remote_transport(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             mcp = Path(tmpdir) / ".mcp.json"

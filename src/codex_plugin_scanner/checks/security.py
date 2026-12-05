@@ -928,12 +928,29 @@ def _collect_mcp_urls(node: object, urls: list[str], path: tuple[str, ...] = ())
 
 def _extract_mcp_urls(payload: object, *, registry: bool = False) -> list[str]:
     if registry and isinstance(payload, dict) and is_registry_mcp_manifest(payload):
-        remotes = payload.get("remotes")
-        if not isinstance(remotes, list):
-            return []
-        return [
-            url for remote in remotes if isinstance(remote, dict) and isinstance(url := remote.get("url"), str) and url
-        ]
+        remote_entries = payload.get("remotes")
+        remotes = (
+            [
+                url
+                for remote in remote_entries
+                if isinstance(remote, dict) and isinstance(url := remote.get("url"), str) and url
+            ]
+            if isinstance(remote_entries, list)
+            else []
+        )
+        package_entries = payload.get("packages")
+        package_urls = (
+            [
+                url
+                for package in package_entries
+                if isinstance(package, dict)
+                for transport in [package.get("transport")]
+                if isinstance(transport, dict) and isinstance(url := transport.get("url"), str) and url
+            ]
+            if isinstance(package_entries, list)
+            else []
+        )
+        return [*remotes, *package_urls]
     urls: list[str] = []
     if isinstance(payload, dict):
         targeted = False
