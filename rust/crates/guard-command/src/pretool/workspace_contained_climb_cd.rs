@@ -16,10 +16,11 @@
 //!
 //! Windows reads the climb the same way. Its sink peels the same relative
 //! climb (`sink_peel::peel_contained_wrapper`) and runs the core contained in
-//! the directory it reaches, so a climb that stayed relative here was
-//! reviewed while `cd C:/<dir>` to the same directory ran contained. There
-//! the absolute directory is written with forward slashes, the spelling a
-//! command names a drive path in and the one the absolute proof reads.
+//! the directory it reaches, so a climb that stayed relative was reviewed
+//! while `cd C:/<dir>` to the same directory ran contained. The contained-test
+//! route (`package_script_route`) projects the climb there. The absolute
+//! directory is written with forward slashes, the spelling a command names a
+//! drive path in and the one the absolute proof reads.
 use super::super::contained_wrapper::package_dir::Projected;
 use super::super::{directory_targets, PathContext};
 use super::home_cd::plain;
