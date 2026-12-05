@@ -236,15 +236,23 @@ fn files_hold_blobs(
         }
     }
     files.chunks(64).all(|chunk| {
-        let mut arguments = vec!["hash-object", "--no-filters", "--"];
+        // Git for Windows cannot open a `\\?\` verbatim path, which is the
+        // spelling the canonical checkout root gives these paths; hand it the
+        // drive spelling of the same file.
         let Some(paths) = chunk
             .iter()
-            .map(|(path, _)| path.to_str())
+            .map(|(path, _)| {
+                crate::runtime_read_paths::strip_verbatim_prefix(path.clone())
+                    .into_os_string()
+                    .into_string()
+                    .ok()
+            })
             .collect::<Option<Vec<_>>>()
         else {
             return false;
         };
-        arguments.extend(paths);
+        let mut arguments = vec!["hash-object", "--no-filters", "--"];
+        arguments.extend(paths.iter().map(String::as_str));
         let Some((status, output)) = git_query_with_args(
             base,
             leading,
