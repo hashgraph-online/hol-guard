@@ -415,3 +415,15 @@ def test_a_harness_default_allow_does_not_grant_a_nonroutine_verb() -> None:
     ]
     # Upload needs a grant or an exact saved approval; the hook's default allow is neither.
     assert verb_class_gaps(profile, rows) == ["Upload: no allow row under a grant"]
+
+
+def test_a_saved_exact_row_follows_every_block_row_of_its_call() -> None:
+    """Gate rows share one Guard home and a saved approval stays, so it must come after its block twin."""
+    rows = json.loads(_GATE.read_text(encoding="utf-8"))["mcp_cases"]
+    saved: dict[str, str] = {}
+    for row in rows:
+        call = json.dumps([row.get("server"), row["tool"], row.get("arguments")], sort_keys=True)
+        if row.get("state") == "saved-exact":
+            saved.setdefault(call, row["id"])
+        elif row["expect"] == "block" and row.get("state", "none") == "none":
+            assert call not in saved, f"{row['id']} runs after {saved[call]} saved its exact call"
