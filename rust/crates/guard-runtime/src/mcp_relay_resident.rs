@@ -421,7 +421,7 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
 #[path = "mcp_relay_resident_authority.rs"]
 mod authority;
 #[path = "mcp_relay_resident_defer.rs"]
-mod defer;
+pub(crate) mod defer;
 #[path = "mcp_relay_resident_lane.rs"]
 mod lane;
 #[path = "mcp_relay_python_wire.rs"]

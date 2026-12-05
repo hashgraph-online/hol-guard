@@ -158,7 +158,7 @@ def test_default_mode_waits_for_the_users_approval_with_the_link(
     text, queued, silent = _pause(tmp_path, monkeypatch, ask=False, setup=_SETUP)
 
     assert "HOL Guard has not been set up for `lanectl` (local CLI) on this device." in text
-    assert "Allow once or Always allow" in text
+    assert "waiting for the user's approval" in text
     assert SAFE_ALTERNATIVE_GUIDANCE not in text
     # A local CLI's setup review is an ordinary approvable one, so the resident links it.
     assert (silent["queued"], silent["request_id"], silent["approval_url"]) == (True, "abc", _URL)
@@ -220,7 +220,7 @@ def test_a_local_tool_setup_text_is_an_approval_wait_and_an_mcp_one_is_not() -> 
     mcp_ask = connector_setup_reason("echo-mcp", "mcp", ask=True)
 
     assert local.startswith("HOL Guard has not been set up for `lanectl` (package script) on this device.")
-    assert "Allow once or Always allow" in local
+    assert "waiting for the user's approval" in local
     assert SAFE_ALTERNATIVE_GUIDANCE not in local
     assert mcp.endswith(SAFE_ALTERNATIVE_GUIDANCE)
     assert "approve" not in mcp.lower()
