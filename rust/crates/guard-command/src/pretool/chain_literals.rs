@@ -238,7 +238,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     // zsh reads a non-ASCII letter after `$NAME` as part of the name.
     if !command.is_ascii()
         || command.len() > MAX_COMMAND_CHARS
-        || command.bytes().any(|b| b.is_ascii_control() && b != b'\t')
+        || command.bytes().any(|b| b.is_ascii_control() && !matches!(b, b'\t' | b'\n'))
         // A changed `IFS` splits an unquoted use the literal would not.
         || names_variable(command, |name| name == "IFS")
     {
@@ -259,6 +259,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut first_in_list = true;
     let mut constructs = loops::Constructs::default();
+    let mut sealed_rest = false;
     for (position, (stages, separator)) in list.into_iter().enumerate() {
         if stages
             .iter()
@@ -277,9 +278,19 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             .iter()
             .flatten()
             .any(|&(start, end)| assignment(&chars[start..end]).is_some());
-        let (skip, closes) = match constructs.item(&texts, piped, assigns)? {
+        let keyed = constructs.item(&texts, piped, assigns)?;
+        if sealed_rest {
+            // Nothing after the seal is substituted; only the constructs it
+            // still closes are read.
+            continue;
+        }
+        let (skip, closes) = match keyed {
             loops::Keyed::Command { skip } => (skip, false),
             loops::Keyed::Close => (0, true),
+            loops::Keyed::Header { name } => {
+                bindings.remove(&name);
+                (0, true)
+            }
         };
         let words = &stages[0][skip..];
         let leading = words
@@ -287,7 +298,8 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
             .count();
         if closes {
-            // A lone `done` or `fi` runs nothing and binds nothing.
+            // A lone `done` or `fi` runs nothing and binds nothing; a `for`
+            // header binds only its name, which no longer holds a literal.
         } else if !piped && leading == words.len() {
             // `A=1 B=2` sets shell variables in order.
             let mut names = Vec::new();
@@ -354,7 +366,8 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 // Text this pass cannot see could name a variable to set, so
                 // no later use is substituted.
                 bindings.clear();
-                break;
+                sealed_rest = true;
+                continue;
             }
             // A prefix setting may outlive its command (POSIX special
             // builtins, zsh's last pipeline stage); stop trusting the name.

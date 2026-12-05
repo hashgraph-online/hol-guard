@@ -373,6 +373,12 @@ place to put its cases.
     Gate rows `browser-headless-heredoc-page-then-dump` and
     `neg-browser-headless-heredoc-scripted-page`. The `local-pages-browser-titles` full task is the
     live case. The Codex lane is blocked on the provider, so this item stays open.
+  - Landed: a later Claude Code discover run named the page folder once (`P=$PWD/public`) on its own
+    line and dumped each page in a `for` loop over `$P/$f.html`. Chain literal substitution read
+    neither a line break nor a `for` header, so `$P` stayed hidden and the dump was stopped. A line
+    break now ends a step like `;` (a line continuation still refuses the pass), and a plain
+    `for NAME in WORD...` header opens a loop that drops only `NAME`'s binding. Gate rows
+    `browser-headless-named-folder-lines-loop` and `neg-browser-headless-loop-renames-folder`.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of

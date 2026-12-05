@@ -12,7 +12,7 @@ fn read(items: &[(&str, bool, bool)]) -> Option<(Vec<Option<usize>>, bool)> {
     for &(text, piped, assigns) in items {
         match constructs.item(&words(text), piped, assigns)? {
             Keyed::Command { skip } => skips.push(Some(skip)),
-            Keyed::Close => skips.push(None),
+            Keyed::Close | Keyed::Header { .. } => skips.push(None),
         }
     }
     Some((skips, constructs.closed()))
@@ -62,6 +62,24 @@ fn an_assignment_outside_any_construct_is_still_read() {
 }
 
 #[test]
+fn a_plain_for_header_opens_a_loop_and_names_its_variable() {
+    let mut constructs = Constructs::default();
+    match constructs.item(&words("for f in index about.v2 a/b"), false, false) {
+        Some(Keyed::Header { name }) => assert_eq!(name, "f"),
+        _ => panic!("a plain header"),
+    }
+    assert!(!constructs.closed());
+    let (skips, closed) = read(&[
+        ("for f in a b", false, false),
+        ("do cat out.log", false, false),
+        ("done", false, false),
+    ])
+    .unwrap();
+    assert_eq!(skips, vec![None, Some(1), None]);
+    assert!(closed);
+}
+
+#[test]
 fn an_unclosed_construct_is_reported_open() {
     let (_, closed) = read(&[
         ("until grep -q ok out.log", false, false),
@@ -98,6 +116,22 @@ fn refused_shapes() {
         vec![("while", false, false)],
         vec![("until !", false, false)],
         vec![("if true", false, false), ("then", false, false)],
+        // A `for` outside the plain header shape, or after another keyword.
+        vec![("for f", false, false)],
+        vec![("for f in", false, false)],
+        vec![("for f of a", false, false)],
+        vec![("for IFS in a", false, false)],
+        vec![("for PWD in a", false, false)],
+        vec![("for 1x in a", false, false)],
+        vec![("for f in $x", false, false)],
+        vec![("for f in 'a b'", false, false)],
+        vec![("for f in *.html", false, false)],
+        vec![("for f in a", true, false)],
+        vec![("for f in a=b", false, true)],
+        vec![
+            ("while true", false, false),
+            ("do for f in a", false, false),
+        ],
     ] {
         assert!(read(&items).is_none(), "{items:?}");
     }
