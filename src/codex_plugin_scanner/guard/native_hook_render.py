@@ -16,6 +16,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -23,6 +24,7 @@ from uuid import uuid4
 from . import native_hook_availability as _native_hook_availability
 from .native_context import _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
+from .native_payload_facts import native_hook_facts_payload
 from .native_store_policy import _payload
 
 if TYPE_CHECKING:
@@ -42,12 +44,22 @@ _CURSOR_ROUTE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # The bridge kinds carry the whole daemon reply they render, which may be as
 # large as a native response, so they ask for the same larger budget.
 _DAEMON_REPLY_MAX_REQUEST_BYTES = 4 * 1024 * 1024
+_EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS = 0.25
 _LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
 hook_event_is_permission_request = _native_hook_availability.hook_event_is_permission_request
 hook_event_pauses_when_unavailable = _native_hook_availability.hook_event_pauses_when_unavailable
+
+
+@dataclass(frozen=True, slots=True)
+class NativeExactCommandBlockResult:
+    """Resident result for the allowed PreToolUse exact-command check."""
+
+    response: dict[str, object] | None
+    facts_available: bool
+    command_available: bool
 
 
 def _render_payload(
@@ -195,11 +207,15 @@ def native_render_cli(
         "hermes_bridge",
         "muse_bridge",
         "saved_approval",
+        "exact_command_block",
         "package_review_settle",
         "review_reuse",
         "unavailable_event",
     }:
-        payload = _render_payload(wire, guard_home, deadline, max_request_bytes=_DAEMON_REPLY_MAX_REQUEST_BYTES)
+        max_request_bytes = (
+            _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES if kind == "exact_command_block" else _DAEMON_REPLY_MAX_REQUEST_BYTES
+        )
+        payload = _render_payload(wire, guard_home, deadline, max_request_bytes=max_request_bytes)
     elif kind in {"availability_response", "fail_closed_verdict"}:
         payload = _render_payload(
             wire,
@@ -297,7 +313,8 @@ def native_saved_decision_response(
         selector.update(payload=dict(payload), review=dict(native_result))
         if home_dir is not None:
             selector["home_dir"] = str(home_dir)
-    return _saved_approval_response(store, harness, native_result, workspace, deadline, selector)
+    answer = _saved_approval_response(store, harness, native_result, workspace, deadline, selector)
+    return answer if isinstance(answer, dict) else None
 
 
 def native_exact_command_block_response(
@@ -312,7 +329,7 @@ def native_exact_command_block_response(
 ) -> dict[str, object] | None:
     if command is None or edge_hint is False:
         return None
-    return _saved_approval_response(
+    answer = _saved_approval_response(
         store,
         harness,
         native_result,
@@ -320,6 +337,45 @@ def native_exact_command_block_response(
         deadline,
         {"check": "command", "command": command, "edge_hint": edge_hint},
     )
+    return answer if isinstance(answer, dict) else None
+
+
+def native_allowed_exact_command_block_response(
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    native_result: Mapping[str, object],
+    workspace: Path | None,
+    edge_hint: object = None,
+    deadline: float | None = None,
+) -> NativeExactCommandBlockResult:
+    """Ask Rust to derive and check an allowed hook's exact command.
+
+    The allowed path only needs a bounded payload projection. The resident
+    derives the command and performs the saved-block lookup, while this bridge
+    reports whether that proof was available so the worker can keep its
+    fail-closed outage responses.
+    """
+
+    selector = {
+        "check": "command",
+        "payload": native_hook_facts_payload(payload, harness=harness),
+        "edge_hint": edge_hint,
+    }
+    result = _saved_approval_response(
+        store,
+        harness,
+        native_result,
+        workspace,
+        deadline,
+        selector,
+        render_kind="exact_command_block",
+        include_exact_command_facts=True,
+    )
+    if isinstance(result, NativeExactCommandBlockResult):
+        return result
+    return NativeExactCommandBlockResult(None, False, False)
 
 
 def _saved_approval_response(
@@ -329,7 +385,10 @@ def _saved_approval_response(
     workspace: Path | None,
     deadline: float | None,
     selector: dict[str, object],
-) -> dict[str, object] | None:
+    *,
+    render_kind: str = "saved_approval",
+    include_exact_command_facts: bool = False,
+) -> dict[str, object] | NativeExactCommandBlockResult | None:
     from .hook_review.hook_fail_closed import fail_closed_pre_tool
 
     home = getattr(store, "guard_home", None)
@@ -347,7 +406,7 @@ def _saved_approval_response(
     }
 
     def request() -> dict[str, object] | None:
-        rendered = native_render_cli("saved_approval", harness, inputs, guard_home=home, deadline=deadline)
+        rendered = native_render_cli(render_kind, harness, inputs, guard_home=home, deadline=deadline)
         return rendered[1] if rendered is not None else None
 
     answer = request()
@@ -369,6 +428,16 @@ def _saved_approval_response(
                 "local_once_integrity_key_id": evidence.local_once_integrity_key_id,
             }
         answer = request()
+    if include_exact_command_facts:
+        if answer is None:
+            return NativeExactCommandBlockResult(None, False, False)
+        facts_available = answer.get("facts_available")
+        command_available = answer.get("command_available")
+        if not isinstance(facts_available, bool) or not isinstance(command_available, bool):
+            return NativeExactCommandBlockResult(None, False, False)
+        value = answer.get("value")
+        response = dict(value) if isinstance(value, dict) else None
+        return NativeExactCommandBlockResult(response, facts_available, command_available)
     if answer is None:
         return fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
     value = answer.get("value")
@@ -544,6 +613,8 @@ def native_render_fail_closed_response(
 
 __all__ = [
     "HOOK_RENDER_FEATURE",
+    "NativeExactCommandBlockResult",
+    "native_allowed_exact_command_block_response",
     "native_cli_hook_emit",
     "native_evaluation_has_terminal_policy_action",
     "native_hook_availability",

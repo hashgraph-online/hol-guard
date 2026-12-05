@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING, Protocol, cast
 from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_decision import NativeHookDecisionError
 from ..native_hook_direct_route import native_or_daemon_edge
-from ..native_hook_render import native_exact_command_block_response, native_recording_only_for_binding
-from ..native_payload_facts import native_hook_facts
+from ..native_hook_render import (
+    native_allowed_exact_command_block_response,
+    native_recording_only_for_binding,
+)
 from ..native_policy_fence_window import POLICY_SOURCE_FENCE_ERROR, PolicySourceFenceBusyError
 from ..native_resident_client import (
     native_resident_client_failure_code,
@@ -414,56 +416,60 @@ class HookWorkerNativeMixin:
             # edge's allow; Watch records the call and lets it run.
             if not recording_only:
                 edge_hint = edge.get("exact_command_block")
-                facts = native_hook_facts(payload, guard_home, deadline=deadline) if edge_hint is not False else None
-                if facts is None and edge_hint is not False:
-                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
-                    return (
-                        _record_unavailable_native(
-                            self,
-                            payload,
-                            harness=native_harness,
-                            event_name="PreToolUse",
-                            reason_code="native_payload_facts_unavailable",
-                            reason="HOL Guard could not identify this command safely.",
-                            guard_home=guard_home,
-                            deadline=deadline,
-                        ),
-                        False,
+                if edge_hint is not False:
+                    command_check = native_allowed_exact_command_block_response(
+                        self.store,
+                        harness=native_harness,
+                        payload=payload,
+                        native_result=native_result,
+                        workspace=workspace,
+                        edge_hint=edge_hint,
+                        deadline=deadline,
                     )
-                if edge_hint is True and (facts is None or facts.command is None):
-                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
-                    return (
-                        _record_unavailable_native(
-                            self,
-                            payload,
-                            harness=native_harness,
-                            event_name="PreToolUse",
-                            reason_code="native_command_facts_unavailable",
-                            reason="HOL Guard could not identify this command safely.",
-                            guard_home=guard_home,
-                            deadline=deadline,
-                        ),
-                        False,
-                    )
-                command_block = native_exact_command_block_response(
-                    self.store,
-                    harness=native_harness,
-                    command=facts.command if facts is not None else None,
-                    native_result=native_result,
-                    workspace=workspace,
-                    edge_hint=edge_hint,
-                    deadline=deadline,
-                )
-                if command_block is not None:
-                    command_block = _attach_transition_observation(dict(command_block), edge)
-                    return (
-                        command_block
-                        if defer_accepted_recording
-                        else _record_native_pre_activity(
-                            self, native_harness, payload, command_block, accepted_receipt
-                        ),
-                        True,
-                    )
+                    if not command_check.facts_available:
+                        submit_receipt_before_unavailable(
+                            self, accepted_receipt, edge, submit, defer_accepted_recording
+                        )
+                        return (
+                            _record_unavailable_native(
+                                self,
+                                payload,
+                                harness=native_harness,
+                                event_name="PreToolUse",
+                                reason_code="native_payload_facts_unavailable",
+                                reason="HOL Guard could not identify this command safely.",
+                                guard_home=guard_home,
+                                deadline=deadline,
+                            ),
+                            False,
+                        )
+                    if edge_hint is True and not command_check.command_available:
+                        submit_receipt_before_unavailable(
+                            self, accepted_receipt, edge, submit, defer_accepted_recording
+                        )
+                        return (
+                            _record_unavailable_native(
+                                self,
+                                payload,
+                                harness=native_harness,
+                                event_name="PreToolUse",
+                                reason_code="native_command_facts_unavailable",
+                                reason="HOL Guard could not identify this command safely.",
+                                guard_home=guard_home,
+                                deadline=deadline,
+                            ),
+                            False,
+                        )
+                    if command_check.response is not None:
+                        command_block = _attach_transition_observation(dict(command_check.response), edge)
+                        return (
+                            command_block
+                            if defer_accepted_recording
+                            else _record_native_pre_activity(
+                                self, native_harness, payload, command_block, accepted_receipt
+                            ),
+                            True,
+                        )
             rendered = _edge_harness_response(edge)
             # The edge rewrites a sink route in a workspace itself and says so;
             # the Rust edge proves the routed allow's shape, while Python only
