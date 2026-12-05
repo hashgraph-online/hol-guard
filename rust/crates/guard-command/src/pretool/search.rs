@@ -76,7 +76,9 @@ pub(super) fn metadata_directory_root(
     value: &str,
     context: ReadContext<'_>,
 ) -> Option<std::path::PathBuf> {
-    if value.split(['/', '\\']).any(|part| part == "..")
+    // `~` expands to home here, but the search joins it to the working folder.
+    if value.starts_with('~')
+        || value.split(['/', '\\']).any(|part| part == "..")
         || !super::read_paths::repository_hidden_directory(value, context.home_dir, context.cwd)
     {
         return None;
@@ -84,6 +86,9 @@ pub(super) fn metadata_directory_root(
     let root = tree::expanded_operand(value, context)
         .and_then(|root| std::fs::canonicalize(root).ok())
         .filter(|root| root.is_dir())?;
+    if administrative_overlap(&root) {
+        return None;
+    }
     root.components()
         .all(|component| match component {
             std::path::Component::Normal(name) => name
@@ -93,6 +98,45 @@ pub(super) fn metadata_directory_root(
         })
         .then_some(root)
 }
+/// Whether `root` holds, or sits inside, the administrative directory of the
+/// repository around it. A `.git` file or link may name any folder, such as
+/// `.github`, as that directory, and its hooks, config and remote URLs are then
+/// reachable by a path that never spells `.git`. A pointer that cannot be read
+/// or resolved counts as an overlap.
+fn administrative_overlap(root: &std::path::Path) -> bool {
+    use std::io::Read;
+
+    let Some(repository) = root
+        .ancestors()
+        .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
+    else {
+        return false;
+    };
+    let pointer = repository.join(".git");
+    let Ok(metadata) = std::fs::symlink_metadata(&pointer) else {
+        return true;
+    };
+    let resolved = if metadata.file_type().is_symlink() {
+        std::fs::canonicalize(&pointer).ok()
+    } else if metadata.is_dir() {
+        return false;
+    } else {
+        let mut content = String::new();
+        let read = metadata.is_file()
+            && metadata.len() <= 1024
+            && crate::pretool::regular_file::open_regular(&pointer)
+                .and_then(|file| file.take(1025).read_to_string(&mut content))
+                .is_ok();
+        content
+            .strip_suffix('\n')
+            .unwrap_or(&content)
+            .strip_prefix("gitdir: ")
+            .filter(|target| read && !target.is_empty() && !target.contains(['\n', '\r', '\0']))
+            .and_then(|target| std::fs::canonicalize(repository.join(target)).ok())
+    };
+    resolved.is_none_or(|admin| root.starts_with(&admin) || admin.starts_with(root))
+}
+
 fn glob_matches(pattern: &[u8], value: &[u8]) -> bool {
     let mut previous = vec![false; value.len() + 1];
     previous[0] = true;

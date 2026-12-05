@@ -174,13 +174,16 @@ fn a_search_rooted_in_the_github_folder_is_proven_by_its_walk() {
     }
 }
 
+/// Writes one file or link into a folder of the fixture.
+type Plant = Box<dyn Fn(&Fixture, &Path)>;
+
 /// The walk still screens every entry below the folder, so a key or a link
 /// out to the home's keys holds the search, as it does from the root. A store or Git's
 /// own folder is never a metadata root, and a `.github` folder outside a
 /// repository is not admitted.
 #[test]
 fn the_walk_below_a_github_root_still_holds_what_it_would_hold() {
-    let planted: [(&str, Box<dyn Fn(&Fixture, &Path)>); 3] = [
+    let planted: [(&str, Plant); 3] = [
         (
             "store",
             Box::new(|_, folder| fs::write(folder.join("credentials.json"), "{}\n").unwrap()),
@@ -238,6 +241,39 @@ fn the_walk_below_a_github_root_still_holds_what_it_would_hold() {
             outside.grep(harness, ".github"),
             "allow",
             "{harness} outside"
+        );
+    }
+}
+
+#[test]
+fn a_github_folder_named_as_the_git_folder_still_asks() {
+    for (name, target) in [("named", ".github"), ("inner", ".github/actions")] {
+        let fixture = Fixture::new(name);
+        fs::remove_dir_all(fixture.project.join(".git")).unwrap();
+        let admin = fixture.project.join(target);
+        fs::write(admin.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(admin.join("config"), "[core]\n\tbare = false\n").unwrap();
+        fs::write(fixture.project.join(".git"), format!("gitdir: {target}\n")).unwrap();
+        for harness in HARNESSES {
+            for folder in [".github", ".github/actions"] {
+                assert_ne!(
+                    fixture.grep(harness, folder),
+                    "allow",
+                    "{harness} {name} {folder}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_home_spelled_github_folder_still_asks() {
+    let fixture = Fixture::new("tilde");
+    for harness in HARNESSES {
+        assert_ne!(
+            fixture.grep(harness, "~/Code/widgets/.github"),
+            "allow",
+            "{harness}"
         );
     }
 }
