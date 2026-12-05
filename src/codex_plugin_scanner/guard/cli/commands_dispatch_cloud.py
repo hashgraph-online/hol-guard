@@ -525,6 +525,17 @@ def _run_guard_supply_chain_command(
                 print(str(error), file=sys.stderr)
             return 1
         except RuntimeError as error:
+            # A stale bundle is recoverable. Retry through the same bounded
+            # repair coordinator before showing an error to the user.
+            try:
+                repaired = repair_sync_intelligence(store, workspace_dir=workspace_dir)
+            except Exception:
+                repaired = None
+            if isinstance(repaired, dict) and repaired:
+                repaired["automatic_repair"] = True
+                repaired.setdefault("next_steps", [])
+                _emit("supply-chain-sync", repaired, getattr(args, "json", False))
+                return 0
             message = (
                 f"{error}\n"
                 "Repair path: run `hol-guard supply-chain repair`. "
