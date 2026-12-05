@@ -48,17 +48,6 @@ fn chained_uses_take_the_literal_assigned_earlier() {
             "f=out.log; while ! grep -q ok $f; do if true; then sleep 1; else sleep 2; fi; done",
             "f=out.log; while ! grep -q ok out.log; do if true; then sleep 1; else sleep 2; fi; done",
         ),
-        // A line break ends a step like `;`, and a plain `for` header binds
-        // only its own name.
-        ("F=a\nrm $F", "F=a\nrm a"),
-        (
-            "F=a && for x in 1; do rm $F; done",
-            "F=a && for x in 1; do rm a; done",
-        ),
-        (
-            "P=site\nfor f in index about; do\n  cat $P/$f.html\ndone\n",
-            "P=site\nfor f in index about; do\n  cat site/$f.html\ndone\n",
-        ),
     ] {
         assert_eq!(substituted(command).as_deref(), Some(expected), "{command}");
     }
@@ -104,10 +93,6 @@ fn assignments_that_might_not_run_first_stay_unresolved() {
         "F=a; rm $F; done",
         "F=a; while true; do sleep 1; done | rm $F",
         "f() { F=a; } && rm $F",
-        "F=a \\\nrm $F",
-        "F=a; for F in b; do rm $F; done",
-        "F=a; for x in $F; do rm $F; done",
-        "F=a; for x in 1 | cat; do rm $F; done",
         "F=a && cat <<EOF $F",
     ] {
         assert_eq!(substituted(command), None, "{command}");

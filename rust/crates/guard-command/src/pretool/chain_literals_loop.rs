@@ -51,7 +51,9 @@ impl Constructs {
     /// assigns. `None` refuses the pass.
     pub(super) fn item(&mut self, words: &[String], piped: bool, assigns: bool) -> Option<Keyed> {
         if words.first().is_some_and(|word| word == "for") {
-            let name = header(words).filter(|_| !piped && !assigns)?;
+            // A nested header changes its name on each outer pass, after the
+            // outer body's uses were written in.
+            let name = header(words).filter(|_| !piped && !assigns && self.depth == 0)?;
             self.depth += 1;
             return Some(Keyed::Header { name });
         }

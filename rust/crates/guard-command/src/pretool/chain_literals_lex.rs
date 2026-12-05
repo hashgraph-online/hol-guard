@@ -25,7 +25,7 @@ pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
             // A line break ends a list item like `;`, except where the shell
             // reads on: after an operator, a blank line, or a leading `do`,
             // `then` or `else`.
-            '\n' if continues(start.map(|from| &chars[from..index]), &tokens) => Some(None),
+            '\n' if continues(chars, start.map(|from| &chars[from..index]), &tokens) => Some(None),
             '\n' => Some(Some((Token::Sequence, 1))),
             '|' if previous == Some('>') => None,
             '|' if matches!(next, Some('|' | '&')) => return None,
@@ -56,8 +56,18 @@ pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
             // A line continuation joins words this pass would read apart.
             '\\' if next == Some('\n') => return None,
             '\\' => index + 2,
-            '\'' => index + 1 + chars[index + 1..].iter().position(|&c| c == '\'')? + 1,
-            '"' => double_quoted_end(chars, index + 1)?,
+            // A quoted line break is part of the word, which the word scans
+            // would read apart; inside double quotes `\` and a break vanish.
+            '\'' | '"' => {
+                let end = match c {
+                    '\'' => index + 1 + chars[index + 1..].iter().position(|&c| c == '\'')? + 1,
+                    _ => double_quoted_end(chars, index + 1)?,
+                };
+                if chars[index..end].contains(&'\n') {
+                    return None;
+                }
+                end
+            }
             '$' => expansion_end(chars, index)?,
             _ => index + 1,
         };
@@ -72,14 +82,17 @@ pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
 }
 
 /// Whether a line break after `word`, the word it ends if any, lets the
-/// list item go on. With no word, the break follows an operator or another
-/// break. A word ends the item unless it is the item's leading `do`, `then`
-/// or `else`, after which the shell reads the body's command.
-fn continues(word: Option<&[char]>, tokens: &[Token]) -> bool {
-    let Some(word) = word else {
-        return true;
+/// list item go on. With no pending word, the break follows a blank, an
+/// operator or another break, and the last token decides. A word ends the
+/// item unless it is the item's leading `do`, `then` or `else`, after which
+/// the shell reads the body's command.
+fn continues(chars: &[char], word: Option<&[char]>, tokens: &[Token]) -> bool {
+    let (word, before) = match (word, tokens.split_last()) {
+        (Some(word), _) => (word, tokens),
+        (None, Some((&Token::Word(start, end), before))) => (&chars[start..end], before),
+        (None, _) => return true,
     };
-    let leading = !matches!(tokens.last(), Some(Token::Word(..) | Token::Pipe));
+    let leading = !matches!(before.last(), Some(Token::Word(..) | Token::Pipe));
     let word: String = word.iter().collect();
     leading && matches!(word.as_str(), "do" | "then" | "else")
 }

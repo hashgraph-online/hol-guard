@@ -136,3 +136,45 @@ fn refused_shapes() {
         assert!(read(&items).is_none(), "{items:?}");
     }
 }
+
+/// A line break ends a step like `;`, and a plain `for` header binds only
+/// its own name.
+#[test]
+fn line_breaks_and_plain_for_headers_keep_the_literal() {
+    let substituted = super::super::substitute;
+    for (command, expected) in [
+        ("F=a\nrm $F", "F=a\nrm a"),
+        ("F=a; F=b \nrm $F", "F=a; F=b \nrm b"),
+        ("F=a; F=b\t\n\nrm $F", "F=a; F=b\t\n\nrm b"),
+        (
+            "F=a && for x in 1; do rm $F; done",
+            "F=a && for x in 1; do rm a; done",
+        ),
+        (
+            "P=site\nfor f in index about; do \n  cat $P/$f.html\ndone\n",
+            "P=site\nfor f in index about; do \n  cat site/$f.html\ndone\n",
+        ),
+    ] {
+        assert_eq!(
+            substituted(command).as_deref(),
+            Some(expected),
+            "{command:?}"
+        );
+    }
+    for command in [
+        "F=a \\\nrm $F",
+        // Inside double quotes a backslash and a line break vanish too, and
+        // a quoted break would split the word the scans read.
+        "PQ=a\n\"ev\\\nal\" \"P\\\nQ=b\"\ncat $PQ",
+        "F=a\necho \"x\ny\"\nrm $F",
+        "F=a\necho 'x\ny'\nrm $F",
+        "F=a; for F in b; do rm $F; done",
+        "F=a; for x in $F; do rm $F; done",
+        "F=a; for x in 1 | cat; do rm $F; done",
+        // A nested header rebinds its name on each outer pass.
+        "F=a; for x in 1 2; do cat $F; for F in b; do true; done; done",
+        "F=a; for x in 1 2; do cat $F; for y in b; do true; done; done",
+    ] {
+        assert_eq!(substituted(command), None, "{command:?}");
+    }
+}
