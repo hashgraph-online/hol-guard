@@ -12,7 +12,8 @@ const SETTLED: Duration = Duration::from_secs(300);
 /// A crashed worker waits this long before the next request may wake it.
 const CRASH_RETRY: Duration = Duration::from_secs(300);
 /// Crashes in a row that are still retried: the fourth crash in a row is
-/// the first that stays shown. A stop or new settings clear the streak.
+/// the first that stays shown. A settled run, an idle rest, a stop or new
+/// settings clear the streak.
 const CRASH_RETRIES: u32 = 3;
 
 /// Names a worker that stopped on its own. One that had run a while rests and
@@ -38,6 +39,14 @@ pub(super) fn record_closed(state: &mut State) {
         state.crashed_at = None;
     }
     state.error = Some(closed.into());
+}
+
+/// Records a worker Guard rested after it sat idle. It ran long enough to go
+/// idle, so it was healthy, and the crash streak before it is cleared.
+pub(super) fn record_idle(state: &mut State) {
+    state.crashes = 0;
+    state.crashed_at = None;
+    state.error = Some("runtime_idle".into());
 }
 
 /// Whether a crash may be retried: one stop can come from a busy machine

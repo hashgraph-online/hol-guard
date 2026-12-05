@@ -435,3 +435,27 @@ fn a_stop_clears_the_crash_streak() {
     assert_eq!(state.crashes, 0);
     assert!(state.crashed_at.is_none());
 }
+
+#[test]
+fn an_idle_rest_clears_the_crash_streak() {
+    let service = Service::default();
+    saved_on(&service);
+    let mut state = lock(&service.state).unwrap();
+    for _ in 0..3 {
+        state.started = Some(Instant::now());
+        wake::record_closed(&mut state);
+    }
+    assert_eq!(state.crashes, 3);
+    // A replacement that ran until it went idle was healthy.
+    wake::record_idle(&mut state);
+    assert_eq!(state.crashes, 0);
+    assert!(state.crashed_at.is_none());
+    assert_eq!(state.error.as_deref(), Some("runtime_idle"));
+    assert!(resting(&state));
+    // The next crash starts a new streak and is retried after the pause.
+    state.started = Some(Instant::now());
+    wake::record_closed(&mut state);
+    assert_eq!(state.crashes, 1);
+    state.crashed_at = Instant::now().checked_sub(Duration::from_secs(301));
+    assert!(resting(&state));
+}

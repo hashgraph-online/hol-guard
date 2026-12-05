@@ -138,7 +138,7 @@ pub(super) fn start_watcher(
                         state.last_used = Instant::now();
                         None
                     } else if holds == Some(false) && idle_elapsed(&state) {
-                        state.error = Some("runtime_idle".into());
+                        wake::record_idle(&mut state);
                         revoke_runtime(&mut state)
                     } else {
                         None
