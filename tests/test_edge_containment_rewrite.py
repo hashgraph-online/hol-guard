@@ -218,17 +218,10 @@ def test_only_a_cursor_envelope_offers_the_runtime_sink(
 @pytest.fixture(autouse=True)
 def _no_saved_command_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     # The fixture daemon has no store; saved command blocks are tested elsewhere.
-    monkeypatch.setattr(hook_worker_native, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(
         hook_worker_native,
-        "native_hook_facts",
-        lambda *_a, **_k: SimpleNamespace(
-            event_name="PreToolUse",
-            command_only=True,
-            command="make build",
-            tool_name="Bash",
-            launch_target="make build",
-        ),
+        "native_allowed_exact_command_block_response",
+        lambda *_a, **_k: SimpleNamespace(response=None, facts_available=True, command_available=True),
     )
 
 
