@@ -24,6 +24,17 @@ class _Store:
         return True
 
 
+class _LegacyStore(_Store):
+    def record_native_review_admission(self, **kwargs: object) -> object:
+        error = RuntimeError("legacy resident")
+        error.reason = "native_guard_store_method_unknown"  # type: ignore[attr-defined]
+        raise error
+
+    def record_native_admitted_call(self, **kwargs: object) -> object:
+        self.calls.append(kwargs)
+        return True
+
+
 @pytest.mark.parametrize("status", ["accepted", "blocked", "pending", "rejected", "not-applicable", None, True])
 def test_adapter_transports_the_residents_evidence(status: object) -> None:
     store = _Store()
@@ -52,6 +63,21 @@ def test_a_failed_write_keeps_the_approved_answer() -> None:
         store = _Store(error)
         assert admit_accepted_call(store, harness="omp", payload=PAYLOAD, response=response) is response
     assert admit_accepted_call(object(), harness="omp", payload=PAYLOAD, response=response) is response
+
+
+def test_legacy_resident_fallback_records_accepted_calls_only() -> None:
+    store = _LegacyStore()
+    response = {"decision": "allow", "approval_reuse_status": "accepted"}
+    assert admit_accepted_call(store, harness="omp", payload=PAYLOAD, response=response) is response
+    assert len(store.calls) == 1
+    assert store.calls[0]["harness"] == "omp"
+    assert store.calls[0]["payload"] == {"tool_call_id": "call-1", "tool_name": "bash"}
+    assert isinstance(store.calls[0]["now"], str)
+
+    store = _LegacyStore()
+    response = {"decision": "allow", "approval_reuse_status": "blocked"}
+    assert admit_accepted_call(store, harness="omp", payload=PAYLOAD, response=response) is response
+    assert store.calls == []
 
 
 def test_delivered_daemon_review_writes_once_only_on_accepted_evidence(

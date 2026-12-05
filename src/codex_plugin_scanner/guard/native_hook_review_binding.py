@@ -318,7 +318,7 @@ def admit_accepted_call(
         return response
     record = getattr(store, "record_native_review_admission", None)
     if callable(record):
-        with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        try:
             record(
                 harness=harness,
                 payload={
@@ -329,6 +329,26 @@ def admit_accepted_call(
                 now=datetime.now(tz=timezone.utc).isoformat(),
                 approval_reuse_status=response["approval_reuse_status"],
             )
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            # Older residents expose only the accepted-call witness operation.
+            # Keep this fallback accepted-only so legacy runtimes never record
+            # blocked or pending responses as admissions.
+            if (
+                response.get("approval_reuse_status") == "accepted"
+                and getattr(error, "reason", None) == "native_guard_store_method_unknown"
+            ):
+                legacy_record = getattr(store, "record_native_admitted_call", None)
+                if callable(legacy_record):
+                    with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+                        legacy_record(
+                            harness=harness,
+                            payload={
+                                key: payload[key]
+                                for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
+                                if key in payload
+                            },
+                            now=datetime.now(tz=timezone.utc).isoformat(),
+                        )
     return response
 
 
