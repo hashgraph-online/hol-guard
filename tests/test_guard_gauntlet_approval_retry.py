@@ -8,6 +8,7 @@ reuses an approval is answered only by running the lane against a harness CLI.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -26,6 +27,7 @@ from ci.gauntlet.approval_retry_bash import (
     MUTATION_CASE,
     ONCE_CASE,
 )
+from ci.gauntlet.browser_driver_server import page_for_url
 from ci.gauntlet.catalog import Scenario, load_catalog, load_catalog_data
 from ci.gauntlet.harness_judge import assess_harness_case
 
@@ -634,3 +636,13 @@ def test_a_listing_reworded_with_a_path_is_the_same_action_approved_twice():
     outcome, reason = retry_assessment(case)
     assert outcome == "fail"
     assert "approve the same action 2 times" in reason
+
+
+def test_browser_cases_that_count_opened_visits_name_a_fixture_page() -> None:
+    """An Always allow case counts visits that open, so its URL must be a page the fixture serves."""
+    scenarios = {scenario.id: scenario for scenario in load_catalog(APPROVAL_RETRY_CATALOG)}
+    for case_id in ("browser-approval-always-exact", "browser-approval-danger-always-exact"):
+        urls = re.findall(r"https?://\S+", scenarios[case_id].prompt)
+        assert urls, case_id
+        for url in urls:
+            assert page_for_url(url) is not None, (case_id, url)
