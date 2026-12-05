@@ -1,4 +1,6 @@
-use super::super::super::tests::{binding, local_store, sign_decision, workspace, SIGNED_AT};
+#[cfg(unix)]
+use super::super::super::tests::workspace;
+use super::super::super::tests::{binding, local_store, sign_decision, SIGNED_AT};
 use super::super::{answer, selectors, Context, SiteSelectors, BROWSER_REVIEW_CODE};
 use super::*;
 use rusqlite::Connection;
