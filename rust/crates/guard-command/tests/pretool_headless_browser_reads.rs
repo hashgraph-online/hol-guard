@@ -103,11 +103,9 @@ fn shell(home: &Path, command: &str) -> String {
         )
         .minimum_action
     });
-    if omp == zcode {
-        omp
-    } else {
-        format!("mixed: omp {omp}, zcode {zcode}")
-    }
+    // A negative case must not pass because one harness allowed and the other did not.
+    assert_eq!(omp, zcode, "harnesses disagree on {command:?}");
+    omp
 }
 
 #[test]
@@ -290,6 +288,7 @@ fn a_dump_beside_a_plain_directory_make_still_proceeds() {
     for command in [
         // The made directory can become the profile the dump runs on.
         "mkdir -p tmp-profile && chromium --headless --user-data-dir=tmp-profile --dump-dom file://$PWD/public/index.html",
+        "mkdir -p docs && chromium --headless --user-data-dir=/tmp/page-profile --dump-dom file://$PWD/public/index.html",
         // A directory outside the workspace, a parent step, or an expansion.
         "mkdir -p /tmp/x && chromium --headless --dump-dom file://$PWD/public/index.html",
         "mkdir -p ../x && chromium --headless --dump-dom file://$PWD/public/index.html",

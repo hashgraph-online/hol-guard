@@ -41626,7 +41626,8 @@
         "command": "chromium --headless --dump-dom file://$PWD/site/index.html 2>site/about.html; chromium --headless --dump-dom file://$PWD/site/about.html"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-browser-headless-loop-errors-into-page",
@@ -41643,7 +41644,8 @@
         "command": "for f in index about; do chromium --headless --dump-dom file://$PWD/site/$f.html; done 2>site/about.html"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-browser-headless-loop-renames-folder",
