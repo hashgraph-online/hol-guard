@@ -36,8 +36,9 @@ pub const HOOK_RENDER_CURSOR_ROUTE_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const HOOK_RENDER_DAEMON_REPLY_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Largest canonical exact-command block request. The request carries the
 /// bounded hook payload projection used by the resident to derive the command
-/// before it reads the saved block, so it keeps the native request ceiling.
-pub const HOOK_RENDER_EXACT_COMMAND_BLOCK_MAX_BYTES: usize = crate::MAX_NATIVE_REQUEST_BYTES;
+/// before it reads the saved block. Reserve room for the serialized frame.
+pub const HOOK_RENDER_EXACT_COMMAND_BLOCK_MAX_BYTES: usize =
+    crate::MAX_NATIVE_REQUEST_BYTES - 64 * 1024;
 
 /// The canonical request budget for one render `kind`.
 #[must_use]

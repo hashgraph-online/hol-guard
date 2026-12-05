@@ -47,7 +47,7 @@ _CURSOR_ROUTE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # The bridge kinds carry the whole daemon reply they render, which may be as
 # large as a native response, so they ask for the same larger budget.
 _DAEMON_REPLY_MAX_REQUEST_BYTES = 4 * 1024 * 1024
-_EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024
+_EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024 - 64 * 1024
 _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS = 0.25
 _LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
@@ -349,6 +349,8 @@ def _saved_approval_response(
         return rendered[1] if rendered is not None else None
 
     answer = request()
+    if include_exact_command_facts and answer is None:
+        return NativeExactCommandBlockResult(None, False, False)
     preflight_facts_available = (
         include_exact_command_facts and isinstance(answer, dict) and answer.get("facts_available") is True
     )
