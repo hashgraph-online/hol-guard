@@ -38,9 +38,10 @@ pub(super) fn site_selectors_for(
     if !at_first_epoch(phase, &filed, &hash) {
         return Ok(selectors);
     }
-    let hooked = crate::hook_direct::saved_decision::review_request::browser::as_hook_filed(
+    let hooked = crate::hook_direct::saved_decision::review_request::browser::as_hook_filed_from(
         &filed,
         &subject.harness,
+        &subject.artifact,
     );
     if let Some(hooked) = hooked {
         let handed = handed_session(ctx, subject, &hooked)?;

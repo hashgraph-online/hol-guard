@@ -11,7 +11,7 @@ use guard_command::browser_first_party_drivers::first_party_profile_mode;
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_command::mcp_decision::build_mcp_server_identity;
 use guard_command::mcp_tool_risk::evaluate_tool_risk;
-use guard_contracts::BrowserProfileModeV1;
+use guard_contracts::{BrowserMcpArtifactV1, BrowserProfileModeV1};
 use serde_json::{Map, Value};
 use std::path::Path;
 
@@ -21,6 +21,8 @@ const HOOK_SERVER_PREFIX: &str = "hook-mcp:";
 const SHARED_PROFILE_RISK: &str = "browser_shared_profile";
 /// The hook event a payload that names none is read as.
 const DEFAULT_EVENT: &str = "PreToolUse";
+/// The harness whose hook names a server by the package its launch runs (`browser_hook_mcp.rs`).
+const PACKAGE_NAMED_HOOK: &str = "cursor";
 /// Domain prefix of a hook call's session reference digest.
 const HOOK_SESSION_DOMAIN: &str = "hol-guard.browser-hook-session-ref.v1:";
 
@@ -185,6 +187,36 @@ pub(crate) fn as_hook_filed(filed: &Value, harness: &str) -> Option<Value> {
     fields.insert("mcp_server_identity_hash".to_owned(), Value::String(hash));
     fields.remove("mcp_schema_hash");
     Some(hooked)
+}
+
+/// [`as_hook_filed`] for a call the relay made to the server `artifact` names.
+///
+/// Cursor names no server to its hook, so the hook names it by the package its launch runs
+/// (`cursor_hook_server`), while the relay names it by its configuration key. The hook form of a
+/// Cursor call therefore takes the package of the relay's own launch, so the relay finds the
+/// grants and the session handoff the hook filed for that server. A launch that runs no package
+/// keeps the configured name: the hook files no browser call for it.
+pub(crate) fn as_hook_filed_from(
+    filed: &Value,
+    harness: &str,
+    artifact: &BrowserMcpArtifactV1,
+) -> Option<Value> {
+    let package = (harness == PACKAGE_NAMED_HOOK)
+        .then(|| artifact.metadata.get("mcp_server_identity"))
+        .flatten()
+        .and_then(|identity| identity.get("package_name"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|package| !package.is_empty());
+    let Some(package) = package else {
+        return as_hook_filed(filed, harness);
+    };
+    let mut renamed = filed.clone();
+    renamed.as_object_mut()?.insert(
+        "mcp_server_name".to_owned(),
+        Value::String(package.to_owned()),
+    );
+    as_hook_filed(&renamed, harness)
 }
 
 /// The row's `risk_signals`: for a provider-caused review, the provider signals the hook's
