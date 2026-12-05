@@ -757,6 +757,29 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             max_bytes: MAX_DEPENDENCY_BYTES,
         }
     });
+    // Inline Python that starts Git reads the repository from a copy of its
+    // state, with a configuration holding only how Git reads the working tree.
+    let git_config = (!launch.node
+        && launch.build.is_none()
+        && launch.environment.is_none()
+        && launch.outside_environment.is_none()
+        && git::reads_git(&launch.arguments))
+    .then(|| {
+        git_directory(
+            std::env::var_os("PATH").as_deref(),
+            &guard_runtime_windows_process::trusted_install_roots(),
+        )
+    })
+    .flatten()
+    .map(|directory| git::configuration(&directory.join("git.exe"), &launch.workspace));
+    let git_metadata = git_config
+        .as_deref()
+        .map(|config| guard_contained_process::GitMetadata {
+            keep: &git::kept,
+            config,
+            max_entries: MAX_ENTRIES,
+            max_bytes: MAX_BYTES,
+        });
     let cancel = AtomicBool::new(false);
     if let Some(build) = &launch.build {
         if build.outputs.iter().any(|output| withhold(output)) {
@@ -808,6 +831,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             build,
             stage_executable: launch.node,
             staged_environment: outside,
+            git_metadata,
         },
     )
     .map_err(|failure| {
@@ -849,6 +873,8 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
 
 #[path = "windows_readonly_bun.rs"]
 mod bun;
+#[path = "windows_readonly_git.rs"]
+mod git;
 #[path = "windows_readonly_pytest.rs"]
 mod pytest;
 

@@ -113,6 +113,7 @@ fn stages_an_outside_environment_beside_the_snapshot() {
             max_entries: 100,
             max_bytes: 1024 * 1024,
         }),
+        git_metadata: None,
     })
     .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);

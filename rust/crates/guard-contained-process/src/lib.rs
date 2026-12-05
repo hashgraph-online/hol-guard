@@ -359,7 +359,8 @@ pub fn process_ceiling(additional: u64) -> io::Result<u64> {
 pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
-    run_readonly_snapshot, BuildRun, ReadonlySnapshotRun, StagedEnvironment, STAGED_ENVIRONMENT,
+    run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
+    STAGED_ENVIRONMENT,
 };
 #[cfg(windows)]
 pub use windows::AppContainer;

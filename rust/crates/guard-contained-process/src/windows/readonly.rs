@@ -73,6 +73,23 @@ pub struct ReadonlySnapshotRun<'a> {
     /// A virtual environment outside the workspace that the run imports from,
     /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
     pub staged_environment: Option<StagedEnvironment<'a>>,
+    /// Repository metadata copied into the snapshot's `.git`, so that Git
+    /// started by the run reads the repository's state. `None` leaves `.git`
+    /// out, as the workspace copy always does.
+    pub git_metadata: Option<GitMetadata<'a>>,
+}
+
+/// The part of the workspace's `.git` directory a run that reads repository
+/// state needs. Only the paths `keep` admits are copied; the live
+/// configuration never is, because it can name credentials, helpers and
+/// programs Git would start. `config` is written in its place.
+pub struct GitMetadata<'a> {
+    /// `.git`-relative paths copied into the snapshot.
+    pub keep: &'a dyn Fn(&Path) -> bool,
+    /// The configuration written as the copy's `.git/config`.
+    pub config: &'a [u8],
+    pub max_entries: usize,
+    pub max_bytes: usize,
 }
 
 /// The directory beside the snapshot that holds a staged environment, so a run
@@ -188,6 +205,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         &mut Budget::default(),
     )?;
     drop(workspace);
+    if let Some(git) = &run.git_metadata {
+        copy_git_metadata(run.workspace, &snapshot, git);
+    }
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
@@ -265,6 +285,26 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     // folder under the supplied LOCALAPPDATA; create it inside private HOME.
     fs::create_dir_all(home.join("Packages").join(&name).join("AC").join("Temp"))?;
     let mut environment = private_environment(run.environment, &home, &temp);
+    // Git looks for a repository in every folder above the run's directory.
+    // The staging folder above the snapshot is not granted, so the search
+    // must stop below it: Git then reports that it finds no repository
+    // instead of failing on a folder it cannot open. The leading empty entry
+    // keeps Git from resolving the path, which it could not open either. Git
+    // then also leaves the entry as written and compares it with its working
+    // directory, which it spells with forward slashes, so this entry must too.
+    let ceiling = format!(";{}", staging.path().to_string_lossy().replace('\\', "/"));
+    environment.push(("GIT_CEILING_DIRECTORIES".into(), ceiling.into()));
+    if run.git_metadata.is_some() {
+        // The copied repository belongs to whoever owns the staging folder,
+        // which an elevated session makes the Administrators group, and Git
+        // refuses a repository it does not own. The container sees no
+        // repository but this copy, whose configuration the caller wrote.
+        environment.extend([
+            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            ("GIT_CONFIG_KEY_0".into(), "safe.directory".into()),
+            ("GIT_CONFIG_VALUE_0".into(), "*".into()),
+        ]);
+    }
     if run.build.is_some() {
         staged_search_path(&mut environment, &executable);
     }
@@ -313,6 +353,34 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         }
     }
     Ok(output)
+}
+
+/// Copies the admitted part of `workspace/.git` into the snapshot and writes
+/// `git.config` as its configuration. A `.git` that is not a plain directory
+/// (a linked worktree's `.git` file, a link) or that does not fit the budget
+/// leaves the snapshot without one, so Git in the run finds no repository.
+fn copy_git_metadata(workspace: &Path, snapshot: &Path, git: &GitMetadata<'_>) {
+    let target = snapshot.join(".git");
+    let withhold = |relative: &Path| !(git.keep)(relative);
+    let copied = Directory::open(&workspace.join(".git")).and_then(|source| {
+        fs::create_dir(&target)?;
+        copy_tree(
+            &source,
+            Path::new("."),
+            &target,
+            &Limits {
+                withhold: &withhold,
+                linked: Linked::Skip,
+                max_entries: git.max_entries,
+                max_bytes: git.max_bytes,
+            },
+            &mut Budget::default(),
+        )?;
+        fs::write(target.join("config"), git.config)
+    });
+    if copied.is_err() {
+        let _ = fs::remove_dir_all(&target);
+    }
 }
 
 /// An LPAC process cannot read a per-user install, so the binary itself is
@@ -511,6 +579,9 @@ fn budget_exceeded() -> io::Error {
 #[cfg(test)]
 #[path = "readonly_env_tests.rs"]
 mod env_tests;
+#[cfg(test)]
+#[path = "readonly_git_tests.rs"]
+mod git_tests;
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;

@@ -89,6 +89,7 @@ fn run_python_as(
             build: build.then_some(limits),
             stage_executable: false,
             staged_environment: None,
+            git_metadata: None,
         })
         .unwrap(),
     )
@@ -132,6 +133,7 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         build: None,
         stage_executable: false,
         staged_environment: None,
+        git_metadata: None,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -285,6 +287,7 @@ fn snapshot_budget_fails_closed() {
         build: None,
         stage_executable: false,
         staged_environment: None,
+        git_metadata: None,
     });
     assert!(result.is_err());
 }
@@ -406,6 +409,7 @@ fn build_run_publishes_only_declared_output() {
         build: Some(build_limits(&dependencies, &outputs, &withhold_dependency)),
         stage_executable: true,
         staged_environment: None,
+        git_metadata: None,
     })
     .unwrap();
     assert_eq!(
@@ -468,6 +472,7 @@ fn failed_build_publishes_nothing() {
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: true,
         staged_environment: None,
+        git_metadata: None,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -517,6 +522,7 @@ fn build_network_is_unavailable() {
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: true,
         staged_environment: None,
+        git_metadata: None,
     })
     .unwrap();
     assert_eq!(
