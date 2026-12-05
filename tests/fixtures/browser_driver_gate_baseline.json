@@ -1,42 +1,4 @@
 {
   "_comment": "Coverage gaps of shipped browser driver profiles that the benign gate cannot close yet: the driver stand-in serves only the recorded tool list, so a tool or verb outside it has no row. test_browser_driver_gate_coverage fails on a gap missing from this file and on an entry that is no longer a gap.",
-  "profiles": {
-    "browser.computer-use": {
-      "missing_tools": [],
-      "verb_gaps": [
-        "Click: no allow row under a grant",
-        "Key: no allow row under a grant",
-        "Read: no allow row under a grant",
-        "Screenshot: no allow row under a grant",
-        "Scroll: no allow row under a grant",
-        "Type: no allow row under a grant"
-      ]
-    },
-    "browser.harness-builtins": {
-      "missing_tools": [],
-      "verb_gaps": [
-        "Attach: no allow row under a grant",
-        "Click: no allow row under a grant",
-        "Download: no allow row under a grant",
-        "Navigate: no allow row under a grant",
-        "Other: no allow row under a grant",
-        "Read: no allow row under a grant",
-        "Screenshot: no allow row under a grant",
-        "Scroll: no allow row under a grant",
-        "TabControl: no allow row under a grant",
-        "Type: no allow row under a grant",
-        "Upload: no allow row under a grant"
-      ]
-    },
-    "browser.puppeteer-mcp": {
-      "missing_tools": [],
-      "verb_gaps": [
-        "Attach: no allow row under a grant",
-        "Click: no allow row under a grant",
-        "Screenshot: no allow row under a grant",
-        "Select: no allow row under a grant",
-        "Type: no allow row under a grant"
-      ]
-    }
-  }
+  "profiles": {}
 }

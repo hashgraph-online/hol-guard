@@ -273,3 +273,152 @@ fn any_other_job_script_keeps_its_review() {
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
+
+/// The path as the harness reports a cwd or home: a drive path with
+/// backslashes and no `\\?\` prefix. `layout` canonicalizes its root, and the
+/// verbatim spelling that leaves hid a climb the live hook refused.
+fn reported(path: &Path) -> PathBuf {
+    PathBuf::from(spelled(path).replace('/', "\\"))
+}
+
+/// `cd ../other-project && <run>` from a session directory the harness
+/// reports as `C:\...` names the same directory as `cd C:/.../other-project`,
+/// which ran contained while the climb was reviewed. The climb now reaches the
+/// checks in that absolute spelling, as it does on Unix, with or without the
+/// job launcher in front of the run.
+#[test]
+fn a_relative_climb_from_a_reported_cwd_keeps_the_route_of_its_absolute_spelling() {
+    let (home, workspace, sibling) = layout(true);
+    launcher(&home, RUN_QUEUED);
+    let (home, workspace) = (reported(&home), reported(&workspace));
+    let jest = "node node_modules/jest/bin/jest.js --ci";
+    for harness in HARNESSES {
+        for command in [
+            format!("cd ../other-project && {jest} 2>&1 | head -30"),
+            format!("cd ../other-project && {jest}"),
+            format!("cd ../other-project && ~/.local/bin/run-queued -- {jest} 2>&1 | head -30"),
+            format!("cd ../other-project && ~/.local/bin/run-queued -- {jest} 2>&1 | cut -c1-120"),
+            format!("cd {} && {jest} 2>&1 | head -30", spelled(&sibling)),
+        ] {
+            assert_eq!(
+                reason(&home, &workspace, harness, &command),
+                ("sandbox-required".to_owned(), VITEST.to_owned()),
+                "{harness}: {command}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// A climb into a folder inside a sibling repository reads the same way, and
+/// the sink peels the same climb from the reported session directory, so the
+/// receipt the hook writes for it is one the sink can redeem. The sink compares
+/// the climb with the directory it resolves, which `canonicalize` spells with
+/// the `\\?\` prefix on Windows.
+#[test]
+fn a_relative_climb_into_a_sibling_folder_is_peeled_by_the_sink() {
+    let (home, workspace, sibling) = layout(true);
+    let entry = sibling.join("pkg/node_modules/jest/bin/jest.js");
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(&entry, "").unwrap();
+    std::fs::write(
+        sibling.join("pkg/node_modules/jest/package.json"),
+        "{\"name\":\"jest\"}",
+    )
+    .unwrap();
+    std::fs::write(
+        sibling.join("pkg/package.json"),
+        json!({"name": "pkg"}).to_string(),
+    )
+    .unwrap();
+    let (home, workspace) = (reported(&home), reported(&workspace));
+    for target in ["../other-project", "../other-project/pkg"] {
+        let command =
+            format!("cd {target} && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30");
+        for harness in HARNESSES {
+            assert_eq!(
+                reason(&home, &workspace, harness, &command),
+                ("sandbox-required".to_owned(), VITEST.to_owned()),
+                "{harness}: {command}"
+            );
+        }
+        let planned = guard_command::pretool::contained_wrapper_plan(
+            &command,
+            workspace.to_str().unwrap(),
+            None,
+            home.to_str(),
+            None,
+        );
+        assert_eq!(planned.refusal, None, "{command}");
+        assert_eq!(
+            planned.plan.expect("planned core").core,
+            "node node_modules/jest/bin/jest.js --ci"
+        );
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// A climb to a folder that is no repository or package, into a hidden
+/// folder, or spelled in another case than the folder it reaches is not read
+/// as its absolute spelling: the run keeps the review it had.
+#[test]
+fn a_relative_climb_the_absolute_proof_refuses_keeps_its_review() {
+    let (home, workspace, _) = layout(true);
+    for name in ["notes", ".config"] {
+        let entry = home.join(name).join("node_modules/jest/bin/jest.js");
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::write(&entry, "").unwrap();
+    }
+    let (home, workspace) = (reported(&home), reported(&workspace));
+    for harness in HARNESSES {
+        for command in [
+            "cd ../notes && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30",
+            "cd ../.config && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30",
+            "cd ../Other-Project && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30",
+            "cd ../other-project/../notes && node node_modules/jest/bin/jest.js --ci",
+        ] {
+            let (action, code) = reason(&home, &workspace, harness, command);
+            assert_ne!(code, VITEST, "{harness}: {command} {action}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// The planner must redeem the same directory the classifier proved, even
+/// below a sibling repository root. Windows canonicalize adds a verbatim
+/// prefix that is absent from the reported drive path.
+#[test]
+fn a_reported_relative_sibling_subdirectory_keeps_its_absolute_wrapper_plan() {
+    let (home, workspace, sibling) = layout(true);
+    let sub = sibling.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let (home, workspace, sub) = (reported(&home), reported(&workspace), reported(&sub));
+    let plan = |command: &str| {
+        guard_command::pretool::contained_wrapper_plan(
+            command,
+            workspace.to_str().unwrap(),
+            None,
+            home.to_str(),
+            None,
+        )
+    };
+    let core = "node node_modules/jest/bin/jest.js --ci";
+    let absolute = plan(&format!("cd {} && {core}", spelled(&sub)));
+    assert_eq!(absolute.refusal, None);
+    let expected = absolute.plan.expect("absolute wrapper plan");
+    assert_eq!(expected.directory, sub);
+    assert_eq!(expected.core, core);
+
+    let relative = plan(&format!("cd ../other-project/sub && {core}"));
+    assert_eq!(relative.refusal, None);
+    assert_eq!(relative.plan, Some(expected));
+
+    // A differently cased name or an interior parent step must not acquire
+    // the sibling-subdirectory peel merely by resolving to the same place.
+    for target in ["../other-project/Sub", "../other-project/sub/../sub"] {
+        let refused = plan(&format!("cd {target} && {core}"));
+        assert!(refused.refusal.is_some(), "{target}: {refused:?}");
+        assert!(refused.plan.is_none(), "{target}: {refused:?}");
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}

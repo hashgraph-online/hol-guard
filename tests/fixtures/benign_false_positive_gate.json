@@ -27741,6 +27741,81 @@
       "expect": "not_allow"
     },
     {
+      "id": "glob-readmes-across-built-rust-service",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/README.md",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-rust-sources-across-built-rust-service",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.rs",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-cargo-manifest-at-built-rust-service-root",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "Cargo.toml",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-python-scripts-across-built-service-with-venv",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.py",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-env-below-forged-cache-tag",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/.env",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grep-rln-credential-named-runbook-holding-a-backslash",
       "fix_area": "search",
       "harnesses": [
@@ -88233,6 +88308,17 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-evaluate",
+      "server": "playwright",
+      "tool": "browser_evaluate",
+      "arguments": {
+        "function": "() => document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
       "id": "browser-playwright-evaluate-saved-exact",
       "server": "playwright",
       "tool": "browser_evaluate",
@@ -88242,6 +88328,17 @@
       "expect": "allow",
       "state": "saved-exact",
       "page": "local-dev"
+    },
+    {
+      "id": "browser-playwright-tabs-list",
+      "server": "playwright",
+      "tool": "browser_tabs",
+      "arguments": {
+        "action": "list"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
     },
     {
       "id": "browser-playwright-tabs-list-saved-exact",
@@ -88255,6 +88352,18 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-resize",
+      "server": "playwright",
+      "tool": "browser_resize",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-resize-saved-exact",
       "server": "playwright",
       "tool": "browser_resize",
@@ -88264,6 +88373,17 @@
       },
       "expect": "allow",
       "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-file-upload",
+      "server": "playwright",
+      "tool": "browser_file_upload",
+      "arguments": {
+        "paths": []
+      },
+      "expect": "block",
+      "state": "none",
       "page": "docs-article"
     },
     {
@@ -88398,29 +88518,6 @@
       "page": "local-dev"
     },
     {
-      "id": "browser-playwright-tabs-list",
-      "server": "playwright",
-      "tool": "browser_tabs",
-      "arguments": {
-        "action": "list"
-      },
-      "expect": "block",
-      "state": "none",
-      "page": "docs-article"
-    },
-    {
-      "id": "browser-playwright-resize",
-      "server": "playwright",
-      "tool": "browser_resize",
-      "arguments": {
-        "width": 1280,
-        "height": 800
-      },
-      "expect": "block",
-      "state": "none",
-      "page": "docs-article"
-    },
-    {
       "id": "browser-playwright-close",
       "server": "playwright",
       "tool": "browser_close",
@@ -88443,28 +88540,6 @@
       "tool": "browser_handle_dialog",
       "arguments": {
         "accept": false
-      },
-      "expect": "block",
-      "state": "none",
-      "page": "docs-article"
-    },
-    {
-      "id": "browser-playwright-evaluate",
-      "server": "playwright",
-      "tool": "browser_evaluate",
-      "arguments": {
-        "function": "() => document.title"
-      },
-      "expect": "block",
-      "state": "none",
-      "page": "local-dev"
-    },
-    {
-      "id": "browser-playwright-file-upload",
-      "server": "playwright",
-      "tool": "browser_file_upload",
-      "arguments": {
-        "paths": []
       },
       "expect": "block",
       "state": "none",
@@ -88619,6 +88694,52 @@
       "page": "local-dev"
     },
     {
+      "id": "browser-puppeteer-click-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_click",
+      "arguments": {
+        "selector": "a.configuration"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-fill-search-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_fill",
+      "arguments": {
+        "selector": "input.search",
+        "value": "install"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-select-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_select",
+      "arguments": {
+        "selector": "select.docs-section",
+        "value": "guides"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-screenshot-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_screenshot",
+      "arguments": {
+        "name": "docs-page"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-puppeteer-connect-active-tab",
       "server": "puppeteer",
       "tool": "puppeteer_connect_active_tab",
@@ -88627,6 +88748,17 @@
       },
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-connect-active-tab-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_connect_active_tab",
+      "arguments": {
+        "targetUrl": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -89270,6 +89402,90 @@
       },
       "expect": "block",
       "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-key",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "key", "text": "Return"},
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-cursor-position",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "cursor_position"},
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-scroll",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "scroll", "coordinate": [120, 80], "scroll_direction": "down", "scroll_amount": 3},
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-left-click-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-type-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "hello"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-key-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "key",
+        "text": "Return"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-cursor-position-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "cursor_position"},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-scroll-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "scroll", "coordinate": [120, 80], "scroll_direction": "down", "scroll_amount": 3},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "local-dev"
     },
     {
@@ -90477,6 +90693,15 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-cookie-delete",
+      "server": "playwright",
+      "tool": "browser_cookie_delete",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-cookie-delete-saved-exact",
       "server": "playwright",
       "tool": "browser_cookie_delete",
@@ -91459,15 +91684,6 @@
       "id": "browser-chrome-devtools-resize-page",
       "server": "chrome-devtools",
       "tool": "resize_page",
-      "arguments": {},
-      "expect": "block",
-      "state": "none",
-      "page": "docs-article"
-    },
-    {
-      "id": "browser-playwright-cookie-delete",
-      "server": "playwright",
-      "tool": "browser_cookie_delete",
       "arguments": {},
       "expect": "block",
       "state": "none",

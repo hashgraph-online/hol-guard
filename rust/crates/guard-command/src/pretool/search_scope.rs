@@ -181,10 +181,10 @@ fn filtered_content_search_scope_proven(
         && walk_scope_cleared(&root, filter, Ignores::None, clearance, home_dir, &mut None).is_ok()
 }
 
-/// Host-neutral variant for hosts whose search semantics are not modeled
-/// (Oh My Pi `grep`). No filter or ignore file narrows the scope: any
-/// sensitive file reachable below the directory fails the proof, so the
-/// result is at least as strict as the host's real search.
+/// Names-only variant for a host that lists the directory, such as Claude
+/// `Glob`. No filter or ignore file narrows the scope: any sensitive file the
+/// listing could name below the directory fails the proof. It prints names
+/// only, so it must never stand in for a content search.
 pub(super) fn unfiltered_directory_scope_proven(
     target: &str,
     home_dir: Option<&str>,

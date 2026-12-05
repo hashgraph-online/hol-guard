@@ -210,10 +210,13 @@ pub(super) fn peel(
         // (`workspace_contained::climb_cd`). The native sink passes no `cwd`:
         // the request it runs is bound to a hook `cwd` equal to its
         // workspace, so the climb is read from the directory `base` names.
+        // `canonicalize` answers in the `\\?\` verbatim form on Windows while
+        // the climb keeps the drive spelling of `base`, so the two are compared
+        // in the spelling `python_resolved` gives the directory.
         let climb = !within
             && root.is_some()
             && super::directory_targets::sibling::climbed(&target_text, base)
-                .is_some_and(|climbed| climbed == directory);
+                .is_some_and(|climbed| climbed == python_resolved(&spelled, directory.clone()));
         if !target.is_absolute()
             && !peeled_inside
             && !climb
