@@ -136,8 +136,19 @@ pub(super) fn peel(
         characters[tilde] = '.';
     }
     let text: String = characters.iter().collect();
-    let base = Path::new(cwd.unwrap_or(workspace));
-    let globbed = globs::expanded_globs(&text, base, quiet.is_some() || rewritten_home);
+    // The core runs in `workspace`, so a glob is only read there: names
+    // matched from another directory would point the core at other files.
+    let base = Path::new(workspace);
+    let in_workspace = cwd.is_none_or(|cwd| {
+        Path::new(cwd) == base
+            || matches!(
+                (Path::new(cwd).canonicalize(), base.canonicalize()),
+                (Ok(cwd), Ok(base)) if cwd == base
+            )
+    });
+    let globbed = in_workspace
+        .then(|| globs::expanded_globs(&text, base, quiet.is_some() || rewritten_home))
+        .flatten();
     let text = globbed.clone().unwrap_or(text);
     let (mut tokens, exact) = lex(&text)?;
     let mut directory = PathBuf::from(workspace);

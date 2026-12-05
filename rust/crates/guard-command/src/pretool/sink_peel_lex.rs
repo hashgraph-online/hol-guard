@@ -130,6 +130,12 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
             } else if (character as u32) < 32
                 || UNQUOTED_EXPANSION.contains(character)
                 || (word.is_none() && (character == '~' || character == '#'))
+                // Bash expands `~` after the `=` or a `:` of a word that
+                // reads as an assignment, so `X=~/cache` is not literal.
+                || (character == '~'
+                    && word
+                        .as_deref()
+                        .is_some_and(|word| word.ends_with('=') || word.ends_with(':')))
             {
                 exact = false;
                 beyond = true;

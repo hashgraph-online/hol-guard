@@ -13,10 +13,12 @@ use crate::pretool::workspace_contained::links::glob::shell_words;
 /// it. `None` when there is nothing to expand or the expansion is not fully
 /// known: any other expansion, a glob word with a quoted part, a pattern in
 /// an assignment, in command or in redirect position, a directory change,
-/// after which the shell expands the words somewhere else, names whose
-/// order depends on the shell's locale, or a glob in an output filter after
-/// the core's first `|`, which the filter check reads as written. Windows
-/// shells hand `*` to the program, so nothing is expanded there.
+/// after which the shell expands the words somewhere else, more than one
+/// matching name, since the shell's locale decides their order (glibc's
+/// UTF-8 collation ignores case and punctuation, and some locales read `aa`
+/// or `ch` as one letter), or a glob in an output filter after the core's
+/// first `|`, which the filter check reads as written. Windows shells hand
+/// `*` to the program, so nothing is expanded there.
 pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<String> {
     if cfg!(windows) {
         return None;
@@ -41,7 +43,8 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
     let mut piped = false;
     for ((value, operator), span) in lexed.tokens.iter().zip(&lexed.globs) {
         if *operator {
-            leading = true;
+            // `2>&1` takes no target word, so the next word keeps its place.
+            leading |= value != "2>&1";
             piped |= value.starts_with('|');
             continue;
         }
@@ -57,7 +60,7 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
             return None;
         }
         let words = shell_words(value, base)?;
-        if !collation_free(&words) {
+        if words.len() != 1 {
             return None;
         }
         expanded.extend(&characters[at..from]);
@@ -66,23 +69,4 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
     }
     expanded.extend(&characters[at..]);
     Some(expanded)
-}
-
-/// Whether the shell hands these names over in this order under any locale.
-///
-/// Bash sorts glob matches by the locale's collation. The C locale and
-/// macOS sort by byte; glibc's UTF-8 locales compare letters and digits
-/// first, ignoring case and punctuation, so `test_a.py` follows
-/// `test_ab.py` there. The order is only known when both readings agree.
-fn collation_free(names: &[String]) -> bool {
-    let folded = |name: &String| -> String {
-        name.chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|character| character.to_ascii_lowercase())
-            .collect()
-    };
-    names.iter().all(|name| name.is_ascii())
-        && names
-            .windows(2)
-            .all(|pair| pair[0] < pair[1] && folded(&pair[0]) < folded(&pair[1]))
 }

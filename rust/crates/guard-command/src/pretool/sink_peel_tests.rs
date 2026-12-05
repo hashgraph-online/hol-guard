@@ -309,8 +309,8 @@ fn a_quoted_alternation_survives_the_peel() {
 /// (`pkg/*.py`) are globs the shell reads before pytest does. The peel used
 /// to refuse any wrapped text holding one, and the sink then refused the
 /// whole run, so an agent's ordinary `pytest tests/x.py::t[a] | tail` was
-/// stopped. The core now carries the words the shell would pass: the
-/// matching names, or the pattern itself, quoted, when nothing matches.
+/// stopped. The core now carries the word the shell would pass: the one
+/// matching name, or the pattern itself, quoted, when nothing matches.
 #[test]
 fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
     let root = fixture("globs");
@@ -327,14 +327,14 @@ fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
             3,
         ),
         (
-            "python -m pytest -q --doctest-modules pkg/*.py 2>&1 | tail -5",
-            "python -m pytest -q --doctest-modules pkg/a.py pkg/b.py",
+            "python -m pytest -q --doctest-modules pkg/a*.py 2>&1 | tail -5",
+            "python -m pytest -q --doctest-modules pkg/a.py",
             Some("tail"),
             5,
         ),
         (
-            "python -m pytest -q pkg/?.py",
-            "python -m pytest -q pkg/a.py pkg/b.py",
+            "python -m pytest -q pkg/?.txt",
+            "python -m pytest -q pkg/c.txt",
             None,
             0,
         ),
@@ -370,9 +370,12 @@ fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
         "python -m pytest pkg/'a'*.py | tail -3",
         "CI=1 SELECTED=*.py python -m pytest pkg/a.py | tail -3",
         "CI=1 pk*/a.py -q | tail -3",
-        // Byte order and a glibc locale disagree on these names.
+        // Two matches: the shell's locale decides their order.
         "python -m pytest pkg/a*.py | tail -3",
         "python -m pytest pkg/?.py | tail -3",
+        "python -m pytest pkg/*.py | tail -3",
+        // Bash expands the `~` after `=`, which the core would pass as is.
+        "PYTHONPYCACHEPREFIX=~/cache python -m pytest pkg/B*.py | tail -3",
         "python -m pytest pkg/\\a*.py | tail -3",
         "python -m pytest $ARGS pkg/*.py | tail -3",
         "cd pkg && python -m pytest *.py | tail -3",
@@ -390,4 +393,24 @@ fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
             "{command}"
         );
     }
+    // Read from another directory, the match names a file the core, which
+    // runs in the workspace, would not find there.
+    let elsewhere = root.join("pkg");
+    let command = "python -m pytest B*.py | tail -3";
+    assert!(
+        peel(
+            command,
+            root.to_str().unwrap(),
+            elsewhere.to_str(),
+            None,
+            false
+        )
+        .is_err(),
+        "{command}"
+    );
+    assert!(
+        peel(command, elsewhere.to_str().unwrap(), None, None, false)
+            .is_ok_and(|core| core.is_some()),
+        "{command}"
+    );
 }
