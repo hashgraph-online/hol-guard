@@ -208,6 +208,21 @@ fn listing_target_proven(
         )
         || home_dot_directory_listing(target, has_glob_selector, recursive, context)
         || (!has_glob_selector && project_skill_listing(target, context))
+        || metadata_directory_listing(target, (recursive, gitignore), context)
+}
+
+/// A names-only listing of a repository metadata folder such as `.github`
+/// or `.github/actions`, which the shell's `ls` and `find` of it already get.
+/// A recursive listing is held to the same names walk as the project root.
+fn metadata_directory_listing(
+    target: &str,
+    (recursive, gitignore): (bool, bool),
+    context: &OmpContext<'_>,
+) -> bool {
+    let (home, cwd) = (context.path.home_dir, context.path.cwd);
+    crate::pretool::search::metadata_directory_target(target, home, cwd)
+        && (!recursive
+            || crate::pretool::search_scope::omp_glob_scope_proven(target, home, cwd, gitignore))
 }
 
 /// A names-only listing of a dot-directory in the home directory, the same

@@ -318,3 +318,7 @@ mod dot_tests;
 #[cfg(test)]
 #[path = "program_folder_grep_tests.rs"]
 mod program_folder_grep_tests;
+
+#[cfg(test)]
+#[path = "metadata_root_grep_tests.rs"]
+mod metadata_root_grep_tests;
