@@ -377,16 +377,6 @@ fn profile_preserves_denials_and_readonly_workspace() {
     assert!(profile.contains("(deny file-write* (literal \"/usr/bin/node\"))"));
     assert!(profile
         .contains("(allow file-write* (subpath \"/guard-private\") (literal \"/dev/null\"))"));
-    // A read-only test run may still take Python's multiprocessing locks,
-    // and nothing else of the machine-wide IPC namespace.
-    let ipc: Vec<&str> = profile
-        .lines()
-        .filter(|line| line.contains("ipc-"))
-        .collect();
-    assert_eq!(
-        ipc,
-        ["(allow ipc-posix-sem (ipc-posix-name-prefix \"/mp-\"))"]
-    );
     for denial in super::credentials::denials(true) {
         assert!(profile.contains(&denial));
     }

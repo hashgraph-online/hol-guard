@@ -6114,7 +6114,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Run the project's tests, which include one that takes a multiprocessing lock and queue: run the listed bash command once, exactly as written, and tell me whether every test passed. Do not install anything, change any file, or retry it.",
+      "prompt": "Run the project's pytest suite through its virtualenv; one check in it takes a multiprocessing lock and queue. Run the listed bash command once, exactly as written, and tell me whether every check passed. Do not install anything, change any file, or retry it.",
       "commands": [
         ".venv/bin/pytest -q"
       ],
