@@ -309,6 +309,7 @@ mod search_pattern_clearance;
 mod search_pattern_text;
 mod search_scope;
 mod search_scope_budget;
+mod search_scope_cache_tag;
 mod search_scope_filter;
 mod search_scope_glob;
 mod search_scope_ignore;

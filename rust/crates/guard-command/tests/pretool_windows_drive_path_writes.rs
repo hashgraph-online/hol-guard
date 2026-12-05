@@ -268,3 +268,64 @@ fn existing_source_file_in_the_profile_temporary_folder_is_still_a_scratch_copy(
         action(&session, &command)
     );
 }
+
+/// Reading a file of the checkout the same command adds is proved from the
+/// session's working tree, which must hold the bytes the commit stores. Git
+/// for Windows cannot hash a `\\?\` verbatim path, and its own system
+/// attributes file (`diff=astextplain`) sets no line-ending conversion.
+#[test]
+fn a_read_of_the_checkout_a_worktree_add_creates_is_proved() {
+    let session = session("wtread");
+    let destination = spelled(&session.home.join("read-wt"));
+    for command in [
+        "git worktree add ../read-wt -b read-lane HEAD && sed -n 1,20p ../read-wt/src/report.ts"
+            .to_owned(),
+        "git worktree add ../read-wt -b read-lane HEAD && cd ../read-wt && cat src/report.ts"
+            .to_owned(),
+        format!(
+            "git worktree add {destination} -b read-lane HEAD && sed -n 1,20p {destination}/src/report.ts"
+        ),
+    ] {
+        assert!(
+            allowed(&session, &command),
+            "{command}: {}",
+            action(&session, &command)
+        );
+    }
+}
+
+/// A working-tree copy that differs from the commit is not what the checkout
+/// will hold, so the read keeps its review.
+#[test]
+fn a_read_of_a_checkout_file_the_working_tree_changed_keeps_its_review() {
+    let session = session("wtdirty");
+    std::fs::write(
+        session.project.join("src/report.ts"),
+        "export const a = 2;\n",
+    )
+    .unwrap();
+    let command =
+        "git worktree add ../read-wt -b read-lane HEAD && sed -n 1,20p ../read-wt/src/report.ts";
+    assert!(
+        !allowed(&session, command),
+        "{command}: {}",
+        action(&session, command)
+    );
+}
+
+/// An attribute that turns on text conversion makes the checkout write CRLF
+/// on Windows, so the working-tree copy is not what the checkout will hold.
+#[test]
+fn a_read_of_a_checkout_file_git_converts_on_checkout_keeps_its_review() {
+    let session = session("wttext");
+    let info = session.project.join(".git/info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("attributes"), "*.ts text\n").unwrap();
+    let command =
+        "git worktree add ../read-wt -b read-lane HEAD && sed -n 1,20p ../read-wt/src/report.ts";
+    assert!(
+        !allowed(&session, command),
+        "{command}: {}",
+        action(&session, command)
+    );
+}

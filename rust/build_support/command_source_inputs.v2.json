@@ -830,6 +830,7 @@
       "src/pretool/search_scope.rs",
       "src/pretool/search_scope_absent.rs",
       "src/pretool/search_scope_budget.rs",
+      "src/pretool/search_scope_cache_tag.rs",
       "src/pretool/search_scope_claude.rs",
       "src/pretool/search_scope_cursor.rs",
       "src/pretool/search_scope_devin.rs",
