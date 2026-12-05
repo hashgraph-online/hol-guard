@@ -197,7 +197,13 @@ def pause_native_pre_tool_for_approval(
         # The contained sink asks only for the receipt its run must carry. It
         # never prompts, and a review answer is either re-asked as the issued
         # call or refused, so a row queued here is one nobody can act on.
-        return render_pre_tool(harness, native_result, guard_home=guard_home, deadline=deadline)
+        # Unqueued, the harness rendering of a review is a plain block with no
+        # approval to wait on, which the sink would refuse outright, so the
+        # answer keeps naming the review the verdict asked for.
+        rendered = render_pre_tool(harness, native_result, guard_home=guard_home, deadline=deadline)
+        if native_result.get("policy_action") == "review" and rendered.get("decision") != "allow":
+            return {**rendered, "policy_action": "review"}
+        return rendered
     package_review = native_package_review_response(
         store,
         harness=harness,

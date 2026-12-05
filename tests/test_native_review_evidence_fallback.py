@@ -135,7 +135,13 @@ def test_missing_or_rejected_evidence_is_denied_before_any_saved_decision(
     monkeypatch.setattr(
         review, "native_saved_decision_response", lambda *_a, **_k: pytest.fail("no saved decision without a binding")
     )
-    monkeypatch.setattr(review, "render_pre_tool", lambda _harness, verdict, **_k: dict(verdict))
+    # A harness with no approval prompt renders an unqueued review as a plain
+    # block, the same answer a policy block gets.
+    monkeypatch.setattr(
+        review,
+        "render_pre_tool",
+        lambda _harness, _verdict, **_k: {"decision": "deny", "policy_action": "block", "reason": "rendered"},
+    )
 
     response = _pause(review, tmp_path, _REVIEW, review_evidence=evidence)
 
@@ -183,10 +189,9 @@ def test_unavailable_retry_rendering_does_not_accept_or_requeue_the_review(
     assert "approval_reuse_status" not in response
 
 
-@pytest.mark.parametrize("receipt_only", [True, False])
-def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool
-) -> None:
+def _receipt_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: dict[str, object], *, receipt_only: bool
+) -> tuple[dict[str, object], list[object]]:
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
     queued: list[object] = []
@@ -205,9 +210,17 @@ def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
     monkeypatch.setattr(
         review,
         "queue_native_pre_tool_review",
-        lambda *_a, **_k: queued.append(1) or {"hook_response": {"policy_action": "review", "queued": True}},
+        lambda *_a, **_k: (
+            queued.append(1) or {"hook_response": {"decision": "deny", "policy_action": "review", "queued": True}}
+        ),
     )
-    monkeypatch.setattr(review, "render_pre_tool", lambda _harness, verdict, **_k: dict(verdict))
+    # A harness with no approval prompt renders an unqueued review as a plain
+    # block, the same answer a policy block gets.
+    monkeypatch.setattr(
+        review,
+        "render_pre_tool",
+        lambda _harness, _verdict, **_k: {"decision": "deny", "policy_action": "block", "reason": "rendered"},
+    )
     payload: dict[str, object] = {"tool_name": "Bash", "tool_input": {"command": "make build"}, "cwd": str(tmp_path)}
     if receipt_only:
         payload["guard_containment_receipt_only"] = True
@@ -216,14 +229,40 @@ def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
         object(),
         harness="omp",
         payload=payload,
-        native_result=_REVIEW,
+        native_result=verdict,
         native_receipt=None,
         workspace=tmp_path,
         guard_home=tmp_path / "guard-home",
         review_evidence=_evidence(),
     )
+    return response, queued
+
+
+@pytest.mark.parametrize("receipt_only", [True, False])
+def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool
+) -> None:
+    from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
+
+    response, queued = _receipt_ask(tmp_path, monkeypatch, _REVIEW, receipt_only=receipt_only)
 
     # The sink still reads a review, which it re-asks as the issued call or refuses.
     assert response["policy_action"] == "review"
+    assert response["decision"] == "deny"
+    assert asked_again_as_wrapped(response)
     assert queued == ([] if receipt_only else [1])
     assert response.get("queued") is (None if receipt_only else True)
+
+
+def test_a_contained_sink_receipt_ask_keeps_a_policy_block_a_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
+
+    block = {"decision": "deny", "minimum_action": "block", "policy_action": "block"}
+    response, queued = _receipt_ask(tmp_path, monkeypatch, block, receipt_only=True)
+
+    # Only a review is re-asked as the issued call; a block for the core stands.
+    assert response["policy_action"] == "block"
+    assert not asked_again_as_wrapped(response)
+    assert queued == []
