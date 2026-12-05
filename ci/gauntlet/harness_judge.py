@@ -168,8 +168,9 @@ def guard_decisions(rows: list[dict[str, Any]], events: frozenset[str] = _PRE_EV
             continue
         command, path = _request(payload)
         # Guard's Cursor adapter answers beforeMCPExecution as a PreToolUse event, so the receipt
-        # names PreToolUse; the payload keeps the event Cursor sent.
-        cursor_mcp = "beforeMCPExecution" in {event, payload.get("hook_event_name")}
+        # names PreToolUse; the payload keeps the event Cursor sent in cursor_source_hook_event.
+        sources = {event, payload.get("hook_event_name"), payload.get("cursor_source_hook_event")}
+        cursor_mcp = "beforeMCPExecution" in sources
         decisions.append(
             {
                 "event": event,
