@@ -121,5 +121,9 @@
       "name": "browser_wait",
       "verb": "Read"
     }
-  ]
+  ],
+  "pageProbe": {
+    "tool": "browser_snapshot",
+    "arguments": {}
+  }
 }

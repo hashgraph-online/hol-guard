@@ -1,11 +1,10 @@
+use super::*;
+use crate::mcp_tool_policy_grants::normalized_browser_intent;
 use guard_command::browser_first_party_drivers::{
     first_party_profile_digest, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
 };
 use guard_contracts::{BrowserMcpArtifactV1, McpToolPolicyObservationV1};
 use serde_json::{json, Value};
-
-use super::*;
-use crate::mcp_tool_policy_grants::normalized_browser_intent;
 
 const SERVER_IDENTITY: &str = "server-identity-example";
 const SCHEMA: &str = "schema-text-example";
@@ -372,8 +371,9 @@ pub(super) fn settled(session: Option<&str>, home: Option<&Path>) -> Vec<String>
         match selectors_in_session(&observed, session) {
             Ok(selectors) => return selectors,
             Err(Stop::Need(need)) => {
-                assert_eq!(need["kind"], NEED_KIND);
-                let result = answer(None, home, &need).expect("answered");
+                let relay = crate::relay_session_handoff::is_need(&need);
+                let result = relay.then(|| crate::relay_session_handoff::answer(home, &need));
+                let result = result.unwrap_or_else(|| answer(None, home, &need)).unwrap();
                 observed.push(McpToolPolicyObservationV1 { need, result });
             }
             Err(_) => panic!("expected selectors or a scope need"),

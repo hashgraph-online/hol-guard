@@ -58,6 +58,12 @@ def forwarded_method(tool: str) -> str | None:
     return next((method for suffix, method in FORWARDED_METHODS if name.endswith(suffix)), None)
 
 
+def command_digest(method: str, params: Any) -> str:
+    """The identity of one protocol command, shared by the driver's journal and the peer's."""
+    body = json.dumps({"method": method, "params": params}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
 def _accept_key(key: str) -> str:
     return base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
 

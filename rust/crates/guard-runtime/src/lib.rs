@@ -124,6 +124,7 @@ mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
 mod browser_relay_cli;
+mod browser_relay_cover;
 mod browser_relay_decider;
 mod browser_report_prompt_command;
 mod browser_routes;
@@ -168,6 +169,7 @@ mod claude_hook_bridge;
 mod claude_hook_bridge_auth;
 #[cfg(windows)]
 mod claude_hook_bridge_auth_windows;
+mod claude_hook_bridge_browser_page;
 #[cfg(all(test, unix))]
 mod claude_hook_bridge_fixture;
 mod claude_hook_bridge_harness;
@@ -1050,6 +1052,7 @@ mod mcp_relay_args;
 mod mcp_relay_authority;
 mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
+mod mcp_relay_browser_probe_report;
 mod mcp_relay_catalog;
 mod mcp_relay_claims;
 mod mcp_relay_core;
@@ -1199,6 +1202,7 @@ mod pi_glob;
 mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
+mod relay_session_handoff;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
@@ -1423,6 +1427,8 @@ mod windows_readonly;
 mod windows_trusted_directories;
 #[cfg(windows)]
 mod windows_workspace;
+#[cfg(any(windows, test))]
+mod windows_workspace_read;
 mod workspace_assessment_sync;
 mod workspace_audit_sync;
 mod workspace_findings_carry;

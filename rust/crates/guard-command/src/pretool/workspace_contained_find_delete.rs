@@ -25,7 +25,8 @@ pub(super) fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<Str
     }
     let arguments = &segment.arguments;
     let (walk, name) = match crate::find_regenerated_removal(arguments) {
-        Some(removal) => (removal.walk, Some(removal.name)),
+        // A cache root is itself the target, not a parent of the name.
+        Some(removal) => (removal.walk, (!removal.cache_roots).then_some(removal.name)),
         None => {
             crate::find_exec_sed(arguments)?;
             let at = arguments.iter().position(|word| word == "-exec")?;
@@ -226,10 +227,12 @@ fn kept_or_nested(
             base => format!("{base}/"),
         };
         // `find` tests the roots too, so a root named like a cache is
-        // removed whole.
+        // removed whole: whatever is under it, and the root itself when it
+        // is a file that only carries a cache name.
         let last = base.rsplit('/').next().unwrap_or(base);
         if is_cache_name(last) {
             kept.push(format!(":(glob,icase){prefix}**"));
+            kept.push(format!(":(literal){base}"));
         }
         for name in crate::parser_find_removal::CACHE_DIRECTORIES {
             kept.push(format!(":(glob,icase){prefix}**/{name}"));

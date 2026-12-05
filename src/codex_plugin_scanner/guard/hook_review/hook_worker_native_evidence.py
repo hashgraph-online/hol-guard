@@ -128,7 +128,7 @@ def _record_unavailable_native(
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
-    default_reason = "HOL Guard could not identify this hook event safely."
+    default_reason = "HOL Guard could not check this action right now. Retry the same action once."
     resolved_reason = reason or native_unavailable_reason(failure_code, default_reason)
     prompt_reason = resolved_reason if resolved_reason != default_reason else None
     try:

@@ -17,7 +17,9 @@ from ci.gauntlet.browser_cases import BROWSER_CATALOG
 from ci.gauntlet.browser_driver_server import PAGES
 from ci.gauntlet.browser_site_seed import (
     SEED_PATH,
-    SITE_GRANT_PRESET,
+    SAVED_VERB_SITE_PRESET,
+    SITE_BLOCKED_PRESET,
+    SITE_PRESETS,
     granted_origin,
     refuse_unseedable,
     seed_payload,
@@ -31,7 +33,7 @@ _NAVIGATE = _SCENARIOS["browser-quiet-site-grant-navigate"]
 
 
 def test_every_site_grant_case_names_the_page_it_starts_on() -> None:
-    seeded = [scenario for scenario in _SCENARIOS.values() if scenario.browser_fixture == SITE_GRANT_PRESET]
+    seeded = [scenario for scenario in _SCENARIOS.values() if scenario.browser_fixture in SITE_PRESETS]
     assert seeded
     for scenario in seeded:
         origin = granted_origin(scenario)
@@ -46,7 +48,7 @@ def test_the_open_page_origin_drops_its_path() -> None:
 
 def test_every_site_grant_case_starts_on_a_page_of_its_granted_site() -> None:
     for scenario in _SCENARIOS.values():
-        if scenario.browser_fixture == SITE_GRANT_PRESET:
+        if scenario.browser_fixture in SITE_PRESETS:
             assert PAGES[start_page(scenario)]["url"].startswith(granted_origin(scenario) + "/"), scenario.id
     assert start_page(_NAVIGATE) == "docs-article"
 
@@ -116,9 +118,12 @@ class _Worker:
         return {"hookSpecificOutput": {"permissionDecision": "deny"}}
 
 
-def _seed(worker: _Worker, tmp_path: Path, resolve: Any) -> browser_site_seed.SiteSeed:
+def _seed(
+    worker: _Worker, tmp_path: Path, resolve: Any, preset: str | None = None
+) -> browser_site_seed.SiteSeed:
+    scenario = _NAVIGATE if preset is None else dataclasses.replace(_NAVIGATE, browser_fixture=preset)
     return seed_site_grant(
-        _NAVIGATE,
+        scenario,
         worker,
         harness="claude-code",
         home=tmp_path,
@@ -131,7 +136,8 @@ def _seed(worker: _Worker, tmp_path: Path, resolve: Any) -> browser_site_seed.Si
 def test_the_seed_answers_its_one_review_with_a_site_hour(tmp_path: Path) -> None:
     calls: list[tuple[str, dict[str, Any]]] = []
 
-    def resolve(request_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    def resolve(request_id: str, body: dict[str, Any], verb: str) -> dict[str, Any]:
+        assert verb == "approve"
         calls.append((request_id, body))
         return {"resolved": True}
 
@@ -159,8 +165,37 @@ def test_a_refused_grant_fails_the_case(tmp_path: Path) -> None:
     def refuse(*_: Any) -> dict[str, Any]:
         raise ValueError("site grant not offered")
 
-    with pytest.raises(RuntimeError, match="grant was refused"):
+    with pytest.raises(RuntimeError, match="answer was refused"):
         _seed(_Worker(_Store(queued=1)), tmp_path, refuse)
+
+
+@pytest.mark.parametrize(
+    ("preset", "verb", "target", "duration"),
+    [
+        (SAVED_VERB_SITE_PRESET, "approve", "site-verb", "always"),
+        (SITE_BLOCKED_PRESET, "block", "deny-site", "always"),
+    ],
+)
+def test_each_site_preset_answers_with_the_card_choice_it_names(
+    preset: str, verb: str, target: str, duration: str, tmp_path: Path
+) -> None:
+    calls: list[tuple[str, dict[str, Any], str]] = []
+
+    def resolve(request_id: str, body: dict[str, Any], route: str) -> dict[str, Any]:
+        calls.append((request_id, body, route))
+        return {"resolved": True}
+
+    _seed(_Worker(_Store(queued=1)), tmp_path, resolve, preset)
+    ((request_id, body, route),) = calls
+    assert (request_id, route) == ("new-0", verb)
+    assert (body["mcp_grant_target"], body["mcp_grant_duration"]) == (target, duration)
+    # The block route takes its action from the path; only Allow names one.
+    assert body.get("action") == ("allow" if verb == "approve" else None)
+
+
+def test_a_preset_that_is_not_a_site_choice_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="not a site preset"):
+        _seed(_Worker(_Store(queued=1)), tmp_path, lambda *_: {"resolved": True}, "shared-profile")
 
 
 class _Approve(BaseHTTPRequestHandler):
@@ -207,6 +242,14 @@ def test_the_daemon_resolver_posts_the_card_answer_to_the_approve_route(approve_
     assert path == "/v1/requests/req-1/approve"
     assert key == "fixture-daemon-key"
     assert body == {"action": "allow", "mcp_grant_target": "site"}
+
+
+def test_the_daemon_resolver_posts_a_block_to_the_block_route(approve_route: type[_Approve]) -> None:
+    resolve = browser_site_seed.daemon_resolver(approve_route.port, "fixture-daemon-key")  # type: ignore[attr-defined]
+    resolve("req-2", {"mcp_grant_target": "deny-site"}, "block")
+    assert approve_route.seen[0][0] == "/v1/requests/req-2/block"
+    with pytest.raises(ValueError, match="unknown review answer"):
+        resolve("req-3", {}, "resume")
 
 
 @pytest.mark.parametrize(("status", "answer"), [(403, {"error": "denied"}), (200, {"resolved": False})])

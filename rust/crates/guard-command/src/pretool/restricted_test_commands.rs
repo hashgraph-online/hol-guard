@@ -610,7 +610,11 @@ pub(super) fn readonly_test_reason(
         // inside the same credential-filtering, read-only Vitest boundary.
         return Some("native_vitest_readonly_containment_required");
     }
-    let arguments = if matches!(super::executable_basename(executable), "node" | "nodejs") {
+    // Windows hands over the resolved image, `node.exe` for `node` and
+    // `bun.exe` for `bun`; read those two by their program name.
+    let program = crate::program_basename(executable);
+    let runtime = matches!(program, "node" | "nodejs" | "bun");
+    let arguments = if matches!(program, "node" | "nodejs") {
         match arguments {
             [flag, rest @ ..] if flag.starts_with("--max-old-space-size=") => {
                 let value = flag.strip_prefix("--max-old-space-size=")?;
@@ -627,11 +631,9 @@ pub(super) fn readonly_test_reason(
     } else {
         arguments
     };
-    // Windows hands over the resolved image, `bun.exe` for `bun`.
-    let bun = crate::program_basename(executable) == "bun";
     match (
-        if bun {
-            "bun"
+        if runtime {
+            program
         } else {
             super::executable_basename(executable)
         },

@@ -66,10 +66,13 @@ fn review_drops_the_inbox_offer_only_when_approval_cannot_let_it_run() {
 }
 
 #[test]
-fn a_waiting_review_says_what_each_approval_choice_covers() {
-    let scope = "Allow once runs it one time; Always allow keeps allowing it.";
-    // The two choices are named only where a one-time approval lets the retry run.
-    for (queued, reuses, exact, named) in [
+fn a_waiting_review_tells_the_agent_to_wait_without_the_users_choices() {
+    let wait = "It is waiting for the user's approval in the HOL Guard inbox \
+                (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile.";
+    // The wait is said only where a one-time approval lets the retry run. The approval
+    // choices belong to the user's card; the agent never needs them, and every later
+    // request would carry them.
+    for (queued, reuses, exact, waits) in [
         (true, true, false, true),
         (true, false, true, false),
         (true, false, false, false),
@@ -82,8 +85,20 @@ fn a_waiting_review_says_what_each_approval_choice_covers() {
             reuses,
             exact,
         );
-        assert_eq!(text.contains(scope), named, "{text}");
+        assert_eq!(text.contains(wait), waits, "{text}");
+        assert!(!text.contains("Allow once runs it"), "{text}");
     }
+    let hint = super::approval_wait_hint("req-1");
+    assert!(hint.len() < 160, "{hint}");
+    assert!(
+        hint.contains("`hol-guard approvals wait req-1 --json`"),
+        "{hint}"
+    );
+    assert!(hint.contains("only after an allow"), "{hint}");
+    assert!(
+        hint.contains("a timeout or a block is not approval"),
+        "{hint}"
+    );
 }
 
 #[test]

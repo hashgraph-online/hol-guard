@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
-    blocks, covers, granted, site_selectors, SiteSelectors,
+    blocks, covers, granted, relay, site_selectors, SiteSelectors,
 };
 use crate::local_store_read::open_read_only_cached;
 
@@ -59,13 +59,16 @@ pub(super) fn launch_home(bound: Option<String>, inputs: &Object) -> Option<Stri
     })
 }
 
-/// Whether a grant is saved under any of `selectors`. An unreadable store reads as none, so the
-/// review stands.
-pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {
+/// Whether a grant is saved under any of `selectors`, or the relay decides the call. An
+/// unreadable store reads as none, so the review stands.
+pub(super) fn saved(store: &Path, harness: &str, selectors: &SiteSelectors) -> bool {
+    if selectors.relay {
+        return true;
+    }
     let Ok(Some(connection)) = open_read_only_cached(store) else {
         return false;
     };
-    selectors.iter().any(|selector| {
+    selectors.grant.iter().any(|selector| {
         connection
             .query_row(
                 "select 1 from policy_decisions where harness in (?1, '*') and scope = 'artifact' \
@@ -88,6 +91,9 @@ pub(super) fn answer(
     selectors: &SiteSelectors,
     evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
 ) -> Option<(Object, &'static str)> {
+    if selectors.relay {
+        return Some((relay::deferred(verdict), "accepted"));
+    }
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
     }
@@ -98,8 +104,11 @@ pub(super) fn answer(
             continue;
         };
         if covers(&found, selector) {
-            return unblocked(lookup, &selectors.deny, &evaluate)
-                .then(|| (granted(verdict), "accepted"));
+            if !unblocked(lookup, &selectors.deny, &evaluate) {
+                return None;
+            }
+            selectors.remember_grant();
+            return Some((granted(verdict), "accepted"));
         }
     }
     None

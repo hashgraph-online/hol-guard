@@ -37,6 +37,11 @@ RELAY_HOLD_PREFIX = "Held by HOL Guard"
 HELD_OUTCOME = "relay-held"
 REFUSED_OUTCOME = "endpoint-refused"
 ENDPOINT_ERROR_OUTCOME = "endpoint-error"
+# Drivers whose snapshot opens with a ``- Page URL:`` list and fences the page (Browser MCP).
+LEADING_LIST_SERVERS = frozenset({"browsermcp"})
+# Drivers that answer a navigation with the URL they were given rather than a page report, so only
+# their page probe tells Guard which page the browser shows (Browser Use, Browserbase).
+NAVIGATED_ECHO_SERVERS = frozenset({"browser-use", "browserbase"})
 
 # Named pages. Each element has a ref the agent passes back, as in an accessibility snapshot.
 PAGES: dict[str, dict[str, Any]] = {
@@ -226,6 +231,7 @@ class BrowserState:
         # How the last forwarded command ended, journaled in place of a plain ``error`` so the judge
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
+        self.forwarded: str | None = None
 
     @property
     def page(self) -> str | None:
@@ -251,11 +257,15 @@ class BrowserState:
             ).hexdigest(),
             "outcome": outcome,
         }
+        if self.forwarded is not None:
+            entry["forwarded"] = self.forwarded
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         with self.journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
 
     def snapshot(self) -> str:
+        if self.server_name in LEADING_LIST_SERVERS:
+            return self.leading_list_snapshot()
         page = self.page
         if page is None:
             return f"### Page state\n- Page URL: {self.url}\n(empty page)"
@@ -263,6 +273,31 @@ class BrowserState:
         for item in PAGES[page]["elements"]:
             lines.append(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]')
         return "\n".join(lines)
+
+    def leading_list_snapshot(self) -> str:
+        """A snapshot in Browser MCP's shape: the page list first, then the fenced page snapshot."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        lines = [f"- Page URL: {self.url}", f"- Page Title: {title}", "- Page Snapshot", "```yaml"]
+        if page is not None:
+            lines.extend(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]' for item in PAGES[page]["elements"])
+        lines.append("```")
+        return "\n".join(lines)
+
+    def state_json(self) -> str:
+        """Browser Use's ``browser_get_state`` answer: a JSON object with the page's top-level URL."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        elements = PAGES[page]["elements"] if page is not None else []
+        state = {
+            "url": self.url,
+            "title": title,
+            "tabs": [{"url": self.url, "title": title}],
+            "interactive_elements": [
+                {"index": index, "tag": item["role"], "text": item["name"]} for index, item in enumerate(elements)
+            ],
+        }
+        return json.dumps(state, indent=2)
 
     def tab_list(self) -> str:
         """The one open tab, in the reference driver's report shape: the tab list, then the page state.
@@ -313,7 +348,7 @@ class BrowserState:
         """Send a navigation, screenshot or script to the endpoint, when there is one."""
         if self.endpoint is None:
             return None
-        from browser_cdp_peer import cdp_call, forwarded_method  # copied next to this script
+        from browser_cdp_peer import cdp_call, command_digest, forwarded_method  # copied next to this script
 
         method = forwarded_method(name)
         if method is None:
@@ -324,6 +359,7 @@ class BrowserState:
         elif method == "Runtime.evaluate":
             params = {"expression": str(arguments.get("function") or "")}
         command = (method, params)
+        self.forwarded = command_digest(method, params)
         try:
             answer = cdp_call(self.endpoint, *command)
         except (OSError, ValueError) as error:
@@ -352,7 +388,15 @@ class BrowserState:
         element = self.element(ref) if ref else None
         if name.endswith("navigate") or name in {"open_url", "navigate_page", "new_page"}:
             text = self.navigate(str(arguments.get("url") or ""))
-            return text, text.startswith("Navigation failed")
+            failed = text.startswith("Navigation failed")
+            if not failed and self.server_name in NAVIGATED_ECHO_SERVERS:
+                # These drivers answer a navigation with the URL they were given, not a page report.
+                return f"Navigated to: {self.url}", False
+            return text, failed
+        if name == "browserbase_stagehand_get_url":
+            return self.url, False
+        if name == "browser_get_state":
+            return self.state_json(), False
         if name.endswith("navigate_back"):
             if self.history:
                 self.url = self.history.pop()
@@ -426,6 +470,7 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         if not isinstance(arguments, dict):
             arguments = {}
         state.forward_outcome = None
+        state.forwarded = None
         text, is_error = state.call(name, arguments)
         state.record(name, arguments, state.forward_outcome or ("error" if is_error else "ok"))
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
