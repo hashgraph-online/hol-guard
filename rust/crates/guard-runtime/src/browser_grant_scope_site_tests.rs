@@ -142,6 +142,7 @@ fn hand_over(home: &Path, digest: &str) {
         guard_home: home.to_path_buf(),
         call_digest: call,
         session_ref_digest: digest.to_owned(),
+        server_identity_hash: text("mcp_server_identity_hash"),
     }
     .record();
 }
@@ -171,4 +172,20 @@ fn a_call_outside_a_relay_session_takes_no_handoff() {
     let bound = hook_session_grants(home.path(), HANDED);
     let tried = settled(None, Some(home.path()));
     assert!(bound.iter().all(|selector| !tried.contains(selector)));
+}
+
+#[test]
+fn another_relay_cannot_borrow_a_handed_session() {
+    let home = tempfile::tempdir().expect("home");
+    let bound = hook_session_grants(home.path(), HANDED);
+    hand_over(home.path(), HANDED);
+    let owner = settled(Some(&"a".repeat(32)), Some(home.path()));
+    assert!(bound.iter().all(|selector| owner.contains(selector)));
+    // Another relay that sends the identical call gets nothing, now or after a fresh handoff.
+    let other = "b".repeat(32);
+    let borrowed = settled(Some(&other), Some(home.path()));
+    assert!(bound.iter().all(|selector| !borrowed.contains(selector)));
+    hand_over(home.path(), HANDED);
+    let borrowed = settled(Some(&other), Some(home.path()));
+    assert!(bound.iter().all(|selector| !borrowed.contains(selector)));
 }

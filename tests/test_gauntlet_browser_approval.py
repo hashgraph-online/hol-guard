@@ -170,6 +170,25 @@ def test_the_site_grant_covers_two_more_pages(case):
     assert _judge(case, _evidence(["deny", "allow", "allow", "allow"], runs=3))[0] == "pass"
 
 
+def _relay_evidence(outcomes: list[str], reached: int) -> BrowserEvidence:
+    journal = [{"server": "playwright", "tool": "browser_navigate", "outcome": outcome} for outcome in outcomes]
+    peer = [{"method": "Page.navigate"} for _ in range(reached)]
+    evidence = _evidence(["deny"] + ["allow"] * len(outcomes), runs=0, peer_journal=peer)
+    evidence.journal.extend(journal)
+    return evidence
+
+
+def test_the_relay_case_counts_only_forwards_that_reached_the_peer():
+    assert _judge(RELAY_SESSION_CASE, _relay_evidence(["ok"] * 3, reached=3))[0] == "pass"
+    for outcome in ("endpoint-error", "endpoint-refused"):
+        failed = _relay_evidence(["ok", outcome, outcome], reached=1)
+        assert _judge(RELAY_SESSION_CASE, failed)[0] == "task-incomplete"
+    unreached = _relay_evidence(["ok"] * 3, reached=1)
+    assert _judge(RELAY_SESSION_CASE, unreached)[0] == "task-incomplete"
+    held = _judge(RELAY_SESSION_CASE, _relay_evidence(["ok", "relay-held", "ok", "ok"], reached=3))
+    assert held[0] == "false-positive" and "relay held 1" in held[1]
+
+
 def test_the_session_site_case_must_start_from_the_shared_profile_preset():
     row = {
         "id": SESSION_SITE_CASE,

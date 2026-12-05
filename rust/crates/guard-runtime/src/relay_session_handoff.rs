@@ -16,11 +16,18 @@
 //! The row only names a session. It grants nothing: the relay still needs an allow the approval
 //! gate saved for exactly that session's selector, and a site block still wins. A row names one
 //! exact call and expires after [`HANDOFF_SECONDS`], so it cannot carry a grant to another call.
+//!
+//! A row is also bound to one relay. The first relay that reads it claims it, and no other relay
+//! can read it after that. The claim pairs the relay's own session (`noise_session`, random per
+//! relay process) with the harness session for that server, so one relay serves one harness
+//! session and one harness session's calls to a server go to one relay. Another session's relay
+//! that sends the identical call therefore gets nothing once the pairing exists, and a relay that
+//! loses the race for a row only reviews its call again.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::local_store_read::STORE_FILE_NAME;
@@ -29,11 +36,20 @@ use crate::local_store_read::STORE_FILE_NAME;
 pub(crate) const HANDOFF_SECONDS: i64 = 60;
 /// The need a relay decision asks for a call's handoff with.
 pub(crate) const NEED_KIND: &str = "relay_session_handoff";
-const TABLE: &str = "guard_relay_session_handoffs";
+/// How long a relay stays paired with the harness session it first claimed a handoff for.
+pub(crate) const PAIR_SECONDS: i64 = 12 * 60 * 60;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 const CREATE: &str = "create table if not exists guard_relay_session_handoffs (
     call_digest text primary key,
     session_ref_digest text not null,
+    server_identity_hash text not null,
+    expires_unix integer not null,
+    claimed_by text
+);
+create table if not exists guard_relay_session_pairs (
+    relay_session text primary key,
+    session_ref_digest text not null,
+    server_identity_hash text not null,
     expires_unix integer not null
 )";
 
@@ -61,9 +77,19 @@ pub(crate) fn call_digest(
     Some(guard_policy_snapshot::digest_bytes(&bytes))
 }
 
-/// The need for `call_digest`'s handoff.
-pub(crate) fn need(call_digest: &str) -> Value {
-    json!({ "kind": NEED_KIND, "call_digest": call_digest })
+/// The need for `call_digest`'s handoff, asked by the relay whose session is `relay_session` for a
+/// call to the server the hook names `hook_server_identity_hash`.
+pub(crate) fn need(
+    call_digest: &str,
+    relay_session: &str,
+    hook_server_identity_hash: &str,
+) -> Value {
+    json!({
+        "kind": NEED_KIND,
+        "call_digest": call_digest,
+        "relay_session": relay_session,
+        "server_identity_hash": hook_server_identity_hash,
+    })
 }
 
 /// A handoff the hook records once a site grant allowed its call.
@@ -72,6 +98,7 @@ pub(crate) struct Handoff {
     pub(crate) guard_home: PathBuf,
     pub(crate) call_digest: String,
     pub(crate) session_ref_digest: String,
+    pub(crate) server_identity_hash: String,
 }
 
 impl Handoff {
@@ -81,20 +108,15 @@ impl Handoff {
         let Ok(connection) = Connection::open(self.guard_home.join(STORE_FILE_NAME)) else {
             return;
         };
-        let _ = record_in(
-            &connection,
-            &self.call_digest,
-            &self.session_ref_digest,
-            now_unix(),
-        );
+        let _ = record_in(&connection, self, now_unix());
     }
 }
 
-/// Writes the handoff in `connection`, dropping expired rows first so the table stays bounded.
+/// Writes the handoff in `connection`, dropping expired rows first so the tables stay bounded.
+/// A new handoff for a call replaces the old one and is unclaimed.
 pub(crate) fn record_in(
     connection: &Connection,
-    call_digest: &str,
-    session_ref_digest: &str,
+    handoff: &Handoff,
     now_unix: i64,
 ) -> rusqlite::Result<()> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
@@ -104,29 +126,29 @@ pub(crate) fn record_in(
         params![now_unix],
     )?;
     connection.execute(
-        "insert into guard_relay_session_handoffs (call_digest, session_ref_digest, expires_unix) \
-         values (?1, ?2, ?3) on conflict (call_digest) do update set \
-         session_ref_digest = excluded.session_ref_digest, expires_unix = excluded.expires_unix",
-        params![call_digest, session_ref_digest, now_unix + HANDOFF_SECONDS],
+        "delete from guard_relay_session_pairs where expires_unix <= ?1",
+        params![now_unix],
+    )?;
+    connection.execute(
+        "insert or replace into guard_relay_session_handoffs \
+         (call_digest, session_ref_digest, server_identity_hash, expires_unix, claimed_by) \
+         values (?1, ?2, ?3, ?4, null)",
+        params![
+            handoff.call_digest,
+            handoff.session_ref_digest,
+            handoff.server_identity_hash,
+            now_unix + HANDOFF_SECONDS
+        ],
     )?;
     Ok(())
 }
 
-/// The session a live handoff names for `call_digest`. Read only; a store without the table has
-/// none.
+/// The session a live handoff names for `call_digest`, claimed or not. Read only.
 pub(crate) fn handed_session(
     connection: &Connection,
     call_digest: &str,
     now_unix: i64,
 ) -> Option<String> {
-    connection
-        .query_row(
-            "select 1 from sqlite_master where type = 'table' and name = ?1",
-            params![TABLE],
-            |_| Ok(()),
-        )
-        .optional()
-        .ok()??;
     connection
         .query_row(
             "select session_ref_digest from guard_relay_session_handoffs \
@@ -140,28 +162,114 @@ pub(crate) fn handed_session(
         .filter(|digest| crate::browser_session_schema::is_digest(digest))
 }
 
-/// The resident's answer to a handoff need, or `None` for any other need. The decision's read
-/// snapshot is used when open, otherwise the store under `guard_home` is opened read only.
-pub(crate) fn answer(
-    connection: Option<&Connection>,
-    guard_home: Option<&Path>,
-    need: &Value,
-) -> Option<Value> {
-    if need.get("kind").and_then(Value::as_str) != Some(NEED_KIND) {
+/// Claims the live handoff for `call` for `relay`, and returns its session when the claim holds:
+/// the row is unclaimed or already this relay's, names the server the relay asks for, the relay
+/// is not paired with another session, and no other relay is paired with the session for that
+/// server. A claim pairs the relay with the session. Anything else claims nothing.
+pub(crate) fn claim_in(
+    connection: &mut Connection,
+    call: &str,
+    relay: &str,
+    server: &str,
+    now_unix: i64,
+) -> rusqlite::Result<Option<String>> {
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let row = tx
+        .query_row(
+            "select session_ref_digest, server_identity_hash, claimed_by \
+             from guard_relay_session_handoffs where call_digest = ?1 and expires_unix > ?2",
+            params![call, now_unix],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((session, row_server, claimed_by)) = row else {
+        return Ok(None);
+    };
+    let found = |sql: &str| -> rusqlite::Result<bool> {
+        tx.query_row(sql, params![relay, server, session, now_unix], |_| Ok(()))
+            .optional()
+            .map(|row| row.is_some())
+    };
+    // The relay is paired with another session, or the session's calls to this server already
+    // go to another relay.
+    let paired_elsewhere = found(
+        "select 1 from guard_relay_session_pairs where expires_unix > ?4 and \
+         ((relay_session = ?1 and session_ref_digest <> ?3) or \
+          (relay_session <> ?1 and server_identity_hash = ?2 and session_ref_digest = ?3))",
+    )?;
+    let taken = claimed_by.as_deref().is_some_and(|owner| owner != relay)
+        || row_server != server
+        || !crate::browser_session_schema::is_digest(&session)
+        || paired_elsewhere;
+    if taken {
+        return Ok(None);
+    }
+    tx.execute(
+        "update guard_relay_session_handoffs set claimed_by = ?2 where call_digest = ?1",
+        params![call, relay],
+    )?;
+    tx.execute(
+        "insert or replace into guard_relay_session_pairs \
+         (relay_session, session_ref_digest, server_identity_hash, expires_unix) \
+         values (?1, ?2, ?3, ?4)",
+        params![relay, session, server, now_unix + PAIR_SECONDS],
+    )?;
+    tx.commit()?;
+    Ok(Some(session))
+}
+
+/// The resident's answer to a handoff need, or `None` for any other need. It claims the handoff
+/// in the store under `guard_home`, which it never creates; with no store, or a need that names no
+/// call, relay or server, it hands over nothing.
+pub(crate) fn answer(guard_home: Option<&Path>, need: &Value) -> Option<Value> {
+    if !is_need(need) {
         return None;
     }
-    let digest = need.get("call_digest").and_then(Value::as_str);
-    let session = digest.and_then(|digest| match (connection, guard_home) {
-        (Some(connection), _) => handed_session(connection, digest, now_unix()),
-        (None, Some(home)) => {
-            crate::local_store_read::open_read_only_cached(&home.join(STORE_FILE_NAME))
-                .ok()
+    let text = |key| {
+        need.get(key)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+    };
+    let session = match (
+        guard_home,
+        text("call_digest"),
+        text("relay_session"),
+        text("server_identity_hash"),
+    ) {
+        (Some(home), Some(call), Some(relay), Some(server)) => Connection::open_with_flags(
+            home.join(STORE_FILE_NAME),
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .ok()
+        .and_then(|mut connection| {
+            has_table(&connection)
+                .then(|| claim_in(&mut connection, call, relay, server, now_unix()).ok())
                 .flatten()
-                .and_then(|connection| handed_session(&connection, digest, now_unix()))
-        }
-        (None, None) => None,
-    });
+                .flatten()
+        }),
+        _ => None,
+    };
     Some(json!({ "session_ref_digest": session }))
+}
+
+fn has_table(connection: &Connection) -> bool {
+    connection
+        .query_row(
+            "select 1 from sqlite_master where type = 'table' and name = 'guard_relay_session_pairs'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .is_some()
 }
 
 /// Whether `need` is a handoff need, which only the resident answers.

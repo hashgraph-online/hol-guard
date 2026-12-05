@@ -103,6 +103,7 @@ pub(crate) fn handoff(
             guard_home: Path::new(guard_home).to_path_buf(),
             call_digest,
             session_ref_digest,
+            server_identity_hash: server.to_owned(),
         }
     })
 }

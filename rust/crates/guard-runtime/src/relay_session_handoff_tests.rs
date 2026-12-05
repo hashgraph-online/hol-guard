@@ -33,33 +33,41 @@ fn call_digest_names_the_exact_call() {
     assert_eq!(None, call_digest("codex", SERVER, "", &one));
 }
 
+const OTHER: &str = "dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44";
+
+fn handoff(call: &str, session: &str) -> Handoff {
+    Handoff {
+        guard_home: PathBuf::new(),
+        call_digest: call.to_owned(),
+        session_ref_digest: session.to_owned(),
+        server_identity_hash: SERVER.to_owned(),
+    }
+}
+
+fn claim(connection: &mut Connection, call: &str, relay: &str, now: i64) -> Option<String> {
+    claim_in(connection, call, relay, SERVER, now).unwrap()
+}
+
 #[test]
 fn a_handoff_is_read_until_it_expires() {
     let connection = Connection::open_in_memory().unwrap();
+    connection.execute_batch(CREATE).unwrap();
     assert_eq!(None, handed_session(&connection, "call", 100));
-    record_in(&connection, "call", SESSION, 100).unwrap();
-    assert_eq!(
-        Some(SESSION),
-        handed_session(&connection, "call", 100).as_deref()
-    );
-    assert_eq!(
-        Some(SESSION),
-        handed_session(&connection, "call", 100 + HANDOFF_SECONDS - 1).as_deref()
-    );
-    assert_eq!(
-        None,
-        handed_session(&connection, "call", 100 + HANDOFF_SECONDS)
-    );
+    record_in(&connection, &handoff("call", SESSION), 100).unwrap();
+    let read = |now| handed_session(&connection, "call", now);
+    assert_eq!(Some(SESSION), read(100).as_deref());
+    assert_eq!(Some(SESSION), read(100 + HANDOFF_SECONDS - 1).as_deref());
+    assert_eq!(None, read(100 + HANDOFF_SECONDS));
     assert_eq!(None, handed_session(&connection, "other", 100));
 }
 
 #[test]
 fn recording_drops_expired_rows_and_refreshes_a_call() {
     let connection = Connection::open_in_memory().unwrap();
-    record_in(&connection, "old", SESSION, 100).unwrap();
-    record_in(&connection, "call", SESSION, 100).unwrap();
+    record_in(&connection, &handoff("old", SESSION), 100).unwrap();
+    record_in(&connection, &handoff("call", SESSION), 100).unwrap();
     let later = 100 + HANDOFF_SECONDS;
-    record_in(&connection, "call", SESSION, later).unwrap();
+    record_in(&connection, &handoff("call", SESSION), later).unwrap();
     let rows: i64 = connection
         .query_row(
             "select count(*) from guard_relay_session_handoffs",
@@ -76,41 +84,87 @@ fn recording_drops_expired_rows_and_refreshes_a_call() {
 
 #[test]
 fn a_row_that_names_no_digest_hands_over_nothing() {
-    let connection = Connection::open_in_memory().unwrap();
-    record_in(&connection, "call", "not-a-digest", 100).unwrap();
+    let mut connection = Connection::open_in_memory().unwrap();
+    record_in(&connection, &handoff("call", "not-a-digest"), 100).unwrap();
     assert_eq!(None, handed_session(&connection, "call", 100));
+    assert_eq!(None, claim(&mut connection, "call", "relay-a", 100));
 }
 
 #[test]
-fn answer_reads_the_store_and_ignores_other_needs() {
+fn the_first_relay_claims_a_row_and_no_other_relay_reads_it() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    record_in(&connection, &handoff("call", SESSION), 100).unwrap();
+    assert_eq!(
+        Some(SESSION),
+        claim(&mut connection, "call", "relay-a", 100).as_deref()
+    );
+    // The same relay asks again in a later round of the same decision.
+    assert_eq!(
+        Some(SESSION),
+        claim(&mut connection, "call", "relay-a", 101).as_deref()
+    );
+    assert_eq!(None, claim(&mut connection, "call", "relay-b", 101));
+    assert_eq!(None, claim(&mut connection, "missing", "relay-a", 101));
+    let expired = 100 + HANDOFF_SECONDS;
+    assert_eq!(None, claim(&mut connection, "call", "relay-a", expired));
+}
+
+#[test]
+fn a_row_for_another_server_is_not_claimed() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    record_in(&connection, &handoff("call", SESSION), 100).unwrap();
+    let other_server = claim_in(&mut connection, "call", "relay-a", OTHER, 100).unwrap();
+    assert_eq!(None, other_server);
+    assert_eq!(
+        Some(SESSION),
+        claim(&mut connection, "call", "relay-a", 100).as_deref()
+    );
+}
+
+#[test]
+fn a_paired_relay_serves_one_session_and_a_session_one_relay() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    record_in(&connection, &handoff("first", SESSION), 100).unwrap();
+    assert!(claim(&mut connection, "first", "relay-a", 100).is_some());
+    // Relay A is paired with SESSION, so another session's handoff is not its to read.
+    record_in(&connection, &handoff("second", OTHER), 110).unwrap();
+    assert_eq!(None, claim(&mut connection, "second", "relay-a", 110));
+    // SESSION's calls to this server go to relay A, so relay B cannot take a later row.
+    record_in(&connection, &handoff("third", SESSION), 120).unwrap();
+    assert_eq!(None, claim(&mut connection, "third", "relay-b", 120));
+    assert!(claim(&mut connection, "third", "relay-a", 120).is_some());
+    // The other session still pairs with its own relay.
+    assert_eq!(
+        Some(OTHER),
+        claim(&mut connection, "second", "relay-b", 120).as_deref()
+    );
+    // A pairing lapses after PAIR_SECONDS.
+    let later = 100 + PAIR_SECONDS + 60;
+    record_in(&connection, &handoff("fourth", SESSION), later).unwrap();
+    assert!(claim(&mut connection, "fourth", "relay-c", later).is_some());
+}
+
+#[test]
+fn answer_claims_from_the_store_and_ignores_other_needs() {
     let home = tempfile::tempdir().unwrap();
-    let connection = Connection::open(home.path().join(STORE_FILE_NAME)).unwrap();
-    let handoff = Handoff {
+    let ask = |relay: &str| answer(Some(home.path()), &need("call", relay, SERVER));
+    let nothing = Some(json!({"session_ref_digest": null}));
+    // No store yet: the answer never creates one.
+    assert_eq!(nothing, ask("relay-a"));
+    assert!(!home.path().join(STORE_FILE_NAME).exists());
+    Handoff {
         guard_home: home.path().to_path_buf(),
-        call_digest: "call".to_owned(),
-        session_ref_digest: SESSION.to_owned(),
-    };
+        ..handoff("call", SESSION)
+    }
+    .record();
+    assert_eq!(Some(json!({"session_ref_digest": SESSION})), ask("relay-a"));
+    assert_eq!(nothing, ask("relay-b"));
+    assert_eq!(nothing, answer(None, &need("call", "relay-a", SERVER)));
     assert_eq!(
-        Some(json!({"session_ref_digest": null})),
-        answer(Some(&connection), None, &need("call"))
+        nothing,
+        answer(Some(home.path()), &need("call", "", SERVER))
     );
-    handoff.record();
-    assert_eq!(
-        Some(json!({"session_ref_digest": SESSION})),
-        answer(Some(&connection), None, &need("call"))
-    );
-    assert_eq!(
-        Some(json!({"session_ref_digest": SESSION})),
-        answer(None, Some(home.path()), &need("call"))
-    );
-    assert_eq!(
-        Some(json!({"session_ref_digest": null})),
-        answer(None, None, &need("call"))
-    );
-    assert_eq!(
-        None,
-        answer(Some(&connection), None, &json!({"kind": "other"}))
-    );
-    assert!(is_need(&need("call")));
+    assert_eq!(None, answer(Some(home.path()), &json!({"kind": "other"})));
+    assert!(is_need(&need("call", "relay-a", SERVER)));
     assert!(!is_need(&json!({"kind": "browser_driver_scope"})));
 }

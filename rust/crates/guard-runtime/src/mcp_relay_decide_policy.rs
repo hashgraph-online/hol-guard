@@ -33,6 +33,8 @@ const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 /// what its last pass kept (`provider_noise_session.rs`). Nothing is written
 /// here: only the decide path writes it, once the call is answered with a
 /// review.
+/// A session handoff the hook recorded for the call is the one exception:
+/// asking for it claims it for this relay (`relay_session_handoff.rs`).
 pub(super) fn run_policy(
     subject: &guard_contracts::McpToolPolicySubjectV1,
     saved: Option<&store::Saved<'_>>,
@@ -59,8 +61,12 @@ pub(super) fn run_policy(
             Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
-                let scope = crate::browser_grant_scope::answer(connection, None, &need)
-                    .or_else(|| crate::relay_session_handoff::answer(connection, None, &need));
+                let scope =
+                    crate::browser_grant_scope::answer(connection, None, &need).or_else(|| {
+                        let home = Some(std::path::Path::new(catalog.guard_home))
+                            .filter(|home| !home.as_os_str().is_empty());
+                        crate::relay_session_handoff::answer(home, &need)
+                    });
                 let result = match scope
                     .map(Ok)
                     .or_else(|| provider::answer(connection, &need))

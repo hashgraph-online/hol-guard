@@ -75,9 +75,9 @@ fn handed_session(
     subject: &McpToolPolicySubjectV1,
     hooked: &Value,
 ) -> Flow<Option<String>> {
-    if subject.noise_session.is_none() {
+    let Some(relay) = subject.noise_session.as_deref() else {
         return Ok(None);
-    }
+    };
     let text = |key| hooked.get(key).and_then(Value::as_str);
     let (Some(server), Some(tool)) = (text("mcp_server_identity_hash"), text("mcp_tool_name"))
     else {
@@ -87,7 +87,10 @@ fn handed_session(
     let Some(call) = handoff::call_digest(&subject.harness, server, tool, &arguments) else {
         return Ok(None);
     };
-    match ctx.ask(handoff::need(&call))?.get("session_ref_digest") {
+    match ctx
+        .ask(handoff::need(&call, relay, server))?
+        .get("session_ref_digest")
+    {
         Some(Value::String(digest)) if crate::browser_session_schema::is_digest(digest) => {
             Ok(Some(digest.clone()))
         }

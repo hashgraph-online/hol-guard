@@ -63,9 +63,7 @@ fn rounds(subject: &McpToolPolicySubjectV1) -> usize {
                 let none = (need["kind"] == "extension_decision").then_some(Value::Null);
                 let result = none
                     .or_else(|| crate::browser_grant_scope::answer(None, Some(home.path()), &need))
-                    .or_else(|| {
-                        crate::relay_session_handoff::answer(None, Some(home.path()), &need)
-                    })
+                    .or_else(|| crate::relay_session_handoff::answer(Some(home.path()), &need))
                     .map(Ok)
                     .unwrap_or_else(|| super::empty_store_answer(&need))
                     .unwrap_or_else(|_| panic!("no answer for {need}"));
