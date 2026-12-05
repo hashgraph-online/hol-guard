@@ -147,7 +147,8 @@ pub(crate) fn record_in(
 }
 
 /// The session the one live handoff for `call_digest` names, claimed or not, or `None` when no
-/// row or more than one is live. Read only.
+/// row or more than one is live. Read only; the tests read the store through it.
+#[cfg(test)]
 pub(crate) fn handed_session(
     connection: &Connection,
     call_digest: &str,
