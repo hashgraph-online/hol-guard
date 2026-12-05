@@ -103,11 +103,9 @@ fn shell(home: &Path, command: &str) -> String {
         )
         .minimum_action
     });
-    if omp == zcode {
-        omp
-    } else {
-        format!("mixed: omp {omp}, zcode {zcode}")
-    }
+    // A negative case must not pass because one harness allowed and the other did not.
+    assert_eq!(omp, zcode, "harnesses disagree on {command:?}");
+    omp
 }
 
 #[test]
@@ -250,6 +248,52 @@ fn a_page_folder_named_once_is_dumped_over_lines_and_a_plain_for_loop() {
         "P=$PWD/public \\\nX=1\nchromium --headless --dump-dom file://$P/index.html",
         "P=$HOME/.ssh\nchromium --headless --dump-dom file://$P/page.html",
         "P=$PWD/public\ncd ~/.ssh\nchromium --headless --dump-dom file://$PWD/page.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command:?}");
+    }
+}
+
+#[test]
+fn a_dump_that_only_discards_or_merges_its_errors_still_proceeds() {
+    let home = home();
+    for command in [
+        "for f in index about; do echo $f; chromium --headless --dump-dom file://$PWD/public/$f.html 2>/dev/null | grep -o '<title>.*</title>'; done",
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>/dev/null; chromium --headless --dump-dom file://$PWD/public/about.html 2>&1",
+        "for f in index about; do chromium --headless --dump-dom file://$PWD/public/$f.html; done 2>/dev/null",
+        "for f in index; do chromium --headless --dump-dom file://$PWD/public/$f.html; done 2>&1",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nfor f in index contact; do echo $f; chromium --headless --dump-dom file://$PWD/public/$f.html 2>/dev/null | grep -o '<title>.*</title>'; done",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command:?}");
+    }
+    for command in [
+        // A peer that sends its errors into the page the other step reads.
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>public/about.html; chromium --headless --dump-dom file://$PWD/public/about.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>>public/about.html; chromium --headless --dump-dom file://$PWD/public/about.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>/dev/null >public/about.html; chromium --headless --dump-dom file://$PWD/public/about.html",
+        "for f in index about; do chromium --headless --dump-dom file://$PWD/public/$f.html; done 2>public/about.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command:?}");
+    }
+}
+
+#[test]
+fn a_dump_beside_a_plain_directory_make_still_proceeds() {
+    let home = home();
+    for command in [
+        "mkdir -p docs && chromium --headless --dump-dom \"file://$PWD/public/index.html\"",
+        "mkdir -p docs/notes build; chromium --headless --dump-dom file://$PWD/public/about.html",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command:?}");
+    }
+    for command in [
+        // The made directory can become the profile the dump runs on.
+        "mkdir -p tmp-profile && chromium --headless --user-data-dir=tmp-profile --dump-dom file://$PWD/public/index.html",
+        "mkdir -p docs && chromium --headless --user-data-dir=/tmp/page-profile --dump-dom file://$PWD/public/index.html",
+        // A directory outside the workspace, a parent step, or an expansion.
+        "mkdir -p /tmp/x && chromium --headless --dump-dom file://$PWD/public/index.html",
+        "mkdir -p ../x && chromium --headless --dump-dom file://$PWD/public/index.html",
+        "mkdir -p $D && chromium --headless --dump-dom file://$PWD/public/index.html",
+        "mkdir -m 777 docs && chromium --headless --dump-dom file://$PWD/public/index.html",
     ] {
         assert_ne!(shell(&home, command), "allow", "{command:?}");
     }

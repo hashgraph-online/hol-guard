@@ -173,7 +173,7 @@ fn filtered_content_search_scope_proven(
     cwd: Option<&str>,
     clearance: Option<&PatternClearance>,
 ) -> bool {
-    let Some(root) = unfiltered_directory_root(target, home_dir, cwd) else {
+    let Some(root) = listing_root(target, home_dir, cwd) else {
         return absent_search_root(target, home_dir, cwd);
     };
     (!super::read_paths::inside_agent_state_tree(&root, home_dir)
@@ -190,7 +190,7 @@ pub(super) fn unfiltered_directory_scope_proven(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
-    match unfiltered_directory_root(target, home_dir, cwd) {
+    match listing_root(target, home_dir, cwd) {
         Some(root) => unfiltered_walk_proven(&root, home_dir),
         None => absent_search_root(target, home_dir, cwd),
     }
@@ -205,7 +205,7 @@ pub(super) fn content_search_blocker(
     cwd: Option<&str>,
     clearance: Option<&PatternClearance>,
 ) -> Option<PathBuf> {
-    let root = unfiltered_directory_root(target, home_dir, cwd)?;
+    let root = listing_root(target, home_dir, cwd)?;
     let filter = SearchFilter::from_input(&Map::new())?;
     let mut blocker = None;
     walk_scope_cleared(
@@ -248,7 +248,7 @@ pub(super) fn omp_glob_scope_proven(
     cwd: Option<&str>,
     gitignore: bool,
 ) -> bool {
-    let Some(root) = unfiltered_directory_root(target, home_dir, cwd) else {
+    let Some(root) = listing_root(target, home_dir, cwd) else {
         return false;
     };
     let workspace = cwd.zip(home_dir).and_then(|(cwd, home)| {
@@ -330,7 +330,7 @@ pub(super) fn omp_grep_scope_proven(
     gitignore: bool,
     clearance: Option<&PatternClearance>,
 ) -> bool {
-    unfiltered_directory_root(target, home_dir, cwd).is_some_and(|root| {
+    listing_root(target, home_dir, cwd).is_some_and(|root| {
         (!super::read_paths::inside_agent_state_tree(&root, home_dir)
             || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
             && if gitignore {
@@ -353,6 +353,16 @@ pub(super) fn omp_grep_scope_proven(
 
 /// Canonical directory an unfiltered search walks, with `~/` expanded the
 /// way the host does. Both the walk and the agent-state gate use this root.
+/// The folder a names walk or content walk may start in: one the directory
+/// listing proof admits, or one a Claude `Grep` may already search. A listing
+/// prints less than a content search of the same folder, so it is never held
+/// to a narrower set of starting folders, such as a crate unpacked under
+/// `~/.cargo/registry/src`. The walk below still decides what it may reach.
+fn listing_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
+    unfiltered_directory_root(target, home_dir, cwd)
+        .or_else(|| verified_directory_root(target, home_dir, cwd))
+}
+
 fn unfiltered_directory_root(
     target: &str,
     home_dir: Option<&str>,
@@ -458,13 +468,13 @@ fn verified_directory_root(
         return None;
     }
     // A recursive search through `..` reaches a sibling tree whose ignore
-    // rules were never inspected.
-    // A `~` skill root is left out: this root joins it to the working folder.
-    if target.split(['/', '\\']).any(|part| part == "..")
+    // rules were never inspected. A `~` spelling is left out: this root joins
+    // it to the working folder, while the host expands it to the home folder.
+    if target.starts_with('~')
+        || target.split(['/', '\\']).any(|part| part == "..")
         || !(super::safe_reads::bounded_read_target(target, home_dir, cwd, true)
             || super::search::metadata_directory_target(target, home_dir, cwd)
-            || (!target.starts_with('~')
-                && super::search::skill_tree_search_root(target, home_dir, cwd)))
+            || super::search::skill_tree_search_root(target, home_dir, cwd))
     {
         return None;
     }

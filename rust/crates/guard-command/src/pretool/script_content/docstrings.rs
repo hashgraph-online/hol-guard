@@ -21,10 +21,18 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 /// A statement that only copies one docstring onto another
-/// (`wrapper.__doc__ = wrapped.__doc__`): the value stays a docstring,
-/// unless the program defines a hook that runs on assignment.
+/// (`wrapper.__doc__ = wrapped.__doc__`), possibly tidied on the way by
+/// string methods whose arguments are plain literals
+/// (`f.__doc__ = f.__doc__.strip()`): the value stays a docstring, unless
+/// the program defines a hook that runs on assignment.
 static DOC_COPY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^[ \t]*[\w.]+\.__doc__[ \t]*=[ \t]*[\w.]+\.__doc__[ \t]*$").unwrap()
+    Regex::new(concat!(
+        r"(?m)^[ \t]*[\w.]+\.__doc__[ \t]*=[ \t]*[\w.]+\.__doc__",
+        r"(?:\.(?:strip|lstrip|rstrip|replace|expandtabs)\(",
+        r#"[ \t]*(?:(?:'[^'\\\n]*'|"[^"\\\n]*"|\d+)[ \t]*(?:,[ \t]*)?)*\))*"#,
+        r"[ \t]*$",
+    ))
+    .unwrap()
 });
 
 /// Code that hands back a docstring's value: by name, through a code
@@ -427,9 +435,18 @@ mod tests {
     #[test]
     fn copying_a_docstring_is_not_reading_it() {
         assert!(!read("wrapper.__doc__ = _wrapped.__doc__\n"));
+        assert!(!read("first.__doc__ = first.__doc__.strip()\n"));
+        assert!(!read(
+            "f.__doc__ = g.__doc__.replace('(x)', \"y\").rstrip()\n"
+        ));
         for code in [
             "print(open(f.__doc__).read())\n",
             "a.__doc__ = b.__doc__\nopen(a.__doc__)\n",
+            "f.__doc__ = f.__doc__.strip()\nos.listdir(f.__doc__.split()[0])\n",
+            "f.__doc__ = f.__doc__.split()[0]\n",
+            "f.__doc__ = f.__doc__.replace(x, y)\n",
+            "f.__doc__ = f.__doc__.strip(); open(f.__doc__)\n",
+            "f.__doc__ = f.__doc__.strip() + open(f.__doc__).read()\n",
             "import inspect\ninspect.getdoc(f)\n",
             "print(open(f.__code__.co_consts[0]).read())\n",
             "print(open(getattr(f, '__d' 'oc__')).read())\n",

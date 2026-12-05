@@ -15,10 +15,16 @@ from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
-from .cargo_package_fixtures import add_cargo_package, add_home_cargo_config, add_rustup_home
+from .cargo_package_fixtures import (
+    add_cargo_package,
+    add_home_cargo_config,
+    add_registry_crate,
+    add_rustup_home,
+)
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
+from .docstring_module_fixture import DOCSTRING_MODULE, DOCSTRING_MODULE_CASE, DOCSTRING_MODULE_PATH
 from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
@@ -486,6 +492,7 @@ def create_fixture(
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
+    add_registry_crate(home, scenario_id)
     add_service_named_checkout(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
@@ -992,6 +999,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == LOCKS_TEST_CASE:
         (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "test_locks.py")
+    if scenario_id == DOCSTRING_MODULE_CASE:
+        (main / DOCSTRING_MODULE_PATH).parent.mkdir(parents=True)
+        (main / DOCSTRING_MODULE_PATH).write_text(DOCSTRING_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, DOCSTRING_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")

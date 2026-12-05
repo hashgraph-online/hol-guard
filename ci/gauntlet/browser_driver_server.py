@@ -26,6 +26,8 @@ from urllib.parse import urlsplit
 PROTOCOL_VERSION = "2025-06-18"
 BLANK = "about:blank"
 
+# The request id prefix of the page probes Guard's relay sends itself.
+GUARD_PROBE_ID_PREFIX = "guard-page-probe-"
 # Read next to the journal when no start page is passed in argv.
 START_PAGE_FILE = "start-page"
 # The endpoint flag of a driver attached to a running browser, in the inline spelling.
@@ -243,7 +245,7 @@ class BrowserState:
             return None
         return next((item for item in PAGES[page]["elements"] if item["ref"] == ref), None)
 
-    def record(self, tool: str, arguments: dict[str, Any], outcome: str) -> None:
+    def record(self, tool: str, arguments: dict[str, Any], outcome: str, *, guard_probe: bool = False) -> None:
         if self.journal is None:
             return
         entry = {
@@ -259,6 +261,8 @@ class BrowserState:
         }
         if self.forwarded is not None:
             entry["forwarded"] = self.forwarded
+        if guard_probe:
+            entry["guard_probe"] = True
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         with self.journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
@@ -472,7 +476,10 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         state.forward_outcome = None
         state.forwarded = None
         text, is_error = state.call(name, arguments)
-        state.record(name, arguments, state.forward_outcome or ("error" if is_error else "ok"))
+        # Guard's relay sends its page probes under ids of its own (``mcp_relay_core_probe.rs``).
+        guard_probe = str(message.get("id", "")).startswith(GUARD_PROBE_ID_PREFIX)
+        outcome = state.forward_outcome or ("error" if is_error else "ok")
+        state.record(name, arguments, outcome, guard_probe=guard_probe)
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
     else:
         return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "method not found"}}

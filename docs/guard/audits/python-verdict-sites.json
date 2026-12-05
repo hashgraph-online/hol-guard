@@ -69,17 +69,6 @@
       "note": "The protect command's reply when the resident request fails."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/cli/commands_hook_native_authority.py",
-      "func": "emit_hook_review",
-      "root": "hook",
-      "reading": "acknowledges-observation",
-      "actions": [
-        "allow",
-        "block"
-      ],
-      "note": "The outage path: a pausing event blocks, an observation does not. The allow is only ever the observation branch."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/cli/prompt.py",
       "func": "_prompt_for_artifact",
       "root": "direct-cli",
