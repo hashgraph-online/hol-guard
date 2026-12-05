@@ -418,9 +418,12 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
         }
         // The call passed its last checks: only now may its cover forward the driver's command.
         crate::browser_relay_cover::arm(message);
-        self.child.send(message)?;
-        self.await_response(message.get("id"))
-            .map(Guarded::Response)
+        let sent = self.child.send(message);
+        let answered = sent.and_then(|()| self.await_response(message.get("id")));
+        if answered.is_err() {
+            crate::browser_relay_cover::release(message);
+        }
+        answered.map(Guarded::Response)
     }
 
     /// Whether a host message was handled since the probe that `mark`

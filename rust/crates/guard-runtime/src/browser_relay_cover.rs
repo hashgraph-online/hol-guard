@@ -137,6 +137,14 @@ pub(crate) fn close(call: &str) {
     with(|covers| covers.close(call));
 }
 
+/// Closes the cover of the call `message` when it was not written or never answered, so an
+/// armed cover never outlives a call the child did not take.
+pub(crate) fn release(message: &serde_json::Value) {
+    if let Some(call) = call_key(message) {
+        close(&call);
+    }
+}
+
 /// [`Covers::take`] in this process; a poisoned ledger covers nothing.
 pub(crate) fn take(url: &str) -> bool {
     with(|covers| covers.take(url, Instant::now())).unwrap_or(false)

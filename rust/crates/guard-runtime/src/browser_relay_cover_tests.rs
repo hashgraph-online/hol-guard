@@ -61,6 +61,16 @@ fn a_closed_call_leaves_no_cover() {
 }
 
 #[test]
+fn a_call_the_child_did_not_take_leaves_no_cover() {
+    let url = "https://release-cover.example.test/";
+    let message = json!({"jsonrpc": "2.0", "id": "release-cover"});
+    open("\"release-cover\"", url);
+    arm(&message);
+    release(&message);
+    assert!(!take(url));
+}
+
+#[test]
 fn a_cover_expires() {
     let now = Instant::now();
     let mut covers = Covers::default();
