@@ -293,6 +293,50 @@ fn npm_run_with_no_manifest_at_its_prefix_is_planned_as_npm_s_failure() {
     }
 }
 
+/// Whether a folder above `root` holds what npm takes as its prefix. Hosts
+/// normally have none above their temporary directory.
+fn prefix_above(root: &Path) -> bool {
+    root.ancestors().skip(1).any(|directory| {
+        directory.join("package.json").exists() || directory.join("node_modules").exists()
+    })
+}
+
+#[test]
+fn npm_run_with_no_prefix_anywhere_fails_in_the_run_s_directory() {
+    // A linked worktree whose dependencies sit in a project below it: npm
+    // finds neither `package.json` nor `node_modules` from the root up, uses
+    // the root as its prefix, and fails there with no script run.
+    let (_temp, root) = root();
+    write(
+        &root.join("dashboard/package.json"),
+        r#"{"name": "dashboard"}"#,
+    );
+    fs::create_dir_all(root.join("dashboard/node_modules")).unwrap();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    if prefix_above(&root) {
+        // A host whose temporary directory sits below an npm prefix: npm
+        // would read that manifest, so the run keeps its review instead.
+        assert!(!matches!(
+            plan(&root, "", "npm run build").as_deref(),
+            Some([Action::Fail { .. }])
+        ));
+        return;
+    }
+    let actions = plan(&root, "", "{ npm run build; .venv/bin/pytest -q; }").unwrap();
+    match actions.as_slice() {
+        [Action::Fail { text, status }, Action::Run(run)] => {
+            assert_eq!(*status, 254);
+            assert!(text.contains("no package.json"), "{text}");
+            assert!(matches!(run.program, Program::Pytest { .. }));
+        }
+        other => panic!("{other:?}"),
+    }
+    // An `.npmrc` in the run's directory may move the prefix.
+    write(&root.join(".npmrc"), "prefix=elsewhere\n");
+    assert!(plan(&root, "", "npm run build").is_none());
+}
+
 #[test]
 fn npm_run_after_a_step_that_can_change_the_root_is_not_planned_as_a_failure() {
     let (_temp, root) = root();
@@ -327,7 +371,13 @@ fn npm_run_after_a_step_that_can_change_the_root_is_not_planned_as_a_failure() {
 #[test]
 fn npm_run_npm_could_read_a_script_for_is_not_planned() {
     let (_temp, root) = root();
-    // No prefix inside the root: npm would keep looking above it.
+    // A prefix above the root: npm would read the manifest there.
+    fs::create_dir_all(root.parent().unwrap().join("node_modules")).unwrap();
+    assert!(plan(&root, "", "npm run build").is_none());
+    write(
+        &root.parent().unwrap().join("package.json"),
+        r#"{"name": "home"}"#,
+    );
     assert!(plan(&root, "", "npm run build").is_none());
     fs::create_dir_all(root.join("node_modules")).unwrap();
     // A project below holds the prefix for a run started there.
