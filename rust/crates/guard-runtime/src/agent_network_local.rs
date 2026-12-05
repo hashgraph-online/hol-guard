@@ -225,8 +225,8 @@ pub(super) fn status(home: &Path) -> (u16, Value) {
 /// Return the release-signed capability provisioned by the alpha artifact.
 /// The runtime never manufactures a release assertion or private signing key.
 pub(super) fn capability(home: &Path) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
+    if !crate::guard_config_load::agent_networks_enabled(home) {
+        return (404, json!({"error":"not_found"}));
     }
     let Some(encoded) = std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY").ok() else {
         return (503, json!({"error":"alpha_capability_unavailable"}));
@@ -313,6 +313,10 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    join_enabled(home, body)
+}
+
+fn join_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
@@ -325,7 +329,8 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     let Some(expires_at) = bounded_ascii(body.get("expires_at"), 64) else {
         return (400, json!({"error":"validation_failed"}));
     };
-    let Some(signature) = bounded_ascii(body.get("signature"), 64) else {
+    // A 64-byte Ed25519 signature occupies 86 unpadded base64url characters.
+    let Some(signature) = bounded_ascii(body.get("signature"), 86) else {
         return (400, json!({"error":"validation_failed"}));
     };
     let Some(owner_public_key) = bounded_ascii(body.get("owner_public_key"), 64) else {
@@ -1249,6 +1254,15 @@ fn transition_context(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn capability_discovery_hides_disabled_or_ineligible_networks() {
+        let dir = tempdir().unwrap();
+
+        assert_eq!(capability(dir.path()), (404, json!({"error":"not_found"})));
+        assert!(!dir.path().join("secrets").exists());
+    }
+
     #[test]
     fn state_is_encrypted_at_rest() {
         let dir = tempdir().unwrap();
@@ -1391,6 +1405,37 @@ mod tests {
                 &signature,
             )
             .expect("invite signature");
+    }
+
+    #[test]
+    fn join_accepts_the_signature_encoding_issued_by_guard() {
+        let dir = tempdir().unwrap();
+        let owner = fresh();
+        let public_key = invite_public_key(&owner.device_secret).unwrap();
+        let fingerprint = invite_public_key_fingerprint(&public_key);
+        let expiry = (chrono::Utc::now() + chrono::Duration::minutes(2)).to_rfc3339();
+        let signature = invite_signature(
+            &owner.device_secret,
+            "network-1",
+            "Example",
+            "invite-1",
+            &expiry,
+        );
+        let invite = json!({
+            "network_id": "network-1",
+            "display_name": "Example",
+            "invite_id": "invite-1",
+            "expires_at": expiry,
+            "owner_public_key": public_key,
+            "owner_fingerprint_sha256": fingerprint,
+            "confirmed_owner_fingerprint_sha256": fingerprint,
+            "signature": signature,
+        });
+
+        let (code, response) = join_enabled(dir.path(), &invite);
+        assert_eq!(code, 201, "{response}");
+        assert_eq!(join_enabled(dir.path(), &invite).0, 202);
+        assert_eq!(load(dir.path()).networks.len(), 1);
     }
 
     #[test]
