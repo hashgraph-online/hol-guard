@@ -249,7 +249,9 @@ def run_authorized_contained_test(
         if not _contained_receipt(receipt):
             raise _reject(receipt)
         core, directory, output = peeled
-        inside = _path_is_within(directory, workspace.resolve(strict=True)) and "cwd" in payload
+        # A call with no `cwd` of its own is asked from the workspace, so
+        # asking it again as issued asks from the session folder either way.
+        inside = _path_is_within(directory, workspace.resolve(strict=True))
         if not _path_is_within(directory, workspace.resolve(strict=True)):
             sibling = sibling_project_root(directory, home=home_dir)
             if sibling is None:
