@@ -222,7 +222,8 @@ fn output_past_the_limit_fails_instead_of_being_cut() {
     let (_, err, status) = printed(&run(
         base,
         base,
-        &[&["cat", "big.log"], &["tail", "-n", "1"]],
+        // A small downstream result cannot mask a clipped intermediate buffer.
+        &[&["cat", "big.log"], &["wc", "-c"]],
     ));
     assert_eq!(status, 1);
     assert!(err.contains("larger than Guard reads"), "{err}");
