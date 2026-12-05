@@ -478,6 +478,9 @@ pub struct GuardHookLocalCliRulesV1 {
     /// (`GuardHookEdgeResultV2::review_evidence`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exact_action_control_digest: Option<String>,
+    /// Include normalized review identity for daemons that consume it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_payload_facts: bool,
 }
 
 /// The custom extension rule for a reviewed `PreToolUse`: a block the

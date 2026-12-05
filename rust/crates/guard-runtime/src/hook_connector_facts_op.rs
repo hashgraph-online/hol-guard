@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::hook_payload_facts_op::{command, tool_input};
@@ -27,6 +27,20 @@ pub(crate) struct HookConnectorFactsRequestV1 {
     pub(crate) env: BTreeMap<String, String>,
 }
 
+/// A launch an older daemon resolved up front or that a queue call resolves
+/// inside its advisory budget. Neither the environment nor its stamp is stored.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LookupAsk {
+    command: String,
+    cwd: String,
+    home_dir: Option<String>,
+    user_home: String,
+    env: BTreeMap<String, String>,
+    #[serde(skip)]
+    resolve_cwd: bool,
+}
+
 fn launch_cwd(payload: &Map<String, Value>, workspace: Option<&str>) -> Option<String> {
     let payload_cwd = payload
         .get("cwd")
@@ -35,14 +49,9 @@ fn launch_cwd(payload: &Map<String, Value>, workspace: Option<&str>) -> Option<S
     let candidate = payload_cwd.or_else(|| {
         workspace.filter(|value| !crate::claude_hook_bridge_render::py_strip(value).is_empty())
     })?;
-    let path = Path::new(candidate);
-    if !path.is_absolute() {
-        return None;
-    }
-    let resolved = path.canonicalize().ok()?;
-    resolved
-        .is_dir()
-        .then(|| resolved.to_string_lossy().into_owned())
+    Path::new(candidate)
+        .is_absolute()
+        .then(|| candidate.to_owned())
 }
 
 fn stamped_path(payload: &Map<String, Value>) -> Option<String> {
@@ -72,33 +81,16 @@ pub(crate) fn evaluate(request: &HookConnectorFactsRequestV1) -> Result<Vec<u8>,
         .payload
         .as_object()
         .ok_or_else(|| "hook_connector_facts_payload_invalid".to_owned())?;
-    let connector_lookup = if matches!(
-        request.reason_code.as_str(),
-        "native_command_review_required" | "native_workspace_containment_executable_outside_roots"
-    ) {
-        let input = tool_input(payload);
-        let command = command(payload, input.as_ref());
-        let cwd = launch_cwd(payload, request.workspace.as_deref());
-        match (command, cwd) {
-            (Some(command), Some(cwd)) => {
-                let mut env = request.env.clone();
-                if let Some(path) = stamped_path(payload) {
-                    env.insert("PATH".to_owned(), path);
-                }
-                let lookup = json!({
-                    "command": command,
-                    "cwd": cwd,
-                    "home_dir": request.home_dir,
-                    "user_home": request.user_home,
-                    "env": env,
-                });
-                (serde_json::to_vec(&lookup)
-                    .ok()
-                    .filter(|bytes| bytes.len() <= MAX_LOOKUP_BYTES))
-                .map(|_| lookup)
-            }
-            _ => None,
-        }
+    let connector_lookup = if crate::connector_setup::is_non_recognition(Some(&request.reason_code))
+    {
+        LookupAsk::from_payload(
+            payload,
+            request.workspace.as_deref(),
+            request.home_dir.as_deref(),
+            &request.user_home,
+            request.env.clone(),
+        )
+        .and_then(LookupAsk::resolve)
     } else {
         None
     };
@@ -110,6 +102,52 @@ pub(crate) fn evaluate(request: &HookConnectorFactsRequestV1) -> Result<Vec<u8>,
         },
     }))
 }
+
+impl LookupAsk {
+    pub(crate) fn from_payload(
+        payload: &Map<String, Value>,
+        workspace: Option<&str>,
+        home_dir: Option<&str>,
+        user_home: &str,
+        mut env: BTreeMap<String, String>,
+    ) -> Option<Self> {
+        let command = command(payload, tool_input(payload))?;
+        let cwd = launch_cwd(payload, workspace)?;
+        if user_home.is_empty()
+            || user_home.contains('\0')
+            || env
+                .iter()
+                .any(|(key, value)| key.contains('\0') || value.contains('\0'))
+        {
+            return None;
+        }
+        if let Some(path) = stamped_path(payload) {
+            env.insert("PATH".to_owned(), path);
+        }
+        Some(Self {
+            command,
+            cwd,
+            home_dir: home_dir.map(str::to_owned),
+            user_home: user_home.to_owned(),
+            env,
+            resolve_cwd: true,
+        })
+    }
+
+    fn resolve(mut self) -> Option<Self> {
+        if self.resolve_cwd {
+            let resolved = Path::new(&self.cwd).canonicalize().ok()?;
+            if !resolved.is_dir() {
+                return None;
+            }
+            self.cwd = resolved.to_string_lossy().into_owned();
+        }
+        (serde_json::to_vec(&self).ok()?.len() <= MAX_LOOKUP_BYTES).then_some(self)
+    }
+}
+
+#[path = "hook_connector_facts_queue.rs"]
+mod queue;
 
 #[cfg(test)]
 #[path = "hook_connector_facts_op_tests.rs"]

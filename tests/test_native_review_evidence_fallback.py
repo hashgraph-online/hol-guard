@@ -13,7 +13,22 @@ from codex_plugin_scanner.guard import native_hook_edge as exact
 
 
 def _evidence(**overrides: object) -> dict[str, object]:
-    return {"policy_binding_valid": True, "binding": "b", "token": "t", "once_only_reason": None, **overrides}
+    return {
+        "policy_binding_valid": True,
+        "binding": "b",
+        "token": "t",
+        "once_only_reason": None,
+        "payload_facts": {
+            "is_command": True,
+            "tool_name": "Bash",
+            "launch_target": "make build",
+            "artifact_id": "codex:native-pretool:Bash",
+            "connector_candidate": False,
+            "receipt_only": False,
+            "package_review_reason": None,
+        },
+        **overrides,
+    }
 
 
 def test_the_edge_evidence_is_read_as_sent() -> None:
@@ -152,8 +167,6 @@ def test_missing_or_rejected_evidence_is_denied_before_any_saved_decision(
 def _settled_retry(monkeypatch: pytest.MonkeyPatch, reuse: str):
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
-    facts = SimpleNamespace(command="make build", launch_target="make build", tool_name="Bash")
-    monkeypatch.setattr(review, "native_hook_facts", lambda *_a, **_k: facts)
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: reuse)
@@ -195,8 +208,6 @@ def _receipt_ask(
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
     queued: list[object] = []
-    facts = SimpleNamespace(command="make build", launch_target="make build", tool_name="Bash")
-    monkeypatch.setattr(review, "native_hook_facts", lambda *_a, **_k: facts)
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: None)
@@ -206,7 +217,6 @@ def _receipt_ask(
         lambda *_a, **_k: SimpleNamespace(response=None, package_approval=None),
     )
     monkeypatch.setattr(review, "native_review_approval_center_url", lambda _store: None)
-    monkeypatch.setattr(review, "native_connector_lookup", lambda *_a, **_k: None)
     monkeypatch.setattr(
         review,
         "queue_native_pre_tool_review",
@@ -233,7 +243,7 @@ def _receipt_ask(
         native_receipt=None,
         workspace=tmp_path,
         guard_home=tmp_path / "guard-home",
-        review_evidence=_evidence(),
+        review_evidence=_evidence(payload_facts={**_evidence()["payload_facts"], "receipt_only": receipt_only}),
     )
     return response, queued
 

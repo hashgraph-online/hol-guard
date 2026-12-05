@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from .native_approval_errors import resident_refusal_code
 from .native_resident_client import (
@@ -45,6 +45,7 @@ _LOCAL_CLI_RULE_SECONDS = 5.0
 # extension-control digest.
 _REVIEW_EVIDENCE_FEATURE = "edge-review-evidence-v1"
 _REVIEW_EVIDENCE_KEYS = frozenset({"policy_binding_valid", "binding", "token", "once_only_reason"})
+_REVIEW_PAYLOAD_FACTS_FEATURE = "edge-review-payload-facts-v1"
 # The edge rewrites a call it routes to the contained sink itself when the
 # envelope carries the argv that starts Guard's CLI: `routed` means the
 # response runs the call in the sink, `kept` that the receipt stands.
@@ -91,12 +92,39 @@ def _native_error_code(payload: object) -> str | None:
     return resident_refusal_code(payload)
 
 
+class ReviewPayloadFacts(TypedDict):
+    is_command: bool
+    tool_name: str
+    launch_target: str
+    artifact_id: str
+    connector_candidate: bool
+    receipt_only: bool
+    package_review_reason: str | None
+
+
+def review_payload_facts(evidence: Mapping[str, object] | None) -> ReviewPayloadFacts | None:
+    facts = evidence.get("payload_facts") if evidence is not None else None
+    if (
+        not isinstance(facts, dict)
+        or set(facts) != ReviewPayloadFacts.__required_keys__
+        or not isinstance(facts["is_command"], bool)
+        or not all(isinstance(facts[key], str) and facts[key] for key in ("tool_name", "launch_target", "artifact_id"))
+        or not isinstance(facts["connector_candidate"], bool)
+        or not isinstance(facts["receipt_only"], bool)
+        or not isinstance(facts["package_review_reason"], str | None)
+    ):
+        return None
+    return cast(ReviewPayloadFacts, facts)
+
+
 def review_evidence_parts(
     evidence: Mapping[str, object] | None,
 ) -> tuple[bool, str | None, str | None, str | None] | None:
     """Decode the policy binding, retry binding and identity checked by the edge."""
 
-    if evidence is None or set(evidence) != _REVIEW_EVIDENCE_KEYS:
+    if evidence is None or evidence.keys() - {"payload_facts"} != _REVIEW_EVIDENCE_KEYS:
+        return None
+    if "payload_facts" in evidence and review_payload_facts(evidence) is None:
         return None
     valid = evidence["policy_binding_valid"]
     binding, token, reason = evidence["binding"], evidence["token"], evidence["once_only_reason"]
@@ -373,6 +401,12 @@ def review_raw_hook_native(
         or not required_features <= set(status.capabilities.features)
     ):
         return record_native_hook_result("native_fail_safe", None)
+    if (
+        local_cli_rules is not None
+        and _REVIEW_EVIDENCE_FEATURE in required_features
+        and _REVIEW_PAYLOAD_FACTS_FEATURE in status.capabilities.features
+    ):
+        local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
         return record_native_hook_result("native_fail_safe", None)

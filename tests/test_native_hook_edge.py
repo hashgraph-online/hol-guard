@@ -566,9 +566,9 @@ def test_a_custom_rule_check_gets_its_own_allowance_past_the_review_deadline(
     assert captured["deadline_monotonic"] == deadline + (5.0 if rules else 0.0)
 
 
-@pytest.mark.parametrize("advertised", (False, True))
+@pytest.mark.parametrize(("advertised", "facts"), [(False, False), (True, False), (True, True)])
 def test_a_review_evidence_request_needs_a_resident_that_proves_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, advertised: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, advertised: bool, facts: bool
 ) -> None:
     # The daemon reads a review's approval binding only from the edge, so a
     # resident without that proof cannot answer a tool call at all.
@@ -593,6 +593,7 @@ def test_a_review_evidence_request_needs_a_resident_that_proves_it(
             "edge-local-cli-rule-v1",
             "edge-local-cli-rule-stamp-v1",
             *(["edge-review-evidence-v1"] if advertised else []),
+            *(["edge-review-payload-facts-v1"] if facts else []),
         ),
     )
     monkeypatch.setattr(
@@ -631,6 +632,7 @@ def test_a_review_evidence_request_needs_a_resident_that_proves_it(
         return
     rules = json.loads(captured["payload"])["local_cli_rules"]
     assert rules["exact_action_control_digest"] == "d" * 64
+    assert rules.get("review_payload_facts", False) is facts
 
 
 def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) -> dict[str, object]:
