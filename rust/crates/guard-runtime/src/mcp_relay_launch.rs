@@ -116,7 +116,9 @@ pub(crate) fn prepare(
             let executable = &identity["executable"];
             let code = |key: &str| executable[key].as_str().unwrap_or("none").to_owned();
             let (status, reason) = (code("status"), code("reason"));
-            eprintln!("hol-guard mcp-relay: executable_unverified status={status} reason={reason}");
+            crate::runtime_output::stderr_line(format_args!(
+                "hol-guard mcp-relay: executable_unverified status={status} reason={reason}"
+            ));
             UNVERIFIED.to_owned()
         })?;
     let mut argv = vec![executable];

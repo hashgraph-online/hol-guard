@@ -18,7 +18,9 @@
 //! exact call and expires after [`HANDOFF_SECONDS`], so it cannot carry a grant to another call.
 //!
 //! A row is also bound to one relay. The first relay that reads it claims it, and no other relay
-//! can read it after that. The claim pairs the relay's own session (`noise_session`, random per
+//! can read it after that. Rows are kept per call and session, so two sessions that make the
+//! same call each keep their own row; a relay not yet paired that finds more than one live row for
+//! its call cannot tell which is its own and takes none. The claim pairs the relay's own session (`noise_session`, random per
 //! relay process) with the harness session for that server, so one relay serves one harness
 //! session and one harness session's calls to a server go to one relay. Another session's relay
 //! that sends the identical call therefore gets nothing once the pairing exists, and a relay that
@@ -40,11 +42,12 @@ pub(crate) const NEED_KIND: &str = "relay_session_handoff";
 pub(crate) const PAIR_SECONDS: i64 = 12 * 60 * 60;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 const CREATE: &str = "create table if not exists guard_relay_session_handoffs (
-    call_digest text primary key,
+    call_digest text not null,
     session_ref_digest text not null,
     server_identity_hash text not null,
     expires_unix integer not null,
-    claimed_by text
+    claimed_by text,
+    primary key (call_digest, session_ref_digest)
 );
 create table if not exists guard_relay_session_pairs (
     relay_session text primary key,
@@ -113,7 +116,7 @@ impl Handoff {
 }
 
 /// Writes the handoff in `connection`, dropping expired rows first so the tables stay bounded.
-/// A new handoff for a call replaces the old one and is unclaimed.
+/// A new handoff for a call and session replaces the old one and is unclaimed.
 pub(crate) fn record_in(
     connection: &Connection,
     handoff: &Handoff,
@@ -143,29 +146,50 @@ pub(crate) fn record_in(
     Ok(())
 }
 
-/// The session a live handoff names for `call_digest`, claimed or not. Read only.
+/// The session the one live handoff for `call_digest` names, claimed or not, or `None` when no
+/// row or more than one is live. Read only.
 pub(crate) fn handed_session(
     connection: &Connection,
     call_digest: &str,
     now_unix: i64,
 ) -> Option<String> {
-    connection
-        .query_row(
-            "select session_ref_digest from guard_relay_session_handoffs \
-             where call_digest = ?1 and expires_unix > ?2",
-            params![call_digest, now_unix],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
-        .filter(|digest| crate::browser_session_schema::is_digest(digest))
+    let rows = live_rows(connection, call_digest, now_unix).ok()?;
+    match rows.as_slice() {
+        [row] if crate::browser_session_schema::is_digest(&row.session) => {
+            Some(row.session.clone())
+        }
+        _ => None,
+    }
 }
 
-/// Claims the live handoff for `call` for `relay`, and returns its session when the claim holds:
-/// the row is unclaimed or already this relay's, names the server the relay asks for, the relay
-/// is not paired with another session, and no other relay is paired with the session for that
-/// server. A claim pairs the relay with the session. Anything else claims nothing.
+struct Row {
+    session: String,
+    server: String,
+    claimed_by: Option<String>,
+}
+
+fn live_rows(connection: &Connection, call: &str, now_unix: i64) -> rusqlite::Result<Vec<Row>> {
+    let mut statement = connection.prepare(
+        "select session_ref_digest, server_identity_hash, claimed_by \
+         from guard_relay_session_handoffs where call_digest = ?1 and expires_unix > ?2",
+    )?;
+    let rows = statement.query_map(params![call, now_unix], |row| {
+        Ok(Row {
+            session: row.get(0)?,
+            server: row.get(1)?,
+            claimed_by: row.get(2)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Claims the live handoff for `call` for `relay`, and returns its session when the claim holds.
+///
+/// The rows considered are those for the server the relay asks for that are unclaimed or already
+/// this relay's; a relay paired with a session considers only that session's row. Exactly one
+/// such row must remain, its session must not go to another relay for that server, and its
+/// session must be a digest. A claim pairs the relay with the session. Anything else claims
+/// nothing.
 pub(crate) fn claim_in(
     connection: &mut Connection,
     call: &str,
@@ -175,45 +199,43 @@ pub(crate) fn claim_in(
 ) -> rusqlite::Result<Option<String>> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let row = tx
+    let paired: Option<String> = tx
         .query_row(
-            "select session_ref_digest, server_identity_hash, claimed_by \
-             from guard_relay_session_handoffs where call_digest = ?1 and expires_unix > ?2",
-            params![call, now_unix],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            },
+            "select session_ref_digest from guard_relay_session_pairs \
+             where relay_session = ?1 and expires_unix > ?2",
+            params![relay, now_unix],
+            |row| row.get(0),
         )
         .optional()?;
-    let Some((session, row_server, claimed_by)) = row else {
+    let mut rows = live_rows(&tx, call, now_unix)?;
+    rows.retain(|row| {
+        row.server == server
+            && row.claimed_by.as_deref().is_none_or(|owner| owner == relay)
+            && paired
+                .as_deref()
+                .is_none_or(|session| session == row.session)
+    });
+    let [Row { session, .. }] = rows.as_slice() else {
         return Ok(None);
     };
-    let found = |sql: &str| -> rusqlite::Result<bool> {
-        tx.query_row(sql, params![relay, server, session, now_unix], |_| Ok(()))
-            .optional()
-            .map(|row| row.is_some())
-    };
-    // The relay is paired with another session, or the session's calls to this server already
-    // go to another relay.
-    let paired_elsewhere = found(
-        "select 1 from guard_relay_session_pairs where expires_unix > ?4 and \
-         ((relay_session = ?1 and session_ref_digest <> ?3) or \
-          (relay_session <> ?1 and server_identity_hash = ?2 and session_ref_digest = ?3))",
-    )?;
-    let taken = claimed_by.as_deref().is_some_and(|owner| owner != relay)
-        || row_server != server
-        || !crate::browser_session_schema::is_digest(&session)
-        || paired_elsewhere;
-    if taken {
+    let session = session.clone();
+    // The session's calls to this server already go to another relay.
+    let elsewhere = tx
+        .query_row(
+            "select 1 from guard_relay_session_pairs where expires_unix > ?4 and \
+             relay_session <> ?1 and server_identity_hash = ?2 and session_ref_digest = ?3",
+            params![relay, server, session, now_unix],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if elsewhere || !crate::browser_session_schema::is_digest(&session) {
         return Ok(None);
     }
     tx.execute(
-        "update guard_relay_session_handoffs set claimed_by = ?2 where call_digest = ?1",
-        params![call, relay],
+        "update guard_relay_session_handoffs set claimed_by = ?3 \
+         where call_digest = ?1 and session_ref_digest = ?2",
+        params![call, session, relay],
     )?;
     tx.execute(
         "insert or replace into guard_relay_session_pairs \

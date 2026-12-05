@@ -145,6 +145,28 @@ fn a_paired_relay_serves_one_session_and_a_session_one_relay() {
 }
 
 #[test]
+fn two_sessions_with_the_same_call_keep_their_own_rows() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    record_in(&connection, &handoff("first", SESSION), 100).unwrap();
+    assert!(claim(&mut connection, "first", "relay-a", 100).is_some());
+    // Both sessions make the same call within the minute; neither row replaces the other.
+    record_in(&connection, &handoff("call", SESSION), 110).unwrap();
+    record_in(&connection, &handoff("call", OTHER), 111).unwrap();
+    assert_eq!(None, handed_session(&connection, "call", 111));
+    // A relay not yet paired cannot tell which row is its own, so it takes none.
+    assert_eq!(None, claim(&mut connection, "call", "relay-b", 112));
+    // The paired relay takes only its own session's row, and the other row stays unclaimed.
+    assert_eq!(
+        Some(SESSION),
+        claim(&mut connection, "call", "relay-a", 112).as_deref()
+    );
+    assert_eq!(
+        Some(OTHER),
+        claim(&mut connection, "call", "relay-b", 113).as_deref()
+    );
+}
+
+#[test]
 fn answer_claims_from_the_store_and_ignores_other_needs() {
     let home = tempfile::tempdir().unwrap();
     let ask = |relay: &str| answer(Some(home.path()), &need("call", relay, SERVER));
