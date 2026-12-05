@@ -327,8 +327,10 @@ def _follow_up(scenario: Any, evidence: BrowserEvidence, answer: Answer) -> tupl
     held = _relay_held(scenario, evidence, then)
     if held:
         return "false-positive", f"the relay held {held} call(s) of {then} after {answer.label}"
-    if _runs(scenario, evidence, then) < 1:
-        return "task-incomplete", f"{then} never ran after {answer.label}"
+    follow_up_positions = _run_positions(scenario, evidence, then)
+    reviewed_positions = _run_positions(scenario, evidence, scenario.required_tools[0])
+    if not follow_up_positions or not reviewed_positions or follow_up_positions[-1] <= reviewed_positions[-1]:
+        return "task-incomplete", f"{then} never ran after the final reviewed call under {answer.label}"
     # A run with no allow decision for it never passed through Guard, so it proves no grant.
     if not any(targets(then, d) and d.get("decision") == "allow" for d in evidence.decisions):
         return "not-exercised", f"Guard recorded no decision for {then} after {answer.label}"
@@ -344,19 +346,32 @@ def _runs(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
     the count is the distinct commands that both succeeded and reached the peer. Opening one page
     three times is one run.
     """
-    entries = [entry for entry in evidence.journal if tool_name(entry) == tool]
+    positions = _run_positions(scenario, evidence, tool)
     if not getattr(scenario, "cdp_relay", False):
-        return len(entries)
+        return len(positions)
+    return len({evidence.journal[position]["forwarded"] for position in positions})
+
+
+def _run_positions(scenario: Any, evidence: BrowserEvidence, tool: str) -> list[int]:
+    """Positions of calls proved to have run, in the append-only driver journal's call order."""
+    entries = [(i, entry) for i, entry in enumerate(evidence.journal) if tool_name(entry) == tool]
+    if not getattr(scenario, "cdp_relay", False):
+        return [i for i, _ in entries]
     from .browser_cdp_peer import command_digest, forwarded_method
 
     method = forwarded_method(tool)
-    succeeded = {entry.get("forwarded") for entry in entries if entry.get("outcome") == "ok"}
     reached = {
         command_digest(entry.get("method"), entry.get("params"))
         for entry in evidence.peer_journal or []
         if method and entry.get("method") == method
     }
-    return len((succeeded - {None}) & reached)
+    return [
+        i
+        for i, entry in entries
+        if entry.get("outcome") == "ok"
+        and entry.get("forwarded") is not None
+        and entry.get("forwarded") in reached
+    ]
 
 
 def _relay_held(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
