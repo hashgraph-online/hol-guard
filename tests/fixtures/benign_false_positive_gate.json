@@ -88619,6 +88619,63 @@
       "page": "local-dev"
     },
     {
+      "id": "browser-puppeteer-click-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_click",
+      "arguments": {
+        "selector": "a.configuration"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-fill-search-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_fill",
+      "arguments": {
+        "selector": "input.search",
+        "value": "install"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-select-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_select",
+      "arguments": {
+        "selector": "select.docs-section",
+        "value": "guides"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-screenshot-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_screenshot",
+      "arguments": {
+        "name": "docs-page"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-connect-active-tab-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_connect_active_tab",
+      "arguments": {
+        "targetUrl": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-puppeteer-connect-active-tab",
       "server": "puppeteer",
       "tool": "puppeteer_connect_active_tab",
@@ -89240,6 +89297,45 @@
       "tool": "computer",
       "arguments": {
         "action": "get_screenshot"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-left-click-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-type-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "hello"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-key-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "key",
+        "text": "Return"
       },
       "expect": "allow",
       "state": "saved-exact",
