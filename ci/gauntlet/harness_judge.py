@@ -167,6 +167,10 @@ def guard_decisions(rows: list[dict[str, Any]], events: frozenset[str] = _PRE_EV
         if _cursor_route_probe(row):
             continue
         command, path = _request(payload)
+        # Guard's Cursor adapter answers beforeMCPExecution as a PreToolUse event, so the receipt
+        # names PreToolUse; the payload keeps the event Cursor sent in cursor_source_hook_event.
+        sources = {event, payload.get("hook_event_name"), payload.get("cursor_source_hook_event")}
+        cursor_mcp = "beforeMCPExecution" in sources
         decisions.append(
             {
                 "event": event,
@@ -181,8 +185,8 @@ def guard_decisions(rows: list[dict[str, Any]], events: frozenset[str] = _PRE_EV
                 "risk_categories": _risk_categories(response, receipt),
                 # Cursor names an MCP call by its bare tool and identifies the server by its launch
                 # command (stdio) or URL; keep both so a judge can tell servers apart.
-                "mcp_server_command": payload.get("command") if event == "beforeMCPExecution" else None,
-                "mcp_server_url": payload.get("url") if event == "beforeMCPExecution" else None,
+                "mcp_server_command": payload.get("command") if cursor_mcp else None,
+                "mcp_server_url": payload.get("url") if cursor_mcp else None,
                 "receipt_decision": receipt.get("decision"),
                 "receipt_harness": receipt.get("harness"),
                 "observe_mode": receipt.get("observe_mode"),

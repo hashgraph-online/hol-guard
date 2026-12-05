@@ -77,6 +77,25 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
                 .is_some_and(crate::browser_relay_cover::take)
     }
 
+    /// The command names no destination, acts on exactly the page of a call the MCP relay in
+    /// this process allowed and has in flight, and is routine with no sensitive surface (what a
+    /// `session-site` grant could cover), and spends that call's page cover.
+    fn takes_page_cover(&self, facts: &CommandFacts) -> bool {
+        self.covered
+            && !facts.url_bearing
+            && matches!(
+                self.verdict(facts),
+                RelayVerdict::Review {
+                    site_grantable: true,
+                    ..
+                }
+            )
+            && facts
+                .site
+                .as_deref()
+                .is_some_and(crate::browser_relay_cover::take_page)
+    }
+
     fn guard_page(&self, facts: &CommandFacts) -> Option<String> {
         // Guard's approval center may answer on several loopback ports and spellings, so the
         // tracked site and a destination are also read the way a browser reads them.
@@ -87,6 +106,13 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
         if on_guard {
             return Some(GUARD_ORIGIN_SUMMARY.to_owned());
         }
+        match self.verdict(facts) {
+            RelayVerdict::Block { reason } => Some(reason),
+            RelayVerdict::Review { .. } => None,
+        }
+    }
+
+    fn verdict(&self, facts: &CommandFacts) -> RelayVerdict {
         let origins: Vec<&str> = self.guard_origins.iter().map(String::as_str).collect();
         let command = RelayCommand {
             method: &facts.method,
@@ -98,10 +124,7 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             session_ref_digest: None,
             guard_origins: &origins,
         };
-        match relay_verdict(&relay_action(&command, &context)) {
-            RelayVerdict::Block { reason } => Some(reason),
-            RelayVerdict::Review { .. } => None,
-        }
+        relay_verdict(&relay_action(&command, &context))
     }
 }
 
@@ -203,7 +226,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         if let Some(reason) = self.guard_page(facts) {
             return hold(&reason);
         }
-        if self.takes_cover(facts) {
+        if self.takes_cover(facts) || self.takes_page_cover(facts) {
             return RelayDecision::Forward;
         }
         self.next_id += 1;
