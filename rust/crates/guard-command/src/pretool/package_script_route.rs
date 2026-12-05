@@ -64,10 +64,9 @@ pub(in crate::pretool) fn contained_test_reason(
     // same program as `python -c` runs in the read-only evaluation sandbox,
     // which exposes neither the host nor a writable workspace, so the heredoc
     // takes that run's route instead of stopping. Any other heredoc keeps the
-    // workspace route it has today.
-    if cfg!(unix)
-        && super::super::script_content::fed::text_reaches_host(&model.normalized_text, context)
-    {
+    // workspace route it has today. Windows took the heredoc route above
+    // already, so this changes only POSIX hosts.
+    if super::super::script_content::fed::text_reaches_host(&model.normalized_text, context) {
         if let Some(reason) = python_heredoc_reason(model, context) {
             return Some(reason);
         }
