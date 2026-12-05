@@ -36,6 +36,9 @@ pub(super) mod rename;
 #[path = "context_assistance_prompt_map_render.rs"]
 mod render;
 use render::{quoted, render};
+#[path = "context_assistance_prompt_map_tested.rs"]
+mod tested;
+pub(super) use tested::changed_tests;
 #[path = "context_assistance_prompt_map_uses.rs"]
 mod uses;
 use uses::sought;
@@ -234,38 +237,6 @@ pub(super) fn mapped(
     mapped.map(|done| render::nested(done, root))
 }
 
-/// The tests that use `names`, the definitions a change touched, from the
-/// test files `walk` kept, each short close one shown whole: asked to fix
-/// what a change broke, an agent reads them next.
-pub(super) fn changed_tests(
-    home: &Path,
-    root: &Path,
-    app: &str,
-    walk: &Walk,
-    names: &[String],
-    earlier: &[Span],
-    until: Instant,
-) -> Option<Rendered> {
-    // With no source file matched, the walk keeps its tests in `files`.
-    let paths: Vec<String> = (walk.tests.iter())
-        .chain(walk.files.iter().filter(|path| test_file(path)))
-        .cloned()
-        .collect();
-    let texts = screened_texts(home, root, app, &paths, paths.len(), until);
-    let mut files: Vec<File> = Vec::with_capacity(texts.len());
-    for (path, text) in &texts {
-        if Instant::now() >= until {
-            return None;
-        }
-        files.push(file(path, text));
-    }
-    if Instant::now() >= until {
-        return None;
-    }
-    let tests = more::tests(&files, names, &Asked::default(), earlier);
-    render(&[(CHANGED_TESTS_TITLE.to_owned(), tests)])
-}
-
 /// The rendered map of `texts` for `sought`, or `None` when nothing is
 /// placed or `until` passes.
 pub(super) fn map(
@@ -337,6 +308,7 @@ pub(super) fn map(
     if asked.everywhere {
         mentioned.extend(rename::callers(&files, &chosen, until));
     }
+    let sources = tested::sources(&files, &chosen, &uses);
     let mut blocks: Vec<(String, Vec<Entry>)> = Vec::new();
     let listed = more::listed(&files, &chosen, asked);
     let mut earlier: Vec<Span> = (asked.earlier.iter().cloned())
@@ -359,7 +331,7 @@ pub(super) fn map(
         blocks.push((format!("Where {title} appear in source:"), plain(uses)));
     }
     blocks.extend(renamed.into_iter().map(|(name, body)| (name, quoted(body))));
-    let tests = more::tests(&files, &mentioned, asked, &earlier);
+    let tests = more::tests(&files, &mentioned, asked, &earlier, &sources);
     let shown: Vec<Span> = (earlier.iter().cloned())
         .chain(tests.iter().flat_map(|entry| entry.shown.iter().cloned()))
         .collect();
