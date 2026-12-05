@@ -120,15 +120,27 @@ def standalone_unavailable_event(
 
 
 def canonical_hook_event_name(
-    payload: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
+    payload: Mapping[str, object],
+    *,
+    guard_home: Path | None = None,
+    deadline: float | None = None,
+    for_worker: bool = False,
 ) -> str:
-    """Return the event label projected by Rust for an outage response."""
+    """Read the worker or outage event without sending tool arguments or results."""
 
-    native = _native_availability(payload, guard_home=guard_home, deadline=deadline)
+    fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
+    native = _native_availability(fields, guard_home=guard_home, deadline=deadline)
+    if for_worker and native is not None:
+        worker_event = native.get("worker_event_name")
+        if isinstance(worker_event, str) and worker_event:
+            return worker_event
+        # Earlier runtimes return only the outage label for Copilot permissions.
+        if native.get("event_name") == "PermissionRequest" and _wire_event_name(fields) == "copilotPermissionRequest":
+            return "copilotPermissionRequest"
     event = native.get("event_name") if native is not None else None
     if isinstance(event, str) and event:
         return event
-    return _wire_event_name(payload)
+    return _wire_event_name(fields)
 
 
 def hook_event_pauses_when_unavailable(
