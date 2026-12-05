@@ -89,6 +89,7 @@ def test_runtime_cache_key_covers_every_build_input_outside_rust() -> None:
 def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() -> None:
     """Bind the cache key to the release profile env and keep writes on trusted main runs."""
     steps = composite_action_steps(RUNTIME_ACTION)
+    assert _restore_step()["with"]["path"] == "rust/target/release"
     key = _restore_step()["with"]["key"]
     assert "env.CARGO_PROFILE_RELEASE_LTO" in key
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
@@ -104,6 +105,15 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert build["if"] == cache_miss
     setup_rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
     assert setup_rust["if"] == cache_miss
+    test = next(step for step in steps if "cargo test" in step.get("run", ""))
+    assert "-p hol-guard-runtime --lib hook_workspace_windows_tests" in test["run"]
+    freshness = next(step for step in steps if step.get("name") == "Rebind exact-cache source freshness")
+    assert freshness["if"] == "steps.runtime-cache.outputs.cache-hit == 'true'"
+    assert ".fingerprint" in freshness["run"]
+    assert "git ls-files" in freshness["run"]
+    assert "HashSet[string]" in freshness["run"]
+    assert "Split-Path -Parent" in freshness["run"]
+    assert "PathType Container" in freshness["run"]
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:
