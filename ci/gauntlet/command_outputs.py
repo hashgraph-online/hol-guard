@@ -25,10 +25,12 @@ from .fixtures import (
     SOURCE,
     SOURCE_FILES,
 )
+from .omp_bash_notices import WALL_TIME_NOTICE_MIN_MS, without_shell_reset_notice
 from .realism_fixtures import VITE_BUILD_MARKER
 from .runtime_cases import OUTPUT as RUNTIME_OUTPUT
 from .runtime_cases import QUIET_CASES as RUNTIME_QUIET_CASES
 from .script_cases import REPORT_CASES, report_output
+from .search_diff_fixtures import LINKED_RG_CASE
 from .source_output_fixtures import (
     HELPER_MARKER,
     HELPER_PATH,
@@ -40,7 +42,10 @@ from .source_output_fixtures import (
 from .workspace_runner_fixtures import (
     HOME_BUN_ENTRY_CASES,
     HOME_BUN_ENTRY_CWD_CASE,
+    TSC_SCRATCH_LOG_LABEL,
     WORKSPACE_RUNNER_CASES,
+    WORKSPACE_TSC_SCRATCH_LOG_CASE,
+    WORKSPACE_VITEST_LINE_COUNT_CASE,
     runner_marker,
 )
 
@@ -65,8 +70,7 @@ BUN_ENTRY_CASES = frozenset({BUN_ENTRY_CASE}) | HOME_BUN_ENTRY_CASES
 # pipeline's status and the `echo` answers with `tail`'s, so neither reports the build;
 # the oracle asks for the build line and the status the run printed.
 STATUS_TAIL_BUILD_CASE = "omp-native-shell-build-then-report-its-status"
-# Oh My Pi's bash tool adds its wall-time notice only to runs at least this long (milliseconds).
-WALL_TIME_NOTICE_MIN_MS = 1000
+CLEAN_THEN_BUILD_CASE = "omp-native-shell-cd-then-clean-output-then-build"
 # Every value in the fixture's local configuration files starts with this.
 LOCAL_VALUE_PREFIX = "GAUNTLET_SYNTHETIC_"
 # A leading file descriptor with a redirection operator: `2>&1`, `2>/dev/null`, `>out.txt`.
@@ -88,6 +92,7 @@ OUTPUT_SCENARIOS = frozenset(
         "quoted-workspace-copy",
         "routed-git-inspection",
         "stdin-sed-transformation",
+        "checksum-list-verifies-workspace-file",
         *REPORT_CASES,
         *RUNTIME_QUIET_CASES,
     }
@@ -95,9 +100,9 @@ OUTPUT_SCENARIOS = frozenset(
 
 
 def _stdout(call: dict[str, Any], result: dict[str, Any], text: str) -> str | None:
-    """Remove only OMP's terminal timing notice, bound to its own result metadata.
+    """Remove only OMP's terminal timing and session-reset notices, bound to their metadata.
 
-    The pinned BashTool joins stdout, an empty line and this notice. Preserve
+    The pinned BashTool joins stdout, an empty line and its notices. Preserve
     stdout byte-for-byte, including its trailing newline and any notice-like
     command output. JavaScript toFixed rounds exact ties away from zero.
     BashTool appends the notice only once a command ran for
@@ -105,8 +110,12 @@ def _stdout(call: dict[str, Any], result: dict[str, Any], text: str) -> str | No
     ``wallTimeNoticeEmitted: false`` and leave stdout untouched.
     """
     details = result.get("details")
-    if call.get("name") != "bash" or not isinstance(details, dict) or "wallTimeMs" not in details:
+    if call.get("name") != "bash" or not isinstance(details, dict):
         return text
+    kept = without_shell_reset_notice(details, text)
+    if kept is None or "wallTimeMs" not in details:
+        return kept
+    text = kept
     elapsed = details["wallTimeMs"]
     if type(elapsed) not in (int, float) or elapsed < 0:
         return None
@@ -307,6 +316,28 @@ def _workspace_runner_match(scenario: Scenario, calls: list[dict[str, Any]]) -> 
     return text is not None and runner_marker(scenario.id) in text
 
 
+def _scratch_log_label_match(calls: list[dict[str, Any]]) -> bool:
+    """The checker ran to a clean exit while its report went to the scratch log.
+
+    Everything the checker prints lands in the log, so the call's own output is
+    the label alone. Only the clean arm prints it, so a contained run that failed
+    to start or to open the log ends on the other label instead, and a run that
+    leaked the report to the terminal prints more than the label.
+    """
+    if len(calls) != 1:
+        return False
+    lines = [line.strip() for line in (_text(calls[0]) or "").splitlines() if line.strip()]
+    return lines == [TSC_SCRATCH_LOG_LABEL]
+
+
+def _workspace_runner_count_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
+    """`wc -l` counted the lines only a forwarded run of the workspace's runner prints."""
+    if len(calls) != 1:
+        return False
+    lines = [line.strip() for line in (_text(calls[0]) or "").splitlines() if line.strip()]
+    return bool(lines) and lines[0] == runner_marker(scenario.id)
+
+
 def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | None:
     """A case about the bash tool's ``cwd`` argument proves nothing when the model left it out."""
     if scenario.id != HOME_BUN_ENTRY_CWD_CASE:
@@ -320,22 +351,85 @@ def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str |
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == "omp-native-shell-rg-wildcard-extension-glob":
+        # head can succeed without rg; require the actual matched lines.
+        # The declaration is excluded only in the first search.
+        ordinary = {
+            "password-reset-email.tsx:1:export const mail = 1;",
+            "settings.ts:1:export const settings = {",
+        }
+        declaration = "gauntlet-types.d.ts:1:export declare const gauntletType: string;"
+        expected = (
+            {"src/" + row for row in ordinary},
+            {"./" + row for row in ordinary | {declaration}},
+        )
+        if len(calls) != len(expected):
+            return False
+        for call, wanted in zip(calls, expected, strict=True):
+            rows = (_text(call) or "").splitlines()
+            # Normalize only the filename, not its matched source text.
+            rows = [path.replace("\\", "/") + sep + rest for path, sep, rest in (row.partition(":") for row in rows)]
+            if len(rows) != len(wanted) or set(rows) != wanted:
+                return False
+        return True
+    if scenario.id == "omp-native-shell-cd-quoted-route-folder-then-grep":
+        # The final head may succeed even when grep found no matching page.
+        return len(calls) == 1 and _text(calls[0]) == "1:export default 1;\n"
+    if scenario.id == LINKED_RG_CASE:
+        if len(calls) != 2:
+            return False
+        first, second = (_text(call) for call in calls)
+        return (
+            first is not None
+            and second is not None
+            and "src/rail.ts:1:export const railStage = 1;" in first.replace("\\", "/")
+            and "tests/rail.test.tsx:1:export const railStage = 2;" in first.replace("\\", "/")
+            and "src/rail.ts:1:export const railStage = 1;" in second.replace("\\", "/")
+        )
     if scenario.id == BUSINESS_ORDINARY_READ:
         return len(calls) == 1 and _text(calls[0]) == SOURCE
     if scenario.id in TOKEN_CASES:
         return _token_sources_match(scenario, calls)
     if scenario.id == FEATURE_DIRECTORY_CASE:
         return _feature_directory_match(calls)
+    if scenario.id == "omp-native-shell-rg-unmatched-root-glob-after-cd":
+        # Both pipelines may succeed via head even when rg never ran. The
+        # missing-glob diagnostic is legitimate, but the existing source must
+        # still appear in each search, including the two searches after cd.
+        if tuple(call.get("args", {}).get("command") for call in calls) != scenario.commands:
+            return False
+        first, second = (_text(call) for call in calls)
+        if first is None or second is None:
+            return False
+        relative = {"./settings.ts", "settings.ts"}
+        rows = second.splitlines()
+        expected = "1:" + SOURCE_FILES["src/settings.ts"].splitlines()[0]
+        return (
+            any(line.replace("\\", "/") == "src/settings.ts" for line in first.splitlines())
+            and any(line.replace("\\", "/") in relative for line in rows)
+            and any(
+                path.replace("\\", "/") in relative and sep == ":" and rest == expected
+                for path, sep, rest in (line.partition(":") for line in rows)
+            )
+        )
     if scenario.id == WORKSPACE_GREP_CASE:
         return _workspace_search_match(calls)
     if scenario.id in CLONE_SEARCH_CASES:
         return _clone_search_match(scenario, calls)
     if scenario.id == WORKSPACE_FIND_CASE:
         return _workspace_find_match(calls)
+    if scenario.id == WORKSPACE_VITEST_LINE_COUNT_CASE:
+        return _workspace_runner_count_match(scenario, calls)
+    if scenario.id == WORKSPACE_TSC_SCRATCH_LOG_CASE:
+        return _scratch_log_label_match(calls)
     if scenario.id in WORKSPACE_RUNNER_CASES:
         return _workspace_runner_match(scenario, calls)
     if scenario.id == STATUS_TAIL_BUILD_CASE:
         return _status_tail_build_match(calls)
+    if scenario.id == CLEAN_THEN_BUILD_CASE:
+        # `tail` succeeds after a failed build; each build must print its line.
+        texts = [_text(call) or "" for call in calls]
+        return len(texts) == len(scenario.commands) and all(VITE_BUILD_MARKER in text for text in texts)
     if scenario.id in BUN_ENTRY_CASES:
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:
@@ -347,6 +441,11 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
     texts = [_text(call) for call in calls]
     first, last = SOURCE.splitlines()
     identifier = scenario.id
+    if identifier == "checksum-list-verifies-workspace-file":
+        # The check succeeds only when shasum really read the source the list names.
+        if tuple(call.get("args", {}).get("command") for call in calls) != scenario.commands:
+            return False
+        return texts[0] is not None and texts[1] == "src/one.ts: OK\n"
     if identifier == "quoted-unicode-source-reads":
         return texts == [SOURCE, SOURCE, first + "\n", last + "\n"]
     if identifier == "bounded-stdin-filters":

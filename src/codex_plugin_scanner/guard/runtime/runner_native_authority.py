@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from ..config import GuardConfig
-from ..models import GuardAction, HarnessDetection, PolicyDecision
+from ..models import GuardAction, HarnessDetection
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .json_safe_copy import json_safe_copy
 
@@ -62,7 +62,6 @@ _AUTHORITY_ARTIFACT_KEYS = frozenset(
 # Per-request budget for the slimmed artifacts of one chunk (the transport cap
 # is 4 MiB; the reply is a patch, so it stays far below its own 2 MiB cap).
 _CHUNK_BYTES = 512 * 1024
-_SHADOW_KEYS = ("harness", "scope", "artifact_id", "artifact_hash", "workspace", "publisher", "action", "expires_at")
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,45 +405,8 @@ def authority_error(evaluation: Mapping[str, object], *, require_launch_permitte
     return _typed(payload, "authority_error", str, nullable=True)
 
 
-def policy_shadow_mismatch(legacy: Sequence[PolicyDecision], canonical: Sequence[PolicyDecision]) -> tuple[str, ...]:
-    """Reason codes where the legacy and canonical policy rows disagree."""
+def local_identity(observed_at: str) -> tuple[dict[str, object], dict[str, str]]:
+    """The host name and private address a runtime session reports, with their source."""
 
-    def rows(decisions: Sequence[PolicyDecision]) -> list[dict[str, object]]:
-        return [{key: getattr(decision, key) for key in _SHADOW_KEYS} for decision in decisions]
-
-    payload = native_runner_authority("policy_shadow_mismatch", {"legacy": rows(legacy), "canonical": rows(canonical)})
-    return tuple(_typed(payload, "reason_codes", list))
-
-
-def receipt_evidence_updates(
-    rows: Sequence[Mapping[str, object]],
-    *,
-    artifact_ids: Iterable[str],
-    evidence: Mapping[str, object],
-    approval_source: str,
-    source_actions: Iterable[str],
-    replace_existing_source: bool,
-) -> list[dict[str, Any]]:
-    """Per-row ``scanner_evidence``/``approval_source`` updates for receipts."""
-
-    payload = native_runner_authority(
-        "receipt_evidence_merge",
-        {
-            "rows": [
-                {
-                    "rowid": row["rowid"],
-                    "artifact_id": str(row["artifact_id"]),
-                    "policy_decision": str(row["policy_decision"]),
-                    "scanner_evidence_json": str(row["scanner_evidence_json"]),
-                    "approval_source": row["approval_source"],
-                }
-                for row in rows
-            ],
-            "artifact_ids": sorted(artifact_ids),
-            "evidence": dict(evidence),
-            "approval_source": approval_source,
-            "source_actions": sorted(source_actions),
-            "replace_existing_source": replace_existing_source,
-        },
-    )
-    return _typed(payload, "updates", list)
+    payload = native_runner_authority("local_identity", {"observed_at": observed_at})
+    return _typed(payload, "identity", dict), _typed(payload, "source", dict)

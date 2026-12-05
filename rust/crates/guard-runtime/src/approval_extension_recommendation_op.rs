@@ -57,7 +57,7 @@ const MAX_LABEL_CHARS: usize = 120;
 const MAX_EXAMPLE_CHARS: usize = 160;
 
 /// Risk classes whose rules call for a caution before an Allow.
-const CAUTION_RISK_CLASSES: [&str; 8] = [
+const CAUTION_RISK_CLASSES: [&str; 9] = [
     "credential_exfiltration",
     "data_flow_exfiltration",
     "destructive",
@@ -66,6 +66,7 @@ const CAUTION_RISK_CLASSES: [&str; 8] = [
     "financial_transaction",
     "local_secret_read",
     "policy_bypass",
+    "remote_execution",
 ];
 
 /// Every authority health the control runtime reports.
@@ -233,24 +234,30 @@ fn decide(
         ApprovalExtensionRecommendationQueryV1::ControlView {} => {
             Ok(ApprovalExtensionRecommendationPayloadV1::ControlView { view })
         }
-        ApprovalExtensionRecommendationQueryV1::CautionRiskClasses { risk_classes } => {
-            if risk_classes.len() > APPROVAL_EXTENSION_RECOMMENDATION_MAX_RISK_CLASSES {
-                return Err(TOO_MANY_RISK_CLASSES.to_owned());
-            }
-            let mut cautioned: Vec<String> = risk_classes
-                .iter()
-                .filter(|class| CAUTION_RISK_CLASSES.contains(&class.as_str()))
-                .cloned()
-                .collect();
-            cautioned.sort();
-            cautioned.dedup();
-            Ok(
-                ApprovalExtensionRecommendationPayloadV1::CautionRiskClasses {
-                    risk_classes: cautioned,
-                },
-            )
-        }
+        ApprovalExtensionRecommendationQueryV1::CautionRiskClasses { risk_classes } => Ok(
+            ApprovalExtensionRecommendationPayloadV1::CautionRiskClasses {
+                risk_classes: caution_risk_classes(risk_classes)?,
+            },
+        ),
     }
+}
+
+fn caution_risk_classes(risk_classes: &[String]) -> Result<Vec<String>, String> {
+    if risk_classes.len() > APPROVAL_EXTENSION_RECOMMENDATION_MAX_RISK_CLASSES {
+        return Err(TOO_MANY_RISK_CLASSES.to_owned());
+    }
+    let mut cautioned: Vec<String> = risk_classes
+        .iter()
+        .filter(|class| is_caution_risk_class(class))
+        .cloned()
+        .collect();
+    cautioned.sort();
+    cautioned.dedup();
+    Ok(cautioned)
+}
+
+pub(crate) fn is_caution_risk_class(class: &str) -> bool {
+    CAUTION_RISK_CLASSES.contains(&class)
 }
 
 fn recommend(
@@ -408,10 +415,46 @@ fn layer_states(layers: &[ExtensionControlLayer], kind: ControlLayerKind) -> Sta
 /// the class never says the word, as `SCP overwrite command` does not.
 const DESTRUCTIVE_ACTION_WORDS: [&str; 2] = ["destructive", "overwrite"];
 
+/// Words an action class uses for running commands on another machine.
+const REMOTE_EXECUTION_ACTION_WORDS: [&str; 2] = ["remote execution", "remote shell"];
+
+/// Extensions whose execution rules always reach another machine.
+const REMOTE_EXTENSION_PREFIX: &str = "command.remote.";
+
+/// Whether allowing the permission lets agents run commands on another
+/// machine. Those commands run where no local Guard protection can see them,
+/// so the recommendation never offers a one-tap Allow for them.
+fn runs_remote_commands(permission: &CatalogPermission, rules: &[&CatalogRule]) -> bool {
+    let has_risk = |wanted: &str| {
+        rules
+            .iter()
+            .any(|rule| rule.risk_classes.iter().any(|risk| risk == wanted))
+    };
+    if has_risk("remote_execution") {
+        return true;
+    }
+    if permission.extension_id.starts_with(REMOTE_EXTENSION_PREFIX) && has_risk("execution") {
+        return true;
+    }
+    permission
+        .action_classes
+        .iter()
+        .chain(rules.iter().flat_map(|rule| rule.action_classes.iter()))
+        .map(|action_class| action_class.to_ascii_lowercase())
+        .any(|action_class| {
+            REMOTE_EXECUTION_ACTION_WORDS
+                .iter()
+                .any(|word| action_class.contains(word))
+        })
+}
+
 /// Why an Allow deserves a caution, from the permission and the rules it gates.
 fn caution_reason(permission: &CatalogPermission, rules: &[&CatalogRule]) -> Option<&'static str> {
     if permission.risk_tier == "critical" || rules.iter().any(|rule| rule.severity == "critical") {
         return Some("critical");
+    }
+    if runs_remote_commands(permission, rules) {
+        return Some("remote_execution");
     }
     if permission
         .family

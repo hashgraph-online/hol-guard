@@ -239,7 +239,8 @@ fn yaml_settings_inert(path: &Path) -> bool {
     // feed, and `str::lines` keeps a lone `\r` inside the line it returns, so
     // a settings file written with old Mac endings would hand this reading one
     // line holding every key. Splitting on both characters reads each key.
-    fs::read_to_string(path).is_ok_and(|text| text.split(['\n', '\r']).all(inert_setting_line))
+    crate::pretool::regular_file::read_regular_to_string(path)
+        .is_ok_and(|text| text.split(['\n', '\r']).all(inert_setting_line))
 }
 
 /// Settings that move where pnpm fetches from, how it trusts that transport,

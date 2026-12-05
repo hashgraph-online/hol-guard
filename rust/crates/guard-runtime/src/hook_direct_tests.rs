@@ -62,6 +62,7 @@ fn open_lane(label: &str, extra: Value, allow_policy: bool) -> Lane {
     bound["harness_postures"] = json!({});
     bound["local_cli_block_rules"] = json!(false);
     bound["evidence_drain"] = json!(true);
+    bound["review_oauth_source"] = json!("default");
     for (key, value) in extra.as_object().unwrap() {
         bound[key] = value.clone();
     }
@@ -81,7 +82,9 @@ fn run_as(lane: &Lane, harness: &str, home_dir: Option<&str>, payload: Value) ->
         home_dir: home_dir.map(str::to_owned),
         workspace: None,
         deadline_budget_ms: None,
+        deadline_at_unix_micros: None,
         emergency_safe_only: false,
+        lifecycle_only: false,
         payload,
     };
     serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap()
@@ -187,3 +190,6 @@ mod pi_lane;
 
 #[path = "hook_direct_cursor_tests.rs"]
 mod cursor_observer;
+
+#[path = "hook_direct_deadline_tests.rs"]
+mod deadline;

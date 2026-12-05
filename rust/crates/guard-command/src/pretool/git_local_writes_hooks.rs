@@ -7,6 +7,9 @@ use super::forms::{
 use super::{merge, rebase, start};
 use crate::CommandSegmentV1;
 
+#[path = "git_local_writes_bisect.rs"]
+pub(super) mod bisect;
+
 const INDEX_HOOKS: &[&str] = &["post-index-change"];
 pub(super) const COMMIT_HOOKS: &[&str] = &[
     "pre-commit",
@@ -50,21 +53,24 @@ pub(super) fn write_hooks(
         return None;
     }
     let words: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
-    let hooks = match words.split_first()? {
-        (&"add", rest) => add(rest).then_some(INDEX_HOOKS),
-        (&"rm", rest) => rm(rest).then_some(INDEX_HOOKS),
-        (&"commit", rest) => commit(rest).then_some(COMMIT_HOOKS),
-        (&"branch", rest) => (branch_rename(rest) || branch_create(rest)).then_some(BRANCH_HOOKS),
-        (&"merge", rest) => merge::merge(rest).then_some(merge::HOOKS),
-        (&"cherry-pick", rest) => merge::cherry_pick(rest).then_some(merge::HOOKS),
-        (&"rebase", rest) => (rebase::resume(rest) || rebase::start(rest)).then_some(rebase::HOOKS),
-        (&"stash", [action, rest @ ..]) if *action == "list" => {
+    let (verb, arguments) = words.split_first()?;
+    let verb = crate::command_compatibility::canonical_git_subcommand(verb);
+    let hooks = match (verb, arguments) {
+        ("add", rest) => add(rest).then_some(INDEX_HOOKS),
+        ("rm", rest) => rm(rest).then_some(INDEX_HOOKS),
+        ("commit", rest) => commit(rest).then_some(COMMIT_HOOKS),
+        ("branch", rest) => (branch_rename(rest) || branch_create(rest)).then_some(BRANCH_HOOKS),
+        ("merge", rest) => merge::merge(rest).then_some(merge::HOOKS),
+        ("cherry-pick", rest) => merge::cherry_pick(rest).then_some(merge::HOOKS),
+        ("rebase", rest) => (rebase::resume(rest) || rebase::start(rest)).then_some(rebase::HOOKS),
+        ("bisect", rest) => return bisect::step(rest),
+        ("stash", [action, rest @ ..]) if *action == "list" => {
             stash_list(rest).then_some(LIST_HOOKS)
         }
-        (&"stash", [action, rest @ ..]) if *action == "show" => {
+        ("stash", [action, rest @ ..]) if *action == "show" => {
             stash_show(rest).then_some(LIST_HOOKS)
         }
-        (&"stash", [action, rest @ ..]) if matches!(*action, "apply" | "pop") => {
+        ("stash", [action, rest @ ..]) if matches!(*action, "apply" | "pop") => {
             stash_restore(rest).then_some(CHECKOUT_HOOKS)
         }
         _ => super::super::workspace_contained::keeping_arguments(&segment.arguments)

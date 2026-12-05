@@ -78,6 +78,10 @@ struct State {
     last_used: Instant,
     woke: Option<Instant>,
     started: Option<Instant>,
+    /// Workers in a row that stopped right after starting, and when the last
+    /// one did, so a crash is retried a bounded number of times.
+    crashes: u32,
+    crashed_at: Option<Instant>,
     maintenance_started: bool,
     stopping: bool,
     epoch: guard_context_assistance::ContextEpoch,
@@ -105,6 +109,8 @@ impl Default for State {
             last_used: Instant::now(),
             woke: None,
             started: None,
+            crashes: 0,
+            crashed_at: None,
             maintenance_started: false,
             stopping: false,
             epoch: Default::default(),
@@ -167,7 +173,8 @@ pub(crate) struct Service {
     state: Arc<Mutex<State>>,
     /// The same flag as `State::chosen`, read when the lock is busy.
     chosen: Arc<AtomicBool>,
-    updates: crate::policy_store::context_assistance_registry::Jobs,
+    /// Hash of the saved `config.toml` the prompt lane last followed.
+    followed: Arc<Mutex<Option<u64>>>,
     switches: upgrade::Jobs,
     #[cfg(all(test, target_os = "macos"))]
     execution_test_hook: Mutex<Option<ExecutionTestHook>>,
@@ -179,7 +186,7 @@ impl Default for Service {
         Self {
             chosen: Arc::clone(&state.chosen),
             state: Arc::new(Mutex::new(state)),
-            updates: Default::default(),
+            followed: Default::default(),
             switches: Default::default(),
             #[cfg(all(test, target_os = "macos"))]
             execution_test_hook: Default::default(),
@@ -276,6 +283,7 @@ impl Service {
             });
             state.error = None;
             // Both checks may publish a new worker; its crash window starts now.
+            wake::clear_settled_streak(&mut state);
             state.started = Some(Instant::now());
             (
                 generation,

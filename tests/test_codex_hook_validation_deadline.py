@@ -9,6 +9,7 @@ from codex_plugin_scanner.guard import codex_hook_file_integrity as files
 from codex_plugin_scanner.guard import codex_hook_integrity as manifests
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launches
 from codex_plugin_scanner.guard import codex_hook_runtime_trust as trust
+from codex_plugin_scanner.guard import native_context
 
 
 def test_expired_validation_reads_no_authority_or_executable(monkeypatch):
@@ -61,10 +62,10 @@ def test_nested_and_legacy_validation_scopes_cannot_renew_original_budget(tmp_pa
                 files.hook_validation_deadline(nested),
             ):
                 clock[0] = 11.0
-                files.canonical_path(path)
+                files.check_hook_validation_deadline()
             clock[0] = 5.0
     clock[0] = 11.0
-    assert files.canonical_path(path) == str(path.resolve())
+    assert files.check_hook_validation_deadline() is None
 
 
 def test_expiry_after_manifest_read_does_not_read_authority_key(tmp_path, monkeypatch):
@@ -97,7 +98,7 @@ def test_validation_deadline_does_not_leak_into_another_thread(tmp_path, monkeyp
 
     def other_validator():
         try:
-            results.append(files.canonical_path(path))
+            results.append(files.check_hook_validation_deadline())
         except Exception as error:
             results.append(error)
 
@@ -106,7 +107,7 @@ def test_validation_deadline_does_not_leak_into_another_thread(tmp_path, monkeyp
         thread.start()
         thread.join(timeout=1)
         assert not thread.is_alive()
-    assert results == [str(path.resolve())]
+    assert results == [None]
 
 
 @pytest.mark.parametrize("deadline", [float("nan"), float("inf"), True])
@@ -132,12 +133,17 @@ def test_authenticated_children_keep_original_deadline_and_require_containment(t
 
 
 def test_expired_authenticated_context_cannot_start_a_child_with_fresh_budget(tmp_path, monkeypatch):
+    # The runtime's verdicts below read its status first. On a worker that
+    # has not probed the runtime yet, that probe starts the runtime through
+    # the same launcher; it is not the hook child this test forbids, so take
+    # it before the launcher is replaced.
+    native_context._native_runtime_status_memo()
     monkeypatch.setattr(trust.time, "monotonic", lambda: 5.0)
 
     def forbidden(*args, **kwargs):
         raise AssertionError("expired authenticated context launched a child")
 
-    monkeypatch.setattr(launches, "_spawn_hook_process", forbidden)
+    monkeypatch.setattr(launches, "_exchange", forbidden)
     context = trust.TrustedCodexHookLaunch(tmp_path, {}, deadline_monotonic=4)
     assert not context.run_start(("fixture",), timeout_seconds=99)
     assert context.run_fallback(("fixture",), data="{}", timeout_seconds=99) is None

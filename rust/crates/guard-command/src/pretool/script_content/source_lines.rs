@@ -52,6 +52,20 @@ pub(super) fn code_lines(language: Language, source: &str) -> String {
             // Continued strings, triple quotes and f-strings make quote state
             // across physical lines uncertain. Split every semicolon in this
             // case, even if it looks quoted, rather than hide a later import.
+            // A line that starts with `#` and holds no triple quote is never
+            // code: it is a comment, or text inside a triple-quoted string.
+            // Splitting it would turn the rest of a licence line such as
+            // `SERVICES; LOSS OF USE ... )` into code whose stray bracket
+            // hides later docstrings. A triple quote on the line can close a
+            // string and start code, so that line still splits.
+            Language::Python
+                if opaque_python
+                    && trimmed.starts_with('#')
+                    && !line.contains("\"\"\"")
+                    && !line.contains("'''") =>
+            {
+                code.push_str(line);
+            }
             Language::Python if opaque_python => {
                 code.push_str(&line[..end].replace(';', "\n"));
             }
@@ -147,6 +161,17 @@ mod normalization_tests {
         let source = concat!("marker = \"a\\\n", "b\"; import socket # \"\n");
         let code = code_lines(Language::Python, source);
         assert!(python_network(&code), "normalized source: {code:?}");
+    }
+
+    #[test]
+    fn python_hash_line_that_closes_a_string_still_splits() {
+        for source in [
+            "x = \"\"\"\n# a\"\"\"; import socket\n",
+            "x = '''\n# a'''; import socket\n",
+        ] {
+            let code = code_lines(Language::Python, source);
+            assert!(python_network(&code), "normalized source: {code:?}");
+        }
     }
 
     #[test]

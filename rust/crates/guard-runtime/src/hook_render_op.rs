@@ -31,12 +31,73 @@ use serde_json::{json, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
 
-pub(crate) fn evaluate_hook_render_request(
+fn native_structured_output_binding() -> (Option<Value>, bool, Option<&'static str>) {
+    let state = crate::managed_policy_load::load_managed_policy(
+        &crate::managed_policy_load::ManagedPolicySource::native(),
+    );
+    if state.status == crate::managed_policy_load::ManagedPolicyStatus::Absent {
+        return (None, true, Some("absent"));
+    }
+    let Some(policy) = state.policy else {
+        return (None, false, Some(state.status.as_str()));
+    };
+    let policy_hash = policy.content_hash.clone();
+    let locked_settings = policy.locked_settings.iter().cloned().collect::<Vec<_>>();
+    let settings = policy
+        .settings
+        .get("data_control")
+        .and_then(Value::as_object)
+        .and_then(|control| control.get("structured_output"))
+        .map(|structured| json!({"data_control": {"structured_output": structured}}))
+        .unwrap_or_else(|| json!({}));
+    (
+        Some(json!({
+            "managed_policy_status": state.status.as_str(),
+            "managed_policy_hash": policy_hash,
+            "managed_locked_settings": locked_settings,
+            "managed_policy": {
+                "content_hash": policy.content_hash,
+                "settings": settings,
+            },
+        })),
+        true,
+        Some("active"),
+    )
+}
+
+#[path = "hook_render_saved_approval.rs"]
+mod saved_approval;
+
+#[path = "hook_render_unavailable_event.rs"]
+pub(crate) mod unavailable_event;
+
+#[cfg(test)]
+fn evaluate_hook_render_request(request: &HookRenderRequestV1) -> Result<Vec<u8>, String> {
+    evaluate_with_store(request, None)
+}
+
+pub(crate) fn evaluate_with_store(
     request: &HookRenderRequestV1,
+    store: Option<&crate::policy_store::PolicySnapshotStore>,
 ) -> Result<Vec<u8>, String> {
     let request_sha256 = request_digest_with_limit(request, hook_render_max_bytes(&request.kind))
         .map_err(|_| "native_hook_render_too_large".to_owned())?;
-    let (status, code, payload) = match render(request) {
+    let params = object_of(request.cli.as_ref());
+    let result = match params {
+        Some(params)
+            if request.kind == "cursor_shell_route"
+                && params.get("op").and_then(Value::as_str) == Some("answer") =>
+        {
+            crate::hook_direct::cursor_route::answer(params, &request.request_id, store)
+                .map(|document| cli_payload(CliOutcome::Document(document)))
+        }
+        Some(params) if request.kind == "saved_approval" => {
+            saved_approval::answer(&request.harness, params, store)
+                .map(|document| cli_payload(CliOutcome::Document(document)))
+        }
+        _ => render(request, store),
+    };
+    let (status, code, payload) = match result {
         Ok(payload) => ("ok".to_owned(), "ok".to_owned(), Some(payload)),
         Err(code) => ("error".to_owned(), code.to_owned(), None),
     };
@@ -70,8 +131,126 @@ fn cli_payload(outcome: CliOutcome) -> Value {
     }
 }
 
-fn render(request: &HookRenderRequestV1) -> Result<Value, &'static str> {
+fn render(
+    request: &HookRenderRequestV1,
+    store: Option<&crate::policy_store::PolicySnapshotStore>,
+) -> Result<Value, &'static str> {
     let harness = request.harness.as_str();
+    if request.kind == "review_reuse" {
+        use crate::hook_direct::saved_decision::{consume::reuse_response, render_approval};
+
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let verdict = object_of(params.get("verdict")).ok_or("native_hook_render_invalid")?;
+        let outcome = params
+            .get("outcome")
+            .and_then(Value::as_str)
+            .ok_or("native_hook_render_invalid")?;
+        return match reuse_response(harness, verdict, outcome, |harness, verdict, status| {
+            Some(render_approval(harness, verdict, status))
+        }) {
+            Some(Value::Object(document)) => Ok(cli_payload(CliOutcome::Document(document))),
+            _ => Err("native_hook_render_invalid"),
+        };
+    }
+    if request.kind == "package_review_settle" {
+        let inputs = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        return Ok(cli_payload(CliOutcome::Document(
+            crate::hook_package_review_settlement::answer(harness, inputs),
+        )));
+    }
+    if request.kind == "structured_outage" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let event = params
+            .get("event_name")
+            .and_then(Value::as_str)
+            .ok_or("native_hook_render_invalid")?;
+        let explicit_view = params.get("view").cloned();
+        let has_explicit_view = explicit_view.is_some();
+        // A direct-lane binding with no view is unresolved and stays fail-closed.
+        // Only the native managed-policy loader can positively identify the
+        // machine-wide absent-policy case that leaves the destination open.
+        let (view, binding_known, native_policy_status) = if explicit_view.is_some() {
+            (explicit_view, false, None)
+        } else if let Some(store) = store {
+            if store.has_direct_lane_binding() {
+                (store.structured_output_config(), true, None)
+            } else {
+                native_structured_output_binding()
+            }
+        } else {
+            (None, false, None)
+        };
+        let overlay = match native_policy_status {
+            // An explicitly absent machine policy leaves the optional
+            // destination open. Every other native policy result is an
+            // authority failure and must withhold the destination while the
+            // resident is unavailable.
+            Some("absent") => {
+                crate::hook_direct::pi::outage_overlay_without_managed_policy(harness, event)
+            }
+            Some(_) if !binding_known && !has_explicit_view => {
+                crate::hook_direct::pi::outage_overlay_with_binding(harness, event, None, true)
+            }
+            _ if binding_known => crate::hook_direct::pi::outage_overlay_with_binding(
+                harness,
+                event,
+                view.as_ref(),
+                true,
+            ),
+            _ => crate::hook_direct::pi::outage_overlay(harness, event, view.as_ref()),
+        };
+        let mut payload = cli_payload(CliOutcome::Document(overlay));
+        if let Some(status) = native_policy_status {
+            payload["native_policy_status"] = Value::String(status.to_owned());
+        }
+        return Ok(payload);
+    }
+    if request.kind == "availability" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
+        return Ok(json!({
+            "response": crate::hook_payload_facts_op::availability_response(payload)
+        }));
+    }
+    if request.kind == "availability_response" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let event = params
+            .get("event_name")
+            .and_then(Value::as_str)
+            .ok_or("native_hook_render_invalid")?;
+        let reason = params
+            .get("reason")
+            .and_then(Value::as_str)
+            .ok_or("native_hook_render_invalid")?;
+        let reason_code = params
+            .get("reason_code")
+            .and_then(Value::as_str)
+            .ok_or("native_hook_render_invalid")?;
+        let prompt_reason = params.get("prompt_reason").and_then(Value::as_str);
+        let response = guard_command::hook_responses::fail_closed::response(
+            harness,
+            event,
+            reason,
+            reason_code,
+            prompt_reason,
+        )
+        .map_err(|_| "native_hook_render_invalid")?;
+        return Ok(cli_payload(CliOutcome::Document(response)));
+    }
+    if request.kind == "unavailable_event" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
+        let document = unavailable_event::render(harness, payload, params, store)?;
+        return Ok(cli_payload(CliOutcome::Document(document)));
+    }
+    if request.kind == "fail_closed_verdict" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let verdict = object_of(params.get("verdict")).ok_or("native_hook_render_invalid")?;
+        let response =
+            guard_command::hook_responses::fail_closed::verdict_response(harness, verdict)
+                .map_err(|_| "native_hook_render_invalid")?;
+        return Ok(cli_payload(CliOutcome::Document(response)));
+    }
     if request.kind == "claude_approval_copy" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let which = params
@@ -150,16 +329,56 @@ fn render(request: &HookRenderRequestV1) -> Result<Value, &'static str> {
         );
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
+    if request.kind == "binding_recording_only" {
+        // Whether an acknowledged binding records instead of stopping is the
+        // resident's reading of the posture map and the snapshot mode; the
+        // daemon asks it before it acts on the binding.
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let binding = params.get("binding");
+        let harness = params.get("harness").unwrap_or(&Value::Null);
+        let mut document = Object::new();
+        document.insert(
+            "value".into(),
+            Value::Bool(crate::hook_render_posture::recording_only_for_binding(
+                binding, harness,
+            )),
+        );
+        return Ok(cli_payload(CliOutcome::Document(document)));
+    }
     if request.kind == "cursor_shell_route" {
         // Whether Cursor's probe moves into the sandbox, and whether a shell
         // call is the sink command a probe wrote, is the resident's reading
         // on the daemon path as on the direct lane.
+        //
+        // The daemon also asks which route a call takes before its edge
+        // reviews it (`route`), and what a reviewed probe is answered
+        // (`probe_response`), and whether a probe is reviewed at all
+        // (`probe_gate`).
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let value = match params.get("op").and_then(Value::as_str) {
+            None => crate::hook_direct::cursor::daemon_answer(params)?.unwrap_or(Value::Null),
+            Some("route") => {
+                let payload =
+                    object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
+                json!(crate::hook_direct::cursor_route::route_name(payload))
+            }
+            Some("probe_gate") => {
+                let has_workspace = params
+                    .get("has_workspace")
+                    .and_then(Value::as_bool)
+                    .ok_or("native_hook_render_invalid")?;
+                Value::Bool(crate::hook_render_posture::cursor_probe_reviews(
+                    params.get("snapshot"),
+                    has_workspace,
+                ))
+            }
+            Some("probe_response") => {
+                crate::hook_direct::cursor_route::probe_response(params.get("edge"))
+            }
+            Some(_) => return Err("native_hook_render_invalid"),
+        };
         let mut document = Object::new();
-        document.insert(
-            "value".into(),
-            crate::hook_direct::cursor::daemon_answer(params)?.unwrap_or(Value::Null),
-        );
+        document.insert("value".into(), value);
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
     if request.kind == "hermes_bridge" {
@@ -282,6 +501,13 @@ fn render(request: &HookRenderRequestV1) -> Result<Value, &'static str> {
 fn render_edge(request: &HookRenderRequestV1) -> Result<Object, &'static str> {
     let harness = request.harness.as_str();
     match request.kind.as_str() {
+        "accepted_allow" => {
+            let verdict =
+                object_of(request.verdict.as_ref()).ok_or("native_hook_render_invalid")?;
+            let mut response = pre_tool(harness, verdict);
+            response.insert("approval_reuse_status".into(), json!("accepted"));
+            Ok(response)
+        }
         "pre_tool" => {
             let verdict =
                 object_of(request.verdict.as_ref()).ok_or("native_hook_render_invalid")?;

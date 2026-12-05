@@ -17,6 +17,17 @@ logger = logging.getLogger(__name__)
 # database. They say nothing about whether the policy changed.
 _UNREADABLE_INPUT_ERRORS = (NativePolicySnapshotError, OSError, RuntimeError, ValueError, sqlite3.Error)
 
+# The periodic recheck runs at most once a second. A pass takes tens of
+# milliseconds on a fast host but over a second on a loaded or emulated one
+# (Windows on ARM running x64 Python). Timed from its start, such a pass is due
+# again the moment it ends, so this thread never idles and the first hook
+# reviews of a session wait on it for the interpreter and the resident, past
+# the hook deadline. After a slow pass, stay idle for twice its length, up to
+# the cap, so the recheck takes at most a third of the thread.
+_RECHECK_INTERVAL_SECONDS = 1.0
+_RECHECK_IDLE_FACTOR = 2.0
+_RECHECK_MAX_IDLE_SECONDS = 4.0
+
 
 def _local_cli_revision_or_none(publisher: NativePolicySnapshotPublisher) -> int | None:
     try:
@@ -62,19 +73,29 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
         publisher._input_fingerprint = fingerprint
         if publisher._policy_input_changed(changed_paths):
             publisher._republish_preserving_watch()
-    if publisher._monotonic_clock() >= publisher._reconcile_due_monotonic:
-        publisher._reconcile_due_monotonic = publisher._monotonic_clock() + 1.0
-        # These checks make about ten store reads per pass. A read outside a
-        # scope opens its own connection and parses the whole schema, so the
-        # pass shares one connection.
-        with publisher.store.connection_scope():
-            if publisher._policy_input_changed():
-                publisher._republish_preserving_watch()
-            publisher._recheck_direct_lane_local_cli(_local_cli_revision_or_none(publisher))
-            publisher._recheck_direct_lane_review_facts()
-            publisher._recheck_direct_lane_structured_output()
-            publisher._recheck_direct_lane_mcp_relay()
-            publisher._recheck_direct_lane_saved_state()
+    started = publisher._monotonic_clock()
+    if started >= publisher._reconcile_due_monotonic:
+        publisher._reconcile_due_monotonic = started + _RECHECK_INTERVAL_SECONDS
+        try:
+            # These checks make about ten store reads per pass. A read outside
+            # a scope opens its own connection and parses the whole schema, so
+            # the pass shares one connection.
+            with publisher.store.connection_scope():
+                if publisher._policy_input_changed():
+                    publisher._republish_preserving_watch()
+                publisher._recheck_direct_lane_local_cli(_local_cli_revision_or_none(publisher))
+                publisher._recheck_direct_lane_review_facts()
+                publisher._recheck_direct_lane_structured_output()
+                publisher._recheck_direct_lane_mcp_relay()
+                publisher._recheck_direct_lane_saved_state()
+        finally:
+            _schedule_next_recheck(publisher, started)
+
+
+def _schedule_next_recheck(publisher: NativePolicySnapshotPublisher, started: float) -> None:
+    finished = publisher._monotonic_clock()
+    idle = min((finished - started) * _RECHECK_IDLE_FACTOR, _RECHECK_MAX_IDLE_SECONDS)
+    publisher._reconcile_due_monotonic = max(started + _RECHECK_INTERVAL_SECONDS, finished + idle)
 
 
 def _treat_inputs_as_changed(publisher: NativePolicySnapshotPublisher) -> None:

@@ -5,18 +5,29 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from codex_plugin_scanner.guard.harness.bounded_cli_hook_failure import failure_payload
-from codex_plugin_scanner.guard.hook_review.hook_availability_policy import (
+from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
-    cursor_unparseable_input_permission,
+    canonical_hook_event_name,
     hook_event_is_permission_request,
 )
-from codex_plugin_scanner.guard.hook_review.hook_request_parsing import runtime_hook_event_name
 
 
-def test_permission_denied_lifecycle_is_not_canonicalized_to_permission_request() -> None:
-    assert runtime_hook_event_name({"hook_event_name": "PermissionDenied"}) == "PermissionDenied"
-    assert runtime_hook_event_name({"hook_name": "permissionRequestV2"}) == "PermissionRequest"
+def test_permission_denied_lifecycle_is_not_canonicalized_to_permission_request(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(
+        policy,
+        "_runtime_availability",
+        lambda payload, **_kwargs: {
+            "event_name": {
+                "PermissionDenied": "PermissionDenied",
+                "permissionRequestV2": "PermissionRequest",
+            }[payload.get("hook_event_name") or payload.get("hook_name")],
+            "permission_request": payload.get("hook_name") == "permissionRequestV2",
+        },
+    )
+    assert canonical_hook_event_name({"hook_event_name": "PermissionDenied"}) == "PermissionDenied"
+    assert canonical_hook_event_name({"hook_name": "permissionRequestV2"}) == "PermissionRequest"
     denied = availability_harness_response(
         harness="claude-code",
         event_name="PermissionDenied",
@@ -24,15 +35,6 @@ def test_permission_denied_lifecycle_is_not_canonicalized_to_permission_request(
         reason="native unavailable",
     )
     assert denied["continue"] is True
-
-
-def test_old_cursor_hooks_deny_empty_stdin_without_baked_event() -> None:
-    allow, code = cursor_unparseable_input_permission("")
-    assert code == 2
-    assert allow["permission"] == "deny"
-    deny, deny_code = cursor_unparseable_input_permission("beforeShellExecution")
-    assert deny_code == 2
-    assert deny["permission"] == "deny"
 
 
 def test_native_unavailable_pretool_denies_without_watch(tmp_path: Path) -> None:
@@ -70,43 +72,23 @@ def test_native_policy_not_ready_pretool_denies_without_interrupting_session(tmp
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_cursor_write_denies_when_native_unavailable() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_availability_policy import cursor_fallback_permission
+def test_copilot_permission_request_v2_uses_behavior_deny_shape(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
 
-    deny, code = cursor_fallback_permission(
-        hook_event_name="beforeWriteFile",
+    monkeypatch.setattr(
+        policy,
+        "_runtime_availability",
+        lambda payload, **_kwargs: {
+            "permission_request": payload["event"]
+            in {"permissionRequestV2", "PermissionRequestV2", "copilotPermissionRequest"}
+        },
     )
-    assert code == 2
-    assert deny["permission"] == "deny"
-    assert deny["agent_message"] == deny["user_message"]
-
-
-def test_copilot_permission_request_v2_uses_behavior_deny_shape() -> None:
     assert hook_event_is_permission_request("permissionRequestV2") is True
     assert hook_event_is_permission_request("PermissionRequestV2") is True
     assert hook_event_is_permission_request("PermissionResponse") is False
     assert hook_event_is_permission_request("copilotPermissionRequest") is True
     assert hook_event_is_permission_request("PermissionDenied") is False
     assert hook_event_is_permission_request("PermissionRequestFoo") is False
-    camel, camel_code = failure_payload(
-        harness="copilot",
-        event_name="permissionRequestV2",
-        reason="native unavailable",
-        recording_only=False,
-    )
-    assert camel_code == 0
-    assert camel["behavior"] == "deny"
-    assert camel["interrupt"] is False
-    payload, code = failure_payload(
-        harness="copilot",
-        event_name="PermissionRequestV2",
-        reason="native unavailable",
-        recording_only=False,
-    )
-    assert code == 0
-    assert payload["behavior"] == "deny"
-    assert payload["interrupt"] is False
-    assert "permissionDecision" not in payload
     availability = availability_harness_response(
         harness="copilot",
         event_name="PermissionRequestV2",
@@ -198,27 +180,6 @@ def test_invalid_payload_reference_still_denies_a_repair_command(tmp_path: Path)
     assert isinstance(output, dict)
     assert output["permissionDecision"] == "deny"
     assert response["policy_action"] == "block"
-
-
-def test_bounded_cli_failure_uses_fail_closed_pretool_responses() -> None:
-    hermes, hermes_code = failure_payload(
-        harness="hermes",
-        event_name="PreToolUse",
-        reason="review failed",
-        recording_only=False,
-    )
-    assert hermes_code == 2
-    assert hermes["decision"] == "block"
-    cursor, cursor_code = failure_payload(
-        harness="cursor",
-        event_name="PreToolUse",
-        reason="review failed",
-        recording_only=False,
-    )
-    assert cursor_code == 2
-    output = cursor["hookSpecificOutput"]
-    assert isinstance(output, dict)
-    assert output["permissionDecision"] == "deny"
 
 
 def test_bounded_cli_cannot_finish_without_policy_action_denies_write(native_bridge_render) -> None:

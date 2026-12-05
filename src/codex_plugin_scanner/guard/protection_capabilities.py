@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .harness.contracts import HARNESS_CONTRACTS, display_name_for
+from .setup_contracts import display_name_for, harness_names
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +68,7 @@ HARNESS_PROTECTION_CAPABILITIES: tuple[HarnessProtectionCapability, ...] = (
     HarnessProtectionCapability("devin", True, False, False, True),
     HarnessProtectionCapability("muse", True, True, False, False),
     HarnessProtectionCapability("paseo", True, False, False, True, True),
+    HarnessProtectionCapability("qoder", True, False, False, True),
 )
 
 _CAPABILITY_BY_HARNESS = {item.harness: item for item in HARNESS_PROTECTION_CAPABILITIES}
@@ -78,5 +79,5 @@ def capability_for(harness: str) -> HarnessProtectionCapability | None:
 
 
 def protection_capability_payloads() -> list[dict[str, object]]:
-    known = {contract.harness for contract in HARNESS_CONTRACTS}
+    known = set(harness_names())
     return [item.to_dict() for item in HARNESS_PROTECTION_CAPABILITIES if item.harness in known]

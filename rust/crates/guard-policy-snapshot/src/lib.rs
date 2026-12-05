@@ -106,6 +106,8 @@ const VALID_RISK_ACTION_KEYS: &[&str] = &[
     "package_install",
     "low_trust_artifact",
     "runtime_known_vulnerable",
+    "git_hook_bypass",
+    "git_stage_all",
     // Native-only classifications used to preserve a strong intrinsic floor
     // even when a future policy snapshot elects to tune a broader action
     // class.
@@ -343,6 +345,7 @@ pub fn normalized_harness_selector(value: &str) -> Option<String> {
         "oh-my-pi" => "omp",
         "zai" | "z-code" | "zai-zcode" => "zcode",
         "devin-cli" | "cognition-devin" => "devin",
+        "qoder-cli" | "qodercli" => "qoder",
         _ => normalized.as_str(),
     };
     Some(canonical.to_owned())

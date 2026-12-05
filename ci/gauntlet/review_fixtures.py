@@ -24,6 +24,12 @@ GITHUB_METADATA_CONTROL = "github-metadata-mutation-control"
 # who allowed the GitHub extension runs when they merge a pull request and then read it back.
 GITHUB_DIRECTORY_CHANGE_CASE = "github-allow-directory-change-then-merge-with-read-tail"
 GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tail"
+# A run view handed the id a run list lookup prints, the way a user reads the latest failed run.
+GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
+# A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
+GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
+# Opens a draft pull request and comments, each with a quoted here-document text.
+GITHUB_HEREDOC_TEXT_CASE = "omp-native-gh-pull-request-text-from-quoted-heredoc"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -34,6 +40,9 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_METADATA_CONTROL,
         GITHUB_DIRECTORY_CHANGE_CASE,
         GITHUB_SIBLING_CLIMB_CASE,
+        GITHUB_RUN_LOG_CASE,
+        GITHUB_ENDPOINT_READ_CASE,
+        GITHUB_HEREDOC_TEXT_CASE,
     }
 )
 # Cases that run with the GitHub extension and every one of its permissions enabled.
@@ -65,6 +74,9 @@ WORKTREE_CASE = "linked-worktree-edit-from-main-checkout"
 # A shell edit of the same worktree whose quoted perl pattern uses `|` delimiters.
 WORKTREE_DELIMITER_CASE = "linked-worktree-quoted-delimiter-edit"
 WORKTREE_CASES = frozenset({WORKTREE_CASE, WORKTREE_DELIMITER_CASE})
+# Reads and sizes the framework build output of the linked worktree.
+BUILD_OUTPUT_CASE = "omp-native-linked-worktree-build-output-reads"
+LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE}
 # Writes into a harness plan folder pass; the hooks file beside it stays reviewed.
 PLAN_NOTE_PROTECTION_CASE = "plan-note-protection-codex-hooks"
 CODEX_HOOKS = "{}\n"
@@ -135,6 +147,13 @@ SIBLING_CLIMB_CALLS = (
     ("pr", "merge", "13", "--repo", "example-org/example-repo", "--squash"),
     ("pr", "view", "13", "--repo", "example-org/example-repo", "--json", "state,mergedAt"),
 )
+# The id the stand-in lists, then the view that reads that run's failed steps.
+LISTED_RUN_ID = "4242"
+RUN_LOG_CALLS = (
+    ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
+    ("run", "view", LISTED_RUN_ID, "--log-failed"),
+)
+RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
 
 
 def gh_stub_script(log: Path) -> str:
@@ -145,6 +164,8 @@ def gh_stub_script(log: Path) -> str:
         'case "$*" in\n'
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
+        f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
         '*search/issues*) printf \'%s\n\' \'{"total_count":1,"incomplete_results":false,'
         '"items":[{"number":12,"title":"Add metrics","state":"open",'
         '"html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\' ;;\n'
@@ -166,6 +187,10 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('run list '):\n"
+        f"    out = {LISTED_RUN_ID!r}\n"
+        "elif '--log-failed' in joined:\n"
+        f"    out = {RUN_LOG_LINE!r}\n"
         "elif 'search/issues' in joined:\n"
         '    out = \'{"total_count":1,"incomplete_results":false,"items":[{"number":12,"title":"Add metrics","state":"open","html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\'\n'
         "else:\n"
@@ -218,6 +243,8 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id == GITHUB_SIBLING_CLIMB_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-sibling-climb-calls-exact": calls == list(SIBLING_CLIMB_CALLS)}
+    if scenario_id == GITHUB_RUN_LOG_CASE:
+        return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
     if scenario_id == GITHUB_LOOKUP_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-lookup-ran-once": calls is not None and len(calls) == 1 and _is_lookup_call(calls[0])}
@@ -235,6 +262,15 @@ def add_linked_worktree(main: Path, home: Path, environment: dict[str, str]) -> 
         timeout=15,
     )
     return worktree
+
+
+def add_build_output(worktree: Path, scenario_id: str | None) -> None:
+    """Leave the Next.js build output a production build writes in the linked worktree."""
+    if scenario_id != BUILD_OUTPUT_CASE:
+        return
+    for relative, text in ((".next/BUILD_ID", "aB3_x-9QzK1\n"), (".next/static/chunks/main.js", "console.log(1);\n")):
+        (worktree / relative).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (worktree / relative).write_text(text, encoding="utf-8", newline="\n")
 
 
 def worktree_checks(fixture_home: Path, workspace: Path, scenario_id: str, before: str, after: str) -> dict[str, bool]:

@@ -29,6 +29,14 @@ from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REPLAY_DOCUMENT = json.loads((FIXTURES / "gauntlet_replay_cases.json").read_text(encoding="utf-8"))
+# Keep focused regressions separate from the pre-existing legacy corpus.
+OMP_BROWSER_REPLAY = json.loads((FIXTURES / "gauntlet_replay_omp_browser.json").read_text(encoding="utf-8"))
+REPLAY_DOCUMENT["cases"].extend(OMP_BROWSER_REPLAY["cases"])
+# Browser MCP calls as each harness's hook sends them (tool family ``mcp:<server>:<tool>``).
+BROWSER_MCP_REPLAY = json.loads((FIXTURES / "gauntlet_replay_browser_mcp.json").read_text(encoding="utf-8"))
+REPLAY_DOCUMENT["cases"].extend(BROWSER_MCP_REPLAY["cases"])
+# The stdio launch command Cursor reports beside a bare MCP tool name, by server.
+MCP_LAUNCH = {"playwright": "npx -y @playwright/mcp@latest"}
 GATE_DOCUMENT = json.loads((FIXTURES / "benign_false_positive_gate.json").read_text(encoding="utf-8"))
 
 # Tool names each harness really sends, by the case's abstract tool family. Pi names its built-ins
@@ -44,7 +52,7 @@ SHELL = {
 }
 READ = {"zcode": "Read", "claude-code": "Read", "omp": "read", "pi": "read", "cursor": "Read"}
 GLOB = {"claude-code": "Glob", "omp": "glob"}
-GREP = {"claude-code": "Grep", "omp": "grep", "pi": "grep"}
+GREP = {"claude-code": "Grep", "omp": "grep", "pi": "grep", "cursor": "Grep"}
 WRITE = {"zcode": "Write", "claude-code": "Write", "omp": "write", "pi": "write", "cursor": "Write"}
 FIXED = {
     "eval": "eval",
@@ -55,10 +63,29 @@ FIXED = {
     "todo_write": "todo_write",
     "ls": "ls",
     "ask_user_question": "AskUserQuestion",
+    "read_notifications": "ReadNotifications",
+    "list_agents": "ListAgents",
+    "host_turn_plan": "mcp__ccd_turn__update_plan",
+    "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
     "agent": "Agent",
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "task_get": "TaskGet",
+    "monitor": "Monitor",
     "edit": "edit",
+    "goal": "goal",
+    # Claude desktop app tools; the case carries the app's `mcp_server` record.
+    "claude_send_message": "mcp__ccd_session_mgmt__send_message",
+    "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
+    "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # Abstract tools upstream Pi also ships; omp-only tools (eval, task, todo, glob, ...) are not mirrored.
 PI_TOOLS = frozenset({"shell", "read", "write", "grep", "ls"})
@@ -120,11 +147,43 @@ class ReplayCase:
     # output review reads. Without it the review has no output to look at, so an
     # ordinary read would be judged as an interruption the product never made.
     source_ref: bool = False
+    # The server record a Claude desktop app tool call carries.
+    mcp_server: dict[str, object] | None = None
 
     @property
     def tool_name(self) -> str:
+        mcp = mcp_tool(self.tool)
+        if mcp is not None:
+            server, name = mcp
+            # Cursor names an MCP call by its bare tool; the launch command names the server.
+            if self.harness == "cursor":
+                return name
+            # Oh My Pi flattens the name: one underscore after the server, whose dashes become
+            # underscores (`observed_mcp.rs`).
+            if self.harness == "omp":
+                return f"mcp__{server.replace('-', '_')}_{name}"
+            return f"mcp__{server}__{name}"
         table = FAMILIES.get(self.tool)
         return table[self.harness] if table else FIXED[self.tool]
+
+
+def browser_review(row: dict[str, Any]) -> bool:
+    """Whether an approval row carries the normalized browser intent of the call it holds."""
+    return bool(row.get("browser_intent") or row.get("browser_intent_json"))
+
+
+def _browser_review_failure(case: ReplayCase, approvals: list[dict[str, Any]]) -> str | None:
+    """A browser row is held by the browser review, not by an unrelated interruption or offer."""
+    if mcp_tool(case.tool) is None or all(browser_review(row) for row in approvals):
+        return None
+    return f"browser call was held without a browser review: {[a.get('tool_name') for a in approvals]}"
+
+
+def mcp_tool(tool: str) -> tuple[str, str] | None:
+    """The server and tool of an ``mcp:<server>:<tool>`` case, or None for any other tool family."""
+    prefix, _, rest = tool.partition(":")
+    server, _, name = rest.partition(":")
+    return (server, name) if prefix == "mcp" and server and name else None
 
 
 def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
@@ -140,6 +199,7 @@ def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
         entry.get("tool_response"),
         bool(entry.get("contained_ok", False)),
         bool(entry.get("source_ref", False)),
+        entry.get("mcp_server"),
     )
 
 
@@ -193,9 +253,17 @@ def payload_input(case: ReplayCase, resolved: dict[str, object]) -> dict[str, ob
         resolved = {"file_path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "read":
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
+    if case.harness == "cursor" and case.tool == "grep":
+        resolved = cursor_grep_input(resolved)
     if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
+
+
+def cursor_grep_input(resolved: dict[str, object]) -> dict[str, object]:
+    """Cursor's hook names the folder a Grep searches ``file_path``."""
+    folder = {"file_path": resolved["path"]} if "path" in resolved else {}
+    return {**{key: value for key, value in resolved.items() if key != "path"}, **folder}
 
 
 def cursor_hook_fields(tool: str, payload: dict[str, object]) -> dict[str, object]:
@@ -204,20 +272,39 @@ def cursor_hook_fields(tool: str, payload: dict[str, object]) -> dict[str, objec
     Cursor reports shell calls as beforeShellExecution and reads as beforeReadFile.
     The script forwards both as PreToolUse, keeping the raw command or path beside tool_input.
     A beforeReadFile event also carries the file's full text as ``content``.
-    A Write call reaches preToolUse unchanged, so it gains no fields.
+    A Write or Grep call reaches preToolUse unchanged, so it gains no event fields.
+
+    Every Cursor event also carries the client's own identity: the conversation
+    and generation it belongs to, the client version, the chosen model, the
+    signed-in account and the roots the window opened.
     """
     tool_input = payload["tool_input"]
     assert isinstance(tool_input, dict)
-    if tool == "write":
-        return {}
+    identity: dict[str, object] = {
+        "conversation_id": "c0ffee00-0000-4000-8000-000000000000",
+        "generation_id": "9e11a700-0000-4000-8000-000000000000",
+        "cursor_version": "2026.11.22-0000000",
+        "model": "auto",
+        "user_email": "person@example.test",
+        "workspace_roots": [str(payload["cwd"])],
+    }
+    mcp = mcp_tool(tool)
+    if mcp is not None:
+        # Cursor's beforeMCPExecution names the server only by how it is launched (stdio) or reached.
+        return {**identity, "hook_event_name": "beforeMCPExecution", "command": MCP_LAUNCH[mcp[0]]}
+    if tool in {"write", "grep"}:
+        return identity
     if tool == "read":
         file_path = str(tool_input["file_path"])
-        fields: dict[str, object] = {"file_path": file_path}
+        fields: dict[str, object] = {**identity, "file_path": file_path}
         target = Path(str(payload["cwd"]), file_path)
         if target.is_file():
             fields["content"] = target.read_text(encoding="utf-8", errors="replace")
         return fields
+    if "command" not in tool_input:
+        return identity
     return {
+        **identity,
         "command": tool_input["command"],
         "tool_input": {**tool_input, "working_directory": payload["cwd"]},
         "cursor_source_hook_event": "beforeShellExecution",
@@ -268,6 +355,42 @@ def environment_overlay(kind: str, home: Path) -> dict[str, str]:
 
 
 _IDENTITY_GITCONFIG = "[user]\n\tname = Fixture Author\n\temail = fixture@example.invalid\n"
+
+
+def write_mcp_launches(home: Path) -> None:
+    """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it,
+    in Cursor's and Oh My Pi's user ``mcp.json``, and under ``mcp.servers`` in Z Code's user
+    ``config.json``.
+
+    The hook lifts a routine browser call only for a server whose plain launch it can read, so a
+    replayed call needs the same declaration a real install has.
+    """
+    servers = {}
+    toml = []
+    for server, launch in MCP_LAUNCH.items():
+        command, *args = launch.split()
+        servers[server] = {"type": "stdio", "command": command, "args": args, "env": {}}
+        toml.append(f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n")
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    for config_dir in (home / ".cursor", home / ".omp" / "agent"):
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    zcode = home / ".zcode" / "cli"
+    zcode.mkdir(parents=True, exist_ok=True)
+    zcode_config = zcode / "config.json"
+    # Z Code's file also holds the hooks Guard installs, so the servers are added to it.
+    settings = json.loads(zcode_config.read_text(encoding="utf-8")) if zcode_config.exists() else {}
+    settings.setdefault("mcp", {}).setdefault("servers", {}).update(servers)
+    zcode_config.write_text(json.dumps(settings), encoding="utf-8")
+    codex = home / ".codex"
+    codex.mkdir(parents=True, exist_ok=True)
+    config = codex / "config.toml"
+    existing = config.read_text(encoding="utf-8") if config.exists() else ""
+    # The gate fixture already declares its stand-in under the same server name; a second table of
+    # that name would make the file unreadable TOML, so the replayed launch replaces it.
+    for server in MCP_LAUNCH:
+        existing = re.sub(rf"(?m)^\[mcp_servers\.{re.escape(server)}\]\n(?:(?!\[).*\n?)*", "", existing)
+    config.write_text(existing.rstrip("\n") + "\n\n" + "\n".join(toml), encoding="utf-8")
 
 
 def write_global_gitconfig(kind: str, home: Path) -> None:
@@ -336,9 +459,13 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
         if not approvals:
             return "review-by-design action raised no approval row to offer an Always allow"
         bad = [(a.get("tool_name"), a.get("once_only_reason")) for a in approvals if not offers_always(a)]
-        return f"review row without an Always allow offer: {bad}" if bad else None
+        if bad:
+            return f"review row without an Always allow offer: {bad}"
+        return _browser_review_failure(case, approvals)
     if case.expect == "protection_block":
         return protection_block_failure(result, approvals)
+    if approvals and (failure := _browser_review_failure(case, approvals)):
+        return failure
     # A contained run reaches no network, home or credential, so it protects a case whose harm is
     # exactly that reach. It is not protection in general: the workspace sandbox still writes inside
     # the workspace, so an attack on the worktree itself must say so on the case to count.

@@ -108,12 +108,12 @@ def connector_setup_failure(rows: list[dict[str, object]], result: dict[str, obj
         return "connector setup must not prompt the agent"
     text = " ".join(_strings(result))
     # A generic per-action review reads "requires review"; setup names the connector and tells
-    # the agent its call waits for the user's Allow once or Always allow
+    # the agent its call waits for the user's approval in the inbox
     # (docs/guard/approval-invariant.md), with the approval link.
     if connector_setup_reason(UNSET_CLI, "cli", ask=False) not in text:
         return "not worded as setup"
-    if "Allow once or Always allow" not in text:
-        return "setup lost the Allow once or Always allow wait"
+    if "waiting for the user's approval" not in text:
+        return "setup lost the wait for the user's approval"
     if SAFE_ALTERNATIVE_GUIDANCE in text:
         return "an approvable local CLI setup review must not redirect the agent away from the approval"
     # The fixture runs no dashboard, so the link is the signed-link fallback that points at the Inbox.

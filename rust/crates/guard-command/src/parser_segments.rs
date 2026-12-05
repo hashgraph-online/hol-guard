@@ -3,6 +3,12 @@ use super::*;
 #[path = "parser_ansi_c.rs"]
 mod ansi_c;
 
+/// The word an ANSI-C quote `$'…'` spells, read from its `$`, and the
+/// position of its closing quote, as a POSIX shell spells it.
+pub(crate) fn ansi_c_word(chars: &[char], dollar: usize) -> Option<(String, usize)> {
+    ansi_c::word(chars, dollar, false).ok()
+}
+
 #[path = "parser_shell_tokens.rs"]
 mod tokens;
 
@@ -12,7 +18,13 @@ pub(crate) use tokens::{shell_tokens, shell_tokens_preserving_redirects};
 mod shapes;
 
 use shapes::{blank_top_level_groups, sole_command_group};
+#[cfg(unix)]
 pub(crate) use shapes::{blanked_top_level_group_list, command_has_top_level_group_list};
+
+#[path = "parser_segment_cd.rs"]
+mod cd_target;
+
+pub(super) use cd_target::{contained_compile_check_segments, is_plain_cd_target};
 
 pub(super) use shapes::{
     is_stderr_to_null_redirect, is_stderr_to_stdout_redirect, null_sink_redirect_at,
@@ -74,11 +86,17 @@ fn split_execution_segments_inner(
     }
     let mut quote = Quote::None;
     let mut escaped = false;
+    // Whether an unquoted backslash was kept literal (see `ansi_c::word`).
+    let mut literal_backslash = false;
     let mut segments = Vec::new();
     let mut segment_start = 0usize;
     let mut group_index = 0usize;
     let mut pipeline_index = 0usize;
     let mut index = 0usize;
+    // Whether the last separator the scan passed carries the list onto what
+    // follows it. `A &&`, `A ||` and `A |` all need a command behind them, so
+    // a line break after one of them is a continuation rather than an ending.
+    let mut continues = false;
 
     while index < chars.len() {
         let current = chars[index];
@@ -130,12 +148,14 @@ fn split_execution_segments_inner(
         match current {
             '\'' => quote = Quote::Single,
             '"' => quote = Quote::Double,
-            // The escape that survives `preserve_unquoted_backslash`: an
-            // operator that ends the command belongs to the word, so it never
-            // separates commands.
+            // The escapes that survive `preserve_unquoted_backslash`: a quote,
+            // which Git Bash never opens there, and an operator that ends the
+            // command, which belongs to the word and never separates commands.
             '\\' if preserve_unquoted_backslash => {
-                if crate::command_tokens::backslash_escapes_operator(&chars, index) {
+                if crate::command_tokens::windows_backslash_escapes(&chars, index) {
                     escaped = true;
+                } else {
+                    literal_backslash = true;
                 }
             }
             '\\' => escaped = true,
@@ -161,7 +181,7 @@ fn split_execution_segments_inner(
             }
             // The word runs nothing, so carry on past the text it spells.
             '$' if chars.get(index + 1) == Some(&'\'') => {
-                index = ansi_c::word(&chars, index, preserve_unquoted_backslash)?.1 + 1;
+                index = ansi_c::word(&chars, index, literal_backslash)?.1 + 1;
                 continue;
             }
             '$' if chars.get(index + 1) == Some(&'"') => {
@@ -222,6 +242,7 @@ fn split_execution_segments_inner(
                     segment_start = index + 1;
                     group_index += 1;
                     pipeline_index = 0;
+                    continues = false;
                 } else {
                     push_segment(
                         &chars,
@@ -235,6 +256,7 @@ fn split_execution_segments_inner(
                     segment_start = index + 1;
                     group_index += 1;
                     pipeline_index = 0;
+                    continues = true;
                 }
             }
             '|' => {
@@ -270,8 +292,20 @@ fn split_execution_segments_inner(
                     pipeline_index += 1;
                 }
                 segment_start = index + 1;
+                continues = true;
             }
             ';' | '\n' => {
+                // A line break behind another separator ends nothing of its
+                // own: the shell reads `A;` and the newline after it as one
+                // ending, and `A |` or `A &&` carries its list onto the next
+                // line. Only the newline spelling may stand on an empty span
+                // that way. `A; ;` and a `;` opening a line are both syntax
+                // errors, so those keep failing here.
+                if current == '\n' && trimmed_bounds(&chars, segment_start, index).is_none() {
+                    segment_start = index + 1;
+                    index += 1;
+                    continue;
+                }
                 push_segment(
                     &chars,
                     segment_start,
@@ -283,6 +317,7 @@ fn split_execution_segments_inner(
                 segment_start = index + 1;
                 group_index += 1;
                 pipeline_index = 0;
+                continues = false;
             }
             _ => {}
         }
@@ -295,6 +330,7 @@ fn split_execution_segments_inner(
     // `ls;` is `ls`: one `;` or newline may end the command. A dangling `&&`,
     // `||` or `|` still continues it, and `ls; ;` still fails.
     let terminated = segment_start > 0
+        && !continues
         && matches!(chars[segment_start - 1], ';' | '\n')
         && chars[segment_start..]
             .iter()
@@ -314,45 +350,6 @@ fn split_execution_segments_inner(
         return Err("empty_command_segment");
     }
     Ok(segments)
-}
-
-pub(super) fn contained_compile_check_segments(command: &str) -> Option<Vec<RawSegment>> {
-    let chars: Vec<char> = command.chars().collect();
-    let and_index = chars.windows(2).position(|window| window == ['&', '&'])?;
-    if chars[and_index + 2..]
-        .windows(2)
-        .any(|window| window == ['&', '&'])
-    {
-        return None;
-    }
-    let (cd_start, cd_end) = trimmed_bounds(&chars, 0, and_index)?;
-    let (find_start, find_end) = trimmed_bounds(&chars, and_index + 2, chars.len())?;
-    let cd: String = chars[cd_start..cd_end].iter().collect();
-    let find: String = chars[find_start..find_end].iter().collect();
-    let cd_tokens = shell_tokens(&cd, false).ok()?;
-    let find_tokens = shell_tokens(&find, false).ok()?;
-    if cd_tokens.len() != 2
-        || cd_tokens.first().map(String::as_str) != Some("cd")
-        || !is_plain_cd_target(&cd_tokens[1])
-        || find_tokens.first().map(String::as_str) != Some("find")
-        || !is_contained_compile_check_arguments(&find_tokens[1..])
-    {
-        return None;
-    }
-    Some(vec![
-        RawSegment {
-            group_index: 0,
-            pipeline_index: 0,
-            start: cd_start,
-            end: cd_end,
-        },
-        RawSegment {
-            group_index: 1,
-            pipeline_index: 0,
-            start: find_start,
-            end: find_end,
-        },
-    ])
 }
 
 pub(super) fn trimmed_bounds(chars: &[char], start: usize, end: usize) -> Option<(usize, usize)> {
@@ -382,17 +379,6 @@ pub(super) fn starts_at_shell_token_boundary(
                     .count()
                     % 2
                     == 0))
-}
-
-pub(super) fn is_plain_cd_target(value: &str) -> bool {
-    !value.is_empty()
-        && !value.starts_with('-')
-        && !value.chars().any(|value| {
-            matches!(
-                value,
-                '$' | '`' | '<' | '>' | '|' | ';' | '&' | '(' | ')' | '{' | '}' | '\0'
-            )
-        })
 }
 
 pub(super) fn push_segment(
@@ -490,9 +476,17 @@ mod ansi_c_tests;
 mod arithmetic_tests;
 
 #[cfg(test)]
+#[path = "parser_segments_line_break_tests.rs"]
+mod line_break_tests;
+
+#[cfg(test)]
 #[path = "parser_segments_pipe_tests.rs"]
 mod pipe_tests;
 
 #[cfg(test)]
 #[path = "parser_segments_windows_escape_tests.rs"]
 mod windows_escape_tests;
+
+#[cfg(test)]
+#[path = "parser_segments_windows_word_escape_tests.rs"]
+mod windows_word_escape_tests;

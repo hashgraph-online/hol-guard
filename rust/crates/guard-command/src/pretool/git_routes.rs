@@ -11,6 +11,7 @@ pub(in crate::pretool) use temporary::owned_temporary_roots;
 #[cfg(unix)]
 pub(in crate::pretool) use temporary::private_temporary_base;
 pub(in crate::pretool) use temporary::private_temporary_parent;
+pub(in crate::pretool) use temporary::profile_temporary_directory;
 pub(in crate::pretool) use temporary::temporary_checkout_parent;
 
 pub(crate) fn git_route_within_workspace(target: &str, context: super::PathContext<'_>) -> bool {
@@ -216,6 +217,14 @@ pub(in crate::pretool) fn linked_worktree_admin(
     admin.starts_with(common.join("worktrees")).then_some(admin)
 }
 
+/// A linked worktree of some checkout on this host. Its `.git` file names an
+/// administrative directory under a main checkout's `.git/worktrees`, and that
+/// directory's own `commondir` and `gitdir` point back at the pair, so the
+/// marker alone cannot name an unrelated directory.
+pub(in crate::pretool) fn linked_worktree(root: &std::path::Path) -> bool {
+    linked_worktree_of_repository(root, &|_| true)
+}
+
 fn linked_worktree_of_repository(
     root: &std::path::Path,
     repository_root: &dyn Fn(&std::path::Path) -> bool,
@@ -266,7 +275,7 @@ fn git_entry_within_workspace(
     }
     use std::io::Read;
     let mut contents = String::new();
-    if std::fs::File::open(entry)
+    if crate::pretool::regular_file::open_regular(entry)
         .and_then(|file| file.take(4097).read_to_string(&mut contents))
         .is_err()
         || contents.len() > 4096
@@ -335,7 +344,7 @@ fn linked_worktree_git_entry_within_workspace(
 pub(super) fn bounded_git_metadata(path: &std::path::Path) -> Option<String> {
     use std::io::Read;
     let mut contents = String::new();
-    std::fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(4097)
         .read_to_string(&mut contents)
@@ -348,7 +357,10 @@ pub(super) fn bounded_git_metadata(path: &std::path::Path) -> Option<String> {
 // Authenticity comes from the working directory's own repository metadata: its
 // `worktrees/<name>/gitdir` must point at the target's `.git` file, and that
 // file must point back at the same administrative directory.
-fn registered_worktree_of_workspace(target: &std::path::Path, workspace: &std::path::Path) -> bool {
+pub(in crate::pretool) fn registered_worktree_of_workspace(
+    target: &std::path::Path,
+    workspace: &std::path::Path,
+) -> bool {
     let entry = target.join(".git");
     let Ok(metadata) = std::fs::symlink_metadata(&entry) else {
         return false;

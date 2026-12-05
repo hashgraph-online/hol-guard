@@ -67,6 +67,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "policy-snapshot-resident-generation-v1".into(),
         "policy-snapshot-direct-lane-v1".into(),
         crate::hook_direct::HOOK_DIRECT_FEATURE.into(),
+        crate::hook_direct::HOOK_DIRECT_DEADLINE_AT_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_CONTAINED_ROUTE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_PERMISSION_NOTICE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_SAVED_DECISION_FEATURE.into(),
@@ -75,6 +76,16 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::hook_direct::HOOK_DIRECT_STRUCTURED_OUTPUT_FEATURE.into(),
         crate::policy_store::policy_store_direct_lane::HOOK_DIRECT_REVIEW_FACTS_FEATURE.into(),
         crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_FEATURE.into(),
+        crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_BATCH_FEATURE.into(),
+        crate::hook_payload_facts_op::HOOK_PAYLOAD_FACTS_FEATURE.into(),
+        crate::hook_review_binding_op::HOOK_REVIEW_BINDING_FEATURE.into(),
+        crate::hook_policy_admission_op::HOOK_POLICY_ADMISSION_FEATURE.into(),
+        crate::hook_connector_facts_op::HOOK_CONNECTOR_FACTS_FEATURE.into(),
+        crate::hook_policy_fence_window_op::HOOK_POLICY_FENCE_WINDOW_FEATURE.into(),
+        crate::hook_policy_fence_window_op::HOOK_REVIEW_FENCE_FEATURE.into(),
+        crate::hook_policy_fence_window_op::HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE.into(),
+        crate::hook_policy_fence_window_op::HOOK_POLICY_FENCE_WINDOW_WAIT_FEATURE.into(),
+        crate::policy_store::policy_store_direct_lane::subdirectory::WORKSPACE_OVERLAY_READINESS_FEATURE.into(),
         crate::directory_trust::DIRECTORY_TRUST_FEATURE.into(),
         crate::directory_trust::HOOK_PATH_RULES_FEATURE.into(),
         crate::mcp_relay_decide::MCP_RELAY_DECIDE_FEATURE.into(),
@@ -89,6 +100,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         // The edge mediates a Pi or Oh My Pi `PostToolUse` against the managed
         // structured-output policy the envelope carries.
         "edge-structured-output-v1".into(),
+        crate::edge_structured::DIRECT_LANE_FEATURE.into(),
         "git-execution-context-v1".into(),
         "native-resident-client-v1".into(),
         "shell-helpers-v1".into(),
@@ -102,6 +114,15 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::runtime_identity_launch::FEATURE.into(),
         guard_plugin_kit::FEATURE.into(),
         guard_plugin_telemetry::FEATURE.into(),
+        crate::cloud_bundle_command::FEATURE.into(),
+        crate::cloud_event_command::FEATURE.into(),
+        crate::cloud_event_command::RECEIPTS_FEATURE.into(),
+        crate::cloud_event_command::REQUEST_FEATURE.into(),
+        crate::cloud_event_command::COMMAND_LEASE_FEATURE.into(),
+        crate::cloud_event_command::COMMAND_REPORT_FEATURE.into(),
+        crate::cloud_event_command::OAUTH_REFRESH_FEATURE.into(),
+        crate::cloud_event_command::OAUTH_REFRESH_CIRCUIT_FEATURE.into(),
+        crate::plugin_telemetry_host::FEATURE.into(),
         crate::workspace_snapshot::FEATURE.into(),
         crate::workspace_snapshot::SECRETS_FEATURE.into(),
         crate::workspace_snapshot::SKILLS_FEATURE.into(),
@@ -114,6 +135,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::workspace_fix::FEATURE.into(),
         crate::workspace_mcp_config::FEATURE.into(),
         guard_plugin_telemetry::UPDATES_FEATURE.into(),
+        crate::local_cli_discover::FEATURE.into(),
     ];
     features.extend(
         crate::resident_op_features::RESIDENT_OP_FEATURES
@@ -145,6 +167,9 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push("native-desktop-core-onedir-v1".into());
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE.into());
+    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE.into());
+    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE.into());
+    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
@@ -184,6 +209,7 @@ pub(crate) enum ResidentOperationV1 {
     PolicySnapshotPush(Value),
     HookDirect(crate::hook_direct::HookDirectRequestV1),
     HookDirectEvidenceDrain(crate::hook_direct_evidence::HookDirectEvidenceDrainRequestV1),
+    HookDirectEvidenceCommit(crate::hook_direct_evidence::HookDirectEvidenceCommitRequestV1),
     McpRelayDecide(crate::mcp_relay_decide::McpRelayDecideRequestV1),
     McpRelayCommit(crate::mcp_relay_pending::McpRelayCommitRequestV1),
     McpRelayReady(crate::mcp_relay_ready::McpRelayReadyRequestV1),
@@ -201,6 +227,9 @@ pub(crate) enum ResidentOperationV1 {
     WorkspaceReviewLocalQueue(WorkspaceReviewLocalQueueRequestV1),
     WorkspaceReviewDecision(WorkspaceReviewDecisionRequestV1),
     ContextDigest(ContextDigestRequestV1),
+    SecretBroker(crate::secret_broker::Request),
+    SecretExecute(Box<crate::secret_execute::Request>),
+    SecretHook(crate::secret_hook::Request),
     DirectoryTrust(crate::directory_trust::DirectoryTrustRequestV1),
     CommandEffectDecide(CommandEffectRequestV1),
     CommandEffectDecideBatch(CommandEffectBatchRequestV1),
@@ -220,6 +249,7 @@ pub(crate) enum ResidentOperationV1 {
     ),
     ApprovalExtensionRecommendation(guard_contracts::ApprovalExtensionRecommendationRequestV1),
     GithubCliClassify(GithubCliClassifyRequestV1),
+    CommandJobPlan(guard_contracts::CommandJobPlanRequestV1),
     GithubWorkflowPrepare(guard_contracts::GithubWorkflowPrepareRequestV1),
     ProtectRequest(ProtectRequestRequestV1),
     ProtectAdvisoryMerge(guard_contracts::ProtectAdvisoryMergeRequestV1),
@@ -239,6 +269,15 @@ pub(crate) enum ResidentOperationV1 {
     ContainedWrapperPlan(guard_contracts::ContainedWrapperPlanRequestV1),
     ApprovalPersistSelect(guard_contracts::ApprovalPersistSelectRequestV1),
     HookRender(guard_contracts::HookRenderRequestV1),
+    HookPayloadFacts(crate::hook_payload_facts_op::HookPayloadFactsRequestV1),
+    HookReviewBinding(crate::hook_review_binding_op::HookReviewBindingRequestV1),
+    HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
+    HookConnectorFacts(crate::hook_connector_facts_op::HookConnectorFactsRequestV1),
+    HookPolicyFenceWindow(crate::hook_policy_fence_window_op::HookPolicyFenceWindowRequestV1),
+    AgentNetworkHook(guard_contracts::AgentNetworkHookEffectV1),
+    HookWorkspaceOverlayReadiness(
+        crate::policy_store::policy_store_direct_lane::subdirectory::WorkspaceOverlayReadinessRequest,
+    ),
     GuardStore(GuardStoreRequestV1),
     HookEvidenceWriter(crate::hook_evidence_writer_op::HookEvidenceWriterRequestV1),
     ApprovalGate(ApprovalGateRequestV1),
@@ -320,7 +359,6 @@ pub(crate) enum ResidentOperationV1 {
     InventoryScanFindings(guard_contracts::InventoryScanFindingsRequestV1),
     CodexHookIdentity(guard_contracts::CodexHookIdentityRequestV1),
     CodexHookFileIdentity(guard_contracts::CodexHookFileIdentityRequestV1),
-    CodexHookManifestVerify(guard_contracts::CodexHookManifestVerifyRequestV1),
     InventoryScanTargets(guard_contracts::InventoryScanTargetsRequestV1),
     ArtifactContentHash(guard_contracts::ArtifactContentHashRequestV1),
     ConsumerArtifactCompose(ConsumerArtifactComposeRequestV1),
@@ -421,6 +459,20 @@ pub(crate) fn error_response(code: &'static str, retryable: bool) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({"error": code, "retryable": retryable})).unwrap_or_else(
         |_| b"{\"error\":\"native_response_encode_failed\",\"retryable\":false}".to_vec(),
     )
+}
+
+/// How long a recovery caller waits between attempts after the resident
+/// refused a request as retryable, such as `native_overloaded`.
+pub(crate) const REFUSAL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Whether a reply is an [`error_response`] the resident marked retryable.
+/// A recovery caller retries such a refusal instead of treating it as no
+/// answer, since a burst can briefly fill the queue a small frame lands in.
+pub(crate) fn is_retryable_refusal(reply: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(reply).is_ok_and(|value| {
+        value.get("error").is_some_and(serde_json::Value::is_string)
+            && value.get("retryable").and_then(serde_json::Value::as_bool) == Some(true)
+    })
 }
 
 pub(crate) fn safe_error_response(code: &str, retryable: bool) -> Vec<u8> {

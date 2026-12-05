@@ -21,9 +21,16 @@ pub(super) const SOURCE_EXTENSIONS: &[&str] = &[
     "c", "cc", "cpp", "css", "go", "h", "hpp", "html", "java", "js", "jsx", "json", "md", "mjs",
     "py", "rs", "sh", "toml", "ts", "tsx", "yaml", "yml",
 ];
-/// Prose formats a project writes docs and changelogs in besides Markdown,
-/// readable as project context but not counted as source by command checks.
-pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &["adoc", "markdown", "mdx", "rst", "txt"];
+/// Files a project keeps besides the source above, readable as project
+/// context but not counted as source by command checks: prose, data and mail
+/// exports, markup and styles, and the languages the source list leaves out.
+/// Every other check (secret names, hidden folders, links) still applies.
+pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "adoc", "astro", "clj", "cjs", "cs", "csv", "cts", "cxx", "dart", "eml", "erl", "ex", "exs",
+    "gradle", "graphql", "hh", "htm", "hxx", "kt", "kts", "less", "lua", "m", "markdown", "mdx",
+    "mm", "mts", "nix", "php", "proto", "pyi", "r", "rb", "rst", "sass", "scala", "scss", "sql",
+    "svelte", "svg", "swift", "tsv", "txt", "vue", "xml", "zig",
+];
 pub(super) const BENIGN_SOURCE_DOTFILES: &[&str] = &[".nvmrc", ".worktrees"];
 /// Ordinary project config files. They are benign only as the final path
 /// component, so a directory spelled `.gitignore/` opens no hidden tree.
@@ -144,8 +151,14 @@ pub(super) const KNOWN_AGENT_DOC_ROOTS: &[&str] =
 /// `.pgpass` and `.git-credentials` are named for what they hold and end
 /// there, so requiring one of these already separates a project's documents
 /// from a store of logins.
+///
+/// A project hides scripts the same way: a one-off `.repair-stage.py` or
+/// `.check-routes.ts` beside the code it works on. Source text is no more a
+/// login store hidden than visible, where every read of it is already
+/// ordinary, so the script extensions stand with the document ones.
 pub(super) const PROJECT_DOCUMENT_EXTENSIONS: &[&str] = &[
-    "cfg", "conf", "ini", "json", "jsonc", "markdown", "md", "toml", "txt", "yaml", "yml",
+    "cfg", "cjs", "conf", "go", "ini", "js", "json", "jsonc", "jsx", "markdown", "md", "mjs", "py",
+    "rb", "rs", "sh", "toml", "ts", "tsx", "txt", "yaml", "yml",
 ];
 
 /// Words that name a tool's own login or keystore rather than a project's
@@ -207,3 +220,7 @@ pub(super) const TOOL_LOGIN_FILE_WORDS: &[&str] = &[
     "pgpass",
     "pypirc",
 ];
+
+#[cfg(test)]
+#[path = "source_path_names_tests.rs"]
+mod tests;

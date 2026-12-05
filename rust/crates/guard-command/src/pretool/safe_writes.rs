@@ -9,7 +9,7 @@ mod mkdir_targets;
 #[path = "plan_note_writes.rs"]
 mod plan_notes;
 #[path = "write_target_screens.rs"]
-mod screens;
+pub(super) mod screens;
 #[path = "temporary_directories.rs"]
 mod temporary_directories;
 use super::read_paths::{
@@ -80,15 +80,19 @@ pub(super) fn bounded_native_temporary_write_target(
             cwd,
             cdpath_unset: false,
             rustup_override_absent: false,
+            go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },

@@ -255,3 +255,52 @@ fn a_comment_cut_reads_each_word_as_bash_unquotes_it() {
     assert!(has("npm publish x;#b", "npm publish x"));
     assert!(has("npm publish x&&#b", "npm publish x"));
 }
+
+/// Inside quotes an operator is ordinary text, so a `#` written right after
+/// one starts no comment. Reading the whole line for the two characters next
+/// to each other sent every pull request number and every alternation that
+/// spells a Markdown heading to review as an unreadable line.
+#[test]
+fn a_hash_after_a_quoted_operator_still_reads_as_text() {
+    for command in [
+        "gh pr merge 12 --squash --subject \"feat(scope): a change (#12)\"",
+        "rg -n \"Remaining risks|## Remaining\" docs/notes.md",
+        "grep -n \"Section 7\\|## Remaining risks\" -A 1 docs/notes.md",
+        "git grep -n \"len()\\|#\\[test\\]\" -- src",
+        "grep -naE \"FAILED|##\\[error\\]\" build.log",
+        "git commit -m 'docs: count three routes (#54)'",
+    ] {
+        assert!(spellings(command).complete, "{command:?}");
+    }
+    // Outside quotes the pair still reads as bash's comment, and the line is
+    // left unread the way it was before.
+    assert!(!spellings("npm publish x|#b").complete);
+}
+
+/// A `$` that ends a quoted regex sits right before the closing quote, and a
+/// `$'` inside double or single quotes is plain text. Neither opens an ANSI-C
+/// or locale string, so a search for build-log lines such as `#12 3.4 ` is read
+/// through like any other quoted pattern.
+#[test]
+fn a_dollar_before_a_closing_quote_is_not_a_dollar_quote() {
+    for command in [
+        "sed -n 10,20p build.log | cut -c1-200 | rg -v \"^#\\d+ \\d+\\.\\d+ +$\" | head -40",
+        "rg -v \"^#\\d+ +$\" build.log",
+        "grep -E '^#[0-9]+ +$' build.log",
+        "rg \"#total$'\" notes.md",
+        "grep -n '#a$\"' notes.md",
+    ] {
+        assert!(spellings(command).complete, "{command:?}");
+    }
+    let cut = "rg -v \"^#\\d+ +$\" build.log #note";
+    assert!(
+        has(cut, "rg -v '^#\\d+ +$' build.log"),
+        "{:?}",
+        spellings(cut).texts
+    );
+    // Outside quotes `$'…'` still opens a string whose escapes this reader
+    // does not follow, so a line holding a `#` with one is left unread.
+    for command in ["npm publish x$'#a' #b", "rg \"x\" $'\\x23' #b"] {
+        assert!(!spellings(command).complete, "{command:?}");
+    }
+}

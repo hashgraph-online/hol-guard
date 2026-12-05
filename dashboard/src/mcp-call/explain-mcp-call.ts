@@ -1,5 +1,6 @@
 import { harnessDisplayName } from "../approval-center-utils";
 import type { GuardActionEnvelope, GuardApprovalRequest } from "../guard-types";
+import { explainBrowserCard, parseBrowserCard } from "./browser-card";
 import { explainComposioTool, THOUGHT_CAPTION, type McpCallBody } from "./composio-calls";
 import type { McpCallExplanation } from "./mcp-call-types";
 import { explainHostAppTool, hostAppTool, type HostAppTool } from "./host-app-tools";
@@ -17,9 +18,9 @@ import {
 import {
   isPlainNamePart,
   parseNamespacedMcpName,
-  sentenceCase,
   serviceDisplayName,
   shortToolName,
+  toolTitle,
   type McpServerRef,
 } from "./mcp-services";
 
@@ -48,7 +49,10 @@ export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation |
   // A built-in tool exists only inside its own app, so once the call is shown to come from that app, it is the one asking.
   const harness = host?.requester ?? harnessDisplayName(item.harness);
   const connector = host?.app ?? (ref.server.length > 0 ? serviceDisplayName(ref.server) : UNKNOWN_SERVER);
+  // Core's browser card comes from the driver profile that lists the tool, so it outranks every name-based reading.
+  const browserCard = parseBrowserCard(item.browser_card);
   const body =
+    (browserCard !== null ? explainBrowserCard(browserCard, { connector, input }) : null) ??
     (host !== null ? explainHostAppTool(host, input) : null) ??
     (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ??
     explainGenericTool({ harness, connector, shortTool, input });
@@ -129,7 +133,7 @@ function explainGenericTool(context: {
 }): McpCallBody {
   const { harness, connector, shortTool, input } = context;
   const effect = classifyMcpEffect(shortTool);
-  const title = sentenceCase(shortTool);
+  const title = toolTitle(connector, shortTool);
   // `thought` and `use_case` are the agent's own account of the call. They are quoted, never shown as a fact.
   const { facts } = scalarFacts(input, { skip: AGENT_TEXT_KEYS, tool: shortTool });
   const thought = textOf(input?.thought, 300);
@@ -139,10 +143,8 @@ function explainGenericTool(context: {
     title,
     aside: null,
     effect,
-    effectBasis:
-      effect === "unknown"
-        ? "Guard cannot tell what this does from its name. Read the inputs below."
-        : "Read from the tool's name. Guard has not checked what it does.",
+    // An unclear effect is already said in the note's first line, so it needs no second line.
+    effectBasis: effect === "unknown" ? "" : "Read from the tool's name. Guard has not checked what it does.",
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
@@ -168,6 +170,8 @@ function effectPhrase(effect: McpEffectKind, connector: string): string {
       return `run code with ${connector}`;
     case "connect":
       return `change a connection in ${connector}`;
+    case "act-as-you":
+      return `use ${connector} as you`;
     case "unknown":
       return `use ${connector}`;
   }

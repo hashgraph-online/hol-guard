@@ -5,19 +5,33 @@
 //! ignored files, links, and anything unreadable keep the review.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const MAX_FILE_BYTES: u64 = 256 * 1024;
+pub(super) const MAX_FILE_BYTES: u64 = 256 * 1024;
 /// Content one walk may read and scan across all of its fixtures.
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
+/// Content one walk may read and scan across all of its committed images.
+/// A screenshot is not a text fixture: one full-window retina capture runs
+/// past the whole document budget on its own, so an ordinary `docs/` tree
+/// with a single `auth-*.png` in it could never prove its scope and every
+/// recursive search over that tree was reviewed. Images are counted apart
+/// from documents so that one of them neither exhausts the document budget
+/// nor is refused for being the size screenshots are.
+const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
+/// A `.git` pointer file names one directory.
+const MAX_DOT_GIT_BYTES: u64 = 4096;
 const MAX_ANCESTORS: usize = 64;
-const STORE_DIRECTORIES: &[&str] = &[
-    ".aws", ".ssh", ".gnupg", ".kube", ".docker", ".azure", ".gcloud", ".config", ".npm",
-];
-
+#[path = "tracked_listing_names.rs"]
+pub(in crate::pretool) mod listing;
 #[path = "tracked_credential_names.rs"]
 pub(super) mod names;
+#[path = "tracked_store_directories.rs"]
+mod stores;
+#[path = "tracked_scan_verdicts.rs"]
+pub(in crate::pretool) mod verdicts;
 
 /// The text a credential-word write screen outside this module reads for
 /// `segment`: its own text, without the words that name tracked documents
@@ -57,6 +71,7 @@ pub(super) enum Tracked {
 pub(super) struct TrackedFiles {
     indexes: HashMap<PathBuf, Option<HashSet<Vec<u8>>>>,
     spent: u64,
+    image_spent: u64,
 }
 
 impl TrackedFiles {
@@ -65,7 +80,12 @@ impl TrackedFiles {
     }
 
     pub(super) fn classify(&mut self, path: &Path) -> Tracked {
-        let Some((length, rendered)) = self.tracked(path, MAX_FILE_BYTES) else {
+        self.classify_within(path, MAX_FILE_BYTES)
+    }
+
+    /// [`Self::classify`] for a file of at most `limit` bytes.
+    pub(super) fn classify_within(&mut self, path: &Path, limit: u64) -> Tracked {
+        let Some((length, rendered)) = self.tracked(path, limit) else {
             return Tracked::Unproven;
         };
         // Past the budget the scope stays unproven and the search is reviewed.
@@ -73,21 +93,7 @@ impl TrackedFiles {
         if self.spent > MAX_TOTAL_BYTES {
             return Tracked::Unproven;
         }
-        let Ok(bytes) = std::fs::read(path) else {
-            return Tracked::Unproven;
-        };
-        let text = String::from_utf8_lossy(&bytes);
-        // A Kubernetes `Secret` holds base64 values the detector does not
-        // flag, so a manifest that declares one is never a fixture, whether
-        // a tool names it or a recursive search walks into it.
-        if names::secret_object(&text) {
-            return Tracked::SecretManifest;
-        }
-        if clean(&text, &rendered) {
-            Tracked::Clean
-        } else {
-            Tracked::Unproven
-        }
+        verdicts::scan(path, &rendered)
     }
 
     /// Whether `path` is a PNG image the repository tracks, outside every
@@ -99,8 +105,10 @@ impl TrackedFiles {
     /// `IDAT`, a palette, an `sPLT` name. So the chunk layout must be one the
     /// format defines, with nothing after `IEND`, and then every byte of the
     /// file is scanned the way a fixture is. The whole file counts against
-    /// the walk's budget, which is checked before it is read. Text the walk
-    /// cannot read, a compressed `zTXt` or `iTXt`, keeps the review.
+    /// the walk's image budget, which is checked before it is read, and which
+    /// is kept apart from the document budget because a screenshot is orders
+    /// of magnitude larger than a text fixture. Text the walk cannot read, a
+    /// compressed `zTXt` or `iTXt`, keeps the review.
     pub(super) fn tracked_image(&mut self, path: &Path) -> bool {
         let png = path
             .extension()
@@ -109,12 +117,14 @@ impl TrackedFiles {
         if !png {
             return false;
         }
-        let remaining = MAX_TOTAL_BYTES.saturating_sub(self.spent);
+        let remaining = MAX_TOTAL_IMAGE_BYTES
+            .saturating_sub(self.image_spent)
+            .min(MAX_IMAGE_BYTES);
         let Some((length, rendered)) = self.tracked(path, remaining) else {
             return false;
         };
-        self.spent += length;
-        let Ok(bytes) = std::fs::read(path) else {
+        self.image_spent += length;
+        let Ok(bytes) = crate::pretool::regular_file::read_regular(path) else {
             return false;
         };
         // A file that grew after its length was checked is not the file the
@@ -126,10 +136,10 @@ impl TrackedFiles {
         !image_declares_secret(&text) && clean(&text, &rendered)
     }
 
-    /// Whether `path` is a regular file the nearest repository tracks outside
-    /// every credential store, whatever its size or content.
-    pub(super) fn committed(&mut self, path: &Path) -> bool {
-        self.tracked(path, u64::MAX).is_some()
+    /// Whether the nearest repository tracks regular file `path` outside every
+    /// store, and outside program folders unless its bytes are `read` after.
+    pub(super) fn committed(&mut self, path: &Path, read: bool) -> bool {
+        self.tracked(path, u64::MAX).is_some() && (read || !stores::in_program_folder(path))
     }
 
     /// The length of `path` and its name in the repository index, when it is
@@ -151,18 +161,8 @@ impl TrackedFiles {
         // `api-tokens/` name a store and keep the review.
         // A repository kept inside a store, such as a dotfiles checkout under
         // `.config`, is a store too.
-        let store_part = |directory: &Path| {
-            directory.components().any(|part| {
-                part.as_os_str().to_str().is_none_or(|part| {
-                    STORE_DIRECTORIES.contains(&part.to_ascii_lowercase().as_str())
-                })
-            })
-        };
-        let in_store = relative.parent().is_some_and(|parent| {
-            store_part(parent) || guard_secure_fs::credential_directory_path(parent)
-        });
-        if in_store
-            || store_part(repository)
+        if stores::file_in_store(repository, relative)
+            || stores::store_part(repository)
             || guard_secure_fs::credential_directory_path(repository)
         {
             return None;
@@ -181,6 +181,69 @@ impl TrackedFiles {
     }
 }
 
+/// How many tracked files whose names the credential denials match one
+/// sandbox launch will try to prove. Past it the rest stay withheld.
+const MAX_SANDBOX_DOCUMENTS: usize = 32;
+
+/// Files below `workspace` that the workspace sandbox's credential denials
+/// name but the read review already lets an agent open: committed,
+/// secret-free documents such as `docs/private-key-jwt-client-auth.md`, as
+/// [`names::resolves_to_tracked`] proves them. A recursive search the
+/// decision routes into the sandbox reads every file it reaches, so without
+/// these it fails on a page the Read tool opens.
+///
+/// Each path is canonical and is itself the indexed file, never a link to
+/// one. The candidates come from the repository index, sorted, and at most
+/// [`MAX_SANDBOX_DOCUMENTS`] are tried, so the result does not depend on
+/// index order and a large repository costs one bounded pass. Anything the
+/// proof does not clear, including every file once the walk's content budget
+/// is spent, stays withheld.
+pub(crate) fn sandbox_readable_documents(workspace: &Path) -> Vec<PathBuf> {
+    let Some(denied) = crate::credential_patterns::patterns()
+        .iter()
+        .map(|pattern| regex::Regex::new(pattern).ok())
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Vec::new();
+    };
+    let Ok(workspace) = std::fs::canonicalize(workspace) else {
+        return Vec::new();
+    };
+    let Some(repository) = workspace
+        .ancestors()
+        .take(MAX_ANCESTORS)
+        .find(|directory| std::fs::symlink_metadata(directory.join(".git")).is_ok())
+    else {
+        return Vec::new();
+    };
+    let Some(indexed) = read_index(repository) else {
+        return Vec::new();
+    };
+    let mut candidates: Vec<PathBuf> = indexed
+        .iter()
+        .filter_map(|name| std::str::from_utf8(name).ok())
+        .map(|name| repository.join(name))
+        .filter(|path| path.starts_with(&workspace) && path != &workspace)
+        .filter(|path| {
+            path.to_str()
+                .is_some_and(|text| denied.iter().any(|pattern| pattern.is_match(text)))
+        })
+        .collect();
+    candidates.sort();
+    candidates.truncate(MAX_SANDBOX_DOCUMENTS);
+    let _walk = names::document_walk();
+    let cwd = workspace.to_str();
+    candidates
+        .into_iter()
+        .filter(|path| {
+            std::fs::canonicalize(path).ok().as_deref() == Some(path.as_path())
+                && path
+                    .to_str()
+                    .is_some_and(|text| names::resolves_to_tracked(text, cwd))
+        })
+        .collect()
+}
+
 /// Whether Guard's secret detector finds nothing in `text`. The real name
 /// can make the detector stricter (`.env`) but also more lenient (tests/,
 /// docs/); both readings must be clean.
@@ -195,16 +258,14 @@ fn clean(text: &str, rendered: &[u8]) -> bool {
 
 /// Whether the readable text of an image declares a Kubernetes `Secret`,
 /// as a manifest in a text chunk would, read as written and with its escapes
-/// decoded. `secret_object` would also reject any backslash, and compressed
-/// pixels hold plenty of those, so an escape counts only when decoding it
-/// spells a `Secret` kind.
+/// decoded.
 fn image_declares_secret(text: &str) -> bool {
     names::declares_secret_object(text) || names::declares_secret_object(&unescaped(text))
 }
 
 /// `text` with the backslash escapes of YAML, JSON and TOML strings decoded:
-/// `\xHH`, `\uHHHH`, `\UHHHHHHHH`, octal digits, a folded line break, and a
-/// backslash before any other character dropped. Decoding more than one
+/// `\xHH`, `\uHHHH`, `\UHHHHHHHH`, octal digits, a line-ending backslash with
+/// every blank after it, and a backslash before any other character dropped. Decoding more than one
 /// format would is the safe direction here: it can only reveal a kind.
 fn unescaped(text: &str) -> String {
     let mut decoded = String::with_capacity(text.len());
@@ -236,10 +297,12 @@ fn unescaped(text: &str) -> String {
                     .and_then(char::from_u32)
                     .map(|character| (character, digits))
             }
-            '\n' | '\r' => {
-                rest = rest
-                    .trim_start_matches(['\r', '\n'])
-                    .trim_start_matches([' ', '\t']);
+            ' ' | '\t' | '\n' | '\r'
+                if rest
+                    .trim_start_matches([' ', '\t'])
+                    .starts_with(['\n', '\r']) =>
+            {
+                rest = rest.trim_start_matches([' ', '\t', '\r', '\n']);
                 continue;
             }
             _ => None,
@@ -345,7 +408,15 @@ fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
     let git_dir = if std::fs::symlink_metadata(&dot_git).ok()?.is_dir() {
         dot_git
     } else {
-        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let mut text = String::new();
+        super::regular_file::open_regular(&dot_git)
+            .ok()?
+            .take(MAX_DOT_GIT_BYTES + 1)
+            .read_to_string(&mut text)
+            .ok()?;
+        if text.len() as u64 > MAX_DOT_GIT_BYTES {
+            return None;
+        }
         let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
         let target = Path::new(target);
         if target.is_absolute() {
@@ -359,7 +430,17 @@ fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
     if !metadata.is_file() || metadata.len() > MAX_INDEX_BYTES {
         return None;
     }
-    parse_index(&std::fs::read(index).ok()?)
+    // The type was checked above, but the entry can change before the open.
+    let mut bytes = Vec::new();
+    super::regular_file::open_regular(&index)
+        .ok()?
+        .take(MAX_INDEX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_INDEX_BYTES {
+        return None;
+    }
+    parse_index(&bytes)
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {
@@ -411,3 +492,9 @@ fn parse_index(bytes: &[u8]) -> Option<HashSet<Vec<u8>>> {
     }
     Some(names)
 }
+
+// The fixture commits a link, so it builds where links do.
+#[cfg(test)]
+#[cfg(unix)]
+#[path = "sandbox_documents_tests.rs"]
+pub(crate) mod sandbox_documents_tests;

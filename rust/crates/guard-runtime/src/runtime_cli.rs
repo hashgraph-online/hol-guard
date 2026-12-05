@@ -1,15 +1,69 @@
 use super::*;
+use crate::policy_integrity_resolver::key_mint;
+
+#[path = "claude_question_save_command.rs"]
+pub(crate) mod claude_question_save_command;
+#[path = "runtime_cli_hook_commands.rs"]
+mod hook_commands;
 
 pub(super) fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
+    if let Some(result) =
+        hook_commands::route(&args).or_else(|| claude_question_save_command::route(&args))
+    {
+        return result;
+    }
     match args.as_slice() {
-        [command, flag] if command == "context-assistance-install-operator" && flag == "--stdin" => {
-            let response = policy_store::context_assistance_registry::run_operator_command(io::stdin().lock())?;
-            write_bytes_response(&response)
+        [command, flag] if command == browser_driver_builder_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&browser_driver_builder_command::run_command(&bytes))
         }
-        [command, flag] if command == "context-assistance-enroll-local" && flag == "--stdin" => {
-            let response = policy_store::context_assistance_registry::run_enroll_command(io::stdin().lock())?;
-            write_bytes_response(&response)
+        [command, flag] if command == browser_explain_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&browser_explain_command::run_command(&bytes))
+        }
+        [command, flag] if command == provider_conformance_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&provider_conformance_command::run_command(&bytes))
+        }
+        [command, flag] if command == provider_draft_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&provider_draft_command::run_command(&bytes))
+        }
+        [command, flag] if command == secret_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&secret_command::run_command(&bytes))
+        }
+        [command, flag, reference]
+            if command == secret_command::COMMAND && flag == "--prompt" =>
+        {
+            write_json(&secret_command::run_prompt(reference))
+        }
+        [command, flag, reference]
+            if command == secret_command::COMMAND && flag == "--stdin-value" =>
+        {
+            write_json(&secret_command::run_stdin_value(reference))
+        }
+        [command, flag] if command == secret_exec::COMMAND && flag == "--stdin" => {
+            write_json(&secret_exec::unavailable())
+        }
+        [command, flag]
+            if command == secret_provider_conformance::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&secret_provider_conformance::run_command(&bytes))
+        }
+        [command, flag] if command == browser_report_prompt_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&browser_report_prompt_command::run_command(&bytes))
+        }
+        [command, flag] if command == cloud_bundle_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&cloud_bundle_command::run_command(&bytes))
+        }
+        [command, flag] if command == cloud_event_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&cloud_event_command::run_command(&bytes))
         }
         [command, flag] if command == "pack-lifecycle" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -26,6 +80,24 @@ pub(super) fn run() -> Result<(), String> {
         #[cfg(unix)]
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
+        }
+        [command, rest @ ..] if command == browser_cli::COMMAND => {
+            std::process::exit(browser_cli::run(rest))
+        }
+        [command, rest @ ..] if command == secrets_reference_cli::COMMAND => {
+            std::process::exit(secrets_reference_cli::run(rest))
+        }
+        [command, rest @ ..] if command == browser_state_cli::COMMAND => {
+            std::process::exit(browser_state_cli::run(rest))
+        }
+        [command, rest @ ..] if command == integrations_providers_cli::COMMAND => {
+            std::process::exit(integrations_providers_cli::run(rest))
+        }
+        [command, rest @ ..] if command == context_cli::COMMAND => {
+            std::process::exit(context_cli::run(rest))
+        }
+        [command, rest @ ..] if command == context_mcp::COMMAND => {
+            std::process::exit(context_mcp::run(rest))
         }
         [command, rest @ ..] if command == codex_sandbox_check::CHECK_COMMAND => {
             std::process::exit(codex_sandbox_check::run(rest))
@@ -48,18 +120,6 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if command == "self-test" && flag == "--json" => {
             write_json(&serde_json::json!({"ok": true, "capabilities": capabilities()}))
-        }
-        [command, mode, marker, config]
-            if command == "claude-hook-bridge"
-                && mode == claude_session_start::SESSION_START_MODE
-                && marker == claude_session_start::SESSION_START_MARKER =>
-        {
-            std::process::exit(claude_session_start::run(config))
-        }
-        [command, marker, config]
-            if command == "claude-hook-bridge" && marker == claude_hook_bridge::BRIDGE_MARKER =>
-        {
-            claude_hook_bridge::run(config)
         }
         // The hook carries its config as the last argument. Installs made
         // before the Python bridge became a launcher pass the whole Python
@@ -98,6 +158,10 @@ pub(super) fn run() -> Result<(), String> {
             let response = oneshot::evaluate_hook_bytes(&bytes)?;
             write_bytes_response(&response)
         }
+        [command, flag] if native_error_code::is_command(command) && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&native_error_code::run(&bytes)?)
+        }
         [command, flag] if command == "native-bash-host-context" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&native_exact_action_op::observe_bash_host_bytes(&bytes)?)
@@ -125,12 +189,12 @@ pub(super) fn run() -> Result<(), String> {
             let response = exact_cloud_review::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
-        [command, flag] if trust_attestation_key::is_command(command) && flag == "--stdin" => {
-            let response = trust_attestation_key::run_command(io::stdin().lock())?;
+        [command, flag] if key_mint::is_command(command) && flag == "--stdin" => {
+            let response = key_mint::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
-        [command, flag] if codex_hook_trust::is_command(command) && flag == "--stdin" => {
-            let response = codex_hook_trust::run_command(io::stdin().lock())?;
+        [command, flag] if trust_attestation_key::is_command(command) && flag == "--stdin" => {
+            let response = trust_attestation_key::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if desktop_notification::is_command(command) && flag == "--stdin" => {
@@ -193,6 +257,18 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if guard_config_load::is_command(command) && flag == "--stdin" => {
             let response = guard_config_load::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if command_state::is_command(command) && flag == "--stdin" => {
+            let response = command_state::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if command_result::is_command(command) && flag == "--stdin" => {
+            let response = command_result::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if auto_update_state::is_command(command) && flag == "--stdin" => {
+            let response = auto_update_state::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if guard_config_update::is_command(command) && flag == "--stdin" => {
@@ -259,6 +335,26 @@ pub(super) fn run() -> Result<(), String> {
             let response = cloud_actions_host_config::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if codex_app_server_target_op::is_command(command) && flag == "--stdin" => {
+            let response = codex_app_server_target_op::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if codex_hook_paths_op::is_command(command) && flag == "--stdin" => {
+            let response = codex_hook_paths_op::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if workspace_skills_scan_op::is_command(command) && flag == "--stdin" => {
+            let response = workspace_skills_scan_op::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if hook_exit_code_op::is_command(command) && flag == "--stdin" => {
+            let response = hook_exit_code_op::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if codex_mcp_setup::is_command(command) && flag == "--stdin" => {
+            let response = codex_mcp_setup::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if local_skill_index::is_command(command) && flag == "--stdin" => {
             let response = local_skill_index::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
@@ -298,6 +394,10 @@ pub(super) fn run() -> Result<(), String> {
             let response = daemon_manage::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if hook_launch_cli::is_command(command) && flag == "--stdin" => {
+            let response = hook_launch_cli::run_command(io::stdin())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if posix_processes::is_command(command) && flag == "--stdin" => {
             let response = posix_processes::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
@@ -334,6 +434,10 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if proxy_credentials::is_command(command) && flag == "--stdin" => {
             let response = proxy_credentials::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if background_loop_gate::is_command(command) && flag == "--stdin" => {
+            let response = background_loop_gate::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if native_install_verdict::is_command(command) && flag == "--stdin" => {
@@ -386,10 +490,6 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if guard_repair_report::is_command(command) && flag == "--stdin" => {
             let response = guard_repair_report::run_command(io::stdin().lock())?;
-            write_bytes_response(&response)
-        }
-        [command, flag] if hook_launch_scan::is_command(command) && flag == "--stdin" => {
-            let response = hook_launch_scan::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if durable_runtime_collapse::is_command(command) && flag == "--stdin" => {
@@ -522,6 +622,17 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag, state_dir] if command == "resident-stop" && flag == "--state-dir" => {
             managed_resident::stop_managed(std::path::Path::new(state_dir), false)
         }
+        [command, flag, state_dir] if command == "resident-recover" && flag == "--state-dir" => {
+            let recovery =
+                managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), false)?;
+            write_json(&recovery)
+        }
+        [command, flag, state_dir, dry_run]
+            if command == "resident-recover" && flag == "--state-dir" && dry_run == "--dry-run" =>
+        {
+            let recovery = managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), true)?;
+            write_json(&recovery)
+        }
         [command, flag, state_dir] if command == "resident-prewarm" && flag == "--state-dir" => {
             managed_resident::prewarm(std::path::Path::new(state_dir), None)
         }
@@ -540,6 +651,16 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag, state_dir] if command == "resident-health" && flag == "--state-dir" => {
             let health = managed_resident::lifecycle_health(std::path::Path::new(state_dir))?;
             write_json(&serde_json::json!({"health": health}))
+        }
+        [command, flag, guard_home]
+            if command == "forget-provider-integrations" && flag == "--guard-home" =>
+        {
+            // Uninstall runs this before removing the Guard home, so no provider key outlives it.
+            let purge = crate::provider_integration_purge::purge_provider_integrations(
+                std::path::Path::new(guard_home),
+            )
+            .map_err(|error| error.code().to_owned())?;
+            write_json(&purge)
         }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -644,6 +765,14 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&guard_plugin_kit::run_request(&bytes))
         }
+        [command, flag] if command == crate::local_cli_discover::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::local_cli_discover::run_command(&bytes))
+        }
+        [command, flag] if command == plugin_telemetry_host::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&plugin_telemetry_host::run_command(&bytes))
+        }
         [command, flag] if command == guard_plugin_telemetry::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&guard_plugin_telemetry::run_request(&bytes))
@@ -738,7 +867,7 @@ pub(super) fn run() -> Result<(), String> {
             )
         }
         _ => Err(
-            "usage: hol-guard-runtime compile-business-policy --stdin | capabilities --json | rule-contract --json | self-test --json | hook --stdin | migrate-policy --state-dir STATE_DIR | prepare-approval-enrollment --state-dir STATE_DIR | enroll-approval-authority --state-dir STATE_DIR --record RECORD | prepare-approval-v4-enrollment --state-dir STATE_DIR --rp-id RP_ID --origin ORIGIN | enroll-approval-v4-authority --state-dir STATE_DIR --record RECORD | enroll-workspace-review-authority --state-dir STATE_DIR --record RECORD | workspace-review-decision --stdin STATE_DIR --request-id REQUEST_ID | hook-client --stdin STATE_DIR | resident-client --stdin STATE_DIR | resident-client-stream --stdin STATE_DIR | command-model --stdin | pre-tool --stdin | archive-inspect --stdin | content-decode --stdin | secrets-cli --stdin | context-digest --stdin | serve --socket PATH | serve --tcp-loopback 127.0.0.1:PORT | resident-stop --state-dir STATE_DIR [--retire-clients] | resident-prewarm --state-dir STATE_DIR [--restarted-session ID] | resident-reset-restart-budget --state-dir STATE_DIR | resident-health --state-dir STATE_DIR | serve-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA | supervise-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA"
+            "usage: hol-guard-runtime compile-business-policy --stdin | capabilities --json | rule-contract --json | self-test --json | hook --stdin | migrate-policy --state-dir STATE_DIR | prepare-approval-enrollment --state-dir STATE_DIR | enroll-approval-authority --state-dir STATE_DIR --record RECORD | prepare-approval-v4-enrollment --state-dir STATE_DIR --rp-id RP_ID --origin ORIGIN | enroll-approval-v4-authority --state-dir STATE_DIR --record RECORD | enroll-workspace-review-authority --state-dir STATE_DIR --record RECORD | workspace-review-decision --stdin STATE_DIR --request-id REQUEST_ID | hook-client --stdin STATE_DIR | resident-client --stdin STATE_DIR | resident-client-stream --stdin STATE_DIR | command-model --stdin | pre-tool --stdin | archive-inspect --stdin | content-decode --stdin | secrets-cli --stdin | context-digest --stdin | serve --socket PATH | serve --tcp-loopback 127.0.0.1:PORT | resident-stop --state-dir STATE_DIR [--retire-clients] | resident-recover --state-dir STATE_DIR [--dry-run] | resident-prewarm --state-dir STATE_DIR [--restarted-session ID] | resident-reset-restart-budget --state-dir STATE_DIR | resident-health --state-dir STATE_DIR | serve-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA | supervise-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA"
                 .into(),
         ),
     }

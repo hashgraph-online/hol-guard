@@ -7,6 +7,7 @@ import {
   HiMiniChevronDown,
   HiMiniMagnifyingGlass,
   HiMiniXMark,
+  HiMiniBeaker,
 } from "react-icons/hi2";
 
 import {
@@ -95,6 +96,7 @@ import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./set
 import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/settings-ia";
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
+import { BrowserSettings } from "./settings/browser-settings";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
 import { ContextDataRepairPanel } from "./context-assistance/data-repair-panel";
@@ -535,6 +537,9 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
   const [draft, setDraft] = useState<GuardSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [contextAssistanceBusy, setContextAssistanceBusy] = useState(false);
+  // The Watch banner saves on its own; hold the page Save while it runs so an
+  // older draft cannot land after it and turn Watch back on.
+  const [watchBannerBusy, setWatchBannerBusy] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [clearingApprovals, setClearingApprovals] = useState(false);
@@ -763,7 +768,15 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     applyDraftPosture(posture);
   }, [applyDraftPosture]);
 
-  const handleTurnProtectionOn = useCallback(() => {
+  // The banner has already saved the change (with approval proof when the gate
+  // is on). Record the saved settings and end Watch in the draft too, keeping
+  // any other unsaved edits on the page.
+  const handleProtectionTurnedOn = useCallback((payload: GuardSettingsPayload | null) => {
+    if (payload !== null) {
+      const normalizedPayload = normalizeSettingsPayload(payload);
+      setState({ kind: "ready", payload: normalizedPayload });
+      savedSettingsRef.current = normalizedPayload.settings;
+    }
     setDraft((value) => {
       if (value === null) return value;
       const cleared = clearHarnessWatchOverrides(value);
@@ -1203,7 +1216,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
   }, [pendingProofAction, executeSave, executeImportSettings, executeResetSettings, executeMaintenanceWithProof]);
 
   const handleSave = useCallback(() => {
-    if (draft === null) {
+    if (draft === null || watchBannerBusy) {
       return;
     }
     const savedGateConfig = savedSettingsRef.current?.approval_gate ?? null;
@@ -1220,7 +1233,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
       return;
     }
     void executeSave();
-  }, [approvalGateEnabled, draft, executeSave, openProofModal]);
+  }, [approvalGateEnabled, draft, executeSave, openProofModal, watchBannerBusy]);
 
   const handleOpenPasswordChangeModal = useCallback((mode: "change-password" | "setup-gate" = "change-password") => {
     if (mode === "setup-gate") {
@@ -1611,7 +1624,12 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
         description="Guard stops dangerous actions automatically. Choose how blocked requests are handled in Approval gate."
       />
       {watchBanner !== null ? (
-        <WatchProtectionBanner model={watchBanner} onTurnProtectionOn={handleTurnProtectionOn} />
+        <WatchProtectionBanner
+          model={watchBanner}
+          onTurnedOn={handleProtectionTurnedOn}
+          onBusyChange={setWatchBannerBusy}
+          disabled={saving || proofModalOpen}
+        />
       ) : null}
 
       <div className="relative">
@@ -2021,7 +2039,30 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
           </div>
         )}
 
+        {activeTab === "browser" && <BrowserSettings />}
+
         {activeTab === "cloud-actions" && <CloudActionsSettings />}
+        {activeTab === "experimental" && (
+          <div className="flex min-h-0 flex-1 flex-col space-y-6">
+            <SettingsFormSection title="Experimental features" description="Alpha capabilities are opt-in and may change. Stable Guard builds cannot use them.">
+              <div className="flex items-start gap-3 py-4">
+                <HiMiniBeaker className="mt-0.5 h-5 w-5 shrink-0 text-brand-blue" aria-hidden="true" />
+                <div>
+                  <p className="font-medium text-brand-dark">Agent Networks <Badge tone="warning">Alpha</Badge></p>
+                  <p className="mt-1 text-sm text-slate-500">Connect trusted local, cloud, and external agents through endpoint-encrypted envelopes. Guard keeps keys and approvals local. The broker can route metadata but cannot read conversation content.</p>
+                </div>
+              </div>
+              <SettingsToggleRow
+                label="Enable Agent Networks"
+                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new Network activity and preserves encrypted local state." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
+                checked={draft.experimental_agent_networks_enabled === true}
+                disabled={draft.network_alpha_eligible !== true || saving || proofModalOpen}
+                onChange={(checked) => setDraft((current) => current ? { ...current, experimental_agent_networks_enabled: checked } : current)}
+              />
+              {draft.network_alpha_eligible !== true ? <p className="pb-4 text-sm text-slate-500">This build is not eligible for the alpha capability.</p> : null}
+            </SettingsFormSection>
+          </div>
+        )}
 
         {activeTab === "maintenance" && (
           <div className="flex min-h-0 flex-1 flex-col space-y-6">
@@ -2140,7 +2181,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <ActionButton onClick={handleSave} disabled={saving || saveSuccess || contextAssistanceBusy}>
+            <ActionButton onClick={handleSave} disabled={saving || saveSuccess || contextAssistanceBusy || watchBannerBusy}>
               {saveSuccess ? (
                 <span className="flex items-center gap-2">
                   <HiMiniCheckCircle className="h-4 w-4" aria-hidden="true" />

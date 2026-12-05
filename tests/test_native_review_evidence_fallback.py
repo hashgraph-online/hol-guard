@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_review import hook_native_exact_action as exact
+from codex_plugin_scanner.guard import native_hook_edge as exact
 
 
 def _evidence(**overrides: object) -> dict[str, object]:
@@ -22,8 +23,8 @@ def test_the_edge_evidence_is_read_as_sent() -> None:
 
 
 def test_the_resident_decides_the_policy_binding() -> None:
-    rejected = _evidence(policy_binding_valid=False, binding=None, token=None, once_only_reason=exact.UNPROVEN_LAUNCH)
-    assert exact.review_evidence_parts(rejected) == (False, None, None, exact.UNPROVEN_LAUNCH)
+    rejected = _evidence(policy_binding_valid=False, binding=None, token=None, once_only_reason="unproven_launch")
+    assert exact.review_evidence_parts(rejected) == (False, None, None, "unproven_launch")
 
 
 @pytest.mark.parametrize(
@@ -31,13 +32,12 @@ def test_the_resident_decides_the_policy_binding() -> None:
     [
         {"token": None, "once_only_reason": None},
         {"token": "t", "once_only_reason": "compound_command"},
-        {"token": None, "once_only_reason": "compound_command_allow"},
         {"token": "t", "once_only_reason": "allow"},
         {"token": 7, "once_only_reason": None},
     ],
 )
-def test_an_ambiguous_or_unknown_answer_stays_once_only(overrides: dict[str, object]) -> None:
-    assert exact.review_evidence_parts(_evidence(**overrides)) == (True, "b", None, exact.UNPROVEN_LAUNCH)
+def test_a_wire_answer_without_one_identity_is_rejected(overrides: dict[str, object]) -> None:
+    assert exact.review_evidence_parts(_evidence(**overrides)) is None
 
 
 @pytest.mark.parametrize("evidence", [None, {}, _evidence(policy_binding_valid="yes"), _evidence(binding=1)])
@@ -50,7 +50,9 @@ def _pause(
     tmp_path: Path,
     native_result: Mapping[str, object],
     local_cli_rule: Mapping[str, object] | None = None,
+    local_cli_rule_blocked: bool | None = None,
     review_evidence: Mapping[str, object] | None = None,
+    guard_home: Path | None = None,
 ) -> dict[str, object]:
     return review.pause_native_pre_tool_for_approval(
         object(),
@@ -59,8 +61,13 @@ def _pause(
         native_result=native_result,
         native_receipt=None,
         workspace=tmp_path,
-        guard_home=tmp_path / "guard-home",
+        guard_home=tmp_path / "guard-home" if guard_home is None else guard_home,
         local_cli_rule=local_cli_rule,
+        local_cli_rule_blocked=(
+            local_cli_rule_blocked
+            if local_cli_rule_blocked is not None
+            else local_cli_rule is not None and local_cli_rule.get("blocked") is True
+        ),
         review_evidence=review_evidence,
     )
 
@@ -87,6 +94,38 @@ def test_a_matching_custom_grant_settles_without_evidence(tmp_path: Path) -> Non
     assert _pause(review, tmp_path, _REVIEW, local_cli_rule={"blocked": True, "harness_response": granted}) is granted
 
 
+def test_custom_rule_object_cannot_override_the_edge_block_stamp(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+
+    custom = {"blocked": True, "harness_response": {"decision": "deny", "source": "custom"}}
+    response = _pause(review, tmp_path, _REVIEW, custom, local_cli_rule_blocked=False)
+
+    assert response["reason_code"] == "native_review_policy_binding_invalid"
+
+
+def test_policy_binding_failure_prefers_rust_fail_closed_renderer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+
+    seen: dict[str, object] = {}
+
+    def render(harness: str, verdict: Mapping[str, object], **kwargs: object) -> dict[str, object]:
+        seen.update(harness=harness, verdict=dict(verdict), kwargs=kwargs)
+        return {"decision": "deny", "renderer": "rust"}
+
+    monkeypatch.setattr(review, "native_render_fail_closed_verdict", render)
+    monkeypatch.setattr(review, "render_pre_tool", lambda *_args, **_kwargs: pytest.fail("legacy renderer used"))
+
+    response = review._policy_binding_failed("codex", {"decision": "deny"}, tmp_path)
+
+    assert response == {"decision": "deny", "renderer": "rust"}
+    assert seen["harness"] == "codex"
+    verdict = seen["verdict"]
+    assert isinstance(verdict, dict)
+    assert verdict["reason_code"] == "native_review_policy_binding_invalid"
+
+
 @pytest.mark.parametrize("evidence", [None, _evidence(policy_binding_valid=False)])
 def test_missing_or_rejected_evidence_is_denied_before_any_saved_decision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: Mapping[str, object] | None
@@ -96,9 +135,134 @@ def test_missing_or_rejected_evidence_is_denied_before_any_saved_decision(
     monkeypatch.setattr(
         review, "native_saved_decision_response", lambda *_a, **_k: pytest.fail("no saved decision without a binding")
     )
-    monkeypatch.setattr(review, "render_pre_tool", lambda _harness, verdict, **_k: dict(verdict))
+    # A harness with no approval prompt renders an unqueued review as a plain
+    # block, the same answer a policy block gets.
+    monkeypatch.setattr(
+        review,
+        "render_pre_tool",
+        lambda _harness, _verdict, **_k: {"decision": "deny", "policy_action": "block", "reason": "rendered"},
+    )
 
     response = _pause(review, tmp_path, _REVIEW, review_evidence=evidence)
 
     assert response["reason_code"] == "native_review_policy_binding_invalid"
     assert response["policy_action"] == "block"
+
+
+def _settled_retry(monkeypatch: pytest.MonkeyPatch, reuse: str):
+    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+
+    facts = SimpleNamespace(command="make build", launch_target="make build", tool_name="Bash")
+    monkeypatch.setattr(review, "native_hook_facts", lambda *_a, **_k: facts)
+    monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: reuse)
+    monkeypatch.setattr(review, "native_package_review_response", lambda *_a, **_k: pytest.fail("requeued"))
+    return review
+
+
+@pytest.mark.parametrize(
+    ("reuse", "action", "status"),
+    [("allowed", "allow", "accepted"), ("blocked", "block", "blocked")],
+)
+def test_a_settled_retry_uses_the_resident_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path, reuse: str, action: str, status: str
+) -> None:
+    review = _settled_retry(monkeypatch, reuse)
+
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), guard_home=native_context_digest)
+
+    assert response["policy_action"] == action
+    assert response["approval_reuse_status"] == status
+
+
+@pytest.mark.parametrize("reuse", ["allowed", "blocked"])
+def test_unavailable_retry_rendering_does_not_accept_or_requeue_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reuse: str
+) -> None:
+    review = _settled_retry(monkeypatch, reuse)
+    monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: None)
+
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence())
+
+    assert response["policy_action"] == "block"
+    assert "approval_reuse_status" not in response
+
+
+def _receipt_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: dict[str, object], *, receipt_only: bool
+) -> tuple[dict[str, object], list[object]]:
+    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+
+    queued: list[object] = []
+    facts = SimpleNamespace(command="make build", launch_target="make build", tool_name="Bash")
+    monkeypatch.setattr(review, "native_hook_facts", lambda *_a, **_k: facts)
+    monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        review,
+        "native_package_review_response",
+        lambda *_a, **_k: SimpleNamespace(response=None, package_approval=None),
+    )
+    monkeypatch.setattr(review, "native_review_approval_center_url", lambda _store: None)
+    monkeypatch.setattr(review, "native_connector_lookup", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        review,
+        "queue_native_pre_tool_review",
+        lambda *_a, **_k: (
+            queued.append(1) or {"hook_response": {"decision": "deny", "policy_action": "review", "queued": True}}
+        ),
+    )
+    # A harness with no approval prompt renders an unqueued review as a plain
+    # block, the same answer a policy block gets.
+    monkeypatch.setattr(
+        review,
+        "render_pre_tool",
+        lambda _harness, _verdict, **_k: {"decision": "deny", "policy_action": "block", "reason": "rendered"},
+    )
+    payload: dict[str, object] = {"tool_name": "Bash", "tool_input": {"command": "make build"}, "cwd": str(tmp_path)}
+    if receipt_only:
+        payload["guard_containment_receipt_only"] = True
+
+    response = review.pause_native_pre_tool_for_approval(
+        object(),
+        harness="omp",
+        payload=payload,
+        native_result=verdict,
+        native_receipt=None,
+        workspace=tmp_path,
+        guard_home=tmp_path / "guard-home",
+        review_evidence=_evidence(),
+    )
+    return response, queued
+
+
+@pytest.mark.parametrize("receipt_only", [True, False])
+def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool
+) -> None:
+    from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
+
+    response, queued = _receipt_ask(tmp_path, monkeypatch, _REVIEW, receipt_only=receipt_only)
+
+    # The sink still reads a review, which it re-asks as the issued call or refuses.
+    assert response["policy_action"] == "review"
+    assert response["decision"] == "deny"
+    assert asked_again_as_wrapped(response)
+    assert queued == ([] if receipt_only else [1])
+    assert response.get("queued") is (None if receipt_only else True)
+
+
+def test_a_contained_sink_receipt_ask_keeps_a_policy_block_a_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
+
+    block = {"decision": "deny", "minimum_action": "block", "policy_action": "block"}
+    response, queued = _receipt_ask(tmp_path, monkeypatch, block, receipt_only=True)
+
+    # Only a review is re-asked as the issued call; a block for the core stands.
+    assert response["policy_action"] == "block"
+    assert not asked_again_as_wrapped(response)
+    assert queued == []

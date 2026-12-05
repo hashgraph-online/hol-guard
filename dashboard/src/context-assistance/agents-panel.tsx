@@ -14,7 +14,7 @@ const empty = "rounded-2xl border border-dashed border-brand-dark/15 px-5 py-6 t
 const label = "text-sm font-medium text-brand-dark";
 /** Apps Guard protects. A connection does not say which app it is, so the person names it. */
 export const CONNECTABLE_APPS = ["cursor", "codex", "claude-code", "copilot", "gemini", "opencode", "cline", "kimi", "hermes",
-  "openclaw", "antigravity", "zcode", "devin", "muse", "paseo", "pi", "omp"] as const;
+  "openclaw", "antigravity", "zcode", "devin", "muse", "qoder", "paseo", "pi", "omp"] as const;
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 type Choice = { workspace?: string; app?: string; read: boolean; propose: boolean };
@@ -113,7 +113,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
   return <section aria-label="Connect another app" className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
       <div><h3 className={versionHeading}>Connect another app</h3>
-        <p className={versionLead}>Claude Code, Codex, Pi and Oh My Pi need nothing here. Other apps, like Cursor, can ask CIGAR for files through Guard's tool server (MCP). When one asks, it shows up here with a short code. Check it matches the code your app shows, then choose the project.</p></div>
+        <p className={versionLead}>Apps with automatic prompt context (Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder and Cline) need nothing here. Other apps, like Cursor, can ask CIGAR for files through Guard's tool server (MCP). When one asks, it shows up here with a short code. Check it matches the code your app shows, then choose the project.</p></div>
       {allowed ? <button className={versionQuiet} type="button" disabled={busy} onClick={() => { setError(null); void refresh(); }}><HiMiniArrowPath aria-hidden="true" className="size-4" />Check for apps</button> : null}
     </div>
     {!allowed ? <p className={empty}>Turn on CIGAR and let it read project files to connect other apps.</p> : <>

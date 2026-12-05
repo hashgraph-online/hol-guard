@@ -458,6 +458,7 @@ impl CompiledNativeCommandControls {
                 .is_ok_and(|(batch, _)| batch.evaluation_error.is_none())
         };
         floor::explain_home_redirect(&mut result, command, evaluates);
+        floor::explain_variable_redirect(&mut result, command, evaluates);
         floor::explain_startup_shell(&mut result, command, evaluates);
         floor::explain_expired_deadline(&mut result, deadline);
         let global_lockdown = self
@@ -547,9 +548,18 @@ impl CompiledNativeCommandControls {
             environment,
             &permitted_action,
         ));
+        // A step that passes as a command of its own changes nothing a later
+        // Git read runs under, so a read after one keeps the carry the steps
+        // before it gave, as it does after a benign step.
+        let alone: BTreeSet<usize> =
+            crate::pretool::segments_safe_alone(command, context, environment)
+                .into_iter()
+                .collect();
+        let passing: BTreeSet<usize> = benign.union(&alone).copied().collect();
+        let passed: BTreeSet<usize> = covered.union(&alone).copied().collect();
         // A Git ref read after covered steps keeps the proof it has alone.
         covered.extend(crate::pretool::git_reads_after_allowed_steps(
-            command, context, &benign, &covered,
+            command, context, &passing, &passed,
         ));
         // Without the entered directory the rules the user enabled cover
         // every program in `cd <dir> && gh pr merge 1; gh pr view 1` and the
@@ -566,7 +576,7 @@ impl CompiledNativeCommandControls {
         // whose other steps the user allowed: each step is judged alone, and
         // the compound passes when every step does. The check below that a
         // Git step's output stays clear of `.git` still applies to it.
-        covered.extend(crate::pretool::segments_safe_alone(command, context));
+        covered.extend(alone);
         // A Git step that points its own output over `.git` or out of the
         // workspace writes whichever route covered it: a `git log` rule the
         // user enabled reads the verb, not the `--output=.git/config` that
@@ -608,6 +618,10 @@ impl CompiledNativeCommandControls {
         observations.evaluation_error.is_none()
             && !crate::pretool::fixed_command_floor(command)
             && !crate::pretool::protected_checkout_destination(command, context)
+            && !crate::shell_secret_read_stdin_search::lone_home_dotpath_search(
+                command,
+                context.home_dir,
+            )
             && self.explicit_permissions_cover_command(
                 command,
                 &observations.observations,
@@ -700,13 +714,15 @@ mod full_allow;
 mod precedence;
 #[path = "native_command_unmodeled.rs"]
 mod unmodeled;
-pub(crate) use floor::explain_expired_proof;
 use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor, strengthen};
+pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::{
-    bounds_its_owners, launcher_body, prefix_reads_a_program_file, python_is_builtin_only,
-    python_stdin, unread_file_interpreter, Handover,
+    bounds_its_owners, launcher_body, literal_inherited_pythonpath, local_pythonpath,
+    prefix_reads_a_program_file, python_is_builtin_only, python_stdin, unread_file_interpreter,
+    without_local_pythonpath, without_python_timeouts, Handover,
 };
+pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths};
 
 #[cfg(test)]
 #[path = "native_command_controls_tests.rs"]

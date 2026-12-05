@@ -42,16 +42,22 @@ use guard_contracts::{
     GuardExecutionEnvironmentV1, GuardHookEnvelopeV2, GuardHookSourceMetadataV2,
     GUARD_HOOK_ENVELOPE_V2_SCHEMA,
 };
+pub(crate) use names::DIRECT_HARNESSES;
+use names::{
+    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
+    PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, QODER, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(all(test, unix))]
 use workspace::normalized_workspace;
 use workspace::{expanduser, normpath, settled_directory, workspace_candidate};
 
 pub(crate) const HOOK_DIRECT_FEATURE: &str = "hook-direct-v1";
+pub(crate) const HOOK_DIRECT_DEADLINE_AT_FEATURE: &str = "hook-direct-deadline-at-v1";
 /// The resident accepts the sink command that routes a sandbox requirement.
 pub(crate) const HOOK_DIRECT_CONTAINED_ROUTE_FEATURE: &str = "hook-direct-contained-route-v1";
 /// Advertised once the resident answers a Claude PermissionRequest from the
@@ -71,26 +77,6 @@ pub(crate) const HOOK_DIRECT_ACTIVITY_RECORD_FEATURE: &str = "hook-direct-activi
 /// with the mediation the edge attaches on the daemon path.
 pub(crate) const HOOK_DIRECT_STRUCTURED_OUTPUT_FEATURE: &str = "hook-direct-structured-output-v1";
 const HOOK_DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
-/// The harnesses whose allow the daemon returns as the edge rendered it.
-/// The bounded bridge harnesses after Cursor have no harness-specific step
-/// on the daemon path for the hooks answered here; the `pi` module defers
-/// the Oh My Pi steps the resident cannot repeat.
-pub(crate) const DIRECT_HARNESSES: [&str; 14] = [
-    "codex",
-    CLAUDE_CODE,
-    CURSOR,
-    "copilot",
-    "kimi",
-    "devin",
-    ZCODE,
-    "openclaw",
-    "hermes",
-    "cline",
-    "opencode",
-    GROK,
-    "pi",
-    "omp",
-];
 const TRANSITION_PROBE_FIELD: &str = "guard_transition_probe";
 pub(crate) const EXECUTION_ENVIRONMENT_FIELD: &str = "guard_execution_environment";
 /// The desktop notice for a connector-setup review the resident queued: the
@@ -102,40 +88,6 @@ const SOURCE_REFERENCE_FIELD: &str = "guard_source_ref";
 /// structured output mediation scans.
 pub(crate) const STRUCTURED_OUTPUT_FIELD: &str = "structured_output_json";
 const PAYLOAD_REFERENCE_FIELDS: [&str; 2] = [ENCRYPTED_PAYLOAD_FIELD, SOURCE_REFERENCE_FIELD];
-const EVENT_NAME_FIELDS: [&str; 6] = [
-    "event",
-    "eventName",
-    "hook_event_name",
-    "hookEventName",
-    "hook_name",
-    "hookName",
-];
-const PRE_TOOL_USE: &str = "PreToolUse";
-const POST_TOOL_USE: &str = "PostToolUse";
-const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
-const USER_PROMPT_EVENT_NAMES: [&str; 3] = ["prompt", "userpromptsubmit", "userpromptsubmitted"];
-const CLAUDE_CODE: &str = "claude-code";
-const CURSOR: &str = "cursor";
-const ZCODE: &str = "zcode";
-const GROK: &str = "grok";
-const PRE_TOOL_EVENT_NAMES: [&str; 7] = [
-    "pretool",
-    "pretooluse",
-    "pretoolcall",
-    "beforeshellexecution",
-    "beforereadfile",
-    "beforewritefile",
-    "beforemcpexecution",
-];
-const POST_TOOL_EVENT_NAMES: [&str; 7] = [
-    "posttool",
-    "posttooluse",
-    "posttoolcall",
-    "aftershellexecution",
-    "afterreadfile",
-    "afterwritefile",
-    "aftermcpexecution",
-];
 /// The daemon's budget when the caller sends none, and its upper bound.
 pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 750;
 pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
@@ -153,12 +105,20 @@ pub(crate) struct HookDirectRequestV1 {
     pub(crate) workspace: Option<String>,
     #[serde(default)]
     pub(crate) deadline_budget_ms: Option<u64>,
+    /// Wall-clock deadline captured before the bridge sends the request. This
+    /// lets the resident account for transport time before `answer` starts.
+    #[serde(default)]
+    pub(crate) deadline_at_unix_micros: Option<u64>,
     /// Set by a bridge that has already seen the daemon fail, asking the
     /// resident to answer only what the emergency-safe profile allows. An
     /// older bridge sends no such field and is read as `false`, which keeps
     /// the ordinary lane.
     #[serde(default)]
     pub(crate) emergency_safe_only: bool,
+    /// Ask only the Claude approval-question lifecycle path. An unsettled
+    /// question defers so the caller can run the ordinary daemon review once.
+    #[serde(default)]
+    pub(crate) lifecycle_only: bool,
     pub(crate) payload: Value,
 }
 
@@ -166,7 +126,15 @@ pub(crate) fn evaluate(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
-    let body = match crate::hook_direct_counters::counted(request, policy_store, answer) {
+    // A deferred hook is evaluated again by the daemon, so the loop counts this
+    // attempt made are put back for the daemon to count the call once.
+    let attempt = crate::edge_session_cascade::DirectAttempt::begin();
+    let outcome = crate::hook_direct_counters::counted(request, policy_store, answer);
+    match &outcome {
+        Ok(_) => attempt.answered(),
+        Err(_) => attempt.deferred(),
+    }
+    let body = match outcome {
         Ok(edge) => json!({
             "schema": HOOK_DIRECT_RESULT_SCHEMA,
             "outcome": "answer",
@@ -205,6 +173,21 @@ fn answer(
     // The deadline every bounded step of this hook shares, as the daemon
     // starts its own when the request arrives.
     let started = Instant::now();
+    let caller_waits_for_budget = request.deadline_budget_ms.is_some();
+    let requested_deadline_budget_ms = request
+        .deadline_budget_ms
+        .unwrap_or(DEFAULT_DEADLINE_BUDGET_MS)
+        .clamp(1, MAX_DEADLINE_BUDGET_MS);
+    let deadline_budget_ms = request
+        .deadline_at_unix_micros
+        .map(|deadline| {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_micros() as u64);
+            let remaining = deadline.saturating_sub(now) / 1_000;
+            requested_deadline_budget_ms.min(remaining.max(1))
+        })
+        .unwrap_or(requested_deadline_budget_ms);
     if !DIRECT_HARNESSES.contains(&request.harness.as_str()) {
         return Err(HookDirectDefer::HarnessUnsupported);
     }
@@ -222,6 +205,29 @@ fn answer(
             policy_store,
         );
     };
+    if request.lifecycle_only {
+        if request.harness == CLAUDE_CODE && event == POST_TOOL_USE {
+            if let Some(answer) = lifecycle::claude_question_answer(
+                &request.guard_home,
+                request.home_dir.as_deref(),
+                &payload,
+                started + Duration::from_millis(deadline_budget_ms),
+            )? {
+                return Ok(json!({"harness_response": answer}));
+            }
+        }
+        return Err(HookDirectDefer::LifecycleUnsettled);
+    }
+    if !request.emergency_safe_only && request.harness == CLAUDE_CODE && event == POST_TOOL_USE {
+        if let Some(answer) = lifecycle::claude_question_answer(
+            &request.guard_home,
+            request.home_dir.as_deref(),
+            &payload,
+            started + Duration::from_millis(deadline_budget_ms),
+        )? {
+            return Ok(json!({"harness_response": answer}));
+        }
+    }
     let pre_tool = event == PRE_TOOL_USE;
     let cursor_harness = request.harness == CURSOR;
     if payload.contains_key(TRANSITION_PROBE_FIELD) {
@@ -249,6 +255,10 @@ fn answer(
     evidence_payload
         .entry(EXECUTION_ENVIRONMENT_FIELD)
         .or_insert(Value::Null);
+    let stamped_environment = payload
+        .get(EXECUTION_ENVIRONMENT_FIELD)
+        .filter(|value| value.is_object())
+        .cloned();
     let execution_environment = match payload.remove(EXECUTION_ENVIRONMENT_FIELD) {
         None | Some(Value::Null) => None,
         Some(value @ Value::Object(_)) => Some(
@@ -359,6 +369,13 @@ fn answer(
     if binding.evidence_drain != Some(true) {
         return Err(HookDirectDefer::EvidenceUndrained);
     }
+    // The resident owns the direct evidence write. A binding that advertises
+    // a drain without the daemon's store source would hand records back to a
+    // Python fallback, so refuse the lane until the native writer contract is
+    // complete.
+    if policy_store.direct_lane_writer_source().is_none() {
+        return Err(HookDirectDefer::EvidenceUndrained);
+    }
     // Cursor's route probe and the sink it rewrote a call into are answered
     // without evidence: the daemon records neither.
     let cursor_probe = match cursor_route {
@@ -381,23 +398,28 @@ fn answer(
         }
     };
 
-    // Only a `PreToolUse` under custom rules reads its payload after the edge.
-    let rule_payload = (pre_tool && custom_rules).then(|| payload.clone());
-    // Claude Code, ZCode and Grok apply `updatedInput`, so the daemon routes
-    // their sandbox requirements to contained execution with the sink command
-    // it binds.
-    let contained = pre_tool
-        && (request.harness == CLAUDE_CODE || request.harness == ZCODE || request.harness == GROK);
+    // Only a `PreToolUse` under custom rules reads its payload after the edge,
+    // with the execution environment the hook stamped: its launch resolves
+    // with the agent's `PATH`.
+    let rule_payload = (pre_tool && custom_rules).then(|| {
+        let mut rule_payload = payload.clone();
+        if let Some(stamp) = stamped_environment.as_ref() {
+            rule_payload.insert(EXECUTION_ENVIRONMENT_FIELD.to_owned(), stamp.clone());
+        }
+        rule_payload
+    });
+    // Claude Code, ZCode, Grok and Qoder apply `updatedInput`, so the daemon
+    // routes their sandbox requirements to contained execution with the sink
+    // command it binds.
+    let contained =
+        pre_tool && [CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str());
     let sink_command = binding.contained_sink_command.clone().filter(|_| contained);
     let guard_home = request.guard_home.clone();
     // The daemon reads a reviewed `PreToolUse` against the exact-action
     // decisions the user saved once no custom grant applies to its command,
     // which the saved-decision read checks against the store it reads.
     let saved_payload = (pre_tool && !recording_only).then(|| payload.clone());
-    let deadline_budget_ms = request
-        .deadline_budget_ms
-        .unwrap_or(DEFAULT_DEADLINE_BUDGET_MS)
-        .clamp(1, MAX_DEADLINE_BUDGET_MS);
+    let saved_decision_payload = payload.clone();
     let envelope = GuardHookEnvelopeV2 {
         schema: GUARD_HOOK_ENVELOPE_V2_SCHEMA.to_owned(),
         request_id: None,
@@ -428,10 +450,13 @@ fn answer(
         containment_sink: None,
     };
     let (edge, fence_wait) = fence::evaluate(envelope, policy_store)?;
-    // Only a shell action runs the blocked command; another tool that carries
-    // the same text keeps the direct answer, as the daemon would give it.
-    if exact_command_block && shell_action(&edge) {
-        return Err(HookDirectDefer::SavedDecision);
+    if pre_tool && !recording_only {
+        saved_decision::site_grant::forget_unless_browser_review(
+            &request.harness,
+            &saved_decision_payload,
+            &guard_home,
+            &edge,
+        );
     }
     if let Some(scope) = cursor_probe {
         return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));
@@ -446,6 +471,26 @@ fn answer(
             return Err(defer);
         }
     }
+    let exact_command_response = if exact_command_block && shell_action(&edge) {
+        let edge_answer = reviewed_edge(&edge, PRE_TOOL_USE)?;
+        let result = edge_answer
+            .get("result")
+            .and_then(Value::as_object)
+            .ok_or(HookDirectDefer::SavedDecision)?;
+        let context = saved_decision::Context {
+            harness: &request.harness,
+            payload: &saved_decision_payload,
+            recorded_payload: &evidence_payload,
+            workspace: &workspace,
+            home_dir: &request_home,
+            guard_home: &guard_home,
+            binding: &binding,
+            hint: None,
+        };
+        saved_decision::exact_command_block_response(&context, result)?
+    } else {
+        None
+    };
     // Removed again unless the answer that runs it is returned.
     let mut snapshot = None;
     let mut answered = match event {
@@ -460,6 +505,11 @@ fn answer(
             },
             saved_payload.as_ref(),
         ) {
+            (Err(HookDirectDefer::NotAllow), Some(_)) if exact_command_response.is_some() => {
+                let mut answer = reviewed_edge(&edge, PRE_TOOL_USE)?;
+                answer["harness_response"] = exact_command_response.clone().unwrap();
+                answer
+            }
             // The daemon returns a saved decision's response as is.
             (Err(HookDirectDefer::NotAllow), Some(payload)) => {
                 let hint = saved_decision::HintScope {
@@ -480,7 +530,9 @@ fn answer(
             }
             (passed, _) => {
                 let mut answered = passed?;
-                if let Some(command) = sink_command.as_deref() {
+                if let Some(response) = exact_command_response.clone() {
+                    answered["harness_response"] = response;
+                } else if let Some(command) = sink_command.as_deref() {
                     let target = contained::SinkTarget {
                         command,
                         harness: &request.harness,
@@ -603,6 +655,13 @@ fn answer(
         evidence[CONNECTOR_NOTICE_FIELD] = notice;
     }
     let evidence = fence::with_wait(evidence, fence_wait);
+    // The bridge has stopped waiting and asked the daemon, which counts and
+    // records this call itself. Kept here, the call would be counted twice.
+    if caller_waits_for_budget
+        && defer::settled_too_late(started, deadline_budget_ms, Instant::now())
+    {
+        return Err(HookDirectDefer::DeadlineMissed);
+    }
     if !crate::edge_receipt::offer_direct(
         policy_store.direct_evidence(),
         Path::new(&guard_home),
@@ -626,6 +685,8 @@ pub(crate) mod claude_prompt_text;
 pub(crate) mod contained;
 #[path = "hook_direct_cursor.rs"]
 pub(crate) mod cursor;
+#[path = "hook_direct_cursor_route.rs"]
+pub(crate) mod cursor_route;
 #[path = "hook_direct_defer.rs"]
 mod defer;
 pub(crate) use defer::HookDirectDefer;
@@ -639,6 +700,8 @@ mod fence;
 pub(crate) mod lifecycle;
 #[path = "hook_direct_local_cli.rs"]
 pub(crate) mod local_cli;
+#[path = "hook_direct_names.rs"]
+mod names;
 #[path = "hook_direct_pi.rs"]
 pub(crate) mod pi;
 #[path = "hook_direct_saved_decision.rs"]

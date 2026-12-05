@@ -120,8 +120,8 @@ fn a_worker_that_stops_right_after_starting_is_shown_not_rested() {
     assert_eq!(wake::closed(&state), "runtime_closed", "never started here");
     state.started = Some(Instant::now());
     assert_eq!(wake::closed(&state), "runtime_crashed");
-    state.error = Some(wake::closed(&state).into());
-    assert!(!resting(&state), "a crash is never restarted automatically");
+    wake::record_closed(&mut state);
+    assert!(!resting(&state), "a fresh crash is not restarted at once");
     state.started = Instant::now().checked_sub(Duration::from_secs(600));
     assert_eq!(
         wake::closed(&state),
@@ -333,4 +333,148 @@ fn a_prompt_never_waits_on_a_busy_lock_to_wake_the_worker() {
         lock(&service.state).unwrap().woke.is_none(),
         "nothing was woken while the lock was busy; a later prompt wakes it"
     );
+}
+
+#[test]
+fn old_engine_folders_are_removed_on_every_start() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("context-assistance");
+    for name in ["interpreters", "downloads", "work"] {
+        std::fs::create_dir_all(root.join(name).join("inner")).unwrap();
+    }
+    std::fs::write(root.join("staging"), b"not a folder").unwrap();
+
+    retire_old_engine(home.path());
+    retire_old_engine(home.path());
+
+    assert!(!root.join("interpreters").exists());
+    assert!(!root.join("downloads").exists());
+    assert!(root.join("work/inner").is_dir());
+    assert!(root.join("staging").is_file());
+}
+
+/// Follows saved settings until project context reads `want`, for 5 s at most.
+fn follows_to(service: &Service, home: &std::path::Path, want: bool) -> bool {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        service.follow_saved_settings(home);
+        let enabled = lock(&service.state).unwrap().settings.requested.enabled;
+        if enabled == want || Instant::now() >= until {
+            return enabled == want;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_prompt_follows_settings_saved_since_the_last_one() {
+    let home = home();
+    let service = Service::default();
+    assert!(
+        follows_to(&service, home.path(), true),
+        "a saved opt-in reaches the prompt lane without a status request"
+    );
+    std::fs::write(
+        home.path().join("config.toml"),
+        "[context_assistance]\nenabled=false\nruntime_id='selected'\n",
+    )
+    .unwrap();
+    assert!(
+        follows_to(&service, home.path(), false),
+        "turning project context off reaches the next prompt"
+    );
+    let generation = service.configuration_generation().unwrap();
+    service.follow_saved_settings(home.path());
+    assert_eq!(
+        service.configuration_generation().unwrap(),
+        generation,
+        "unchanged settings are not loaded again"
+    );
+}
+
+#[test]
+fn a_crash_is_retried_after_a_pause_a_bounded_number_of_times() {
+    let service = Service::default();
+    saved_on(&service);
+    let mut state = lock(&service.state).unwrap();
+    let long_ago = || Instant::now().checked_sub(Duration::from_secs(301));
+    for crash in 1..=3 {
+        state.started = Some(Instant::now());
+        wake::record_closed(&mut state);
+        assert_eq!(state.error.as_deref(), Some("runtime_crashed"));
+        assert!(!resting(&state), "crash {crash} waits before a retry");
+        state.crashed_at = long_ago();
+        assert!(resting(&state), "crash {crash} is retried after the pause");
+    }
+    state.started = Some(Instant::now());
+    wake::record_closed(&mut state);
+    state.crashed_at = long_ago();
+    assert!(!resting(&state), "a fourth crash in a row stays shown");
+    // A worker that settles before stopping clears the count.
+    state.started = Instant::now().checked_sub(Duration::from_secs(600));
+    wake::record_closed(&mut state);
+    assert_eq!(state.error.as_deref(), Some("runtime_closed"));
+    assert_eq!(state.crashes, 0);
+    assert!(resting(&state));
+}
+
+#[test]
+fn a_stop_clears_the_crash_streak() {
+    let service = Service::default();
+    saved_on(&service);
+    {
+        let mut state = lock(&service.state).unwrap();
+        for _ in 0..4 {
+            state.started = Some(Instant::now());
+            wake::record_closed(&mut state);
+        }
+        assert_eq!(state.crashes, 4);
+    }
+    service.stop().unwrap();
+    let state = lock(&service.state).unwrap();
+    assert_eq!(state.crashes, 0);
+    assert!(state.crashed_at.is_none());
+}
+
+#[test]
+fn an_idle_rest_clears_the_crash_streak() {
+    let service = Service::default();
+    saved_on(&service);
+    let mut state = lock(&service.state).unwrap();
+    for _ in 0..3 {
+        state.started = Some(Instant::now());
+        wake::record_closed(&mut state);
+    }
+    assert_eq!(state.crashes, 3);
+    // An idle timeout shorter than the settle window proves nothing.
+    wake::record_idle(&mut state);
+    assert_eq!(state.crashes, 3);
+    // A replacement that ran past it before going idle was healthy.
+    state.started = Instant::now().checked_sub(Duration::from_secs(600));
+    wake::record_idle(&mut state);
+    assert_eq!(state.crashes, 0);
+    assert!(state.crashed_at.is_none());
+    assert_eq!(state.error.as_deref(), Some("runtime_idle"));
+    assert!(resting(&state));
+    // The next crash starts a new streak and is retried after the pause.
+    state.started = Some(Instant::now());
+    wake::record_closed(&mut state);
+    assert_eq!(state.crashes, 1);
+    state.crashed_at = Instant::now().checked_sub(Duration::from_secs(301));
+    assert!(resting(&state));
+}
+
+#[test]
+fn a_crashed_worker_s_old_start_never_clears_the_streak_on_replacement() {
+    let service = Service::default();
+    saved_on(&service);
+    let mut state = lock(&service.state).unwrap();
+    for _ in 0..3 {
+        state.started = Some(Instant::now());
+        wake::record_closed(&mut state);
+    }
+    // No live worker: an old start time is a crashed run, not a settled one.
+    state.started = Instant::now().checked_sub(Duration::from_secs(600));
+    wake::clear_settled_streak(&mut state);
+    assert_eq!(state.crashes, 3);
 }

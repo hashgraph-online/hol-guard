@@ -10,6 +10,7 @@ from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.contained_authority import authority_unavailable, settled_authority
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
+from tests.restricted_native_clients import contained_expectation_reply
 
 UNAVAILABLE = {
     "decision": "block",
@@ -207,6 +208,8 @@ def test_only_a_command_that_never_named_pytest_loses_the_planner_error(
     names_pytest = (("pytest",), ("python3", "-m", "pytest"), ("python3", "-Im", "pytest"))
 
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
+        if operation == "contained_expectation":
+            return contained_expectation_reply(fields)
         if operation == "pytest_command":
             words: list[str] = fields["command"]  # type: ignore[assignment]
             return any(tuple(words[: len(named)]) == named for named in names_pytest)
@@ -256,6 +259,8 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
     monkeypatch.setattr(contained_authority.time, "sleep", lambda _seconds: None)
 
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
+        if operation == "contained_expectation":
+            return contained_expectation_reply(fields)
         # `command_words` is the sink's reading of every contained command, and
         # a kind mapping returned in its place reads as the command's words.
         if operation == "command_words":
@@ -317,3 +322,21 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
         "/usr/bin/node --test tests/test.mjs",
     ]
     assert queued == []
+
+
+def test_a_core_review_shown_as_a_pending_approval_is_asked_again_as_wrapped() -> None:
+    from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
+
+    pending = {
+        "decision": "deny",
+        "policy_action": "block",
+        "reason_code": "native_command_review_required",
+        "approval_resume": {"request_id": "r1", "poll_path": "/v1/requests/r1"},
+    }
+    assert asked_again_as_wrapped(pending)
+    assert asked_again_as_wrapped({"decision": "deny", "policy_action": "review"})
+    # A block with no approval to wait on, or a Watch-mode answer, stands.
+    assert not asked_again_as_wrapped({"decision": "deny", "policy_action": "block", "reason_code": "x"})
+    assert not asked_again_as_wrapped({**pending, "approval_resume": "r1"})
+    assert not asked_again_as_wrapped({**pending, "observe_mode": True})
+    assert not asked_again_as_wrapped(ALLOW)

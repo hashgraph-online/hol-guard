@@ -4,6 +4,8 @@
 use regex::{Captures, Regex};
 use std::sync::OnceLock;
 
+#[path = "generic_prompt_code_format.rs"]
+mod code_format;
 #[path = "generic_prompt_url_masks.rs"]
 mod url_masks;
 pub(super) use url_masks::mask_url_paths;
@@ -12,7 +14,14 @@ pub(super) use url_masks::mask_url_paths;
 /// filesystems and mount points, and any `/dev`, `/mnt`, `/media` or
 /// `/Volumes` path (`/dev/sda1`, `/mnt/archive`) included. The streams
 /// and terminals in [`PSEUDO_DEVICE`] are taken out of the text first.
-const STORAGE_NOUN: &str = r"(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|media|file\s*systems?|mount\s*points?|mounted)\b|/(?:dev|mnt|media|volumes)/\w)";
+const STORAGE_NOUN: &str = r"(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|media|file[\s_-]*systems?|mount[\s_-]*points?|mounted)\b|/(?:dev|mnt|media|volumes)/\w)";
+
+/// Anything in a prompt that names storage for a `format` key: the storage
+/// words of [`STORAGE_NOUN`] other than `media` (a media file is a video, not
+/// a disk), filesystem names (`ext4`, `ntfs`, `fat32`), bare device names
+/// (`sdb1`, `hda`, `mmcblk0p1`, `PhysicalDrive0`) and drive letters, quoted
+/// or not. Streams in [`PSEUDO_DEVICE`] are taken out of the text first.
+const KEY_STORAGE: &str = r#"(?i)(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|file[\s_-]*systems?|mount[\s_-]*points?|mounted|ext[234]|ntfs|vfat|exfat|fat(?:12|16|32)|xfs|btrfs|apfs|hfs\+?|zfs|f2fs|(?:sd|hd|vd|xvd)[a-h]\d*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b|/(?:dev|mnt|media|volumes)/\w|(?:^|[^a-z0-9])[a-z]:(?:[\\/"']|\s|$))"#;
 
 /// `/dev` paths that are where output goes or comes from, not storage, such
 /// as `/dev/null` or `/dev/stderr`. Any other `/dev` path may be a disk.
@@ -39,17 +48,28 @@ const PSEUDO_DEVICE: &str =
 /// formatter named before `format`, as in `ruff format --check .` or a
 /// `ruff-format` step: it rewrites source files, not storage, unless a
 /// storage word or a drive letter (`ruff format C:`) follows in the same
-/// sentence.
+/// sentence. `format` as a key, as in `-show_entries format=duration`, `-vf
+/// format=yuv420p` or `"format": "json"`, names a field or a pixel layout: a
+/// storage word or a drive letter anywhere in its sentence, before or after
+/// it, keeps it (`format=C:`, `mkfs format=ext4 on /dev/sdb`, `on the backup
+/// disk set format=quick`), and so does anything [`KEY_STORAGE`] reads as
+/// storage anywhere in the prompt (`format=ntfs on \\.\PhysicalDrive0`, a disk
+/// named on the line before `format=quick`). Only the word itself is masked, so a flag or a
+/// command before it stays visible to the action scan. `format` applied to source
+/// code is masked first, by [`code_format::mask_code_format`].
 pub(super) fn mask_format_options(value: &str) -> String {
     static OPTION: OnceLock<Regex> = OnceLock::new();
     static NEXT: OnceLock<Regex> = OnceLock::new();
     static SENTENCE: OnceLock<Regex> = OnceLock::new();
     static PSEUDO: OnceLock<Regex> = OnceLock::new();
     static TOOL_SENTENCE: OnceLock<Regex> = OnceLock::new();
+    static KEY_STORAGE_ANYWHERE: OnceLock<Regex> = OnceLock::new();
     let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
+    let key_storage =
+        KEY_STORAGE_ANYWHERE.get_or_init(|| Regex::new(KEY_STORAGE).expect("bounded key storage"));
     let tool_sentence = TOOL_SENTENCE.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)^(?:[^.;!?\n]|\.\S)*?(?:\.?{STORAGE_NOUN}|(?:^|[^a-z0-9])[a-z]:(?:[\\/]|\s|$))"
+            r"(?i)^(?:[^.;!?\n]|\.\S)*?(?:\.?{STORAGE_NOUN}|(?:^|[^a-z0-9])[a-z]:(?:[\\/\x22\x27]|\s|$))"
         ))
         .expect("bounded formatter storage sentence")
     });
@@ -61,21 +81,33 @@ pub(super) fn mask_format_options(value: &str) -> String {
         Regex::new(&format!(r"(?i)^(?:[^.;!?\n]|\.\S)*?\.?{STORAGE_NOUN}"))
             .expect("bounded storage sentence")
     });
+    let value = &code_format::mask_code_format(value);
     let masked = OPTION
         .get_or_init(|| {
-            Regex::new(r"(?i)(^|[^a-z0-9-])--?format\b|=format:|\b(?P<tool>ruff|cargo|dart|deno|dotnet|terraform|tofu|biome|taplo|stylua|prettier|swift|zig|clang|(?:npm|pnpm|yarn|bun)(?:[ \t]+run)?)[ \t-]+format\b|\bformat(?:s|ted|ting)?\s+(?:the\s+|this\s+|that\s+|its\s+|your\s+)?(?:output|response|reply|message|json|yaml|xml|html|markdown|code|text|table|date|time|number|string|currency|logs?|diff|results?|summary|report|values?|methods?|functions?|helpers?|calls?|spec(?:ifier)?s?|strings|fields?|names?|sizes?|templates?|placeholders?|widths?|headers?|errors?|exceptions?|tracebacks?|lines?|columns?|rows?|entries|entry|records?|items?|labels?)\b")
+            Regex::new(r"(?i)(^|[^a-z0-9-])--?format\b|=format:|(?P<key>\bformat[ \t]*=|\x22format\x22[ \t]*:|\bformat:[ \t])|\b(?P<tool>ruff|cargo|dart|deno|dotnet|terraform|tofu|biome|taplo|stylua|prettier|swift|zig|clang|(?:npm|pnpm|yarn|bun)(?:[ \t]+run)?)[ \t-]+format\b|\bformat(?:s|ted|ting)?\s+(?:the\s+|this\s+|that\s+|its\s+|your\s+)?(?:output|response|reply|message|json|yaml|xml|html|markdown|code|text|table|date|time|number|string|currency|logs?|diff|results?|summary|report|values?|methods?|functions?|helpers?|calls?|spec(?:ifier)?s?|strings|fields?|names?|sizes?|templates?|placeholders?|widths?|headers?|errors?|exceptions?|tracebacks?|lines?|columns?|rows?|entries|entry|records?|items?|labels?)\b")
                 .expect("bounded format option")
         })
         .replace_all(value, |captures: &Captures| {
             let whole = captures.get(0).expect("whole match present");
             let rest = pseudo.replace_all(&value[whole.end()..], "stream");
-            let tool = captures.name("tool").is_some();
+            let key = captures.name("key").is_some();
+            let tool = captures.name("tool").is_some() || key;
             let verb = (whole.as_str().get(..6)).is_some_and(|w| w.eq_ignore_ascii_case("format"));
             if next.is_match(&rest)
                 || (verb && sentence.is_match(&rest))
                 || (tool && tool_sentence.is_match(&rest))
+                || (key
+                    && (tool_sentence
+                        .is_match(&pseudo.replace_all(sentence_before(&value[..whole.start()]), "stream"))
+                        || key_storage.is_match(&pseudo.replace_all(value, "stream"))))
             {
                 return whole.as_str().to_owned();
+            }
+            if key {
+                // Only the word is replaced, so the quote and `=` or `:` stay.
+                let text = whole.as_str();
+                let at = text.to_ascii_lowercase().find("format").unwrap_or(0);
+                return format!("{}output-layout{}", &text[..at], &text[at + 6..]);
             }
             format!(
                 "{}output-layout",
@@ -83,6 +115,21 @@ pub(super) fn mask_format_options(value: &str) -> String {
             )
         });
     mask_layout_nouns(&masked)
+}
+
+/// The part of the sentence that `before` ends in: everything after its last
+/// `!`, `?`, `;`, line break, or a dot followed by a space.
+fn sentence_before(before: &str) -> &str {
+    let bytes = before.as_bytes();
+    let start = (0..bytes.len())
+        .rev()
+        .find(|&index| {
+            matches!(bytes[index], b'!' | b'?' | b';' | b'\n')
+                || (bytes[index] == b'.'
+                    && bytes.get(index + 1).is_some_and(u8::is_ascii_whitespace))
+        })
+        .map_or(0, |index| index + 1);
+    &before[start..]
 }
 
 /// `format` names a layout far more often than a disk operation: a `## Response

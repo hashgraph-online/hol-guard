@@ -60,7 +60,7 @@ from .store_command_activity_maintenance_schema import ensure_command_activity_m
 from .store_command_activity_schema import ensure_command_activity_schema
 from .store_command_shadow_schema import ensure_command_shadow_schema
 from .store_extension_control_authority_schema import ensure_extension_control_authority_schema
-from .store_local_cli_schema import ensure_local_cli_schema
+from .store_local_cli_schema import ensure_local_cli_schema, local_cli_schema_is_current
 from .store_receipt_rollup_schema import request_receipt_rollup_rebuild
 from .store_resume import ensure_resume_schema
 from .store_review_event_outbox_schema import ensure_review_event_outbox_schema
@@ -579,7 +579,9 @@ class StoreConnectionSchemaMixin:
             yield
 
     @contextmanager
-    def hold_policy_integrity_generation_lock(self) -> Iterator[None]:
+    def hold_policy_integrity_generation_lock(
+        self, *, timeout_seconds: float = _POLICY_INTEGRITY_GENERATION_LOCK_TIMEOUT_SECONDS
+    ) -> Iterator[None]:
         """Serialize one policy integrity generation advance against the rest.
 
         The advance reads the trusted control state, marks the next generation
@@ -588,13 +590,9 @@ class StoreConnectionSchemaMixin:
         generation and stamp its pending record over a finalized one, leaving
         saved decisions signed above the generation the store trusts.
 
-        Take it before opening the store connection. Every holder acquires it in
-        that order, so it never waits on a connection that is waiting on it. An
-        open connection scope shares a connection without sharing a transaction,
-        so it serializes nothing here; a route that advanced the generation
-        under one would race the routes that take this lock, and taking the lock
-        under it would invert the order every other holder uses. Both are
-        refused rather than silently allowed.
+        Acquire this lock before opening a store connection. A connection
+        scope shares a connection without a transaction. Advancing under that
+        scope would race the generation writer and invert the lock order.
         """
 
         if store_connection_scope.owns_scope(cast("GuardStore", self)):
@@ -614,7 +612,7 @@ class StoreConnectionSchemaMixin:
             return
         with self._hold_advisory_file_lock(
             path=lock_path,
-            timeout_seconds=_POLICY_INTEGRITY_GENERATION_LOCK_TIMEOUT_SECONDS,
+            timeout_seconds=timeout_seconds,
             poll_seconds=_POLICY_INTEGRITY_GENERATION_LOCK_POLL_SECONDS,
             timeout_message="Timed out waiting for the Guard policy integrity generation lock.",
         ):
@@ -1354,6 +1352,7 @@ class StoreConnectionSchemaMixin:
                         and storage_row is not None
                         and "oauth_source" in approval_columns
                         and required_approval_columns <= approval_columns
+                        and local_cli_schema_is_current(connection)
                     )
                 finally:
                     connection.close()
@@ -1536,9 +1535,10 @@ class StoreConnectionSchemaMixin:
         )
 
     def list_table_names(self) -> list[str]:
-        with self._connect() as connection:
-            rows = connection.execute("select name from sqlite_master where type = 'table'").fetchall()
-        return sorted(str(row["name"]) for row in rows)
+        names = self._native_store_call("list_table_names", {})
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise RuntimeError("native list_table_names returned no answer")
+        return sorted(cast("list[str]", names))
 
 
 forget_in_child(StoreConnectionSchemaMixin._schema_initialization_states)

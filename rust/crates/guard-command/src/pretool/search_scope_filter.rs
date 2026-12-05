@@ -7,6 +7,7 @@
 
 use super::search_scope_glob::{expand_braces, glob_matches};
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 
 /// Code-only type definitions from ripgrep 15.1. Data types such as `sh`
 /// (which includes `.env`), `json`, or `yaml` are deliberately absent, so
@@ -53,6 +54,7 @@ pub(super) enum Override {
     Undecided,
 }
 
+#[derive(Clone)]
 pub(super) struct SearchFilter {
     include: Vec<String>,
     exclude: Vec<String>,
@@ -60,6 +62,12 @@ pub(super) struct SearchFilter {
     /// An inclusion that holds a `/` matches the path a walk reaches an
     /// entry by, not its name, so the walk must offer that path.
     path_shaped: bool,
+    /// The search root's own path from the directory those paths are
+    /// matched against, empty when the two are the same directory.
+    base: String,
+    /// Inclusions are stored lowercased and matched against lowercased
+    /// names, for a host that may select names regardless of letter case.
+    fold_case: bool,
 }
 
 impl SearchFilter {
@@ -70,6 +78,8 @@ impl SearchFilter {
             exclude: Vec::new(),
             types: &[],
             path_shaped: false,
+            base: String::new(),
+            fold_case: false,
         };
         if let Some(kind) = input.get("type") {
             let kind = kind.as_str()?;
@@ -122,7 +132,15 @@ impl SearchFilter {
         let mut include = Vec::new();
         let mut path_shaped = false;
         for glob in globs {
-            if glob.starts_with('!') || glob.contains('\\') || !single_width_wildcards_absent(glob)
+            // A comment-shaped glob can be ignored, and some ripgrep
+            // versions trim trailing whitespace before matching. The
+            // bounded matcher does neither, so these inputs cannot narrow
+            // a hidden-file proof across supported ripgrep versions.
+            if glob.starts_with('!')
+                || glob.starts_with('#')
+                || glob.trim_end() != *glob
+                || glob.contains('\\')
+                || !single_width_wildcards_absent(glob)
             {
                 return None;
             }
@@ -156,7 +174,53 @@ impl SearchFilter {
             exclude: Vec::new(),
             types: &[],
             path_shaped,
+            base: String::new(),
+            fold_case: false,
         })
+    }
+
+    /// The pattern of a names-only glob tool (Claude and Qoder `Glob`, Oh My
+    /// Pi `glob`), relative to the folder it lists. It is modeled as a
+    /// ripgrep inclusion, which selects at least what each host's matcher
+    /// does: a pattern without a `/` matches a name at any depth, and one
+    /// with a `/` matches the path from that folder. Both sides are folded
+    /// to lower case, so a host that ignores letter case selects no more.
+    ///
+    /// A leading `./` names the listed folder itself and is dropped. Any
+    /// other `.` or `..` component is refused: the walk renders paths
+    /// without them, so the proof could select less than the host.
+    pub(super) fn from_glob_tool(pattern: &str) -> Option<Self> {
+        let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
+        if pattern.split('/').any(|part| part == "." || part == "..") {
+            return None;
+        }
+        let folded = pattern.to_lowercase();
+        let mut filter = Self::from_rg_inclusions(&[folded.as_str()])?;
+        filter.fold_case = true;
+        Some(filter)
+    }
+
+    fn folded<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if self.fold_case {
+            Cow::Owned(text.to_lowercase())
+        } else {
+            Cow::Borrowed(text)
+        }
+    }
+
+    /// A copy whose walk renders every entry under `base`, the search
+    /// root's own path from the directory ripgrep matches a path-shaped
+    /// inclusion against. Empty when the two are the same directory.
+    pub(super) fn rooted_at(&self, base: String) -> Self {
+        Self {
+            base,
+            ..self.clone()
+        }
+    }
+
+    /// Where a walk of the search root starts its paths.
+    pub(super) fn base(&self) -> &str {
+        &self.base
     }
 
     /// Apply glob overrides to one entry. `relative` is the entry's path
@@ -201,7 +265,7 @@ impl SearchFilter {
                 if component == "**" {
                     return true;
                 }
-                if !glob_matches(component, part).unwrap_or(true) {
+                if !glob_matches(component, &self.folded(part)).unwrap_or(true) {
                     return false;
                 }
             }
@@ -228,8 +292,13 @@ impl SearchFilter {
             } else {
                 name
             };
-            glob_matches(pattern, text).unwrap_or(true)
+            glob_matches(pattern, &self.folded(text)).unwrap_or(true)
         })
+    }
+
+    /// The inclusion patterns, as this filter models them.
+    pub(super) fn inclusions(&self) -> &[String] {
+        &self.include
     }
 
     pub(super) fn type_allows(&self, name: &str) -> bool {

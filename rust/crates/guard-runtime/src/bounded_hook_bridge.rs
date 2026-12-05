@@ -46,12 +46,14 @@ mod input;
 pub(crate) use input::read_hook_input;
 #[path = "bounded_hook_bridge_daemon.rs"]
 mod daemon;
+#[path = "bounded_hook_bridge_devin.rs"]
+mod devin;
 use daemon::post_hook;
 pub(crate) use daemon::{
     daemon_target, post_hook_reply_missed, transport_deadline, DaemonTarget, PostFailure,
 };
 #[path = "bounded_hook_bridge_muse.rs"]
-mod muse;
+pub(crate) mod muse;
 #[path = "bounded_hook_bridge_output.rs"]
 mod output;
 pub(crate) use output::write_stdout;
@@ -238,10 +240,11 @@ pub(crate) fn route_hook_from(
     deadline: Instant,
     python_argv: Option<&[String]>,
 ) -> Route {
-    let prepared = match prepare(raw) {
+    let mut prepared = match prepare(raw) {
         Ok(prepared) => prepared,
         Err(refused) => return refused,
     };
+    devin::apply(&config.harness, &mut prepared);
     if Instant::now() >= deadline {
         return prepared.failed();
     }

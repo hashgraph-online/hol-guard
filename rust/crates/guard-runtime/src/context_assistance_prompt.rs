@@ -8,12 +8,12 @@
 //! `hookSpecificOutput.additionalContext` to the model: Claude Code and Codex
 //! always, Pi and oh-my-pi when their Guard extension says it passes it on.
 use crate::context_assistance_engine::{project_context_on, quick_excerpts};
-use crate::context_assistance_prompt_files::{named, phrases, project_root, walk_exact};
-use crate::context_assistance_prompt_words::{marked_terms, spellings};
+use crate::context_assistance_prompt_files::{named, phrases, project_root};
+use crate::context_assistance_prompt_words::marked_terms;
 use crate::context_assistance_savings as savings;
 use crate::policy_store::PolicySnapshotStore;
 use guard_contracts::GuardHookEnvelopeV2;
-use lookup::{anchored, lookup, truncated, Miss, Request};
+use lookup::{lookup, pointed, quote_unshown, truncated, Miss, Request};
 use names::held_names;
 use seen::{Session, Span};
 use serde_json::Value;
@@ -39,6 +39,9 @@ mod lookup;
 mod map;
 #[path = "context_assistance_prompt_names.rs"]
 mod names;
+#[path = "context_assistance_prompt_response.rs"]
+mod response;
+use response::{add_context, allowed, context_len, kimi_message, takes_context};
 #[path = "context_assistance_prompt_sections.rs"]
 mod sections;
 #[path = "context_assistance_prompt_seen.rs"]
@@ -47,6 +50,10 @@ pub(crate) mod seen;
 const MAX_WAIT: Duration = Duration::from_millis(2_500);
 const DEFAULT_WAIT: Duration = Duration::from_millis(2_000);
 const HOOK_MARGIN: Duration = Duration::from_millis(250);
+/// The longest a prompt hook waits for its note, margin included. A bridge
+/// asking a resident about a prompt gives it this long, so the note gets the
+/// wait it was built for rather than a shorter one and then a second try.
+pub(crate) const PROMPT_HOOK_WAIT: Duration = MAX_WAIT.saturating_add(HOOK_MARGIN);
 const MIN_WAIT: Duration = Duration::from_millis(300);
 const MIN_PROMPT_CHARS: usize = 8;
 const MAX_QUERY_BYTES: usize = 4_096;
@@ -59,13 +66,14 @@ const PROMPT_CONTEXT_FLAG: &str = "guard_prompt_context";
 /// `hookSpecificOutput.additionalContext`; Kimi Code reads `message` there
 /// instead, and Cline's hook worker passes it on as `contextModification`.
 /// Pi and Oh My Pi take it only when their extension asks for it.
-const PROMPT_CONTEXT_APPS: [&str; 7] = [
+const PROMPT_CONTEXT_APPS: [&str; 8] = [
     "claude-code",
     "codex",
     "devin",
     "muse",
     "zcode",
     "kimi",
+    "qoder",
     "cline",
 ];
 const HEADER: &str = "HOL Guard CIGAR found code in this project that matches this request. \
@@ -246,9 +254,9 @@ pub(crate) fn wake(harness: &str, store: &PolicySnapshotStore) {
     if (PROMPT_CONTEXT_APPS.contains(&harness) || matches!(harness, "pi" | "omp"))
         && !cigar_off(store, None, harness)
     {
-        store
-            .context_assistance()
-            .warm_prompt_lane(store.guard_home());
+        let service = store.context_assistance();
+        service.follow_saved_settings(store.guard_home());
+        service.warm_prompt_lane(store.guard_home());
     }
 }
 
@@ -264,6 +272,7 @@ fn attach(
         return;
     }
     let service = store.context_assistance();
+    service.follow_saved_settings(store.guard_home());
     if !service.prompt_context_chosen() {
         return;
     }
@@ -329,8 +338,7 @@ fn attach(
         changes::used::add_tests(response, at, changed, &earlier, budget, context_on, shown);
         return;
     }
-    let (names, exact) = (named(prompt), spellings(prompt));
-    let searched = walk_exact(&root, &words, &quoted, &names, &exact, budget);
+    let searched = changes::grep::walk(home, &root, prompt, (&words, &quoted), budget, &context_on);
     let found = searched.found(&words);
     let held = held_names(prompt, &words, &searched.spelled);
     if found.is_empty() {
@@ -358,6 +366,7 @@ fn attach(
                 prompt,
                 changed.is_some(),
                 &earlier,
+                Path::new(cwd),
                 deadline,
             )
         })
@@ -369,14 +378,14 @@ fn attach(
         add_context(response, &context.text);
         return;
     }
-    // With nothing mapped, excerpts ranked on plain words alone ("keep
-    // going", "so is it fixed?") are a guess: mostly a README or changelog.
-    // They need the prompt to name a file, a quoted phrase or code by name.
-    if !anchored(prompt) {
+    // With nothing mapped, plain words ("so is it fixed?") pick a README in
+    // code: need a named file, quote or code name, unless all are documents.
+    let quoting = (searched.quoting.as_slice(), searched.complete);
+    if !pointed(prompt, &root, quoting, &found, &words) {
         return;
     }
     // An excerpt holding only the quoted text is still about the request.
-    words.extend(quoted);
+    words.extend(quoted.iter().cloned());
     let request = Request {
         root: root.clone(),
         app: harness.to_owned(),
@@ -403,7 +412,10 @@ fn attach(
     // of the hook, and project context or CIGAR may be turned off meanwhile.
     let context = answered(lookup(service, home, request, deadline), own_read)
         .filter(|_| service.prompt_context_chosen() && project_context_on(home, &root, harness));
-    let Some(context) = context else {
+    let shown_quote = |context: &Rendered| {
+        !quote_unshown(prompt, &root, (&quoted, &searched.quoting), &context.text)
+    };
+    let Some(context) = context.filter(shown_quote) else {
         return;
     };
     seen::keep(session.as_ref(), &context.shown, shown);
@@ -468,63 +480,12 @@ fn matched(found: &[String]) -> Option<Rendered> {
     })
 }
 
-/// Whether this harness's prompt hook passes added context to the model.
-fn takes_context(harness: &str, payload: &Value) -> bool {
-    match harness {
-        "pi" | "omp" => payload.get(PROMPT_CONTEXT_FLAG).and_then(Value::as_bool) == Some(true),
-        _ => PROMPT_CONTEXT_APPS.contains(&harness),
-    }
-}
-
-/// An allowed prompt whose answer has a place for context.
-fn allowed(response: &Value) -> bool {
-    response.get("decision").and_then(Value::as_str) != Some("block")
-        && response.get("continue").and_then(Value::as_bool) != Some(false)
-        && response
-            .get("hookSpecificOutput")
-            .is_some_and(Value::is_object)
-}
-
 fn waiting_time(budget_ms: Option<u64>) -> Duration {
     budget_ms.map_or(DEFAULT_WAIT, |budget| {
         Duration::from_millis(budget)
             .saturating_sub(HOOK_MARGIN)
             .min(MAX_WAIT)
     })
-}
-
-fn add_context(response: &mut Value, context: &str) {
-    let Some(output) = response
-        .get_mut("hookSpecificOutput")
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-    let combined = match output.get("additionalContext").and_then(Value::as_str) {
-        Some(existing) if !existing.is_empty() => format!("{existing}\n\n{context}"),
-        _ => context.to_owned(),
-    };
-    output.insert("additionalContext".into(), Value::String(combined));
-}
-
-/// Kimi Code hands a prompt hook's `message` to the model and drops
-/// `additionalContext`, so the context goes there too.
-fn kimi_message(response: &mut Value) {
-    let output = response
-        .get_mut("hookSpecificOutput")
-        .and_then(Value::as_object_mut);
-    let Some(output) = output else { return };
-    let context = output.get("additionalContext").and_then(Value::as_str);
-    if let Some(context) = context.filter(|text| !text.is_empty()).map(str::to_owned) {
-        output.insert("message".into(), Value::String(context));
-    }
-}
-
-fn context_len(response: &Value) -> usize {
-    response
-        .pointer("/hookSpecificOutput/additionalContext")
-        .and_then(Value::as_str)
-        .map_or(0, str::len)
 }
 
 #[cfg(test)]

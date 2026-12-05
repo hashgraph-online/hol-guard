@@ -21,11 +21,11 @@ from ..cli.install_commands import (
     build_harness_verification,
     uninstall_confirmation_token,
 )
-from ..harness.base import HarnessContext
-from ..harness.registry import get_adapter
+from ..harness_context import HarnessContext
 from ..harness_disconnect_gate import require_harness_disconnect_gate
 from ..headless_receipts import record_headless_receipt
-from ..native_hook_evidence_writer import unreachable_writer_stats
+from ..native_harness_client import canonical_harness
+from ..resident_evidence_client import unreachable_writer_stats
 from ..store import GuardStore
 from .control_host import control_server
 
@@ -81,18 +81,11 @@ def _now() -> str:
     return now()
 
 
-def _latest_cloud_sync(store: GuardStore) -> dict[str, object]:
-    latest = store.get_sync_payload("headless_app_sync_summary")
-    if not isinstance(latest, dict):
-        latest = store.get_sync_payload("sync_summary")
-    return dict(latest) if isinstance(latest, dict) else {}
-
-
 def _reconnect_facts(store: GuardStore) -> dict[str, object]:
-    summary = store.get_sync_payload("runtime_session_summary")
-    runtime = summary if isinstance(summary, dict) else {}
+    status_rows = store.cloud_status_rows()
+    runtime = status_rows.runtime_session_summary
     return {
-        "latest_cloud_sync": _latest_cloud_sync(store),
+        "latest_cloud_sync": status_rows.latest_cloud_sync,
         "last_runtime_sync_at": _text(runtime.get("runtime_session_synced_at")) or _text(runtime.get("synced_at")),
         "local_guard_online_at": _text(runtime.get("local_guard_online_at")),
         "daemon_id": _text(runtime.get("runtime_device_id")),
@@ -113,25 +106,25 @@ def run_app_action(store: GuardStore, args: Mapping[str, Any]) -> dict[str, obje
     operation = str(args.get("operation") or "")
     harness_action = str(args.get("harness_action") or "")
     try:
-        adapter = get_adapter(str(args.get("harness") or ""))
+        harness = canonical_harness(str(args.get("harness") or ""))
     except ValueError:
         return {"error": "unknown_harness"}
     try:
-        surface = _cursor_surface(payload) if adapter.harness == "cursor" else None
+        surface = _cursor_surface(payload) if harness == "cursor" else None
     except ValueError:
         return {"error": "invalid_cursor_surface"}
     context = HarnessContext(home_dir=Path.home().resolve(), workspace_dir=None, guard_home=store.guard_home)
     try:
         if harness_action == "verify":
             result = build_harness_verification(
-                adapter.harness,
+                harness,
                 context,
                 store,
                 surface=surface,
                 action="status" if args.get("action_path") == "status" else "test",
             )
         else:
-            result = _managed_action(store, adapter.harness, harness_action, payload, context, surface)
+            result = _managed_action(store, harness, harness_action, payload, context, surface)
     except ApprovalGateError as error:
         return {"reply": [error.status, error.to_payload()]}
     except ValueError as error:
@@ -139,7 +132,7 @@ def run_app_action(store: GuardStore, args: Mapping[str, Any]) -> dict[str, obje
     location_id = _text(payload.get("location_id")) or _text(payload.get("locationId"))
     receipt = record_headless_receipt(
         store,
-        harness=adapter.harness,
+        harness=harness,
         operation=operation,
         payload=payload,
         result=result,
@@ -153,7 +146,7 @@ def run_app_action(store: GuardStore, args: Mapping[str, Any]) -> dict[str, obje
         )
     receipt["cloud_sync"] = cloud_sync
     return {
-        "harness": adapter.harness,
+        "harness": harness,
         "result": result,
         "receipt": receipt,
         "cloud_sync": cloud_sync,

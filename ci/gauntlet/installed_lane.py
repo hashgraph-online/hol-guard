@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .installed_browser_replay import with_browser_cases
 from .installed_registration import (
     GateBlockedError,
     assess_harness,
@@ -25,7 +26,7 @@ from .installed_registration import (
     read_config,
     stop_daemon,
 )
-from .installed_replay import argv_for_event, registered_argv, replay_harness
+from .installed_replay import EXPECTATIONS, argv_for_event, registered_argv, replay_harness
 from .installed_restore import restore_pass
 from .installed_runtime import InstalledRuntime, InstalledRuntimeError, resolve_runtime
 from .installed_startup import startup_timeline
@@ -76,6 +77,30 @@ def undeclared_case_events(contract: dict[str, Any]) -> list[str]:
     }
     wanted = {str(case["event"]) for case in contract["replay_cases"] if case.get("event")}
     return sorted(wanted - declared)
+
+
+def unreplayed_cases(contract: dict[str, Any]) -> list[str]:
+    """Cases that no replayable harness would run.
+
+    A case limited to ``harnesses`` that do not replay, or that do not declare
+    the case's event, is skipped everywhere while the lane passes. Like an
+    undeclared event, that is coverage the lane does not have.
+    """
+
+    missing: list[str] = []
+    for case in contract["replay_cases"]:
+        only = case.get("harnesses")
+        names = contract["harnesses"] if only is None else only
+        event = case.get("event")
+        runs = any(
+            (expectation := contract["harnesses"].get(str(name))) is not None
+            and expectation.get("replay")
+            and (event is None or event in expectation.get("replay_events", []))
+            for name in names
+        )
+        if not runs:
+            missing.append(str(case["id"]))
+    return missing
 
 
 def harness_pass(
@@ -177,6 +202,11 @@ def aged_pass(
     assessment["first_install"] = [entry["exit_code"] for entry in first]
     assessment["second_install"] = [entry["exit_code"] for entry in second]
     assessment["ageing"] = ageing
+    for entry in first:
+        if entry["exit_code"] != 0:
+            assessment["failures"].append(
+                f"{entry['harness']}: initial install before ageing exited {entry['exit_code']}: {entry['stderr_tail']}"
+            )
     for entry in second:
         if entry["exit_code"] != 0:
             assessment["failures"].append(
@@ -231,7 +261,7 @@ def run_lane(
 ) -> dict[str, Any]:
     """Run the whole lane and return its evidence."""
 
-    contract = load_contract()
+    contract = with_browser_cases(load_contract())
     unknown = [harness for harness in harnesses if harness not in contract["harnesses"]]
     if unknown:
         raise InstalledRuntimeError(f"no installed-acceptance expectations for {', '.join(unknown)}")
@@ -240,6 +270,18 @@ def run_lane(
         raise InstalledRuntimeError(
             "no harness declares replay_events for "
             f"{', '.join(undeclared)}; a case no harness replays is coverage the lane does not have"
+        )
+    unexpected = sorted(case["id"] for case in contract["replay_cases"] if case.get("expect") not in EXPECTATIONS)
+    if unexpected:
+        raise InstalledRuntimeError(
+            f"{', '.join(unexpected)} expect an outcome the lane cannot judge; "
+            f"use one of {', '.join(sorted(EXPECTATIONS))}"
+        )
+    unreplayed = unreplayed_cases(contract)
+    if unreplayed:
+        raise InstalledRuntimeError(
+            f"no replayable harness runs {', '.join(unreplayed)}; "
+            "a case no harness replays is coverage the lane does not have"
         )
     output.mkdir(parents=True, exist_ok=True)
     root = work_root or (output / "work")
@@ -267,6 +309,8 @@ def run_lane(
             )
             evidence["harnesses"][harness] = result
             failures.extend(result["failures"])
+            gaps = (result.get("replay") or {}).get("known_gaps") or []
+            evidence.setdefault("known_gaps", []).extend(f"{harness}: {gap}" for gap in gaps)
         if aged_store:
             replayable = [harness for harness in harnesses if contract["harnesses"][harness].get("replay")]
             evidence["aged_store"] = aged_pass(runtime, replayable or harnesses, contract, root=root)
@@ -309,4 +353,5 @@ __all__ = [
     "prewarm_probe",
     "run_lane",
     "undeclared_case_events",
+    "unreplayed_cases",
 ]

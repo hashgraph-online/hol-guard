@@ -35,10 +35,53 @@ fn substitutions_and_unquoted_backslashes_still_yield_no_words() {
     assert!(quoted_words(r#"grep "a\|b"#).is_none());
 }
 
+/// `app/docs/\[\[...slug\]\]` reaches the program as the folder name, the
+/// same as the quoted spelling: an escaped bracket or parenthesis is quoted.
+#[test]
+fn an_escaped_bracket_or_parenthesis_is_a_quoted_character() {
+    let words = quoted_words(r"cat app/docs/\[\[...slug\]\]/page.tsx").expect("words");
+    assert_eq!(words[1].value, "app/docs/[[...slug]]/page.tsx");
+    assert!(words[1].quoted_glob && !words[1].unquoted_glob);
+    let words = literal_words(r"head -5 app/\(group\)/overview/page.tsx");
+    assert!(words.contains(&"app/(group)/overview/page.tsx".to_owned()));
+    // Next to an unquoted glob the word is still a glob.
+    let words = quoted_words(r"ls app/\[slug\]/*.tsx").expect("words");
+    assert!(words[1].unquoted_glob);
+    // Any other escape still yields no words.
+    assert!(quoted_words(r"cat app/\*/page.tsx").is_none());
+}
+
 #[test]
 fn a_quoted_word_sharing_text_with_an_unquoted_glob_is_left_out() {
     let words = literal_words(r#"grep -e "x\|.en*" x\|.en*"#);
     assert!(words.is_empty());
     let words = literal_words(r#"grep "x\|.en*" .en*"#);
     assert!(!words.contains(&r"x\|.en*".to_owned()));
+}
+
+#[test]
+fn unquoted_parentheses_make_the_word_a_glob() {
+    let words = literal_words(r#"rg -n x "app/(shop)/[id]""#);
+    assert!(words.contains(&"app/(shop)/[id]".to_owned()));
+    let words = literal_words(r#"rg -n x "app/(shop)/[id]" "app/"(shop)"/[id]""#);
+    assert!(!words.contains(&"app/(shop)/[id]".to_owned()));
+    let words = quoted_words(r#"ls "app/"(shop)"/[id]""#).expect("words");
+    assert!(words[1].unquoted_glob);
+}
+
+#[test]
+fn zsh_extended_glob_operators_make_the_word_a_glob() {
+    for (text, value) in [
+        (r##"rg KEY "site/"^"[id]""##, "site/^[id]"),
+        (r##"rg KEY "site/[id]"#"##, "site/[id]#"),
+        (r##"rg KEY "site/[id]"~"x""##, "site/[id]~x"),
+    ] {
+        assert!(!literal_words(text).contains(&value.to_owned()), "{text}");
+    }
+    // Quoted, the same characters reach the program as written.
+    let words = literal_words(r#"rg KEY "site/^[id]#~x""#);
+    assert!(words.contains(&"site/^[id]#~x".to_owned()));
+    // A leading tilde is the home directory, not a pattern.
+    let words = quoted_words("ls ~/site").expect("words");
+    assert!(!words[1].unquoted_glob);
 }

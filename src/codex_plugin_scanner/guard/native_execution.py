@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from .models import GuardAction
+from .native_hook_direct_contract import is_valid_direct_result
 from .native_resident_client import native_resident_client_request, record_native_resident_error_frame
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
@@ -43,7 +44,23 @@ _MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
+    # Secret execution deliberately returns only child status and redacted
+    # metadata. The secret value never crosses this bridge.
+    "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
 }
+
+
+def _valid_secret_execute_result(decoded: dict[str, object]) -> bool:
+    status = decoded.get("status")
+    binding_digest = decoded.get("binding_digest")
+    return (
+        decoded.get("ok") is True
+        and type(decoded.get("redacted")) is bool
+        and (status is None or type(status) is int)
+        and isinstance(binding_digest, str)
+        and len(binding_digest) == 64
+        and all(character in "0123456789abcdef" for character in binding_digest)
+    )
 
 
 # Terminal/vocab statuses each session op may legitimately return. A reported
@@ -75,6 +92,7 @@ def _resident_request(
     record_success: bool = True,
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
+    diagnostic: bool = False,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
@@ -115,6 +133,7 @@ def _resident_request(
         environment=environment,
         payload=payload,
         timeout_seconds=timeout_seconds,
+        diagnostic=diagnostic,
     )
     if response is None:
         if record_resilience:
@@ -145,8 +164,19 @@ def _resident_request(
         "contained_workspace_write_execute": "guard-contained-workspace-write-execute-result.v1",
         "containment_health_probe": "guard-containment-health-probe-result.v1",
         "contained_execute": "guard-contained-execute-result.v1",
+        "hook_payload_facts": "guard-hook-payload-facts-result.v1",
+        "hook_connector_facts": "guard-hook-connector-facts-result.v1",
+        "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
+        "hook_policy_admission": "guard-hook-policy-admission-result.v1",
+        "hook_review_binding": "guard-hook-review-binding-result.v1",
+        "secret_execute": "guard.secret-exec-result.v1",
     }.get(operation)
-    if operation == "cloud_catalog":
+    if operation == "hook_direct":
+        if not is_valid_direct_result(decoded):
+            if record_resilience:
+                native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_direct_schema")
+            return None
+    elif operation == "cloud_catalog":
         # Producer/completion replies use a strict payload/error union, with
         # no status field. Keep native validation refusals intact.
         if decoded.get("schema") != "guard-cloud-catalog-result.v2":
@@ -168,6 +198,14 @@ def _resident_request(
         # valid native results or reinterpret them through a Python fallback.
         result_keys = _RESULT_KEYS.get(operation, frozenset({"schema", "result"}))
         if decoded.get("schema") != result_schema or set(decoded) != result_keys:
+            return None
+        if operation == "secret_execute" and not _valid_secret_execute_result(decoded):
+            if record_resilience:
+                native_record_resident_failure(
+                    status.identity.sha256,
+                    guard_home,
+                    reason="native_secret_execute_value",
+                )
             return None
     else:
         # Session/terminal ops report success under their own status, not

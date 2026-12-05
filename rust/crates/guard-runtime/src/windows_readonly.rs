@@ -43,31 +43,10 @@ const WITHHELD_DIRECTORIES: [&str; 3] = [".git", "node_modules", "__pycache__"];
 /// Withheld unless it is the environment the run was launched from, which
 /// `keep` names. A `.venv` nested inside that one is still withheld.
 const ENVIRONMENT_DIRECTORIES: [&str; 1] = [".venv"];
-/// Presentation and locale only; nothing here selects code to load.
-const INHERITED_ENVIRONMENT: [&str; 22] = [
-    "SystemRoot",
-    "SystemDrive",
-    "windir",
-    "PATHEXT",
-    "COMSPEC",
-    "NUMBER_OF_PROCESSORS",
-    "PROCESSOR_ARCHITECTURE",
-    "PROCESSOR_IDENTIFIER",
-    "OS",
-    "LANG",
-    "LANGUAGE",
-    "LC_ALL",
-    "TZ",
-    "CI",
-    "NO_COLOR",
-    "FORCE_COLOR",
-    "TERM",
-    "COLUMNS",
-    "LINES",
-    "PYTHONUTF8",
-    "PYTHONIOENCODING",
-    "PYTHONUNBUFFERED",
-];
+/// Presentation and locale only; nothing here selects code to load. The list
+/// lives beside the hook's environment-prefix screen, which has to read the
+/// same names as the ones a contained run keeps.
+const INHERITED_ENVIRONMENT: [&str; 22] = guard_command::contained_argv::WINDOWS_SINK_ENVIRONMENT;
 
 fn error(reason_code: &str, message: &str) -> RestrictedPytestError {
     RestrictedPytestError {
@@ -105,7 +84,10 @@ pub(crate) fn trusted_executable(path: &Path) -> Result<PathBuf, RestrictedPytes
 
 /// The first `PATH` match, as the shell would run it; a later trusted match
 /// is never substituted for an untrusted first one.
-fn resolve_executable(name: &str, search_path: &str) -> Result<PathBuf, RestrictedPytestError> {
+pub(crate) fn resolve_executable(
+    name: &str,
+    search_path: &str,
+) -> Result<PathBuf, RestrictedPytestError> {
     let candidate = Path::new(name);
     if candidate.is_absolute() {
         return trusted_executable(candidate);
@@ -317,6 +299,19 @@ struct Launch {
     /// launch, after the plan was written.
     environment: Option<PathBuf>,
     environment_binaries: Option<PathBuf>,
+    /// A contained pytest launch starts the environment's base interpreter
+    /// itself; this is the path from the run's directory to the environment's
+    /// own `python.exe`, handed over as `__PYVENV_LAUNCHER__`.
+    environment_interpreter: Option<PathBuf>,
+    /// A contained pytest launch whose environment sits outside the
+    /// workspace: its live directory, copied beside the snapshot.
+    outside_environment: Option<PathBuf>,
+    /// A workspace-contained launch: every change the run made in the private
+    /// copy is published back to the workspace afterwards.
+    workspace_writes: bool,
+    /// A workspace-contained Python launch's import path: one folder of the
+    /// private copy, relative to the run's directory.
+    python_path: Option<PathBuf>,
 }
 
 /// The staged dependencies and published outputs of a node build launch.
@@ -325,14 +320,50 @@ struct NodeBuild {
     outputs: Vec<PathBuf>,
 }
 
+/// A folder named relative to the run's directory that cannot leave it: plain
+/// names and `.` only, no root, drive, `..` or path-list separator.
+fn copy_relative(value: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(value.replace('/', "\\"));
+    let plain = !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-/".contains(&byte))
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+    plain.then_some(path)
+}
+
+/// A staged file, relative to the run directory, as the relative URL Node's
+/// `--import` resolves against it. Only plain names are spelled, so nothing in
+/// the path is read as URL syntax.
+fn relative_import(staged: &Path) -> Option<String> {
+    let text = staged.to_str()?.replace('\\', "/");
+    if !text
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"._-/@".contains(&byte))
+    {
+        return None;
+    }
+    Some(if text.starts_with("../") {
+        text
+    } else {
+        format!("./{text}")
+    })
+}
+
+fn invalid() -> RestrictedPytestError {
+    error(INVALID, "Invalid protected evaluation launch.")
+}
+
 fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
-    let invalid = || error(INVALID, "Invalid protected evaluation launch.");
     let (options, command) = arguments
         .iter()
         .position(|argument| argument == "--")
         .map(|index| (&arguments[1..index], &arguments[index + 1..]))
         .ok_or_else(invalid)?;
     let (mut profile, mut workspace, mut cwd, mut timeout) = (None, None, None, None);
+    let mut python_path = None;
     let mut outputs = Vec::new();
     for pair in options.chunks(2) {
         let [name, value] = pair else {
@@ -343,6 +374,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             "--workspace" => &mut workspace,
             "--cwd" => &mut cwd,
             "--timeout-seconds" => &mut timeout,
+            "--python-path" => &mut python_path,
             "--output" => {
                 outputs.push(PathBuf::from(value));
                 continue;
@@ -357,12 +389,22 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // writable private snapshot. Only the build profile publishes anything
     // back from it, so only the build profile declares an output; a tool that
     // reports declares none and leaves the live workspace untouched.
+    let workspace_writes = profile == Some(crate::windows_workspace::PROFILE);
     let (build, node, publishes, pytest) = match profile {
         None => (false, false, false, false),
         Some(NODE_PROFILE) => (false, true, false, false),
         Some(profile) if profile == crate::windows_pytest::PROFILE => (false, false, false, true),
         Some(profile) if profile == crate::windows_node_build::PROFILE => (true, true, true, false),
-        Some(profile) if profile == crate::windows_node_build::TOOL_PROFILE => {
+        // A workspace-contained run stages like a build and declares no output:
+        // the whole copy is compared with the workspace when the run ends.
+        Some(crate::windows_workspace::PROFILE) => (true, true, false, false),
+        // A test run stages the same way a reporting tool does and publishes
+        // nothing: snapshots, coverage and caches stay in the private copy.
+        Some(profile)
+            if profile == crate::windows_node_build::TOOL_PROFILE
+                || profile == crate::windows_node_test::PROFILE
+                || profile == crate::windows_node_test::NODE_TEST_PROFILE =>
+        {
             (true, true, false, false)
         }
         Some(_) => return Err(invalid()),
@@ -379,28 +421,16 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         Path::new(cwd.ok_or_else(invalid)?),
     )?;
     let (executable, rest) = command.split_first().ok_or_else(invalid)?;
+    // Only a workspace-contained Python launch takes an import path.
+    let python_path = match python_path {
+        None => None,
+        Some(value) if workspace_writes && python_name(executable) => {
+            Some(copy_relative(value).ok_or_else(invalid)?)
+        }
+        Some(_) => return Err(invalid()),
+    };
     if pytest {
-        // The interpreter is the environment's own copy inside the snapshot,
-        // so the run keeps that environment's prefix, `site-packages` and
-        // `.pth` processing; the plan named it relative to the workspace.
-        let (environment, interpreter) =
-            crate::windows_pytest::staged_interpreter(Path::new(executable)).ok_or_else(invalid)?;
-        let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
-        let binaries = crate::windows_pytest::relative_from(
-            relative_cwd,
-            interpreter.parent().ok_or_else(invalid)?,
-        );
-        return Ok(Launch {
-            workspace,
-            cwd,
-            timeout: Duration::from_secs(timeout),
-            executable: interpreter,
-            arguments: rest.iter().map(OsString::from).collect(),
-            node: false,
-            build: None,
-            environment: Some(environment),
-            environment_binaries: Some(binaries),
-        });
+        return pytest::launch(workspace, cwd, timeout, executable, rest);
     }
     if node && !build {
         // Node's JavaScript realpath lstats the drive root, which an LPAC
@@ -419,7 +449,11 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             node: true,
             build: None,
             environment: None,
+            outside_environment: None,
             environment_binaries: None,
+            environment_interpreter: None,
+            workspace_writes: false,
+            python_path: None,
         });
     }
     if !build {
@@ -435,8 +469,37 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             node: false,
             build: None,
             environment: None,
+            outside_environment: None,
             environment_binaries: None,
+            environment_interpreter: None,
+            workspace_writes: false,
+            python_path: None,
         });
+    }
+    // A workspace-contained Python run: an all-users interpreter on the
+    // private copy, with nothing to stage, whose changes are copied back.
+    if workspace_writes && python_name(executable) {
+        return Ok(Launch {
+            workspace,
+            cwd,
+            timeout: Duration::from_secs(timeout),
+            executable: trusted_executable(Path::new(executable))?,
+            arguments: rest.iter().map(OsString::from).collect(),
+            node: false,
+            build: Some(NodeBuild {
+                dependencies: Vec::new(),
+                outputs: Vec::new(),
+            }),
+            environment: None,
+            outside_environment: None,
+            environment_binaries: None,
+            environment_interpreter: None,
+            workspace_writes,
+            python_path,
+        });
+    }
+    if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
+        return Ok(launch);
     }
     let executable = crate::windows_node_build::node_executable(Path::new(executable))?;
     let runtime = rest
@@ -446,12 +509,24 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     if runtime > 1 {
         return Err(invalid());
     }
-    let (entry, tail) = rest[runtime..].split_first().ok_or_else(invalid)?;
     let dependencies = crate::windows_node_build::dependencies(&workspace, &cwd)?;
     let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
-    let entry =
-        crate::windows_node_build::staged_entry(Path::new(entry), &dependencies, relative_cwd)
-            .ok_or_else(invalid)?;
+    let stage = |file: &Path| {
+        crate::windows_node_build::staged_entry(file, &dependencies, relative_cwd)
+            .ok_or_else(invalid)
+    };
+    // A tsx test run names no entry: Node imports tsx's installed loader from
+    // the staged copy, then runs the paths that follow as its own test runner.
+    let tsx_test = profile == Some(crate::windows_node_test::PROFILE);
+    let (lead, tail): (Vec<OsString>, &[String]) = match &rest[runtime..] {
+        [flag, loader, tail @ ..] if tsx_test && flag == "--import" => {
+            let loader = crate::windows_node_test::tsx_loader_import(loader).ok_or_else(invalid)?;
+            let import = relative_import(&stage(&loader)?).ok_or_else(invalid)?;
+            (vec!["--import".into(), import.into()], tail)
+        }
+        [entry, tail @ ..] => (vec![stage(Path::new(entry))?.into_os_string()], tail),
+        [] => return Err(invalid()),
+    };
     let outputs = outputs
         .iter()
         .map(|output| crate::windows_node_build::output_location(output, &workspace))
@@ -465,7 +540,14 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         .chain(rest[..runtime].iter().map(String::as_str))
         .map(OsString::from)
         .collect();
-    arguments.push(entry.into_os_string());
+    // Node's test runner starts a child Node for each test file unless told
+    // otherwise. A child started under the LPAC token never reports back, so
+    // the run waits out its deadline. Running the files in the one process
+    // keeps the same token, snapshot and loader.
+    if tsx_test && tail.iter().any(|word| word == "--test") {
+        arguments.push("--experimental-test-isolation=none".into());
+    }
+    arguments.extend(lead);
     arguments.extend(tail.iter().map(OsString::from));
     Ok(Launch {
         workspace,
@@ -479,7 +561,11 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             outputs,
         }),
         environment: None,
+        outside_environment: None,
         environment_binaries: None,
+        environment_interpreter: None,
+        workspace_writes,
+        python_path: None,
     })
 }
 
@@ -505,6 +591,18 @@ fn environment(
         path.push(root.join("System32"));
         path.push(root);
     }
+    // Inline Python often shells out to `git` for a read such as
+    // `git status`; without it on `PATH` the child fails to start
+    // (`WinError 2`). The run stays inside the read-only, offline sandbox, so
+    // the copy of git it starts is held to the same limits.
+    if !node && binaries.is_none() {
+        if let Some(git) = git_directory(
+            std::env::var_os("PATH").as_deref(),
+            &guard_runtime_windows_process::trusted_install_roots(),
+        ) {
+            path.push(git);
+        }
+    }
     if let Ok(path) = std::env::join_paths(path) {
         environment.push(("PATH".into(), path));
     }
@@ -518,6 +616,21 @@ fn environment(
         environment.push(("PYTEST_ADDOPTS".into(), "-p no:cacheprovider".into()));
     }
     environment
+}
+
+/// The first `PATH` folder holding `git.exe`, accepted only inside an
+/// installed-programs root so that a folder a user can write to never lends
+/// the contained run a program of its own choosing.
+fn git_directory(search_path: Option<&std::ffi::OsStr>, roots: &[PathBuf]) -> Option<PathBuf> {
+    let directory = std::env::split_paths(search_path?)
+        .filter(|directory| directory.is_absolute())
+        .find(|directory| directory.join("git.exe").is_file())?;
+    let directory = canonical(&directory)?;
+    roots
+        .iter()
+        .filter_map(|root| canonical(root))
+        .any(|root| directory.starts_with(root))
+        .then_some(directory)
 }
 
 /// `keep` is a virtual environment a contained pytest run reads from: it is
@@ -570,6 +683,45 @@ fn dependency_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
     }
 }
 
+/// What a virtual environment holds at its root: its config, the folders
+/// `venv`, `virtualenv` and `uv` install into on Windows, and the POSIX-shaped
+/// ones an MSYS or Cygwin Python uses.
+const ENVIRONMENT_ROOT_ENTRIES: [&str; 9] = [
+    "pyvenv.cfg",
+    "Lib",
+    "lib64",
+    "Scripts",
+    "bin",
+    "Include",
+    "share",
+    "etc",
+    "lib",
+];
+
+/// An environment copied from outside the workspace keeps only what an
+/// environment holds at its root, so a stray file beside `pyvenv.cfg` (an
+/// environment made in a documents folder, say) never reaches the container.
+/// Below that it drops what a dependency copy drops, plus the caches the
+/// workspace copy also leaves out.
+fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
+    let dependency = dependency_withheld(patterns);
+    move |relative: &Path| {
+        let mut components = relative.components();
+        let at_root = components.next().is_some_and(|first| {
+            ENVIRONMENT_ROOT_ENTRIES
+                .iter()
+                .any(|name| first.as_os_str().eq_ignore_ascii_case(name))
+        });
+        !at_root
+            || relative.components().any(|component| {
+                WITHHELD_DIRECTORIES
+                    .iter()
+                    .any(|name| component.as_os_str().eq_ignore_ascii_case(name))
+            })
+            || dependency(relative)
+    }
+}
+
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
     let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
@@ -579,17 +731,32 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .map_err(|_| error(UNAVAILABLE, "Credential patterns are unavailable."))?;
     let withhold = withheld(&patterns, launch.environment.as_deref());
     let withhold_dependency = dependency_withheld(&patterns);
-    let environment = environment(
+    let withhold_outside = outside_environment_withheld(&patterns);
+    let mut environment = environment(
         &launch.executable,
         launch.node,
         launch.environment_binaries.as_deref(),
     );
+    if let Some(interpreter) = &launch.environment_interpreter {
+        environment.push(("__PYVENV_LAUNCHER__".into(), interpreter.into()));
+    }
+    if let Some(path) = &launch.python_path {
+        environment.push(("PYTHONPATH".into(), path.into()));
+    }
     // A virtual environment is an installed tree, not a source checkout, so a
     // run that copies one needs the budget a staged dependency gets.
     let (max_entries, max_bytes) = match launch.environment {
         Some(_) => (MAX_DEPENDENCY_ENTRIES, MAX_DEPENDENCY_BYTES),
         None => (MAX_ENTRIES, MAX_BYTES),
     };
+    let outside = launch.outside_environment.as_deref().map(|source| {
+        guard_contained_process::StagedEnvironment {
+            source,
+            withhold: &withhold_outside,
+            max_entries: MAX_DEPENDENCY_ENTRIES,
+            max_bytes: MAX_DEPENDENCY_BYTES,
+        }
+    });
     let cancel = AtomicBool::new(false);
     if let Some(build) = &launch.build {
         if build.outputs.iter().any(|output| withhold(output)) {
@@ -610,6 +777,15 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             outputs: &build.outputs,
             max_output_entries: MAX_ENTRIES,
             max_output_bytes: MAX_BYTES,
+            workspace_writes: launch.workspace_writes.then_some(
+                guard_contained_process::WorkspaceWrites {
+                    max_entries: MAX_ENTRIES,
+                    max_bytes: MAX_BYTES,
+                },
+            ),
+            // A workspace Python run starts the all-users interpreter, which
+            // needs the libraries installed beside it.
+            executable_in_place: !launch.node,
         });
     let output = guard_contained_process::run_readonly_snapshot(
         guard_contained_process::ReadonlySnapshotRun {
@@ -631,6 +807,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             },
             build,
             stage_executable: launch.node,
+            staged_environment: outside,
         },
     )
     .map_err(|failure| {
@@ -669,6 +846,11 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
         }
     }
 }
+
+#[path = "windows_readonly_bun.rs"]
+mod bun;
+#[path = "windows_readonly_pytest.rs"]
+mod pytest;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]

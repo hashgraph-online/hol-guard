@@ -24,6 +24,7 @@ use crate::daemon_policy_authority::{
 };
 
 use super::host::{self, Caller};
+use super::leftovers;
 use super::orphans;
 use super::records::{self, int, text};
 use super::retire::{self, Deadline};
@@ -136,19 +137,12 @@ pub(super) fn ensure(
         current,
     };
     let home = context.home().to_path_buf();
-    let initial_pending = records::load_pending(&home);
-    let initial_progress = load_progress(&home);
-    // Recorded start progress and an abandoned launch receipt are settled
-    // under the start lock, where an expired launch, or a daemon holding the
-    // receipt open, is retired instead of blocking every later start.
-    if initial_progress.is_none()
-        && records::is_generation_bound(initial_pending.as_ref())
-        && !retire::pending_is_abandoned(initial_pending.as_ref())
-        && !records::pending_is_resolved(&home)
-        && !retire::resolve_abandoned(caller, initial_pending.as_ref())
-    {
-        return Err(runtime(PREVIOUS_LAUNCH));
-    }
+    // A launch receipt and recorded start progress are settled only under
+    // the start lock. A receipt whose launcher is still alive is, most of the
+    // time, another starter handing off its daemon while it holds that lock;
+    // waiting for the lock lets that handoff clear the receipt instead of
+    // failing this start. An expired launch, or a daemon holding an abandoned
+    // receipt open, is retired there rather than blocking every later start.
     if let Some(url) = live_or_newer(&context) {
         return Ok(url);
     }
@@ -207,7 +201,7 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
                 Some(port) if url_port(&url) == Some(port) => return Ok(url),
                 Some(_) => {
                     retire::retire_all(caller, None, "port_change", deadline);
-                    if !retire::retirement_is_complete(caller) {
+                    if !retire::retirement_is_complete(caller, deadline) {
                         return Err(runtime(
                             "Existing Guard daemon could not be retired safely.",
                         ));
@@ -223,7 +217,9 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
         && (request.background_maintenance || !records::is_exact_tombstone(&state_path))
     {
         retire::retire_all(caller, None, "untrusted_state", deadline);
-        if !records::is_exact_tombstone(&state_path) && !retire::retirement_is_complete(caller) {
+        if !records::is_exact_tombstone(&state_path)
+            && !retire::retirement_is_complete(caller, deadline)
+        {
             return Err(runtime(
                 "Untrusted Guard daemon state could not be retired safely.",
             ));
@@ -253,7 +249,7 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
                     return Err(still_starting(&home));
                 }
                 retire::retire_all(caller, None, "unhealthy_published", deadline);
-                if !retire::retirement_is_complete(caller) {
+                if !retire::retirement_is_complete(caller, deadline) {
                     return Err(runtime(IN_PROGRESS));
                 }
             }
@@ -270,7 +266,7 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
             // `retire_all` never signals a launch whose receipt is open; its
             // marker stays until the window passes and a later start retires it.
             retire::retire_all(caller, None, "stalled_start", deadline);
-            if !retire::retirement_is_complete(caller) {
+            if !retire::retirement_is_complete(caller, deadline) {
                 return Err(still_starting(&home));
             }
             clear_progress(&home);
@@ -286,7 +282,7 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
         }
         if records::is_generation_bound(pending.as_ref())
             && !records::pending_is_resolved(&home)
-            && !retire::resolve_abandoned(caller, pending.as_ref())
+            && !retire::resolve_abandoned(caller, pending.as_ref(), deadline)
         {
             return Err(runtime(PREVIOUS_LAUNCH));
         }
@@ -302,15 +298,18 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
         retire::reap_orphaned_workers(caller, deadline);
     }
     orphans::retire_unadopted(caller, deadline);
-    let ports = candidate_ports(context);
+    let ports = leftovers::free_ports(caller, candidate_ports(context), deadline)
+        .map_err(|message| runtime(&message))?;
     for port in &ports {
         if deadline.passed() {
             break;
         }
         match launch_once(context, *port) {
             Ok(Some(url)) => return Ok(url),
+            // The launched process exited without a handoff; the next port
+            // gets its own launch.
             Ok(None) => {}
-            // The launched process exited without a handoff. When another
+            // The launched process could not be proven gone. When another
             // program holds every port Guard can use, that is why.
             Err(Failure::Runtime(message))
                 if message == NOT_CONTAINED && super::failure::all_ports_in_use(&ports) =>
@@ -384,7 +383,15 @@ fn runtime_matches_current(current: &Map<String, Value>, payload: &Map<String, V
         return true;
     }
     if payload.get("source_root") == current_root {
-        return false;
+        // One install, two identities: one side predates the tree on disk.
+        // A process that cached its identity before an in-place upgrade must
+        // not retire the daemon the upgrade started, or the two retire each
+        // other's daemons in turn.
+        return crate::runtime_fingerprint::runs_installed_tree(
+            text(payload, "source_root"),
+            text(payload, "package_version"),
+            fingerprint,
+        );
     }
     if same_version {
         return true;
@@ -508,7 +515,7 @@ pub(super) fn live_identity(
 }
 
 /// `daemon_state_matches_current_runtime` against a named current identity.
-pub(super) fn state_matches(current: &Map<String, Value>, payload: &Map<String, Value>) -> bool {
+pub(crate) fn state_matches(current: &Map<String, Value>, payload: &Map<String, Value>) -> bool {
     runtime_matches_current(current, payload)
 }
 
@@ -650,12 +657,36 @@ fn adopt(context: &Context<'_>) -> Option<String> {
         let (Ok(port16), Ok(pid32)) = (u16::try_from(port), u32::try_from(pid)) else {
             continue;
         };
-        let config = launch_config(context, port16, None)?;
-        if standalone::publish(home, &config, port16, pid32).is_ok() {
+        if publish_adopted(context, port16, pid32)? {
             return Some(format!("http://127.0.0.1:{port}"));
         }
     }
     None
+}
+
+/// Publishes the daemon answering on `port` as this home's daemon, unless the
+/// home's authenticated state already names it there.
+///
+/// A starter that found no live daemon and then waited on the start lock can
+/// reach adoption after another starter's daemon has finished starting. That
+/// daemon has published its own state; writing it again from this caller's
+/// launch configuration would stamp it with this caller's runtime identity,
+/// and an older caller would leave the current daemon looking stale to every
+/// later start. `None` when this caller's launch configuration is invalid.
+fn publish_adopted(context: &Context<'_>, port: u16, pid: u32) -> Option<bool> {
+    let home = context.home();
+    if state_names(home, port, pid) {
+        return Some(true);
+    }
+    let config = launch_config(context, port, None)?;
+    Some(standalone::publish(home, &config, port, pid).is_ok())
+}
+
+/// Whether the home's authenticated state names `pid` serving on `port`.
+fn state_names(home: &Path, port: u16, pid: u32) -> bool {
+    load_authenticated_daemon_identity(home).is_some_and(|(state, _)| {
+        int(&state, "pid") == Some(i64::from(pid)) && int(&state, "port") == Some(i64::from(port))
+    })
 }
 
 /// `_initialize_existing_guard_daemon`: the pid of a current daemon of this
@@ -830,7 +861,16 @@ fn launch_once(context: &Context<'_>, port: i64) -> Result<Option<String>, Failu
         Ok(Handoff::StillStarting) => Err(still_starting(home)),
         Ok(Handoff::Missing) => {
             terminate(context.caller, &mut child);
-            Err(runtime(NOT_CONTAINED))
+            // A child that is gone launched nothing: a port bound after the
+            // free-port check, or one a retired daemon is still releasing, is
+            // the usual cause, so the caller tries its next candidate port.
+            // A child that outlived termination, or whose status cannot be
+            // read, stays unproven.
+            if child_confirmed_exited(&mut child) {
+                Ok(None)
+            } else {
+                Err(runtime(NOT_CONTAINED))
+            }
         }
         Err(failure) => {
             terminate(context.caller, &mut child);
@@ -874,6 +914,11 @@ fn detach(command: &mut Command, native: bool, allow_breakaway: bool) {
 
 fn child_exited(child: &mut Child) -> bool {
     !matches!(child.try_wait(), Ok(None))
+}
+
+/// Only an observed exit status proves the child gone; a failed status read does not.
+fn child_confirmed_exited(child: &mut Child) -> bool {
+    matches!(child.try_wait(), Ok(Some(_)))
 }
 
 fn retried_marker(child: &mut Child, read: fn(i64) -> Option<String>, pid: i64) -> Option<String> {
@@ -1040,7 +1085,7 @@ fn handoff_binds(
 /// A child that already exited was not retired, so it gets no record and
 /// no signal: its own exit record says why it stopped.
 fn terminate(caller: &Caller, child: &mut Child) {
-    if child_exited(child) {
+    if child_confirmed_exited(child) {
         return;
     }
     let pid = i64::from(child.id());
@@ -1183,3 +1228,11 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_manage_ensure_same_install_tests.rs"]
+mod same_install_tests;
+
+#[cfg(test)]
+#[path = "daemon_manage_ensure_adopt_tests.rs"]
+mod adopt_tests;

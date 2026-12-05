@@ -23,12 +23,11 @@ import type {
   DecisionScope,
 } from "./guard-types";
 import { useGuardUpdate } from "./guard-update-panel";
-import { updateSettings } from "./guard-api";
 import { dashboardEmbedsInDesktop } from "./desktop-embed";
 import { GuardUpdateBanner, readDismissedDesktopUpdateVersion } from "./guard-update-banner";
 import { desktopUpdateBannerModel } from "./guard-update-copy";
 import { WatchProtectionBanner } from "./watch-protection-banner";
-import { turnProtectionOnUpdate, watchBannerModel } from "./harness-posture-ui";
+import { watchBannerModel } from "./harness-posture-ui";
 
 const McpPolicyRequestPanel = lazyWorkspace("mcp-policy-request-panel", () =>
   import("./mcp-policy-request-panel").then((m) => ({ default: m.McpPolicyRequestPanel })),
@@ -79,8 +78,11 @@ type LayoutProps = {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   homeContent: ReactNode;
   swarmContent?: ReactNode;
+  networkContent?: ReactNode;
+  networkAvailable?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
+  vaultContent?: ReactNode;
   extensionsContent: ReactNode;
   appDetailContent: ReactNode;
   supplyChainHubContent?: ReactNode;
@@ -117,17 +119,17 @@ function InboxWatchBanner(props: {
   onRestored?: () => void;
   onOpenSettings: () => void;
 }) {
-  const { snapshot } = props;
-  const handleTurnOn = useCallback(() => {
-    void updateSettings(turnProtectionOnUpdate(snapshot))
-      .then(() => {
-        props.onRestored?.();
-      })
-      .catch(() => {
-        props.onOpenSettings();
-      });
-  }, [props.onOpenSettings, props.onRestored, snapshot]);
-  return <WatchProtectionBanner model={watchBannerModel(snapshot)} onTurnProtectionOn={handleTurnOn} />;
+  const { snapshot, onRestored } = props;
+  const handleTurnedOn = useCallback(() => {
+    onRestored?.();
+  }, [onRestored]);
+  return (
+    <WatchProtectionBanner
+      model={watchBannerModel(snapshot)}
+      onTurnedOn={handleTurnedOn}
+      onOpenSettings={props.onOpenSettings}
+    />
+  );
 }
 
 function renderInboxContent(props: LayoutProps): ReactNode {
@@ -175,6 +177,7 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       activeRequestId={props.activeRequestId}
       detailError={props.detail.kind === "error" ? props.detail.message : null}
       detailLoading={props.detail.kind === "loading"}
+      detailGone={props.detail.kind === "stale"}
       onRetryDetail={props.onRetryDetail}
       detail={
         props.detail.kind === "ready"
@@ -229,6 +232,10 @@ function renderViewContent(props: LayoutProps): ReactNode {
   }
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
+  }
+  if (props.view === "networks") return props.networkContent ?? null;
+  if (props.view === "vault") {
+    return props.vaultContent ?? null;
   }
   if (props.view === "about") {
     return props.aboutContent ?? null;
@@ -340,6 +347,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
             : null
         }
+        networkAvailable={props.networkAvailable}
       />
       <div
         className="guard-shell-content flex flex-col"

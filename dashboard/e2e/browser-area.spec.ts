@@ -1,0 +1,141 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  defaultSettingsPayload,
+  emptyInventoryPayload,
+  emptyPoliciesPayload,
+  emptyReceiptsPayload,
+  freeStateSnapshot,
+} from "./fixture-states";
+
+const DAEMON = "guardDaemon=http://127.0.0.1:4175";
+const DIGEST = "d".repeat(64);
+const SHOP = "https://shop.example.test";
+const BANK = "https://bank.example.test";
+const DOCS = "https://docs.example.test";
+
+const sessions = {
+  sessions: [
+    {
+      session_digest: "session-one",
+      harness: "claude-code",
+      driver_identity_hash: DIGEST,
+      profile_mode: "shared",
+      shared_profile: true,
+      current_origin: SHOP,
+      debugging_ports: [],
+      first_seen_unix: 1_795_000_000,
+      last_seen_unix: 1_795_000_060,
+    },
+  ],
+};
+const grants = {
+  grants: [
+    { decision_id: 41, harness: "claude-code", target: "site", site: DOCS, category: null, driver_identity_hash: DIGEST, server_identity_hash: null, expires_at: "2026-11-29T13:00:00Z", remaining_seconds: 1500 },
+  ],
+};
+const sites = {
+  sites: [
+    { decision_id: 41, harness: "claude-code", target: "site", decision: "allow", site: DOCS, site_group: null, category: null, verb: null, profile_mode: null, driver_identity_hash: DIGEST, expires_at: "2026-11-29T13:00:00Z" },
+    { decision_id: 42, harness: "*", target: "deny-site", decision: "block", site: BANK, site_group: null, category: null, verb: null, profile_mode: null, driver_identity_hash: null, expires_at: null },
+  ],
+};
+const drivers = {
+  drivers: [
+    { id: "browser.example-driver", name: "Example Driver", publisher_name: "Example Publisher", publisher_verified: true, trust_class: "first-party", profile_mode_default: "isolated", tool_count: 12, profile_digest: DIGEST },
+  ],
+};
+const providers = {
+  providers: [
+    { id: "provider.exampleshield", name: "ExampleShield", summary: "Fixture origin reputation", verified: false, state: "connected", capabilities: [] },
+  ],
+};
+
+type Posted = { path: string; body: Record<string, unknown> };
+
+async function mount(page: Page, posted: Posted[]): Promise<void> {
+  await page.route("**/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const request = route.request();
+    let body: unknown = {};
+    if (request.method() === "POST" && path.startsWith("/v1/browser/")) {
+      const sent = request.postDataJSON() as Record<string, unknown>;
+      posted.push({ path, body: sent });
+      if (path === "/v1/browser/sites/block/preview") body = { site: sent.site, already_blocked: false, challenge: "proof-block" };
+      else if (path === "/v1/browser/sites/forget/preview") body = { site: sent.site, nothing_remembered: false, rows: [{}], challenge: "proof-forget" };
+      else if (path === "/v1/browser/grants/revoke/preview") body = { grant: { site: DOCS, target: "site" }, challenge: "proof-revoke" };
+      else body = { applied: true };
+    } else if (path === "/v1/browser/sessions") body = sessions;
+    else if (path === "/v1/browser/grants") body = grants;
+    else if (path === "/v1/browser/sites") body = sites;
+    else if (path === "/v1/browser/drivers") body = drivers;
+    else if (path === "/v1/integrations/providers") body = providers;
+    else if (path.endsWith("/initialize")) body = { auth_token: "e2e-token" };
+    else if (path.endsWith("/runtime")) body = freeStateSnapshot;
+    else if (path.endsWith("/requests")) body = { items: [], next_cursor: null, total_pending_count: 0, total_count: 0, status: "pending" };
+    else if (path.endsWith("/receipts")) body = emptyReceiptsPayload;
+    else if (path.endsWith("/policy")) body = emptyPoliciesPayload;
+    else if (path.endsWith("/settings")) body = defaultSettingsPayload;
+    else if (path.endsWith("/inventory")) body = emptyInventoryPayload;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  });
+}
+
+for (const width of [320, 390, 720, 800, 1024, 1440]) {
+  test(`the Browser area shows sessions, sites, grants, drivers and providers at width ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1200 });
+    await mount(page, []);
+    await page.goto(`/extensions/browser?${DAEMON}`);
+
+    await expect(page.getByRole("heading", { name: "Browser", exact: true })).toBeVisible();
+    const sessionsRegion = page.getByRole("region", { name: "Browser sessions" });
+    await expect(sessionsRegion.getByText(`claude-code on ${SHOP}`)).toBeVisible();
+    await expect(sessionsRegion.getByText("Your everyday profile")).toBeVisible();
+
+    const sitesRegion = page.getByRole("region", { name: "Sites" });
+    await expect(sitesRegion.getByRole("button", { name: `Forget ${DOCS}` })).toBeVisible();
+    await expect(sitesRegion.getByRole("button", { name: `Block ${SHOP}` })).toBeVisible();
+    await expect(sitesRegion.getByRole("button", { name: `Forget ${BANK}` })).toBeVisible();
+
+    const grantsRegion = page.getByRole("region", { name: "Live grants" });
+    await expect(grantsRegion.getByText("25 min left", { exact: false })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Installed driver profiles" }).getByText("Example Driver")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Connected providers" }).getByRole("link", { name: /ExampleShield/ })).toBeVisible();
+
+    // Simple hides digests; Developer shows them, wrapped inside the page.
+    await expect(page.getByText(DIGEST)).toHaveCount(0);
+    await page.getByText("Developer", { exact: true }).click();
+    await expect(page.getByText(DIGEST).first()).toBeVisible();
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    if (process.env.BROWSER_SHOT_DIR) {
+      await page.screenshot({ path: `${process.env.BROWSER_SHOT_DIR}/browser-area-${width}.png`, fullPage: true });
+    }
+  });
+}
+
+test("blocking a site previews it and applies only with the previewed proof", async ({ page }) => {
+  const posted: Posted[] = [];
+  await mount(page, posted);
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  await page.getByRole("button", { name: `Block ${SHOP}` }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(`Block ${SHOP} for every agent`);
+  expect(posted).toEqual([{ path: "/v1/browser/sites/block/preview", body: { site: SHOP } }]);
+
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${SHOP} is blocked for every agent.` })).toBeVisible();
+  expect(posted[1]).toEqual({ path: "/v1/browser/sites/block", body: { site: SHOP, proof: "proof-block" } });
+});
+
+test("cancelling a revoke never applies it", async ({ page }) => {
+  const posted: Posted[] = [];
+  await mount(page, posted);
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  await page.getByRole("button", { name: `Revoke grant on ${DOCS}` }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(posted.map((entry) => entry.path)).toEqual(["/v1/browser/grants/revoke/preview"]);
+});

@@ -146,6 +146,10 @@ def test_node_vulnerability_floors_are_locked() -> None:
     zod = _npm_versions("ci/pi-exact-continuation/package-lock.json", "zod")
     assert zod, "zod"
     assert all(Version(version) >= Version("4.6.6") for version in zod)
+    assert pi["overrides"]["@earendil-works/pi-coding-agent"]["cross-spawn"] == "7.1.0"
+    cross_spawn = _npm_versions("ci/pi-exact-continuation/package-lock.json", "cross-spawn")
+    assert cross_spawn, "cross-spawn"
+    assert all(Version(version) >= Version("7.1.0") for version in cross_spawn)
 
 
 def _requirement_pins(text: str, name: str) -> list[str]:

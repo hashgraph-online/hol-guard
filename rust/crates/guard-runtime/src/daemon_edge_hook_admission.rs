@@ -1,68 +1,49 @@
 //! The pure parts of admitting a runtime hook: its event, deadline, lane and
 //! client, and the directories it named, settled in process.
 
+use std::time::Duration;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use super::Request;
 use crate::claude_hook_bridge_render::py_strip;
 use crate::directory_trust::{
     evaluate, DirectoryTrustCandidateV1, DirectoryTrustRequestV1, DIRECTORY_TRUST_REQUEST_SCHEMA,
 };
+use crate::hook_payload_facts_op::hook_budget_seconds;
 
 /// A tool hook's admission window, and the longer one a prompt gets: the
 /// first prompt in a new workspace waits for its policy overlay to publish.
 const TOOL_ADMISSION_SECONDS: f64 = 3.0;
 const PROMPT_ADMISSION_SECONDS: f64 = 10.0;
-const MIN_BUDGET_SECONDS: f64 = 0.1;
 const MAX_TOOL_BUDGET_SECONDS: f64 = 4.0;
-const TRANSPORT_RESERVE_SECONDS: f64 = 0.25;
+/// Oh My Pi stops an extension's `tool_call` handler only after 30 s
+/// (`extensionHandlers.toolCallTimeoutMs`), and its extension hints up to
+/// 7.35 s for a tool hook, so a loaded host may take that long to review one.
+/// Claude Code gives Guard's `PreToolUse` and `PostToolUse` hooks 30 s, and
+/// its bridge waits up to 17.5 s for the daemon on them and hints what is
+/// left of that. Codex gives each tool hook 125 s, and its bridge waits up to
+/// 8.5 s for the daemon. Each client's hint, not this cap, sets how long a
+/// review may run; the cap only bounds a hint no bridge would send.
+const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 20.0;
+/// How long past its deadline a hook still waits for a review to finish.
+pub(super) const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
+
+/// Whether a tool hook on this route may use the whole time its client
+/// hinted, up to [`HINTED_MAX_TOOL_BUDGET_SECONDS`]: Oh My Pi, Claude Code
+/// and Codex, whose hosts wait far longer than the client does. Other routes
+/// keep the 3 s window, so their clients' shorter waits stay covered.
+pub(super) fn uses_hinted_tool_budget(harness: &str) -> bool {
+    matches!(harness, "omp" | "claude-code" | "codex")
+}
 /// `native_directory_trust.UNAVAILABLE_REASON`.
 const DIRECTORY_TRUST_UNAVAILABLE: &str = "native_directory_trust_unavailable";
 
 /// `runtime_hook_event_name`: the hook's event, normalized to the four the
 /// daemon tells apart, or as the hook spelled it.
 pub(super) fn runtime_event(payload: &Map<String, Value>) -> String {
-    for key in [
-        "event",
-        "eventName",
-        "hook_event_name",
-        "hookEventName",
-        "hook_name",
-        "hookName",
-    ] {
-        let Some(raw) = payload.get(key).and_then(Value::as_str).map(py_strip) else {
-            continue;
-        };
-        if raw.is_empty() {
-            continue;
-        }
-        let compact: String = raw
-            .to_lowercase()
-            .chars()
-            .filter(|character| *character != '_' && *character != '-')
-            .collect();
-        return match compact.as_str() {
-            "pretool"
-            | "pretooluse"
-            | "pretoolcall"
-            | "beforeshellexecution"
-            | "beforereadfile"
-            | "beforewritefile"
-            | "beforemcpexecution" => "PreToolUse",
-            "posttool"
-            | "posttooluse"
-            | "posttoolcall"
-            | "aftershellexecution"
-            | "afterreadfile"
-            | "afterwritefile"
-            | "aftermcpexecution" => "PostToolUse",
-            "permissionrequest" | "permissionrequestv2" => "PermissionRequest",
-            "prompt" | "userpromptsubmit" | "userpromptsubmitted" => "UserPromptSubmit",
-            _ => raw,
-        }
-        .to_owned();
-    }
-    "PreToolUse".to_owned()
+    crate::hook_payload_facts_op::runtime_event(payload)
 }
 
 /// The event name a fail-safe answer carries: `hook_event_name`, else
@@ -97,24 +78,20 @@ pub(super) fn lane(event: &str) -> &'static str {
 /// hint, else the milliseconds one. Booleans and non-finite numbers are not
 /// hints. The flag says whether the payload carried either key at all.
 pub(super) fn take_hint(payload: &mut Map<String, Value>) -> (Option<f64>, bool) {
-    let missing = !payload.contains_key("guard_remaining_seconds")
-        && !payload.contains_key("guard_remaining_ms");
-    let seconds = payload.remove("guard_remaining_seconds");
-    let millis = payload.remove("guard_remaining_ms");
-    let hint = [(seconds, 1.0), (millis, 1000.0)]
-        .into_iter()
-        .find_map(|(raw, scale)| {
-            raw.as_ref()
-                .and_then(Value::as_f64)
-                .filter(|value| value.is_finite())
-                .map(|value| value / scale)
-        });
-    (hint, missing)
+    crate::hook_payload_facts_op::take_remaining_hint(payload)
 }
 
 /// `RuntimeHookDeadline.for_admission`: the hint bounded to the event's
 /// budget, less the transport reserve, and never past the admission window.
-pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: bool) -> f64 {
+/// A tool hook on a route [`uses_hinted_tool_budget`] names may use its whole
+/// hinted budget.
+pub(super) fn expires_at(
+    now: f64,
+    hint: Option<f64>,
+    missing: bool,
+    prompt: bool,
+    hinted_route: bool,
+) -> f64 {
     let hinted = hint.unwrap_or(TOOL_ADMISSION_SECONDS);
     let (admission, value, maximum) = if prompt {
         let value = if missing {
@@ -123,11 +100,19 @@ pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: boo
             hinted
         };
         (PROMPT_ADMISSION_SECONDS, value, PROMPT_ADMISSION_SECONDS)
+    } else if hinted_route {
+        // The client stops waiting when its hint runs out, so the late-answer
+        // grace has to fit inside the hint too.
+        let value = hint.map_or(hinted, |hint| hint - LATE_ANSWER_GRACE.as_secs_f64());
+        (
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
+            value,
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
+        )
     } else {
         (TOOL_ADMISSION_SECONDS, hinted, MAX_TOOL_BUDGET_SECONDS)
     };
-    let budget = (value.clamp(MIN_BUDGET_SECONDS, maximum) - TRANSPORT_RESERVE_SECONDS)
-        .max(MIN_BUDGET_SECONDS);
+    let budget = hook_budget_seconds(value, maximum);
     (now + budget).min(now + admission)
 }
 
@@ -163,6 +148,51 @@ pub(super) fn exec_workdir(payload: &Map<String, Value>) -> (bool, Option<String
         ),
         _ => (false, None),
     }
+}
+
+/// The code a tool call gets when the working directory it named does not
+/// exist.
+pub(super) const MISSING_WORKDIR_CODE: &str = "hook_workdir_missing";
+
+/// The working directory a refused tool call named, when that directory does
+/// not exist, with the message that says so.
+///
+/// A directory outside the trusted roots is refused, and the review then runs
+/// with no workspace, so a test command that would have run contained asks a
+/// person instead and the agent waits out the approval window. When the
+/// directory is missing, usually a mistyped path, the command cannot start
+/// anywhere, so answering at once with what is wrong costs nothing and lets
+/// the agent fix the path. `named` lists the directories the hook named in the
+/// order the route settles them (`exec_command` workdir, payload `cwd`, query
+/// `workspace`); the first one present is the one that was refused.
+pub(super) fn missing_workdir(
+    event: &str,
+    rejection: &Rejection,
+    named: &[Option<&str>],
+) -> Option<String> {
+    if event != "PreToolUse"
+        || rejection.parameter != "workspace"
+        || rejection.reason != "unexpected_root"
+    {
+        return None;
+    }
+    let path = py_strip(
+        named
+            .iter()
+            .flatten()
+            .find(|value| !py_strip(value).is_empty())?,
+    );
+    if !std::path::Path::new(path).is_absolute() {
+        return None;
+    }
+    let missing = std::fs::symlink_metadata(path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    missing.then(|| {
+        format!(
+            "HOL Guard stopped this command because its working directory does not exist: \
+             {path}. Check the path and run the command again."
+        )
+    })
 }
 
 /// The reservation a referenced payload takes before it is read.
@@ -318,6 +348,31 @@ impl Directories {
             .and_then(Value::as_str)
             .map(str::to_owned))
     }
+}
+
+/// The request body as the daemon's handler reads it, or `None` for a body it
+/// reads some other way.
+pub(super) fn payload(
+    request: &Request<'_>,
+    body: &[u8],
+) -> Option<Result<Map<String, Value>, ()>> {
+    if body.is_empty() {
+        return Some(Ok(Map::new()));
+    }
+    if !request
+        .single_header("Content-Type")?
+        .contains("application/json")
+    {
+        return None;
+    }
+    let text = std::str::from_utf8(body).ok()?;
+    // A body serde rejects may still be one `json.loads` reads (`NaN`, a lone
+    // surrogate escape); only a body neither reads is refused here.
+    Some(match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(payload)) => Ok(payload),
+        Ok(_) => Ok(Map::new()),
+        Err(_) => Err(()),
+    })
 }
 
 #[cfg(test)]

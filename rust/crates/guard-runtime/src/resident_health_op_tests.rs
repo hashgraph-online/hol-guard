@@ -165,7 +165,14 @@ fn says_nothing_about_the_work_the_resident_is_doing() {
         keys.sort_unstable();
         assert_eq!(
             keys,
-            vec!["queue_capacity", "queued", "queued_max", "workers"]
+            vec![
+                "busy",
+                "queue_capacity",
+                "queued",
+                "queued_max",
+                "stuck",
+                "workers"
+            ]
         );
     }
 }
@@ -213,7 +220,14 @@ fn allowed_keys(path: &str) -> &'static [&'static str] {
             "target",
             "uptime_ms",
         ],
-        "evaluation" | "control" => &["queue_capacity", "queued", "queued_max", "workers"],
+        "evaluation" | "control" => &[
+            "busy",
+            "queue_capacity",
+            "queued",
+            "queued_max",
+            "stuck",
+            "workers",
+        ],
         "counters" => &[
             "auth_failures",
             "deadline_exceeded",

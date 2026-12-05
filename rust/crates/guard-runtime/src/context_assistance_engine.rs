@@ -24,10 +24,6 @@ mod proposals;
 #[path = "context_assistance_engine_upgrade.rs"]
 mod upgrade;
 pub(crate) use upgrade::UpgradeBoundary;
-#[cfg(all(test, target_os = "macos"))]
-pub(crate) use upgrade::{
-    upgrade_admit, upgrade_memory_summary, upgrade_reviewed_summary, UpgradeFixture,
-};
 
 #[path = "context_assistance_engine_actions.rs"]
 mod actions;
@@ -42,7 +38,7 @@ mod prompt;
 use policy::{allowed, current_sources, effective, policy_current, policy_document, revision};
 pub(crate) use prompt::{
     definition, opened, project_context_on, prose, quick_excerpts, screened_texts, withheld_texts,
-    PickedExcerpt,
+    written_name, PickedExcerpt,
 };
 #[cfg(target_os = "macos")]
 #[path = "context_assistance_engine_execution.rs"]
@@ -503,7 +499,3 @@ fn metadata(id: &str, scope: &Scope) -> Value {
         "receipt_window":{"enabled":scope.policy.sources.sanitized_receipt_facts, "retained":scope.receipts.len(),
             "dropped":scope.receipts_dropped.to_string(), "coverage":"bounded_recent_native_receipts"}})
 }
-
-#[cfg(all(test, unix))]
-#[path = "context_assistance_persistence_tests.rs"]
-mod persistence_tests;

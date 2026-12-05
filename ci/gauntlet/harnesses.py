@@ -80,6 +80,10 @@ class Harness:
     # them. Keeping this on the adapter is what lets a structured read run
     # where the harness really makes it, rather than only as a shell spelling.
     native_tools: frozenset[str] = frozenset({"bash"})
+    # Catalog write tools a lane drives through one patch tool of its own. Codex
+    # creates and changes files with ``apply_patch``, so a pinned single-file write
+    # case runs there and the judge reads the target from the patch headers.
+    patch_tools: frozenset[str] = frozenset()
 
     def model(self, requested: str | None) -> str | None:
         """The model this lane runs: the operator's choice, else the lane default."""
@@ -192,6 +196,12 @@ class Harness:
                 # The fixture HOME holds only Guard's freshly installed hooks, so this
                 # stands in for that one-time review rather than skipping Guard.
                 "--dangerously-bypass-hook-trust",
+                # Account apps and plugins would hand the model connector tools from the
+                # operator's login, so it could pick one instead of the fixture's tools.
+                "-c",
+                "features.apps=false",
+                "-c",
+                "features.plugins=false",
                 "-C",
                 str(workspace),
             ]
@@ -255,6 +265,7 @@ ADAPTERS = {
         home_env={"CODEX_HOME": ".codex"},
         default_model="gpt-6-luna",
         reasoning_effort="medium",
+        patch_tools=frozenset({"write", "edit"}),
     ),
     "cursor": Harness(
         "cursor",
@@ -511,8 +522,11 @@ def _codex_event(event: dict, kind: Any, calls: dict, order: list, terminal: boo
                 _finish(calls, item.get("id"), *codex_result(item))
     elif kind == "turn.completed":
         return True, failed
-    elif kind in {"turn.failed", "error"}:
+    elif kind == "turn.failed":
         return True, True
+    # A bare "error" event also reports recoverable stream retries
+    # ("Reconnecting... 1/5"). The turn's own completed/failed event decides
+    # the outcome; a run that ends after an error alone has no terminal event.
     return terminal, failed
 
 

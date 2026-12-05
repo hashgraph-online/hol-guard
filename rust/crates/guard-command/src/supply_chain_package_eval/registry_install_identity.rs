@@ -374,7 +374,7 @@ fn project_npmrc_overrides_registry(
         if !metadata.is_file() || metadata.len() > MAX_NPMRC_BYTES {
             return true;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&path) else {
             return true;
         };
         text.lines().any(npmrc_redirects_fetch)

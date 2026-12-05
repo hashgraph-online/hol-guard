@@ -207,6 +207,9 @@ impl PolicySnapshotStore {
                 resident_activity: binding.resident_activity,
             })
         });
+        if next.is_none() {
+            self.forget_direct_lane_admission();
+        }
         match self.direct_lane.lock() {
             Ok(mut current) => *current = next,
             // A poisoned binding can never be read again, so the lane stays
@@ -315,6 +318,7 @@ impl PolicySnapshotStore {
         {
             return Err(DirectLaneDefer::InputChanged);
         }
+        self.note_direct_lane_admitted(&binding);
         Ok((snapshot, binding))
     }
 
@@ -328,7 +332,36 @@ impl PolicySnapshotStore {
             .and_then(|binding| binding.clone())
             .ok_or(DirectLaneDefer::Unbound)?;
         self.admit_binding_lease(&binding, None)?;
+        self.note_direct_lane_admitted(&binding);
         Ok(binding)
+    }
+
+    /// Read the structured-output view only while the direct-lane ACK and
+    /// admitted snapshot still cover the requested generation.
+    pub(crate) fn structured_output_binding(
+        &self,
+        generation: u64,
+        policy_digest: &str,
+        deadline: Option<Instant>,
+    ) -> Option<Option<Value>> {
+        let binding = self
+            .direct_lane
+            .lock()
+            .ok()
+            .and_then(|binding| binding.clone())?;
+        if binding.generation != generation || binding.policy_digest != policy_digest {
+            return None;
+        }
+        self.admit_binding_lease(&binding, deadline).ok()?;
+        if binding
+            .inputs
+            .iter()
+            .any(|input| observe_input(&input.path) != input.stat)
+        {
+            return None;
+        }
+        self.note_direct_lane_admitted(&binding);
+        Some(binding.structured_output_config.clone())
     }
 
     /// The admitted snapshot when `binding` matches it and the publisher's
@@ -522,8 +555,11 @@ fn live_publisher_ack(ack: &DirectLaneAckV1) -> bool {
         && ack.lease_expires_at_ms <= now.saturating_add(DIRECT_LANE_ACK_MAX_LEASE_MS)
 }
 
+#[path = "policy_store_direct_lane_reopen.rs"]
+mod reopen;
+
 #[path = "policy_store_direct_lane_subdirectory.rs"]
-mod subdirectory;
+pub(crate) mod subdirectory;
 
 #[path = "policy_store_direct_lane_review.rs"]
 mod review;

@@ -66,11 +66,13 @@ fn review_drops_the_inbox_offer_only_when_approval_cannot_let_it_run() {
 }
 
 #[test]
-fn a_waiting_review_says_what_each_approval_choice_covers() {
-    let scope = "Allow once lets this exact action run one time; Always allow keeps allowing \
-         it until the user removes that choice.";
-    // The two choices are named only where a one-time approval lets the retry run.
-    for (queued, reuses, exact, named) in [
+fn a_waiting_review_tells_the_agent_to_wait_without_the_users_choices() {
+    let wait = "It is waiting for the user's approval in the HOL Guard inbox \
+                (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile.";
+    // The wait is said only where a one-time approval lets the retry run. The approval
+    // choices belong to the user's card; the agent never needs them, and every later
+    // request would carry them.
+    for (queued, reuses, exact, waits) in [
         (true, true, false, true),
         (true, false, true, false),
         (true, false, false, false),
@@ -83,8 +85,20 @@ fn a_waiting_review_says_what_each_approval_choice_covers() {
             reuses,
             exact,
         );
-        assert_eq!(text.contains(scope), named, "{text}");
+        assert_eq!(text.contains(wait), waits, "{text}");
+        assert!(!text.contains("Allow once runs it"), "{text}");
     }
+    let hint = super::approval_wait_hint("req-1");
+    assert!(hint.len() < 160, "{hint}");
+    assert!(
+        hint.contains("`hol-guard approvals wait req-1 --json`"),
+        "{hint}"
+    );
+    assert!(hint.contains("only after an allow"), "{hint}");
+    assert!(
+        hint.contains("a timeout or a block is not approval"),
+        "{hint}"
+    );
 }
 
 #[test]
@@ -176,4 +190,55 @@ fn a_cloud_outage_pause_does_not_offer_the_lockfile_form() {
         "{text}"
     );
     assert!(!text.contains("--ignore-scripts"), "{text}");
+}
+
+#[test]
+fn a_chained_command_review_keeps_its_own_advice() {
+    for advice in [
+        " The other steps do no work of their own, so splitting the command would not avoid the review.",
+        " Run the proven-safe steps as separate commands; only the unproven step needs review.",
+    ] {
+        let reason = format!(
+            "HOL Guard requires review because this command chains 2 steps and Step 1 (grep) is not proven read-only.{advice}"
+        );
+        let text = safe_alternative_reason(&reason, Some("native_command_review_required"), Some(true));
+        assert!(text.starts_with(&reason), "{text}");
+        assert!(!text.contains("Use a simpler built-in tool"), "{text}");
+        assert!(!text.contains("run each step as its own command"), "{text}");
+        assert!(text.contains("Guard rule: `native_command_review_required`."));
+    }
+    let plain = safe_alternative_reason(
+        "Needs review.",
+        Some("native_command_review_required"),
+        Some(true),
+    );
+    assert!(plain.contains("Use a simpler built-in tool"), "{plain}");
+}
+
+#[test]
+fn a_generic_review_does_not_repeat_its_own_reason_in_the_hint() {
+    for reason in [
+        "HOL Guard requires review because this command could not be confirmed read-only.",
+        "HOL Guard requires review because this command could not be confirmed read-only. \
+         Splitting it into simpler commands can let the read-only parts run without review.",
+    ] {
+        let text =
+            safe_alternative_reason(reason, Some("native_command_review_required"), Some(true));
+        assert!(text.starts_with(reason), "{text}");
+        assert!(
+            text.contains(" Use a simpler built-in tool where one fits. Guard rule:"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("Guard could not prove this exact command"),
+            "{text}"
+        );
+        assert!(!text.contains("run each step as its own command"), "{text}");
+    }
+    let other = safe_alternative_reason(
+        "HOL Guard requires review because this command could not be confirmed read-only.",
+        Some("native_network_review"),
+        Some(true),
+    );
+    assert!(other.contains("Guard has not seen before"), "{other}");
 }

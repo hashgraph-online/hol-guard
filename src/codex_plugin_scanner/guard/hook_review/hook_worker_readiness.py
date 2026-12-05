@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
+from ..mdm.runtime_request import runtime_answer
+from ..native_execution import _resident_request
 from ..native_policy_snapshot_constants import POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS
 from ..native_policy_snapshot_resident_recovery import (
     RESIDENT_FAIL_FAST_STREAK,
     RESIDENT_NUDGE_MIN_INTERVAL_SECONDS,
     is_resident_class_error,
 )
+from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -21,6 +25,76 @@ def _resident_streak(publisher: Any) -> int:
     reader = getattr(publisher, "resident_failure_streak", None)
     streak = reader() if callable(reader) else 0
     return streak if isinstance(streak, int) else 0
+
+
+def _native_wait_for_ack(
+    publisher: Any,
+    last_error: object,
+    resident_failure_streak: int,
+    deadline: float,
+) -> bool | None:
+    """Ask Rust whether this publisher state merits another ACK attempt.
+
+    The publisher remains Python-owned transport. Rust owns the bounded error
+    classification so the hook worker does not duplicate the daemon's policy
+    admission rules. ``None`` keeps older residents on the compatibility path.
+    """
+
+    guard_home = getattr(publisher, "guard_home", None)
+    if not isinstance(guard_home, Path):
+        return None
+    probe_started = time.monotonic()
+    probe_deadline = min(deadline, probe_started + 0.1)
+    resident_deadline = min(probe_deadline, probe_started + 0.05)
+    request_id = f"hook-policy-admission-{uuid4().hex}"
+    request: dict[str, object] = {
+        "schema": "guard-hook-policy-admission-request.v1",
+        "request_id": request_id,
+        "resident_failure_streak": resident_failure_streak,
+    }
+    if isinstance(last_error, str):
+        request["last_error"] = last_error
+    try:
+        status_reader = getattr(publisher, "current_runtime_status", None)
+        status = cast(NativeRuntimeStatus | None, status_reader() if callable(status_reader) else None)
+        if status is None:
+            status = native_runtime_status(deadline_monotonic=resident_deadline)
+        timeout_seconds = resident_deadline - time.monotonic()
+        if timeout_seconds > 0:
+            response = _resident_request(
+                operation="hook_policy_admission",
+                request=request,
+                guard_home=guard_home,
+                timeout_seconds=timeout_seconds,
+                required_feature="hook-policy-admission-v1",
+                response_schema="guard-hook-policy-admission-result.v1",
+                record_resilience=False,
+                diagnostic=True,
+                status=status,
+            )
+            result = response.get("result") if response is not None else None
+            if isinstance(result, dict) and result.get("request_id") == request_id:
+                wait_for_ack = result.get("wait_for_ack")
+                if isinstance(wait_for_ack, bool):
+                    return wait_for_ack
+    except (OSError, RuntimeError, TypeError, ValueError):
+        pass
+    try:
+        response = runtime_answer(
+            "hook-policy-admission-v1",
+            "hook-policy-admission",
+            request,
+            output_limit=64 * 1024,
+            deadline=min(probe_deadline, time.monotonic() + 0.05),
+        )
+        result = response.get("result") if isinstance(response, dict) else None
+        if isinstance(result, dict) and result.get("request_id") == request_id:
+            wait_for_ack = result.get("wait_for_ack")
+            if isinstance(wait_for_ack, bool):
+                return wait_for_ack
+    except (OSError, RuntimeError, TypeError, ValueError):
+        pass
+    return None
 
 
 def _wait_nudging_publisher(
@@ -55,6 +129,16 @@ def _wait_nudging_publisher(
         if getattr(publisher, "closed", False) is True:
             return
         last_error = getattr(publisher, "last_error", None)
+        native_wait = _native_wait_for_ack(
+            publisher,
+            last_error,
+            _resident_streak(publisher),
+            deadline,
+        )
+        if native_wait is False:
+            return
+        if native_wait is True:
+            continue
         if last_error in POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS:
             return
         if is_resident_class_error(last_error) and _resident_streak(publisher) >= RESIDENT_FAIL_FAST_STREAK:
@@ -82,9 +166,12 @@ def prepare_workspace_policy(
     workspace_pending = getattr(worker.policy_snapshot_publisher, "workspace_policy_pending", None)
     admissible_without_overlay = getattr(worker.policy_snapshot_publisher, "workspace_admissible_without_overlay", None)
     if worker._publish_native_policy:
+        readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
+        if deadline is not None:
+            readiness_deadline = min(readiness_deadline, deadline)
         register_workspace = getattr(worker.policy_snapshot_publisher, "register_workspace", None)
         if callable(register_workspace):
-            _ = register_workspace(workspace)
+            _ = register_workspace(workspace, deadline=readiness_deadline)
         worker.policy_snapshot_publisher.start()
         wait_until_ready = getattr(worker.policy_snapshot_publisher, "wait_until_ready", None)
         last_error = getattr(worker.policy_snapshot_publisher, "last_error", None)
@@ -95,6 +182,25 @@ def prepare_workspace_policy(
         # publication errors still fail immediately.
         # A resident that stopped answering recovers on the same terms, so it
         # is waited for too, until its failures repeat (see _wait_nudging_publisher).
+        no_publication_error = last_error is None or (isinstance(last_error, str) and not last_error.strip())
+        native_wait = (
+            None
+            if no_publication_error
+            else _native_wait_for_ack(
+                worker.policy_snapshot_publisher,
+                last_error,
+                _resident_streak(worker.policy_snapshot_publisher),
+                readiness_deadline,
+            )
+        )
+        # A file-less directory adds no overlay, so the current ACK already
+        # carries its policy unless an unsettled ancestor overlay is about to
+        # join it. Hooks right after `cd` into it need not wait for a publish.
+        covered = callable(admissible_without_overlay) and admissible_without_overlay(
+            workspace, deadline=readiness_deadline
+        )
+        # If neither the resident nor the bundled runtime can answer, retain
+        # the bounded legacy compatibility posture for older installations.
         transient_publication_error = isinstance(last_error, str) and (
             last_error in owner._TRANSIENT_RESIDENT_PUBLICATION_ERRORS
             or (
@@ -102,15 +208,18 @@ def prepare_workspace_policy(
                 and _resident_streak(worker.policy_snapshot_publisher) < RESIDENT_FAIL_FAST_STREAK
             )
         )
-        no_publication_error = last_error is None or (isinstance(last_error, str) and not last_error.strip())
-        # A file-less directory adds no overlay, so the current ACK already
-        # carries its policy unless an unsettled ancestor overlay is about to
-        # join it. Hooks right after `cd` into it need not wait for a publish.
-        covered = callable(admissible_without_overlay) and admissible_without_overlay(workspace)
-        if callable(wait_until_ready) and (transient_publication_error or no_publication_error):
-            readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
-            if deadline is not None:
-                readiness_deadline = min(readiness_deadline, deadline)
+        resident_failure_streak = _resident_streak(worker.policy_snapshot_publisher)
+        native_admission_unavailable = native_wait is None
+        # A timed-out resident with no recorded failure has already had both
+        # Rust admission transports decline to answer. Do not recreate the
+        # transient-error policy in Python for that undecidable state.
+        if native_admission_unavailable and last_error == "native_client_timed_out" and resident_failure_streak == 0:
+            should_wait = False
+        else:
+            should_wait = (
+                native_wait if native_wait is not None else (transient_publication_error or no_publication_error)
+            )
+        if callable(wait_until_ready) and should_wait:
             pending = not covered and callable(workspace_pending) and bool(workspace_pending(workspace))
             if callable(getattr(worker.policy_snapshot_publisher, "nudge_retry", None)):
                 _wait_nudging_publisher(

@@ -2,11 +2,11 @@
 //! words reach the program exactly as written, and which carry a glob the
 //! shell expands first.
 
-pub(super) struct Word {
+pub(in crate::pretool) struct Word {
     pub(super) value: String,
-    pub(super) unquoted_glob: bool,
+    pub(in crate::pretool) unquoted_glob: bool,
     pub(super) quoted_glob: bool,
-    unquoted_expansion: bool,
+    pub(in crate::pretool) unquoted_expansion: bool,
 }
 
 /// Split segment text into shell words, tracking where glob characters sit.
@@ -17,8 +17,9 @@ pub(super) struct Word {
 /// quotes it is an ordinary character. Inside double quotes it escapes only
 /// `$`, a backtick, `"`, `\` and a newline; before anything else it stays in
 /// the word, so `"a\|b"` hands the program `a\|b`, the alternation `grep`
-/// reads. A backslash outside quotes still yields `None`.
-pub(super) fn quoted_words(text: &str) -> Option<Vec<Word>> {
+/// reads. Outside quotes a backslash may escape a bracket or parenthesis;
+/// before anything else it still yields `None`.
+pub(in crate::pretool) fn quoted_words(text: &str) -> Option<Vec<Word>> {
     let mut words = Vec::new();
     let mut current: Option<Word> = None;
     let mut quote: Option<char> = None;
@@ -63,9 +64,23 @@ pub(super) fn quoted_words(text: &str) -> Option<Vec<Word>> {
                     unquoted_expansion: false,
                 });
             }
-            None if character == '\\' => return None,
+            // An escaped bracket or parenthesis is the character itself, as if
+            // quoted: `app/items/\[slug\]` and `"app/items/[slug]"` are one
+            // word. A route folder is the only reason to spell one this way.
+            None if character == '\\' => {
+                let escaped = characters.next_if(|next| matches!(next, '[' | ']' | '(' | ')'))?;
+                let word = current.get_or_insert_with(|| Word {
+                    value: String::new(),
+                    unquoted_glob: false,
+                    quoted_glob: false,
+                    unquoted_expansion: false,
+                });
+                word.quoted_glob |= escaped == '[';
+                word.value.push(escaped);
+            }
             None if character.is_whitespace() => words.extend(current.take()),
             None => {
+                let started = current.is_some();
                 let word = current.get_or_insert_with(|| Word {
                     value: String::new(),
                     unquoted_glob: false,
@@ -73,8 +88,15 @@ pub(super) fn quoted_words(text: &str) -> Option<Vec<Word>> {
                     unquoted_expansion: false,
                 });
                 // A brace list is expanded too: `.env{,.local}` becomes two
-                // words, the second of them a file operand.
-                word.unquoted_glob |= matches!(character, '*' | '?' | '[' | '{');
+                // words, the second of them a file operand. zsh reads
+                // parentheses in a word as a pattern group, so
+                // `"app/"(x)"/[id]"` is a glob there even with the class
+                // quoted. With `EXTENDED_GLOB` it also reads `^` as "not",
+                // `#` as repetition and a `~` after the start of a word as
+                // "except", so `"site/"^"[id]"` names every other entry.
+                word.unquoted_glob |=
+                    matches!(character, '*' | '?' | '[' | '{' | '(' | ')' | '^' | '#')
+                        || (character == '~' && started);
                 word.unquoted_expansion |= matches!(character, '$' | '`');
                 word.value.push(character);
             }

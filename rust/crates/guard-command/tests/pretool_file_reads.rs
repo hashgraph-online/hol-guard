@@ -242,8 +242,9 @@ fn devin_reads_allow_only_bounded_existing_files() {
     );
     assert_eq!(grep_file.minimum_action, "allow");
 
-    // Directory scopes cannot prove which descendant files a recursive
-    // search will touch, so they remain under review.
+    // Clean directory scopes with no reachable sensitive files allow under
+    // Devin's bounded search-scope proof, while directories reaching secrets
+    // remain under review.
     let grep_dir = devin(
         json!({
             "tool_name": "grep",
@@ -252,16 +253,16 @@ fn devin_reads_allow_only_bounded_existing_files() {
         &home,
     );
     assert_eq!(grep_dir.action.action_type, PreToolActionTypeV1::FileRead);
-    assert_ne!(grep_dir.minimum_action, "allow");
+    assert_eq!(grep_dir.minimum_action, "allow");
 
-    let glob_dir = devin(
-        json!({
-            "tool_name": "glob",
-            "tool_input": {"pattern": "*.json", "path": "~/project"}
-        }),
-        &home,
-    );
-    assert_ne!(glob_dir.minimum_action, "allow");
+    // A glob prints only the names its pattern selects: no sensitive file
+    // is a `*.json`, while `*.txt` and `**/*.key` select credential names.
+    for (pattern, allowed) in [("*.json", true), ("*.txt", false), ("**/*.key", false)] {
+        let payload =
+            json!({"tool_name": "glob", "tool_input": {"pattern": pattern, "path": "~/project"}});
+        let glob_dir = devin(payload, &home);
+        assert_eq!(glob_dir.minimum_action == "allow", allowed, "{pattern}");
+    }
 
     // A symlink under the home root that escapes it must not auto-allow.
     #[cfg(unix)]

@@ -1,10 +1,12 @@
 use super::*;
 
 #[test]
-fn only_quoted_parameters_that_root_a_path_pass() {
+fn only_quoted_parameters_that_are_path_segments_pass() {
     for text in [
         "find \"$HOME/Downloads/x\" -type f -exec basename {} \\;",
         "find \"${HOME}/src\" -exec basename {} \\; && shasum \"$HOME/x\"/*",
+        "find \"$HOME/Downloads/$name\" -exec basename {} \\;",
+        "find \"$HOME/w/${name}\" -exec basename {} \\;",
         "find src -name '$x' -exec basename {} \\;",
         "find src -exec basename {} \\;",
     ] {
@@ -25,7 +27,12 @@ fn only_quoted_parameters_that_root_a_path_pass() {
 
 #[test]
 fn only_plain_lowercase_shell_variables_are_set_aside() {
-    for word in ["nodepath=/x", "dir=\"$HOME/x\"", "widgets_dir=a"] {
+    for word in [
+        "nodepath=/x",
+        "dir=\"$HOME/x\"",
+        "widgets_dir=a",
+        "artifact_path=\"$HOME/Downloads/w/$file\"",
+    ] {
         assert!(binds_a_shell_variable(word), "{word}");
     }
     for word in [
@@ -36,9 +43,32 @@ fn only_plain_lowercase_shell_variables_are_set_aside() {
         "node_options=--require=x",
         "http_proxy=http://x",
         "api_token=x",
+        // Programs read uppercase names from their environment, so a prefix
+        // such as `ROOT=/x make` must keep moving data.
         "ROOT=/x",
     ] {
         assert!(!binds_a_shell_variable(word), "{word}");
+    }
+}
+
+#[test]
+fn only_plain_scratch_names_with_literal_values_are_set_aside() {
+    for word in ["ROOT=/x", "D=/tmp/run", "OUT=\"/tmp/run\"", "widgets_dir=a"] {
+        assert!(binds_a_scratch_name(word), "{word}");
+    }
+    for word in [
+        "PATH=/tmp",
+        "GIT_DIR=/x",
+        "TMPDIR=/x",
+        "NODE_OPTIONS=--require=x",
+        "API_TOKEN=x",
+        // The value may not take a parameter or a substitution, even as the
+        // quoted root of a path.
+        "ROOT=\"$HOME/x\"",
+        "ROOT=$SECRET",
+        "ROOT=`cat id`",
+    ] {
+        assert!(!binds_a_scratch_name(word), "{word}");
     }
 }
 
@@ -145,6 +175,26 @@ fn a_redirect_that_writes_a_file_the_text_runs_is_not_a_log() {
             "printf x > lib/index.js && node /w/lib//",
             "printf x && node /w/lib//",
         ),
+        (
+            "python3 a.py > out.sh && cat out.sh | sh",
+            "python3 a.py && cat out.sh | sh",
+        ),
+        (
+            "python3 a.py > out.sh && cat out.sh | sh /dev/stdin",
+            "python3 a.py && cat out.sh | sh /dev/stdin",
+        ),
+        (
+            "python3 a.py > out.py && cat out.py | python3 /dev/fd/0",
+            "python3 a.py && cat out.py | python3 /dev/fd/0",
+        ),
+        (
+            "python3 a.py > b.py && python3 b.py out.json",
+            "python3 a.py && python3 b.py out.json",
+        ),
+        (
+            "python3 a.py > out.json && env python3 b.py out.json",
+            "python3 a.py && env python3 b.py out.json",
+        ),
     ] {
         assert!(writes_a_named_file(text, bare), "{text}");
     }
@@ -168,6 +218,18 @@ fn a_redirect_that_writes_a_file_the_text_runs_is_not_a_log() {
             "echo 'a>run.js' \"b>run.js\" a\\>run.js; node run.js",
             "echo 'a>run.js' \"b>run.js\" a\\>run.js; node run.js",
         ),
+        (
+            "python3 a.py > out.json && python3 b.py out.json",
+            "python3 a.py && python3 b.py out.json",
+        ),
+        (
+            "python3 a.py > out.json && jq . out.json | head",
+            "python3 a.py && jq . out.json | head",
+        ),
+        (
+            "sh run.sh > /w/run.out 2>&1; grep x /w/run.out | grep -v y",
+            "sh run.sh; grep x /w/run.out | grep -v y",
+        ),
     ] {
         assert!(!writes_a_named_file(text, bare), "{text}");
     }
@@ -179,4 +241,25 @@ fn a_shell_variable_may_expand_only_a_quoted_path_root() {
         assert!(!binds_a_shell_variable(word), "{word}");
     }
     assert!(binds_a_shell_variable("x=\"${HOME}/a\""));
+    // The leaf of a path a loop variable names is a segment too.
+    assert!(binds_a_shell_variable("x=\"${HOME}/a/$leaf\""));
+}
+
+#[test]
+fn only_a_pipe_a_background_job_runs_counts_as_backgrounded() {
+    for foreground in [
+        "node app.js | grep ok",
+        "printf a  \nnode app.js | grep ok\ngit config user.name",
+        "node app.js && ls | grep ok",
+        "node 'a&b.js' | grep ok",
+    ] {
+        assert!(!background_pipeline(foreground), "{foreground}");
+    }
+    for backgrounded in [
+        "node app.js | grep ok &",
+        "node app.js | grep ok & echo started",
+        "node app.js | tee log.txt & pid=$!; kill $pid",
+    ] {
+        assert!(background_pipeline(backgrounded), "{backgrounded}");
+    }
 }

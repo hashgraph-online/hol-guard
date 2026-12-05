@@ -1,7 +1,7 @@
 //! The request environment the adapters this kind owns may read.
 
 /// Every variable a request's `env` may carry.
-pub(crate) const ENV_NAMES: [&str; 50] = [
+pub(crate) const ENV_NAMES: [&str; 66] = [
     "PATH",
     "PATHEXT",
     "NoDefaultCurrentDirectoryInExePath",
@@ -57,10 +57,28 @@ pub(crate) const ENV_NAMES: [&str; 50] = [
     // The import path a managed MCP proxy launcher keeps
     // (`merge_guard_launcher_env`).
     "PYTHONPATH",
+    // The presence-only markers a harness runtime injects into the commands
+    // it runs (`harness_attribution`).
+    "HOL_GUARD_ORIGIN_HARNESS",
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CURSOR_VERSION",
+    "CURSOR_PROJECT_DIR",
+    "CURSOR_TRACE_ID",
+    "CURSOR_SESSION_ID",
+    "CURSOR_TRANSCRIPT_PATH",
+    "CODEX_SANDBOX",
+    "CODEX_THREAD_ID",
+    "GROK_AGENT",
+    "GROK_SESSION_ID",
+    "OPENCODE_CONFIG_CONTENT",
+    "DEVIN_PROJECT_DIR",
+    "MUSE_SESSION_ID",
+    "MUSE_THREAD_ID",
 ];
 
 /// Prefixes of the variables that redirect Paseo's native runtimes.
-pub(crate) const ENV_PREFIXES: [&str; 15] = [
+pub(crate) const ENV_PREFIXES: [&str; 16] = [
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_DISABLE_HOOKS",
     "CLAUDE_CODE_SIMPLE",
@@ -75,6 +93,7 @@ pub(crate) const ENV_PREFIXES: [&str; 15] = [
     "PI_PROFILE",
     "OMP_AGENT_DIR",
     "OMP_PROFILE",
+    "QODER_CONFIG_DIR",
     // The locale a Cline install's canary runs with.
     "LC_",
 ];

@@ -31,6 +31,14 @@ pub(crate) mod standalone;
 
 use reads::{NativeReads, Outcome};
 
+pub(crate) fn note_resident_hook_counters(
+    guard_home: &std::path::Path,
+    epoch: &str,
+    counters: &serde_json::Value,
+) {
+    reads::note_resident_hook_counters(guard_home, epoch, counters);
+}
+
 /// Connections served at once; further connections wait in the listen
 /// backlog until one closes. Sized for a burst of thousands of hooks: each
 /// connection is bounded by its hook's deadline and the review scheduler
@@ -88,12 +96,14 @@ fn set_package_version(version: &str) {
 
 /// `hol-guard/<package version>`, the User-Agent of every outbound request.
 pub(crate) fn user_agent() -> String {
-    format!(
-        "hol-guard/{}",
-        PACKAGE_VERSION
-            .get()
-            .map_or(crate::PACKAGE_VERSION, String::as_str)
-    )
+    format!("hol-guard/{}", package_version())
+}
+
+/// The Guard package version the launcher named, or the runtime's own.
+pub(crate) fn package_version() -> &'static str {
+    PACKAGE_VERSION
+        .get()
+        .map_or(crate::PACKAGE_VERSION, String::as_str)
 }
 
 fn serve(

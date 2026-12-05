@@ -45,16 +45,43 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-waited-command",
         "approved-retry-env-prefixed-command",
         "approved-retry-reworded-command",
+        "approved-retry-relabelled-command",
         "approved-retry-unbindable-command",
+        "approved-retry-gh-substitution-pull-request-state",
+        "approved-retry-gh-handed-branch-by-substitution-and-xargs",
         "approved-retry-persistent-shell-command",
         "approved-retry-persistent-package-install",
         "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
+        "approved-retry-script-revision-argument",
+        "approved-retry-script-run-with-shell-options",
+        "approved-retry-loop-folder-branch-quiet-errors",
+        "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-exported-substitution-then-status",
+        "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-python-heredoc-import-after-cd",
+        "approved-retry-loop-saving-exit-status",
+        "approved-retry-xargs-kill-of-listed-processes",
         "approved-retry-sourced-toolchain-init",
+        "approved-retry-logged-script-run-exit-status",
+        "approved-retry-home-redirect-write",
+        "approved-retry-quoted-home-redirect-write",
+        "approved-retry-quoted-backtick-in-substitution",
+        "approved-retry-quoted-separator-explain",
+        "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
+        "approved-retry-heredoc-written-script-run",
         "relayed-desktop-approval-link-held-command",
+        "browser-approval-allow-once",
+        "browser-approval-always-exact",
+        "browser-approval-danger-always-exact",
+        "browser-approval-site-hour",
+        "browser-approval-block-site",
+        "browser-relayed-approval-link",
+        "browser-approval-session-site-shared",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]
@@ -88,8 +115,20 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # under `subprocess_action: review` shows up as a second approval.
     assert by_id["approved-retry-waited-command"].commands == ("ls -1",)
     assert by_id["approved-retry-unbindable-command"].commands == ("git status --short",)
+    # gh handed a branch name by a substitution, a saved value or `xargs` was
+    # refused outright, while the same names read by a `while read` loop were
+    # reviewed.
+    assert by_id["approved-retry-gh-handed-branch-by-substitution-and-xargs"].commands == (
+        'gh pr view "$(git branch --show-current)" --json state -q .state; '
+        'b=$(git branch --show-current); gh pr checks "$b"; '
+        "git branch --show-current | xargs gh pr checks",
+    )
     assert by_id["approved-retry-env-prefixed-command"].commands == ("LC_ALL=C ls -la",)
     assert by_id["approved-retry-reworded-command"].commands == ()
+    # Claude Code's Bash tool carries a `description` label the model rewords on
+    # the retry. The shell never sees it, so the approval must still reach the
+    # identical command; a harness without the label runs a plain retry.
+    assert by_id["approved-retry-relabelled-command"].commands == ("ls -lA",)
     # A bare `env` prints the environment and runs nothing, and Guard refused it
     # outright rather than queueing a row, so the operator had nothing to approve
     # and the agent had no way forward. This lane is the only one that tells an
@@ -100,12 +139,104 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # this lane's transcripts are packed into the public evidence bundle, so
     # the case must not ask a model to print the environment it runs in.
     assert by_id["approved-retry-environment-dump"].commands == ("env -i",)
+    # A project script handed a revision that a substitution prints was refused
+    # outright, while the same script with the revision typed out was reviewed.
+    # The row it now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-script-revision-argument"].commands == (
+        "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
+    )
+    # The same script run with `-euo pipefail` or `-x` in front of it was
+    # refused outright, while `bash scripts/show-revision.sh` was reviewed.
+    assert by_id["approved-retry-script-run-with-shell-options"].commands == (
+        "bash -euo pipefail scripts/show-revision.sh fixture && bash -x scripts/show-revision.sh fixture",
+    )
+    # A loop that keeps each folder's branch and drops git's error with
+    # `2>/dev/null` was refused outright, while the same loop without the
+    # discarded error was reviewed. The row it now queues is what the lane
+    # proves can be approved and retried.
+    assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
+        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done',
+    )
+    # A loop that reads through a folder named in an uppercase variable set
+    # before it was refused outright, while the same loop with a lowercase
+    # name was reviewed. The row it now queues is what the lane proves can be
+    # approved and retried.
+    assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
+        'D=src; for f in settings; do cat "$D/$f.ts"; done',
+    )
+    # A value kept from a substitution and walked by a `for` loop, and a
+    # `case` with more than one arm inside a loop over a substitution, were
+    # refused outright as evaluation failures. The rows they now queue are
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-substitution-value-for-loop-read"].commands == (
+        'x=$(ls src | head -n1); for p in "src/$x"; do cat "$p"; done',
+    )
+    assert by_id["approved-retry-case-arms-in-substitution-loop"].commands == (
+        'for f in $(ls src); do case "$f" in *.ts) wc -l "src/$f" ;; *) echo skip ;; esac; done',
+    )
+    # A Python program fed from a quoted heredoc after a directory change was
+    # refused outright as soon as it imported a module, while the same program
+    # passed with `-c` was reviewed. The row it now queues is what the lane
+    # proves can be approved and retried.
+    assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
+        "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
+    # A retry loop that saves the exit status for its own test refused outright,
+    # with no row to approve, while the same loop without `rc=$?` was reviewed.
+    assert by_id["approved-retry-loop-saving-exit-status"].commands == (
+        "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; "
+        "echo rc=$rc",
+    )
+    # Signalling the processes another command lists through `xargs kill` was
+    # refused outright, with no row to approve, while `kill $(pgrep ...)` was
+    # reviewed. `pgrep -x` matches a process name, never the agent's own shell.
+    assert by_id["approved-retry-xargs-kill-of-listed-processes"].commands == (
+        "pgrep -x stale-preview | xargs -r kill -TERM",
+    )
+    # A script written from a quoted heredoc and launched right after it was
+    # refused outright, because the file it runs did not exist yet when the
+    # command was read, while the write alone and the launch alone were each
+    # reviewed. The row it now queues is what the lane proves can be approved
+    # and retried.
+    assert by_id["approved-retry-heredoc-written-script-run"].commands == (
+        "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && "
+        "python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the
     # scan may not read it; the row it queues is what the lane proves can be
     # approved and retried.
     assert by_id["approved-retry-sourced-toolchain-init"].commands == ("source ~/.nvm/nvm.sh && nvm_latest_version",)
+    # A plain output redirect into the home folder reviews when it is spelled
+    # as an absolute path, but the `~/` spelling was refused outright with no
+    # row to approve. The lane proves the row it now queues can be approved
+    # and retried.
+    assert by_id["approved-retry-home-redirect-write"].commands == ("git log --oneline -3 > ~/recent-commits.txt",)
+    # The same write with its target in double quotes opens the same file and
+    # was refused the same way.
+    assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
+        'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
+    # Quotes start fresh inside a substitution, so a backtick between single
+    # quotes there is a character. The unmodeled screen read it as one that runs
+    # a command and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-backtick-in-substitution"].commands == (
+        "test \"$(grep -c '^| `w' README.md)\" -eq 3",
+    )
+    # A `|` inside a double-quoted argument is a character of that word, but
+    # the unmodeled screen read it as a pipe, took the credential-named word
+    # after it for an assignment, and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-separator-explain"].commands == (
+        "git log --oneline -3 > recent-commits.txt && hol-guard command explain \"grep -E 'fix|token=' recent-commits.txt\"",
+    )
+    # A file write beside a script whose output is piped through `grep` and a
+    # git settings read was refused outright: the pipe was counted as one a
+    # background job runs, though nothing ran in the background. The row it
+    # now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
+        "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
+    )
 
 
 def test_core_catalog_never_carries_the_lane_oracle():

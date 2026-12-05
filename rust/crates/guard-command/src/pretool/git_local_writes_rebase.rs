@@ -237,12 +237,13 @@ pub(super) fn resumable(probe: &Probe) -> bool {
         })
     });
     known
-        && fs::read_to_string(merge.join("git-rebase-todo"))
+        && crate::pretool::regular_file::read_regular_to_string(merge.join("git-rebase-todo"))
             .is_ok_and(|todo| todo.lines().all(step))
-        && fs::read_to_string(merge.join("author-script")).map_or_else(
-            |error| error.kind() == std::io::ErrorKind::NotFound,
-            |text| author_script(&text),
-        )
+        && crate::pretool::regular_file::read_regular_to_string(merge.join("author-script"))
+            .map_or_else(
+                |error| error.kind() == std::io::ErrorKind::NotFound,
+                |text| author_script(&text),
+            )
 }
 
 /// An `author-script` of single-quoted author assignments only. Older Git

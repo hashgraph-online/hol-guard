@@ -1,4 +1,5 @@
 import type { GuardApprovalExtensionCoverage } from "./approval-extension-coverage-types";
+import type { GuardRuntimeUpgradeAdvice } from "./runtime-upgrade-advice";
 import type { GuardApprovalExtensionRecommendation } from "./approval-extension-recommendation-types";
 import type { NativeDecisionSelector } from "./context-assistance/native-decision-selector";
 
@@ -298,14 +299,28 @@ export type GuardApprovalRequest = {
   watch_only_observation?: boolean;
   scanner_evidence?: GuardScannerEvidence[];
   temporary_mcp_approval?: GuardTemporaryMcpApproval | null;
+  /** The native "Block on this site" choices, when the browser call names a web origin. */
+  browser_site_deny?: GuardBrowserSiteDeny | null;
+  /** Core's native browser approval card. Present only when a browser driver profile classified the call. */
+  browser_card?: GuardBrowserCardV1 | null;
   local_tool_approval?: GuardLocalToolApproval | null;
   /** Live daemon advice: a built-in extension permission that would let this command run automatically. */
   extension_recommendation?: GuardApprovalExtensionRecommendation;
   extension_coverage?: GuardApprovalExtensionCoverage;
+  /** Upgrade advice when an affected Node.js build is why this is paused. */
+  runtime_upgrade?: GuardRuntimeUpgradeAdvice;
 };
 
-export type GuardTemporaryMcpGrantTarget = "exact" | "category" | "server";
-export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h";
+export type GuardTemporaryMcpGrantTarget =
+  | "exact"
+  | "category"
+  | "server"
+  | "session-site"
+  | "site-verb"
+  | "site-category"
+  | "site"
+  | "site-group";
+export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h" | "session" | "always";
 
 export type GuardTemporaryMcpApproval = {
   eligible: boolean;
@@ -313,12 +328,26 @@ export type GuardTemporaryMcpApproval = {
   server_identity_hash: string;
   category: string;
   target_label: string | null;
+  /** The browser verb a durable `site-verb` allow is filed under, when one is offered. */
+  verb?: string | null;
   allowed_targets: GuardTemporaryMcpGrantTarget[];
   allowed_durations: GuardTemporaryMcpGrantDuration[];
   hard_risk_exclusions: string[];
 };
 
-export type GuardLocalToolGrantTarget = "capability" | "version";
+export type GuardBrowserSiteDenyTarget = "deny-site" | "deny-site-group";
+export type GuardBrowserSiteDenyDuration = "session" | "always";
+
+export type GuardBrowserSiteDeny = {
+  /** The canonical origin a `deny-site` block names. */
+  site: string;
+  /** The registrable site group a `deny-site-group` block names. */
+  site_group: string;
+  allowed_targets: GuardBrowserSiteDenyTarget[];
+  allowed_durations: GuardBrowserSiteDenyDuration[];
+};
+
+export type GuardLocalToolGrantTarget ="capability" | "version";
 export type GuardLocalToolGrantDuration = "once" | "15m" | "1h" | "5h" | "version" | "always";
 
 export type GuardLocalToolApproval = {
@@ -346,7 +375,8 @@ export type GuardApprovalResolutionInput = {
   scope_contract_version?: string;
   scope_contract_digest?: string;
   persist_policy?: boolean;
-  mcp_grant_target?: GuardTemporaryMcpGrantTarget;
+  /** A bounded grant on an allow, or a "Block on this site" target on a block. */
+  mcp_grant_target?: GuardTemporaryMcpGrantTarget | GuardBrowserSiteDenyTarget;
   mcp_grant_duration?: GuardTemporaryMcpGrantDuration;
   local_tool_grant_target?: GuardLocalToolGrantTarget;
   local_tool_grant_duration?: Exclude<GuardLocalToolGrantDuration, "once">;
@@ -1008,6 +1038,8 @@ export type GuardContextAssistanceConfig = {
 };
 
 export type GuardSettings = {
+  network_alpha_eligible?: boolean;
+  experimental_agent_networks_enabled?: boolean;
   mode: "observe" | "prompt" | "enforce";
   presentation_mode: GuardPresentationMode;
   presentation_mode_explicit: boolean;
@@ -1301,3 +1333,79 @@ export type GuardUpdateScheduleResult = {
 };
 
 export type GuardUpdatePhase = "idle" | "checking" | "updating" | "reconnecting" | "error";
+
+/** `BrowserCardV1`: Core's approval card for one browser action. It never carries typed text. */
+export type GuardBrowserVerbV1 =
+  | "navigate"
+  | "read"
+  | "click"
+  | "type"
+  | "key"
+  | "select"
+  | "scroll"
+  | "screenshot"
+  | "upload"
+  | "download"
+  | "evaluate"
+  | "cookie_read"
+  | "cookie_write"
+  | "storage_read"
+  | "storage_write"
+  | "intercept"
+  | "permission"
+  | "tab_control"
+  | "attach"
+  | "other";
+
+export type GuardBrowserSurfaceV1 =
+  | "cookies"
+  | "storage"
+  | "auth_headers"
+  | "cdp"
+  | "script_eval"
+  | "upload"
+  | "download"
+  | "clipboard"
+  | "network_intercept"
+  | "password_field";
+
+export type GuardBrowserProfileLineV1 = "shared" | "dedicated" | "isolated" | "remote-debugging" | "unknown";
+
+/** One provider finding row on a browser card. Every text field comes from Guard's compiled manifest. */
+export type GuardBrowserProviderFindingV1 = {
+  provider_id: string;
+  provider_name: string;
+  capability: string;
+  verdict: "ok" | "caution" | "danger" | "unknown";
+  state: "fresh" | "stale" | "unavailable" | "rate_limited" | "key_invalid" | "disabled";
+  reason_labels: string[];
+  observed_at_ms: number;
+  sponsored: boolean;
+  /** "Stop asking for this reason" offers (BP-T177); Core sends them only on a fresh row. */
+  quiet_offers: GuardBrowserQuietOfferV1[];
+};
+
+/** One reason the person may stop being asked about. The label is manifest text. */
+export type GuardBrowserQuietOfferV1 = {
+  reason_code: string;
+  reason_label: string;
+};
+
+export type GuardBrowserCardV1 = {
+  headline: string;
+  verb: GuardBrowserVerbV1;
+  site: { origin: string | null; first_visit_in_task: boolean; left_granted_site: boolean };
+  profile_line: GuardBrowserProfileLineV1;
+  detail: {
+    element_preview: string | null;
+    input_kind: "text" | "key" | "file" | "script" | null;
+    input_length: number | null;
+    input_masked: boolean;
+  };
+  risk_chips: GuardBrowserSurfaceV1[];
+  provider_findings: GuardBrowserProviderFindingV1[];
+  /** Provider rows Core left off the card (at most three are shown), rendered as "N more". */
+  more_provider_findings?: number;
+  choices: string[];
+  steps: string[];
+};

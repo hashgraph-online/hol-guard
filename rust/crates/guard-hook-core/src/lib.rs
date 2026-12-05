@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 use guard_contracts::{
-    HookReviewResponseV1, HookSourceFileRefV1, NativeHookRequestV1, NATIVE_PROTOCOL_VERSION,
+    AgentNetworkHookEffectV1, HookReviewResponseV1, HookSourceFileRefV1, NativeHookRequestV1,
+    NATIVE_PROTOCOL_VERSION,
 };
 use guard_rules::{
     MAX_CONTENT_ITEMS, MAX_DEPTH, MAX_OBJECT_KEYS, MAX_OUTPUT_CHARS, MAX_SCAN_BYTES,
@@ -17,7 +18,9 @@ use std::time::{Duration, Instant};
 
 mod file_mutation_output;
 mod output_instructions;
+mod secret_output_lines;
 mod source_slice;
+mod test_source_name;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractedOutput {
@@ -274,6 +277,74 @@ fn tracked_project_document(target: &str, request: &NativeHookRequestV1) -> bool
     })
 }
 
+/// The file a read's output comes from when it is the dotenv template the
+/// session's repository commits, such as `.env.example`. The read gate admits
+/// that read once the file proves it is tracked and holds no secret, so the
+/// output review repeats the same proof rather than answering the template as
+/// the local `.env`. The path the host read and the path the call named are
+/// each resolved once, against home for a `~/` spelling and the working
+/// directory otherwise, and must be the same file, which is the file the
+/// review reads and scans. The proof runs on each spelling with its `~/`
+/// expanded, so it screens the written name and the resolved file together. Only the read
+/// tool's output qualifies: a write or edit of the template is not the request
+/// the gate proved.
+///
+/// A committed page named for the key it documents
+/// (`private-key-jwt-client-auth.md`) is read on the same terms: the read gate
+/// admits it through the committed-document proof, so the output review
+/// repeats that proof instead of answering the page as a key file. Every
+/// spelling and the resolved file must pass the same one of the two proofs,
+/// so a link named like a template that lands on a key-named page, or the
+/// reverse, keeps the refusal.
+fn committed_named_document_read(
+    request: &NativeHookRequestV1,
+    candidate: &str,
+    target: &str,
+    cwd: &Path,
+    home: &Path,
+) -> Option<std::path::PathBuf> {
+    let read = request
+        .payload
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .is_some_and(|tool| tool.eq_ignore_ascii_case("read"));
+    if !read {
+        return None;
+    }
+    let resolve = |value: &str| {
+        let resolved = guard_secure_fs::resolve_candidate(value.trim(), Some(cwd), home).ok()?;
+        std::fs::canonicalize(resolved).ok()
+    };
+    let file = resolve(candidate)?;
+    if resolve(target)? != file {
+        return None;
+    }
+    // The proof screens the name as written as well as the file it resolves
+    // to: a link named `.env`, or one inside a credential store, stays the
+    // secret it is named after whatever it points at. So each spelling is
+    // proven with only its `~/` expanded, the way the read resolved it.
+    let proven = |value: &str, proof: fn(&str, Option<&str>) -> bool| {
+        let value = value.trim();
+        let spelled = match value.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => Path::new(value).to_path_buf(),
+        };
+        spelled
+            .to_str()
+            .is_some_and(|spelled| proof(spelled, request.cwd.as_deref()))
+    };
+    // Prove the resolved file too: a link can be retargeted between resolving
+    // it above and the spelling proofs, and the review reads `file`.
+    let proven_by = |proof: fn(&str, Option<&str>) -> bool| {
+        proven(candidate, proof)
+            && proven(target, proof)
+            && file.to_str().is_some_and(|file| proven(file, proof))
+    };
+    (proven_by(guard_command::pretool::proven_tracked_dotenv_template)
+        || proven_by(guard_command::pretool::proven_tracked_key_named_document))
+    .then_some(file)
+}
+
 fn sensitive_envelope_target(request: &NativeHookRequestV1) -> bool {
     let payload = &request.payload;
     let target = envelope_target(payload);
@@ -465,7 +536,9 @@ fn local_samples_should_be_unsuppressed(path: &str) -> bool {
         "test",
         "tests",
     ];
-    if parts.iter().any(|part| docs.contains(part)) {
+    if parts.iter().any(|part| docs.contains(part))
+        || test_source_name::is_test_source_name(&normalized)
+    {
         return false;
     }
     ![".adoc", ".md", ".mdx", ".rst", ".txt"]
@@ -533,8 +606,11 @@ fn review_source(
         .map(Path::new)
         .unwrap_or_else(|| Path::new("."));
     let home = Path::new(&request.home_dir);
+    let template = committed_named_document_read(request, candidate, &target, cwd, home);
     if let Some((family, _)) = sensitive_path_family(Path::new(candidate)) {
-        return HookReviewResponseV1::deny("sensitive_path", sensitive_reason(family));
+        if template.is_none() {
+            return HookReviewResponseV1::deny("sensitive_path", sensitive_reason(family));
+        }
     }
     // A failed read of a missing file returns the host's error text, not file
     // content. No file backs the reference, so the presented text is reviewed
@@ -551,6 +627,8 @@ fn review_source(
         let decision = classify_scannable_source_path(value, cwd, Some(home), allow_external);
         if decision.allowed {
             decision.resolved_path
+        } else if template.is_some() {
+            template.clone()
         } else {
             repository_hidden_document(value, request, cwd, home)
         }
@@ -785,12 +863,13 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
         }
         return HookReviewResponseV1::reviewed_excerpt("output_too_large", "HOL Guard returned a reviewed excerpt because the output was too large to scan in full within local limits.", excerpt);
     }
+    let review_deadline = deadline(request);
     let scan = scan_text(
         &extracted.boundary_text,
         local_content,
         true,
         MAX_SCAN_BYTES,
-        deadline(request),
+        review_deadline,
     );
     if scan.budget_exhausted {
         return HookReviewResponseV1::deny(
@@ -801,7 +880,12 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
     if !scan.matches.is_empty() {
         return HookReviewResponseV1::deny(
             "output_secret_match",
-            "HOL Guard blocked this output because it contains sensitive content.",
+            secret_output_lines::withheld_reason(
+                &extracted.text,
+                &extracted.boundary_text,
+                local_content,
+                review_deadline,
+            ),
         );
     }
     // Each part is screened on its own line too, so an instruction that
@@ -859,6 +943,36 @@ pub fn review_post_tool(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
     }
 }
 
+/// Validate the approval-bound effect that a Guard hook worker may emit for an
+/// Agent Network. The worker never receives or returns plaintext through this
+/// boundary. Callers persist the returned effect digest with the normal local
+/// receipt before submitting the opaque MLS envelope.
+pub fn review_agent_network_effect(effect: &AgentNetworkHookEffectV1) -> HookReviewResponseV1 {
+    let binding = match effect {
+        AgentNetworkHookEffectV1::Prepare(binding)
+        | AgentNetworkHookEffectV1::Submit(binding)
+        | AgentNetworkHookEffectV1::Receive(binding)
+        | AgentNetworkHookEffectV1::ContextProposal(binding)
+        | AgentNetworkHookEffectV1::Delegation(binding)
+        | AgentNetworkHookEffectV1::Execute(binding) => binding,
+    };
+    if binding.validate().is_err() {
+        return HookReviewResponseV1::deny(
+            "agent_network_binding_invalid",
+            "HOL Guard could not verify the Agent Network approval binding.",
+        );
+    }
+    if binding.content_class.eq_ignore_ascii_case("plaintext")
+        || binding.content_class.eq_ignore_ascii_case("raw_context")
+    {
+        return HookReviewResponseV1::deny(
+            "agent_network_plaintext_forbidden",
+            "HOL Guard only permits encrypted Agent Network effects.",
+        );
+    }
+    HookReviewResponseV1::allow("agent_network_effect_bound")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -878,6 +992,30 @@ mod tests {
             observe_mode: false,
             deadline_budget_ms: Some(750),
         }
+    }
+
+    #[test]
+    fn agent_network_hook_effect_requires_binding_and_forbids_plaintext() {
+        let binding = guard_contracts::AgentNetworkApprovalBindingV1 {
+            schema_version: guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1.into(),
+            network_id: "network-1".into(),
+            recipient_key_id: "recipient-1".into(),
+            capability_digest: "a".repeat(64),
+            content_class: "encrypted_context".into(),
+            policy_generation: 1,
+            effect_digest: "b".repeat(64),
+        };
+        assert_eq!(
+            review_agent_network_effect(&AgentNetworkHookEffectV1::Submit(binding.clone()))
+                .decision,
+            "allow"
+        );
+        let mut plaintext = binding;
+        plaintext.content_class = "plaintext".into();
+        assert_eq!(
+            review_agent_network_effect(&AgentNetworkHookEffectV1::Submit(plaintext)).decision,
+            "deny"
+        );
     }
 
     fn github_like_token() -> String {
@@ -986,6 +1124,18 @@ mod tests {
         assert_eq!(response.reason_code, "output_too_large");
         assert_eq!(response.reviewed_output_sha256, None);
         assert!(!response.observe_mode);
+    }
+
+    #[test]
+    fn a_test_runner_traceback_with_stand_in_credentials_stays_readable() {
+        let field = ["new_", "password"].concat();
+        let value = ["correct-", "password"].concat();
+        let traceback =
+            format!("tests/test_login.py:742: AssertionError\nkwargs = {{'{field}': '{value}'}}\n");
+
+        let response = review_post_tool(&request(json!({"stdout": traceback, "stderr": ""})));
+
+        assert_eq!(response.decision, "allow");
     }
 
     #[test]

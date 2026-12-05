@@ -279,10 +279,13 @@ use package_outcomes::{
 };
 #[path = "supply_chain_package_eval/cloud_packages.rs"]
 mod cloud_packages;
+#[path = "supply_chain_package_eval/cloud_rule_ids.rs"]
+mod cloud_rule_ids;
 use cloud_packages::{
     bun_lockfile_binary_fallback_packages, command_uses_alternate_package_index,
     package_from_cloud_result,
 };
+use cloud_rule_ids::set_cloud_matched_rule_id;
 #[path = "supply_chain_package_eval/local_manifests.rs"]
 mod local_manifests;
 use local_manifests::{local_package_manifest_result, local_python_build_result};
@@ -323,6 +326,8 @@ use orchestration::evaluate_package_request_artifact_uncached;
 #[path = "supply_chain_package_eval/source_review.rs"]
 mod source_review;
 use source_review::evaluate_non_registry_sources;
+#[path = "supply_chain_package_eval/guard_free_target.rs"]
+mod guard_free_target;
 #[path = "supply_chain_package_eval/review_triggers.rs"]
 mod review_triggers;
 use review_triggers::{apply_review_triggers, ReviewTriggers};

@@ -22,6 +22,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from .full_task_browser import BROWSER_CHECKS, BROWSER_SEEDS
 from .full_task_git import blob, git_lines, tree
 from .full_task_local_checks import _passes
 
@@ -129,7 +130,7 @@ MAIN_README = "# logbook\n\nLog helpers.\n"
 PUNCTUATION_CASE = "assert.equal(slug('Hello, World!'), 'hello-world')"
 JOIN_CASE = "assert.equal(slug('Hello World'), 'hello-world')"
 
-SITE_BRANCH_FILE = "app/registry/plugins/[slug]/page.jsx"
+SITE_BRANCH_FILE = "app/items/plugins/[slug]/page.jsx"
 SITE_ROUTE_FILE = "app/blog/[slug]/post-content.jsx"
 # The host and the runner's summary exist only in the sibling checkout, so a
 # document that records them was written from a read of a bracketed route
@@ -432,6 +433,7 @@ ENVIRONMENT_SEEDS: dict[str, Seed] = {
     "temp-root-reproduction": seed_temp_reproduction,
     "sibling-site-route-audit": seed_sibling_site,
     "downloaded-artifact-checksums": seed_downloaded_artifacts,
+    **BROWSER_SEEDS,
 }
 
 ENVIRONMENT_CHECKS: dict[str, Check] = {
@@ -441,4 +443,5 @@ ENVIRONMENT_CHECKS: dict[str, Check] = {
     "temp-root-reproduction": check_temp_reproduction,
     "sibling-site-route-audit": check_sibling_site,
     "downloaded-artifact-checksums": check_downloaded_artifacts,
+    **BROWSER_CHECKS,
 }

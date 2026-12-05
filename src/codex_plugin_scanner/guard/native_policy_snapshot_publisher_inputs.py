@@ -41,6 +41,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
     _workspace_paths: set[Path]  # pyright: ignore[reportUninitializedInstanceVariable]
     _pending_workspace_paths: set[Path]  # pyright: ignore[reportUninitializedInstanceVariable]
     _deferred_workspace_paths: set[Path]  # pyright: ignore[reportUninitializedInstanceVariable]
+    _deferred_workspace_readiness: dict[Path, object]  # pyright: ignore[reportUninitializedInstanceVariable]
     _published_policy_fingerprint: tuple[str, str, str] | None  # pyright: ignore[reportUninitializedInstanceVariable]
     _observed_policy_fingerprint: tuple[str, str, str] | None  # pyright: ignore[reportUninitializedInstanceVariable]
     # The blocked-request mode every config of the last compile agreed on.
@@ -267,7 +268,11 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
 
     def _pending_workspace_policy_paths(self) -> set[str]:
         with self._condition:
-            return {str(path) for path in self._overlay_paths(tuple(self._pending_workspace_paths))}
+            # A deferred workspace queues no publish of its own, so its
+            # overlay files stay effective inputs: one written there must
+            # trigger the publish that compiles it.
+            undeferred = self._pending_workspace_paths - self._deferred_workspace_paths
+            return {str(path) for path in self._overlay_paths(tuple(undeferred))}
 
     def _compiled_effective_policy(
         self, *, settled_only: bool = False, workspaces: frozenset[Path] | None = None
@@ -322,6 +327,26 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         except (ConfigFileTrustError, OSError, RuntimeError, ValueError):
             self._compiled_watch_ends = None
         return policy
+
+    def warm_first_publication(self) -> None:
+        """Run the first publication's policy compiles before it is allowed to publish.
+
+        Each compile is a native call remembered by its exact request, so the
+        publication that follows reuses an answer only for identical inputs;
+        an input that changes in between is compiled again. Nothing is
+        published or written, and a failure is left for the publication to meet.
+        """
+
+        from .native_policy_effective import effective_native_policy_v3
+
+        with self._condition:
+            if getattr(self, "_started", False):
+                return
+            workspaces = frozenset(self._workspace_paths)
+        try:
+            effective_native_policy_v3(self._compiled_effective_policy(workspaces=workspaces))
+        except Exception:
+            return
 
     def _compiled_command_extensions(self) -> dict[str, object]:
         try:

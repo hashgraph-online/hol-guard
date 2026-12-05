@@ -133,7 +133,31 @@ pub(crate) fn apply_pre_tool_policy_for_hook(
         &envelope.source.guard_home,
         envelope.source.cwd.as_deref(),
     );
-    apply_pre_tool_policy_with_inspection(snapshot, &envelope.raw_payload, result, inspection)
+    // Guard's own safety guide passes the execution floors only where the
+    // native verdict already allows the read; it never turns a review into
+    // an allow.
+    let guide = result.minimum_action == "allow"
+        && guard_safety_guide_read(&envelope.raw_payload, &envelope.source.home_dir);
+    apply_pre_tool_policy_with_inspection(
+        snapshot,
+        &envelope.raw_payload,
+        result,
+        inspection || guide,
+        envelope.source.cwd.as_deref(),
+        Some(envelope.source.home_dir.as_str()),
+    )
+}
+
+/// Whether `payload` is one plain read of Guard's own safety guide below the
+/// hook's user home, the read Guard's managed agent instructions ask for
+/// (`guard_command::pretool::guard_safety_guide_read_command`).
+fn guard_safety_guide_read(payload: &Value, home_dir: &str) -> bool {
+    guard_command::pretool::generic::extract_untrusted_command_context(payload)
+        .ok()
+        .and_then(|context| context.command)
+        .is_some_and(|command| {
+            guard_command::pretool::guard_safety_guide_read_command(&command, home_dir)
+        })
 }
 
 /// The native review of a `--home` Guard's launcher cannot place, lifted when
@@ -147,19 +171,22 @@ pub(crate) fn apply_pre_tool_policy(
     payload: &Value,
     result: PreToolResultV1,
 ) -> Result<PreToolResultV1, String> {
-    apply_pre_tool_policy_with_inspection(snapshot, payload, result, false)
+    apply_pre_tool_policy_with_inspection(snapshot, payload, result, false, None, None)
 }
 
 /// `apply_pre_tool_policy`, told whether the call is Guard's own approval
 /// inspection on this hook's Guard home ([`guard_approval_inspection`]). That
 /// wait is part of answering a review, so the execution floors an approval
 /// would lift (`subprocess_action`, the default and harness actions) do not
-/// send it to a second review. Every other floor still applies.
+/// send it to a second review. Every other floor still applies. `cwd` and
+/// `home_dir` are the session directory and user home the hook reports.
 pub(crate) fn apply_pre_tool_policy_with_inspection(
     snapshot: &AdmittedPolicySnapshot,
     payload: &Value,
     mut result: PreToolResultV1,
     guard_inspection: bool,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
 ) -> Result<PreToolResultV1, String> {
     if !matches!(snapshot.mode.as_str(), "enforce" | "observe") {
         return Err("native_policy_mode_invalid".to_owned());
@@ -189,7 +216,12 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         payload,
         &harness,
         result.action.action_type,
+        // The classified operation is what says this call only reads the file
+        // it names; an action type alone cannot, because the types that cover
+        // tool calls and MCP calls cover their writes too.
+        result.action.operation == guard_contracts::PreToolOperationV1::Read,
         &result.reason_code,
+        cwd,
     )?;
     facts.sensitive_target |= result.action.sensitive_target;
     let benign_prompt = result.action.event == "UserPromptSubmit"
@@ -296,6 +328,38 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     facts.publisher_relevant = false;
                 }
             }
+            // BP-T163: routine page work the shipped browser policy runs with no card is the
+            // review the unreviewed-tool setting asks for, as on the relay. A custom tool
+            // setting, the user's own unreviewed-tool setting, a block setting and every other
+            // floor still apply.
+            if !operator_allowed_mcp_tool
+                && !composio_execution
+                && choice.is_none()
+                && result.action.bounded
+                && !facts.sensitive_target
+                && !facts.changed_hash
+                && browser::extension_evidence_clear(&result)
+                && browser::liftable(&result)
+                && browser::shipped_mcp_tool_setting(
+                    &snapshot.effective_policy,
+                    snapshot.compiled.harness_risk_actions.get(&harness),
+                )
+                && browser::routine_browser_call(
+                    payload,
+                    &result.action.harness,
+                    &result.action.event,
+                    cwd,
+                    home_dir,
+                )
+            {
+                browser::lift(&mut result);
+                operator_allowed_mcp_tool = true;
+                if facts.publisher.is_none()
+                    && snapshot.effective_policy.unknown_publisher_action == "review"
+                {
+                    facts.publisher_relevant = false;
+                }
+            }
         }
     }
     // A proven frozen install fetches only the packages and integrity hashes
@@ -324,6 +388,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
             package_scripts_disabled: package_scripts_disabled(payload, &result),
             operator_allowed_mcp_tool,
         },
+        false,
         guard_inspection && !facts.sensitive_target,
     )?;
     let effective = join_action(&result.minimum_action, &policy_floor)?;
@@ -410,12 +475,17 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     Ok(output)
 }
 
+#[path = "policy_enforcement_browser.rs"]
+mod browser;
+#[path = "policy_enforcement_browser_launch.rs"]
+mod browser_launch;
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]
 mod post;
 #[path = "policy_enforcement_prompt.rs"]
 mod prompt;
+pub(crate) use browser::{hook_launch_args, hook_launch_relayed};
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;
 pub(crate) use post::apply_post_tool_policy_for_hook;

@@ -55,6 +55,7 @@ mod app_container;
 pub use app_container::AppContainer;
 mod desktop;
 mod publish;
+pub(crate) mod publish_changes;
 pub(crate) mod readonly;
 
 /// Builds and releases the activation context of a DLL's embedded manifest
@@ -220,6 +221,14 @@ fn capture_native(
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,
             "AppContainer deadline before launch",
+        ));
+    }
+    if container.is_some()
+        && guard_runtime_windows_process::runs_emulated(&command.executable_path)?
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this program is built for x64 and this ARM64 machine runs it only through emulation, which Guard's sandbox does not allow; install the ARM64 build to run it contained",
         ));
     }
     let pipes = guard_runtime_windows_process::capture_pipes()?;

@@ -44,6 +44,10 @@ fn an_unanswered_op_falls_back_as_the_python_worker_did() {
         notice["systemMessage"],
         notice["hookSpecificOutput"]["additionalContext"]
     );
+    assert_eq!(
+        notice["systemMessage"],
+        "HOL Guard is holding this Claude request for review. The HOL Guard runtime could not render the full notice, so nothing in this prompt should be read as HOL Guard allowing the action."
+    );
 }
 
 #[test]
@@ -134,6 +138,7 @@ fn the_reply_is_read_as_the_python_settlement_read_it() {
     let save = json!({
         "outcome": "save",
         "artifact_id": "a",
+        "pending_artifact_hash": "h",
         "reason": "r",
         "source": "s",
         "plan": {},
@@ -143,7 +148,7 @@ fn the_reply_is_read_as_the_python_settlement_read_it() {
     };
     assert_eq!(
         Value::Object(fields),
-        json!({"artifact_id": "a", "reason": "r", "source": "s", "plan": {}})
+        json!({"artifact_id": "a", "pending_artifact_hash": "h", "reason": "r", "source": "s", "plan": {}})
     );
     let mut empty = save.clone();
     empty["reason"] = json!("");

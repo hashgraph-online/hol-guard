@@ -131,3 +131,48 @@ def test_runner_keeps_authorized_image_outside_writable_ancestors(tmp_path, monk
     assert len(launched) == 1
     assert not launched[0].exists()
     assert not launched[0].parent.exists()
+
+
+@pytest.mark.parametrize(
+    ("runner", "required"),
+    [
+        (("node_modules/jest/bin/jest.js", "--ci", "--runInBand"), False),
+        (("node_modules/vitest/vitest.mjs", "run"), True),
+    ],
+)
+def test_only_a_transforming_runner_needs_an_image_it_cannot_prepare(tmp_path, monkeypatch, runner, required):
+    """An esbuild manifest without a native build stops Vitest but not Jest."""
+    from pathlib import Path
+
+    from codex_plugin_scanner.guard.runtime import restricted_vitest as vitest
+    from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestPlan
+
+    image, _ = fixture(tmp_path, monkeypatch)
+    image.unlink()
+    plan = RestrictedPytestPlan(
+        profile_version="vitest-readonly-v1",
+        backend="macos-seatbelt",
+        backend_executable=Path("/usr/bin/sandbox-exec"),
+        workspace=tmp_path,
+        cwd=tmp_path,
+        command=("/usr/bin/node", str(tmp_path / runner[0]), *runner[1:]),
+        executable=Path("/usr/bin/node"),
+        allowed_executables=(Path("/usr/bin/node"),),
+        denied_capabilities=(),
+    )
+    launched = []
+
+    def launch(argv, *, env, **kwargs):
+        assert "ESBUILD_BINARY_PATH" not in env
+        launched.append(argv)
+        return 0
+
+    monkeypatch.setattr(vitest, "_run_backend_process", launch)
+    if required:
+        with pytest.raises(RestrictedPytestError) as error:
+            vitest.run_restricted_node_plan(plan, env={}, authorize_capability=lambda argv: None)
+        assert error.value.reason_code == "vitest_restricted_esbuild_unavailable"
+        assert launched == []
+    else:
+        assert vitest.run_restricted_node_plan(plan, env={}, authorize_capability=lambda argv: None) == 0
+        assert len(launched) == 1

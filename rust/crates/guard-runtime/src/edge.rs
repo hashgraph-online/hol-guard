@@ -5,7 +5,6 @@ use crate::native_hook_receipt::{
     receipt_from_post_tool, receipt_from_pre_tool, NativeReceiptIdentity,
 };
 use crate::policy_enforcement::AdmittedPolicySnapshot;
-use crate::{edge_exact_command_review as exact_review, runtime_known_vulnerable as runtime_risk};
 use guard_contracts::{
     GuardHookEdgeResultV2, GuardHookEnvelopeV2, GuardHookPayloadKindV2, HookOutputSummaryV1,
     HookSourceFileRefV1, NativeHookRequestV1, PreToolResultV1, GUARD_HOOK_EDGE_RESULT_V2_SCHEMA,
@@ -13,7 +12,7 @@ use guard_contracts::{
 };
 use guard_hook_core::review_post_tool;
 use serde_json::Value;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[path = "edge_identity.rs"]
 mod edge_identity;
@@ -22,16 +21,25 @@ use edge_identity::{
     MAX_HARNESS_BYTES, MAX_PATH_BYTES,
 };
 pub(crate) use edge_identity::{
-    policy_generation_matches, review_anchor_digest, stable_policy_identity,
+    policy_generation_matches, review_anchor_digest, session_identity_keys, stable_policy_identity,
     REQUEST_BINDING_FEATURE,
 };
 #[path = "edge_containment.rs"]
 mod edge_containment;
 #[path = "edge_local_cli.rs"]
 mod edge_local_cli;
+#[path = "edge_pre_tool_chain.rs"]
+mod pre_tool_chain;
+use pre_tool_chain::evaluate_pre_tool_chain;
 #[path = "edge_result_check.rs"]
 mod edge_result_check;
 pub(crate) use edge_result_check::standalone_receipt;
+#[path = "edge_snapshot.rs"]
+mod edge_snapshot;
+pub(crate) use edge_snapshot::evaluate_envelope_with_snapshot;
+#[path = "edge_cursor_probe.rs"]
+mod cursor_probe;
+pub(crate) use cursor_probe::evaluate_cursor_probe;
 
 /// Bind the exact validated tool intent without policy-generation identity.
 /// Policy evaluation remains bound by `request_identity`; this commitment is
@@ -78,10 +86,19 @@ pub(crate) fn request_identity(envelope: &GuardHookEnvelopeV2) -> Result<(String
         "source": source,
     });
     let digest = canonical_identity_digest(&value, "native_hook_request_digest_failed")?;
+    let probe_request_id =
+        crate::transition_hook_observation::probe_request_id(&envelope.raw_payload);
     let request_id = match envelope.request_id.as_deref() {
-        Some(value) if request_id_is_safe(value) => value.to_owned(),
+        Some(value) if request_id_is_safe(value) => {
+            if probe_request_id.is_some_and(|probe| probe != value) {
+                return Err("native_hook_request_id_probe_mismatch".to_owned());
+            }
+            value.to_owned()
+        }
         Some(_) => return Err("native_hook_request_id_invalid".to_owned()),
-        None => format!("sha256:{digest}"),
+        None => probe_request_id
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("sha256:{digest}")),
     };
     Ok((request_id, digest))
 }
@@ -122,6 +139,7 @@ fn canonical_harness(value: &str) -> Result<String, String> {
         "zai" | "z-code" | "zai-zcode" => "zcode",
         "devin-cli" | "cognition-devin" => "devin",
         "muse-code" => "muse",
+        "qoder-cli" | "qodercli" => "qoder",
         _ => normalized.as_str(),
     };
     if !canonical
@@ -148,6 +166,7 @@ fn canonical_harness(value: &str) -> Result<String, String> {
             | "openclaw"
             | "opencode"
             | "pi"
+            | "qoder"
             | "zcode"
     ) {
         return Err("native_hook_harness_unsupported".to_owned());
@@ -295,57 +314,11 @@ fn evaluate_validated_envelope<Lease>(
     }
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
-            let unavailable_environment =
-                guard_contracts::GuardExecutionEnvironmentV1::unavailable();
-            crate::edge_git_push::install();
-            let native = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
-                &harness,
-                &event_name,
-                &envelope.raw_payload,
-                policy_snapshot.and_then(|snapshot| snapshot.command_extensions.as_ref()),
-                Some(
-                    Instant::now()
-                        + Duration::from_millis(
-                            envelope.deadline_budget_ms.unwrap_or(9_000).min(9_000),
-                        ),
-                ),
-                // The envelope carries only the roots. Every proof a context
-                // holds is set by a caller with the command, so all stay false.
-                guard_command::pretool::PathContext {
-                    home_dir: Some(envelope.source.home_dir.as_str()),
-                    guard_home: Some(envelope.source.guard_home.as_str()),
-                    cwd: envelope.source.cwd.as_deref(),
-                    ..Default::default()
-                },
-                Some(
-                    envelope
-                        .source
-                        .execution_environment
-                        .as_ref()
-                        .unwrap_or(&unavailable_environment),
-                ),
-            );
-            let native = crate::omp_yield_input_scan::scan(
-                &envelope.raw_payload,
-                envelope.deadline_budget_ms,
-                native,
-            )?;
-            let evaluated = if let Some(snapshot) = policy_snapshot {
-                crate::policy_enforcement::apply_pre_tool_policy_for_hook(
-                    snapshot, &envelope, native,
-                )?
-            } else {
-                native
-            };
-            let evaluated = crate::native_exact_action_op::require_bash_owner(
-                &envelope,
-                policy_snapshot,
-                evaluated,
-            );
-            let evaluated = crate::network_protection::apply_to_envelope(&envelope, evaluated);
-            let evaluated = runtime_risk::apply_to_envelope(&envelope, policy_snapshot, evaluated);
-            let evaluated = exact_review::apply_to_envelope(&envelope, policy_snapshot, evaluated);
-            let evaluated = crate::policy_enforcement::deferred_prompt_review(evaluated);
+            let evaluated =
+                evaluate_pre_tool_chain(&envelope, &harness, &event_name, policy_snapshot)?;
+            let call = (event_name.as_str(), harness.as_str());
+            let evaluated =
+                crate::edge_session_cascade::apply(&envelope, policy_snapshot, call, evaluated);
             let value = serde_json::to_value(evaluated)
                 .map_err(|_| "native_hook_edge_response_invalid".to_owned())?;
             edge_result_check::validate_pre_tool_result(&value)?;
@@ -387,13 +360,14 @@ fn evaluate_validated_envelope<Lease>(
                     native,
                     origin_store,
                     envelope.recording_only,
+                    envelope.source.execution_environment.as_ref(),
                 )?
             } else {
                 native
             };
-            // The policy join may rewrite the verdict or output action, so
-            // "may the model read this" is settled once, after all of it ran.
+            // Settle "may the model read this" once, after the policy join ran.
             evaluated.seal_output_mask();
+            crate::edge_post_tool_delivery::settle(&harness, &mut evaluated);
             let receipt = receipt_from_post_tool(
                 &envelope,
                 policy_snapshot.map(AdmittedPolicySnapshot::snapshot),
@@ -423,26 +397,60 @@ fn evaluate_validated_envelope<Lease>(
         &result,
         &receipt,
         guard_home,
-        || edge_local_cli::settle(&envelope, &harness, &event_name, &result),
+        || {
+            let step = |payload: &Value, budget_ms: u64| {
+                pre_tool_chain::step(
+                    &envelope,
+                    &harness,
+                    &event_name,
+                    policy_snapshot,
+                    payload,
+                    budget_ms,
+                )
+            };
+            edge_local_cli::settle(&envelope, &harness, &event_name, &result, &step)
+        },
     );
     drop(lease);
-    let harness_response = crate::context_assistance_prompt::harness_response(
-        &envelope,
-        &harness,
-        &event_name,
-        &result,
-        origin_store,
-        started,
-    );
+    let result_object = result
+        .as_object()
+        .ok_or_else(|| "native_hook_pre_tool_result_invalid".to_owned())?;
+    let recording_only =
+        envelope.recording_only || result_object.get("observe_mode") == Some(&Value::Bool(true));
+    let requires_approval = edge_result_check::requires_approval(&event_name, result_object);
+    let recording_only_response =
+        edge_result_check::recording_only_response(&event_name, recording_only, result_object);
+    let local_cli_rule = local_cli_rule?;
+    let local_cli_rule_blocked = local_cli_rule.as_ref().map(|rule| rule.blocked);
+    let harness_response = local_cli_rule
+        .as_ref()
+        .filter(|rule| rule.blocked)
+        .map(|rule| rule.harness_response.clone())
+        .or_else(|| {
+            crate::context_assistance_prompt::harness_response(
+                &envelope,
+                &harness,
+                &event_name,
+                &result,
+                origin_store,
+                started,
+            )
+        });
+    let receipt_value = serde_json::to_value(&receipt)
+        .map_err(|_| "native_hook_edge_response_invalid".to_owned())?;
     let mut edge = GuardHookEdgeResultV2 {
         exact_command_block: None,
         review_evidence,
         // Every edge carries its route so no hook asks again; only PreToolUse is routed.
-        containment_route: Some(edge_route(&event_name, &result, envelope.recording_only)),
+        containment_route: Some(edge_route(&event_name, &result, recording_only)),
         containment_rewrite: None,
-        local_cli_rule: local_cli_rule?,
+        local_cli_rule,
         receipt_recorded: false,
         activity_recorded: false,
+        transition_hook_observation: crate::transition_hook_observation::observe(
+            &envelope.raw_payload,
+            &receipt_value,
+        ),
         schema: GUARD_HOOK_EDGE_RESULT_V2_SCHEMA.to_owned(),
         authority: "rust".to_owned(),
         request_id: Some(request_id),
@@ -450,6 +458,9 @@ fn evaluate_validated_envelope<Lease>(
         event_name,
         payload_kind: kind,
         result,
+        requires_approval,
+        recording_only_response,
+        local_cli_rule_blocked,
         harness_response,
         receipt,
     };
@@ -457,7 +468,7 @@ fn evaluate_validated_envelope<Lease>(
     edge_result_check::check(&edge)?;
     // After the check, so a refused edge leaves no sink snapshot behind.
     edge_containment::attach(&envelope, &mut edge);
-    crate::edge_receipt::encode(&envelope, origin_store.is_some(), edge, started)
+    crate::edge_receipt::encode(&envelope, origin_store, edge, started)
 }
 
 /// Evaluate a resident hook envelope against the already-installed in-memory
@@ -474,17 +485,6 @@ pub(crate) fn evaluate_envelope_with_store(
     )?;
     let lease = policy_store.command_authority_lease(snapshot.snapshot())?;
     evaluate_validated_envelope(envelope, Some(snapshot.as_ref()), Some(policy_store), lease)
-}
-
-/// Evaluate against a snapshot while the policy store's request fence is
-/// held. Approval challenge creation uses this entry point so the action,
-/// snapshot, and derived bindings describe one coherent state.
-pub(crate) fn evaluate_envelope_with_snapshot(
-    envelope: GuardHookEnvelopeV2,
-    snapshot: &AdmittedPolicySnapshot,
-) -> Result<Vec<u8>, String> {
-    validate_envelope_shape(&envelope)?;
-    evaluate_validated_envelope(envelope, Some(snapshot), None, ())
 }
 
 #[cfg(test)]

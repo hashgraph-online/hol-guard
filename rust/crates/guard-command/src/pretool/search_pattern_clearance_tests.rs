@@ -21,6 +21,11 @@ fn only_plain_patterns_are_cleared() {
         r"a\|b",
         r"policy_upsert\|policy\.clear",
         r"a\.b",
+        "^KEY",
+        "KEY$",
+        "KEY.*",
+        r"a\*",
+        r"a\\|b",
     ] {
         assert!(PatternClearance::new(plain).is_some(), "{plain}");
     }
@@ -29,9 +34,6 @@ fn only_plain_patterns_are_cleared() {
         "|",
         "a||b",
         "a|",
-        "^KEY",
-        "KEY$",
-        "KEY.*",
         "a+",
         "a?",
         "[a-z]",
@@ -41,9 +43,7 @@ fn only_plain_patterns_are_cleared() {
         r"a\|",
         r"\|b",
         r"a\|\|b",
-        r"a\\|b",
         r"a\",
-        r"a\*",
         r"a\(b\)",
         "caf\u{e9}",
         "a\nb",
@@ -227,7 +227,9 @@ fn several_patterns_clear_only_when_none_can_match() {
     let clears = |patterns: &[&str]| PatternClearance::any(patterns).map(|c| c.clears(&env));
     assert_eq!(clears(&["handler", "router"]), Some(true));
     assert_eq!(clears(&["handler", "session"]), Some(false));
-    assert_eq!(clears(&["handler", "^KEY"]), None);
+    assert_eq!(clears(&["handler", "^KEY"]), Some(true));
+    assert_eq!(clears(&["handler", "^session_[a-z]+"]), Some(false));
+    assert_eq!(clears(&["handler", ".*"]), None);
     assert_eq!(clears(&["handler", ""]), None);
     assert_eq!(clears(&[]), None);
     assert!(PatternClearance::any(&["a".repeat(300), "b".repeat(300)]).is_none());

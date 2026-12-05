@@ -51,12 +51,12 @@ const TOKEN_REQUIRED_PATHS: &[&str] = &[
     "/v1/context-assistance/installations",
     "/v1/context-assistance/versions",
     "/v1/context-assistance/jobs",
-    "/v1/context-assistance/interpreters",
-    "/v1/context-assistance/catalog",
     "/v1/context-assistance/recheck",
     "/v1/context-assistance/activate",
     "/v1/context-assistance/stop",
     "/v1/context-assistance/codex-lean",
+    "/v1/context-assistance/codex-short-replies",
+    "/v1/context-assistance/usage",
     "/v1/harness-versions/refresh",
     "/v1/harness-versions/acknowledge",
     "/v1/harness-versions/clear-acknowledgement",
@@ -114,12 +114,12 @@ const HOSTED_API_PATHS: &[&str] = &[
     "/v1/context-assistance/installations",
     "/v1/context-assistance/versions",
     "/v1/context-assistance/jobs",
-    "/v1/context-assistance/interpreters",
-    "/v1/context-assistance/catalog",
     "/v1/context-assistance/recheck",
     "/v1/context-assistance/activate",
     "/v1/context-assistance/stop",
     "/v1/context-assistance/codex-lean",
+    "/v1/context-assistance/codex-short-replies",
+    "/v1/context-assistance/usage",
     "/v1/harness-versions/refresh",
     "/v1/harness-versions/acknowledge",
     "/v1/harness-versions/clear-acknowledgement",
@@ -177,12 +177,12 @@ const LOCAL_SURFACE_PATHS: &[&str] = &[
     "/v1/context-assistance/installations",
     "/v1/context-assistance/versions",
     "/v1/context-assistance/jobs",
-    "/v1/context-assistance/interpreters",
-    "/v1/context-assistance/catalog",
     "/v1/context-assistance/recheck",
     "/v1/context-assistance/activate",
     "/v1/context-assistance/stop",
     "/v1/context-assistance/codex-lean",
+    "/v1/context-assistance/codex-short-replies",
+    "/v1/context-assistance/usage",
     "/v1/harness-versions/refresh",
     "/v1/harness-versions/acknowledge",
     "/v1/harness-versions/clear-acknowledgement",
@@ -272,6 +272,12 @@ pub(crate) fn requires_header_token(path: &str) -> bool {
     (n >= 3 && starts_with(&parts, &["v1", "hooks"]))
         // Sponsored extension discovery: authenticated daemon routes.
         || (n >= 4 && starts_with(&parts, &["v1", "discovery", "extensions"]))
+        // Provider integrations: the edge answers them, never a hosted origin.
+        || (n >= 3 && starts_with(&parts, &["v1", "integrations", "providers"]))
+        // Browser protection: the edge answers them, never a hosted origin.
+        || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
+        // Native Vault: local loopback only, never a hosted origin.
+        || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
         || (n == 3
             && starts_with(&parts, &["v1", "apps"])
             && HEADLESS_APP_ACTIONS.contains(&parts[2]))
@@ -282,7 +288,10 @@ pub(crate) fn requires_header_token(path: &str) -> bool {
             && matches!(parts[3], "items" | "status"))
         || (n == 4
             && starts_with(&parts, &["v1", "requests"])
-            && matches!(parts[3], "approve" | "block" | "resume" | "live-decision"))
+            && matches!(
+                parts[3],
+                "approve" | "block" | "resume" | "live-decision" | "runtime-upgrade"
+            ))
         || (n == 4
             && starts_with(&parts, &["v1", "harnesses"])
             && HARNESS_ACTIONS.contains(&parts[3]))
@@ -336,6 +345,12 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
     let n = parts.len();
     if (n == 3 && starts_with(&parts, &["v1", "apps"]) && HEADLESS_APP_ACTIONS.contains(&parts[2]))
         || (n >= 2 && starts_with(&parts, &["v1", "supply-chain"]))
+        // The local dashboard's provider integration screens.
+        || (n >= 3 && starts_with(&parts, &["v1", "integrations", "providers"]))
+        // The local Protection Center's browser screens.
+        || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
+        // The local Vault screen's native reference index and write-only import.
+        || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
     {
         return true;
     }
@@ -366,7 +381,7 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
                 || path == "/v1/plugins/updates/dismiss"
                 || (n == 4
                     && starts_with(&parts, &["v1", "requests"])
-                    && matches!(parts[3], "approve" | "block" | "resume"))
+                    && matches!(parts[3], "approve" | "block" | "resume" | "runtime-upgrade"))
                 || (n == 4
                     && starts_with(&parts, &["v1", "operations"])
                     && matches!(parts[3], "items" | "status"))

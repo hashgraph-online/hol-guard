@@ -1,8 +1,7 @@
 //! The receipts of plain relayed package calls, written by the resident.
 //!
 //! A package call the native relay answered leaves an `mcp_package_call`
-//! record, and the daemon's `mcp_relay_package_evidence_drain` recorded it as
-//! `_record_package_forward` and the proxy's package blocks do: an
+//! record. The resident writes the same receipt as the proxy's package path: an
 //! `allow_tool_call` or `block_tool_call` receipt against the package
 //! request's own artifact, with the approval-context token that request hashed
 //! to, the evaluation's reason signals, and the package scanner evidence after
@@ -17,18 +16,15 @@
 //! Python drain drops it.
 //!
 //! A plain package record is a forward under its own action, an observed
-//! forward whose notices the resident already raised, a policy block, an ask
-//! block whose desktop notice the resident already raised, or a
-//! safe-alternative block
+//! forward, a policy block, an ask block, or a safe-alternative block
 //! whose record names the approval center its inbox row links to. The `ask`
 //! branch of `_queue_package_approval_response` and the unqueued routes
 //! project the call without the artifact, so their receipts record no risk
 //! categories. A safe-alternative block projects it with the artifact, as
 //! `_queue_approval_center_response` does, and its silent inbox row follows
-//! the receipt (`_record_unprompted_review`). An ask block still carrying its
-//! notice, an observed forward still carrying
-//! notices, and a safe-alternative block from a binding with no center are
-//! still the daemon's to write.
+//! the receipt (`_record_unprompted_review`). The drain also attempts any
+//! pending notices after the receipt. A safe-alternative block from a binding
+//! with no center still needs additional native handling.
 
 use std::path::Path;
 
@@ -69,6 +65,11 @@ const BLOCK_SOURCE: &str = "policy-block";
 /// forward's record, which `_record_package_forward` records under the mode.
 const OBSERVED_KEY: &str = "observed";
 const OBSERVE_SOURCE: &str = "policy-observe";
+/// The forward the client's inline prompt approved, which the package lane
+/// records under that source rather than its policy action.
+pub(super) const INLINE_SOURCE: &str = "inline-approved";
+/// The tool decision's risk categories an inline-approved forward records.
+pub(crate) const RISK_KEY: &str = "risk_categories";
 
 /// A package record the resident can write the receipt of.
 pub(super) struct PlainPackage<'a> {
@@ -76,7 +77,7 @@ pub(super) struct PlainPackage<'a> {
     forward: bool,
     package: &'a Map<String, Value>,
     /// A safe-alternative block's redaction level and approval center.
-    review: Option<(&'a str, &'a str)>,
+    review: Option<(&'a str, &'a str, Option<&'a str>)>,
 }
 
 pub(super) fn plain(record: &Value) -> Option<PlainPackage<'_>> {
@@ -89,15 +90,18 @@ pub(super) fn plain(record: &Value) -> Option<PlainPackage<'_>> {
     {
         return None;
     }
-    // An observed forward whose notices the resident raised; one still
-    // carrying a notice is the daemon's to raise.
+    // A package observation may leave a notice for each of its two legs.
     let observed = match record.get(OBSERVED_KEY) {
         None => false,
-        Some(observed) if *observed == json!({"notices": []}) => true,
+        Some(observed)
+            if observed.as_object().is_some_and(|fields| fields.len() == 1)
+                && super::notice::valid(&observed["notices"], 2, None) =>
+        {
+            true
+        }
         Some(_) => return None,
     };
-    // An ask block whose desktop notice the resident raised; one still
-    // carrying a notice is the daemon's to raise.
+    // An ask block names the request and any notice left to the drain.
     let queued = match record.get(APPROVAL_KEY) {
         None => false,
         Some(approval) if approval_fits(approval) => true,
@@ -132,7 +136,8 @@ pub(super) fn plain(record: &Value) -> Option<PlainPackage<'_>> {
                 && if observed {
                     call.source == OBSERVE_SOURCE
                 } else {
-                    call.source.strip_prefix("policy-") == Some(call.policy_action)
+                    call.source == INLINE_SOURCE
+                        || call.source.strip_prefix("policy-") == Some(call.policy_action)
                 } =>
         {
             true
@@ -147,6 +152,11 @@ pub(super) fn plain(record: &Value) -> Option<PlainPackage<'_>> {
         _ => return None,
     };
     let package = package_facts(&record[PACKAGE_KEY], forward)?;
+    // Only an inline-approved forward records the tool decision's risk
+    // categories, which `_record_package_forward` is handed with it.
+    if package.contains_key(RISK_KEY) && !(forward && call.source == INLINE_SOURCE) {
+        return None;
+    }
     Some(PlainPackage {
         call,
         forward,
@@ -159,7 +169,7 @@ pub(super) fn plain(record: &Value) -> Option<PlainPackage<'_>> {
 fn package_facts(package: &Value, forward: bool) -> Option<&Map<String, Value>> {
     let package = package.as_object()?;
     let bound = package.contains_key(POLICY_WORKSPACE_KEY);
-    if bound != forward || !keys_fit(package, &PACKAGE_KEYS, &[POLICY_WORKSPACE_KEY]) {
+    if bound != forward || !keys_fit(package, &PACKAGE_KEYS, &[POLICY_WORKSPACE_KEY, RISK_KEY]) {
         return None;
     }
     let filled = |key: &str| {
@@ -176,6 +186,7 @@ fn package_facts(package: &Value, forward: bool) -> Option<&Map<String, Value>> 
             .as_array()
             .is_some_and(|items| items.iter().all(Value::is_object))
         && string_list(&package["signals"])
+        && package.get(RISK_KEY).is_none_or(string_list)
         && package
             .get(POLICY_WORKSPACE_KEY)
             .is_none_or(|workspace| workspace.is_string() || workspace.is_null());
@@ -218,7 +229,10 @@ pub(super) fn compose(guard_home: &str, record: &Value, stamp: &Stamp) -> Option
         Some(_) => Some(project(&call, &artifact, &arguments)?),
     };
     let risk_categories: Vec<String> = match &projected {
-        None => Vec::new(),
+        None => package
+            .get(RISK_KEY)
+            .map(|categories| strings(categories).into_iter().map(str::to_owned).collect())
+            .unwrap_or_default(),
         Some(projected) => {
             let categories = projected.get("risk")?.get("risk_categories")?;
             if !string_list(categories) {
@@ -250,8 +264,8 @@ pub(super) fn compose(guard_home: &str, record: &Value, stamp: &Stamp) -> Option
     let row = review
         .zip(projected.as_ref())
         .filter(|_| REVIEWABLE.contains(&call.policy_action))
-        .and_then(|((redaction_level, center), projected)| {
-            silent_review(
+        .and_then(|((redaction_level, center, group), projected)| {
+            let mut args = silent_review(
                 &call,
                 &artifact,
                 text("artifact_hash")?,
@@ -267,7 +281,15 @@ pub(super) fn compose(guard_home: &str, record: &Value, stamp: &Stamp) -> Option
                     now: &stamp.now,
                     redaction_level,
                 },
-            )
+            )?;
+            if let Some(group) = group {
+                args["items"]
+                    .as_array_mut()?
+                    .first_mut()?
+                    .as_object_mut()?
+                    .insert("queue_group_id".to_owned(), json!(group));
+            }
+            Some(args)
         });
     let mut scanner_evidence = vec![firewall_evidence];
     scanner_evidence.extend(call_evidence);
@@ -359,4 +381,4 @@ fn silent_review(
 
 #[cfg(test)]
 #[path = "mcp_relay_receipt_package_tests.rs"]
-mod tests;
+pub(crate) mod tests;

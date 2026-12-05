@@ -10,7 +10,7 @@
 use super::{envelope_map, ref_digests, Failure};
 use crate::daemon_lifecycle_text::py_strip;
 use crate::hook_direct::saved_decision::review_request::{
-    result_command_category, review_envelope, tagged,
+    browser, result_command_category, review_envelope, tagged,
 };
 use crate::{native_decision_receipt, pyjson};
 use guard_command::hook_adapter_value::{OMap, OValue};
@@ -89,6 +89,20 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
     }
     let mut reason = reason(result)?;
     let harness = &query.envelope.harness;
+    // Only an exact-action review offers Always allow, and only a key for this
+    // harness's own package request may ride along with it.
+    if let Some(key) = query.package_approval.as_ref().filter(|key| {
+        query.exact_token.is_some() && crate::package_approval_key::fits(key, harness)
+    }) {
+        envelope.insert(
+            PACKAGE_APPROVAL_KEY.to_owned(),
+            json!({
+                "harness": key.harness,
+                "artifact_id": key.artifact_id,
+                "artifact_hash": key.artifact_hash,
+            }),
+        );
+    }
     let (artifact_id, artifact_type, queue_group_id) = match &query.bound_bash {
         Some(bound) => {
             let lineage = bound.get("review_lineage").ok_or_else(invalid)?;
@@ -145,6 +159,19 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
         "action_envelope_json": envelope,
         "raw_command_text": command,
         "queue_group_id": queue_group_id,
+        // A browser call files its intent and provider signals as the direct hook route does,
+        // so the card shows the browser review and an allow counts as an allow-through.
+        "browser_intent": query
+            .exact_token
+            .as_ref()
+            .and_then(|_| {
+                let launch = browser::HookLaunch {
+                    workspace,
+                    home_dir: query.envelope.home_dir.as_deref(),
+                };
+                browser::browser_intent(harness, &fields, &query.guard_home, launch)
+            }),
+        "risk_signals": browser::review_signals(harness, &fields, result),
         "guard_version": crate::PACKAGE_VERSION,
         "first_seen_guard_version": crate::PACKAGE_VERSION,
         "last_seen_guard_version": crate::PACKAGE_VERSION,
@@ -158,6 +185,10 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
         payload,
     })
 }
+
+/// The envelope field naming the package key a package install review's Always
+/// allow is also saved under (`approval_resolution_plan_op`).
+pub(crate) const PACKAGE_APPROVAL_KEY: &str = "package_approval";
 
 /// A valid receipt that authenticates its origin; the envelope keeps only that.
 fn origin_receipt(receipt: &Value) -> bool {

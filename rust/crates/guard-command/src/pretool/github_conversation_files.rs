@@ -48,7 +48,7 @@ pub(super) fn body_file_text(
         return None;
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(&canonical)
+    crate::pretool::regular_file::open_regular(&canonical)
         .ok()?
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)

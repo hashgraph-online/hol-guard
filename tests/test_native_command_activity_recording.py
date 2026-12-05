@@ -7,19 +7,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_evidence_writer import NativeHookEvidenceWriter
+from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 
 
-def _writer(store: GuardStore) -> NativeHookEvidenceWriter:
+def _writer(store: GuardStore) -> ResidentEvidenceClient:
     """The writer these tests record through, held by the resident.
 
     Every test that builds one takes ``native_hook_force`` first, so the
     caller-pinned runtime is the authority behind the handoff.
     """
 
-    return NativeHookEvidenceWriter(store=store)
+    return ResidentEvidenceClient(store=store)
 
 
 def _valid_native_receipt() -> dict[str, object]:
@@ -69,6 +69,8 @@ def test_native_receipt_link_records_the_edge_receipt() -> None:
 class _ReceiptWriter:
     """Records receipt submissions; every other evidence call is accepted."""
 
+    supports_final_pre_tool_activity = False
+
     def __init__(self) -> None:
         self.receipts: list[object] = []
 
@@ -76,8 +78,11 @@ class _ReceiptWriter:
         self.receipts.append(receipt)
         return True
 
-    def __getattr__(self, _name: str) -> object:
-        return lambda *_args, **_kwargs: True
+    def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+        return True
+
+    def submit_post_tool_activity(self, **_kwargs: object) -> bool:
+        return True
 
 
 @pytest.mark.parametrize("recorded", [True, False, None])
@@ -142,8 +147,10 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     guard_home = tmp_path / "guard-home"
     guard_home.mkdir()
     (guard_home / "config.toml").write_text('mode = "observe"\nprotection_posture = "watch"\n', encoding="utf-8")
+    asked: dict[str, object] = {}
 
-    def edge(*_args: object, **_kwargs: object) -> dict[str, object]:
+    def edge(*_args: object, **kwargs: object) -> dict[str, object]:
+        asked.update(kwargs)
         answer: dict[str, object] = {
             "event_name": "PostToolUse",
             "harness": "codex",
@@ -180,6 +187,7 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
         )
     finally:
         worker.close()
+    assert asked["record_activity"] is True
     # An edge that queued the activity behind its receipt says so; the daemon
     # records it otherwise, including for an older resident that never says.
     assert activities == ([] if recorded else ["codex"])
@@ -220,11 +228,11 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
     # Evidence is submitted behind the answer; run it in line to observe it.
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native.run_hook_evidence", lambda _host, act: act()
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native.run_resident_evidence", lambda _host, act: act()
     )
     activities: list[object] = []
     writer = _ReceiptWriter()
-    writer.submit_command_activity = lambda **kwargs: activities.append(kwargs["policy_action"]) or True  # pyright: ignore[reportAttributeAccessIssue]
+    writer.submit_pre_tool_activity = lambda **kwargs: activities.append(kwargs["response"]["policy_action"]) or True  # pyright: ignore[reportAttributeAccessIssue]
     worker = HookWorker(store=GuardStore(guard_home), activity_writer=writer)  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
     try:
@@ -242,6 +250,46 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     # An edge that queued the activity behind its receipt says so; the daemon
     # records it otherwise, including for an older resident that never says.
     assert activities == ([] if recorded else ["warn"])
+
+
+def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    calls: list[dict[str, object]] = []
+
+    class _FinalWriter:
+        supports_final_pre_tool_activity = True
+
+        def submit_final_pre_tool_activity(self, **kwargs: object) -> bool:
+            calls.append(kwargs)
+            return True
+
+        def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+            pytest.fail("legacy split handoff used")
+
+    writer = _FinalWriter()
+    host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
+    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: action())
+
+    response = evidence._record_native_pre_activity(
+        host,
+        "codex",
+        {"tool_name": "Bash"},
+        {"policy_action": "warn", "prompted": False},
+        {"decision_id": "decision-1"},
+    )
+
+    assert response["policy_action"] == "warn"
+    assert calls == [
+        {
+            "harness": "codex",
+            "payload": {"tool_name": "Bash"},
+            "response": {"policy_action": "warn", "prompted": False},
+            "settled": True,
+            "receipt": {"decision_id": "decision-1"},
+            "receipt_id": "decision-1",
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -263,25 +311,22 @@ def test_native_pre_and_post_keep_authoritative_decision(
     writer = _writer(store)
     payload = {id_field: "call_test_0123456789abcdef", input_field: {"command": "echo example"}}
     try:
-        assert writer.submit_command_activity(
+        assert writer.submit_pre_tool_activity(
             harness=harness,
-            event="PreToolUse",
             payload=payload,
-            succeeded=True,
-            policy_action="warn",
+            response={"policy_action": "warn"},
+            settled=True,
         )
-        assert writer.submit_command_activity(
+        assert writer.submit_post_tool_activity(
             harness=harness,
             event="PostToolUse",
             payload=payload,
-            succeeded=True,
         )
-        assert writer.submit_command_activity(
+        assert writer.submit_pre_tool_activity(
             harness=harness,
-            event="PreToolUse",
             payload=payload,
-            succeeded=True,
-            policy_action="warn",
+            response={"policy_action": "warn"},
+            settled=True,
         )
     finally:
         assert writer.stop(timeout_seconds=5)

@@ -100,8 +100,7 @@ from ..desktop_notifications import (
     ensure_desktop_notification_setup,
     macos_notification_guidance,
 )
-from ..harness.base import HarnessContext
-from ..harness.registry import get_adapter
+from ..harness_context import HarnessContext
 from ..local_dashboard_session import build_local_dashboard_session_token
 from ..local_supply_chain import (
     _resolve_guard_sync_auth_context,
@@ -133,6 +132,9 @@ from ..native_daemon_manage import (
     load_guard_daemon_url,
     schedule_guard_daemon_ensure,
 )
+from ..native_harness_client import canonical_harness as resolve_harness
+from ..native_harness_ops import detect as harness_detect
+from ..native_harness_ops import diagnostics as harness_diagnostics
 from ..native_hook_artifact_compose import NativeHookComposeError
 from ..native_prompt import extract_prompt_requests
 from ..package_firewall_entitlement import (
@@ -260,12 +262,7 @@ ensure_guard_daemon = _load_lazy_export("..native_daemon_manage", "ensure_guard_
 load_guard_surface_daemon_client = _load_lazy_export("..native_daemon_client", "load_guard_surface_daemon_client")
 repair_approval_center_locator = _load_lazy_export("..native_daemon_manage", "repair_approval_center_locator")
 repair_guard_daemon_runtime = _load_lazy_export("..runtime_health.runtime_repair", "repair_guard_daemon_runtime")
-CodexMcpGuardProxy = _load_lazy_export("..proxy", "CodexMcpGuardProxy")
-CopilotMcpGuardProxy = _load_lazy_export("..proxy", "CopilotMcpGuardProxy")
-CursorMcpGuardProxy = _load_lazy_export("..proxy", "CursorMcpGuardProxy")
-OpenCodeMcpGuardProxy = _load_lazy_export("..proxy", "OpenCodeMcpGuardProxy")
 RemoteGuardProxy = _load_lazy_export("..proxy", "RemoteGuardProxy")
-ElicitationMcpGuardProxy = _load_lazy_export("..proxy", "ElicitationMcpGuardProxy")
 add_approval_parser = _load_lazy_export(".approval_commands", "add_approval_parser")
 run_approval_command = _load_lazy_export(".approval_commands", "run_approval_command")
 run_approval_open_command = _load_lazy_export(".approval_commands", "run_approval_open_command")

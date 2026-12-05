@@ -85,7 +85,20 @@ pub fn cargo_home_default(home: Option<&str>, cargo_home: Option<&str>) -> bool 
     let Some(home) = home.filter(|value| !value.is_empty()) else {
         return false;
     };
-    let trimmed = |value: &str| value.trim_end_matches('/').to_owned();
+    // Windows spells both with backslashes, in either letter case, and Cargo
+    // reads the same directory for every spelling; only the separators and
+    // the case of the drive and folder names differ. Elsewhere a path is
+    // compared exactly.
+    let trimmed = |value: &str| {
+        if cfg!(windows) {
+            value
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .to_ascii_lowercase()
+        } else {
+            value.trim_end_matches('/').to_owned()
+        }
+    };
     let home = trimmed(home);
     !home.is_empty() && trimmed(cargo_home) == format!("{home}/.cargo")
 }

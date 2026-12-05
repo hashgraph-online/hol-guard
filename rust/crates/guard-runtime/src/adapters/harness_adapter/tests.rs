@@ -19,18 +19,33 @@ mod cline_family;
 mod cline_opencode_apply_family;
 #[path = "tests_codex.rs"]
 mod codex_family;
+#[path = "tests_contract_config_paths.rs"]
+mod contract_config_paths_family;
 #[path = "tests_copilot.rs"]
 mod copilot_family;
 #[path = "tests_cursor.rs"]
 mod cursor_family;
+#[path = "tests_cursor_surfaces.rs"]
+mod cursor_surfaces_family;
+#[path = "tests_detect_merged.rs"]
+mod detect_merged_family;
+#[path = "tests_firewall.rs"]
+mod firewall_family;
 #[path = "tests_grok_zcode.rs"]
 mod grok_zcode;
+#[cfg(unix)]
+#[path = "guard_home_redirect_tests.rs"]
+mod guard_home_redirect_family;
 #[path = "tests_hermes.rs"]
 mod hermes_family;
 #[path = "tests_hook_config.rs"]
 mod hook_config_family;
 #[path = "tests_install_apply.rs"]
 mod install_apply_family;
+#[path = "tests_live_hook_verification.rs"]
+mod live_hook_verification_family;
+#[path = "managed_install_tests.rs"]
+mod managed_install_family;
 #[path = "tests_mcp_servers.rs"]
 mod mcp_servers_family;
 #[path = "tests_opencode.rs"]
@@ -41,10 +56,19 @@ mod pi_family;
 mod probe_run_family;
 #[path = "tests_round_trip.rs"]
 mod round_trip;
+#[path = "tests_setup_detection.rs"]
+mod setup_detection_family;
 #[path = "tests_shims.rs"]
 mod shim_family;
 #[path = "tests_shims_apply.rs"]
 mod shims_apply_family;
+#[cfg(unix)]
+#[path = "standalone_install_tests.rs"]
+mod standalone_install_family;
+#[path = "update_tests.rs"]
+mod update_family;
+#[path = "update_store_tests.rs"]
+mod update_store_family;
 
 struct Home {
     _dir: TempDir,
@@ -192,7 +216,8 @@ fn describe_lists_every_adapter_this_kind_owns() {
             "cursor",
             "claude-code",
             "hermes",
-            "codex"
+            "codex",
+            "qoder"
         ]
     );
 }
@@ -223,7 +248,7 @@ fn describe_names_the_hermes_and_copilot_preparation_and_hook_ownership() {
         .starts_with("Guard could not read which Copilot hooks"));
     assert_eq!(
         copilot["hook_ownership"]["ops"].as_array().unwrap().len(),
-        4
+        7
     );
     assert_eq!(find("cursor")["hook_ownership"], Value::Null);
 }
@@ -351,6 +376,117 @@ fn a_config_outside_the_managed_root_is_refused() {
             "Devin settings path escapes the managed root"
         );
     }
+}
+
+#[test]
+fn qoder_install_honors_a_config_dir_outside_the_home() {
+    let home = Home::new();
+    let outside = home.root.join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    let answer = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": outside.to_string_lossy()}),
+    );
+    // The managed root is the env-selected config dir, not the caller's home.
+    assert!(answer.get("refusal").is_none(), "{answer}");
+    let config = outside.join("settings.json");
+    assert!(answer["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|file| file["path"] == json!(config.to_string_lossy())));
+}
+
+#[test]
+fn qoder_uninstall_cleans_the_recorded_path_after_the_config_dir_moves() {
+    let home = Home::new();
+    let outside = home.root.join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    let config = outside.join("settings.json");
+    fs::write(&config, "{}\n").unwrap();
+    let install = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": outside.to_string_lossy()}),
+    );
+    for file in install["files"].as_array().unwrap() {
+        let path = Path::new(file["path"].as_str().unwrap());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, after(file)).unwrap();
+    }
+    // The env no longer names the install-time dir; the recorded path governs.
+    let uninstall = home.ask_env("qoder", "prepare_uninstall", json!({}), json!({"PATH": ""}));
+    let cleaned = uninstall["writes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|write| write["path"] == json!(config.to_string_lossy()))
+        .unwrap_or_else(|| panic!("uninstall ignored the recorded path: {uninstall}"));
+    assert!(!cleaned["text"]
+        .as_str()
+        .unwrap()
+        .contains("HOL_GUARD_MANAGED_QODER"));
+}
+
+#[test]
+#[cfg(unix)]
+fn qoder_install_refuses_a_settings_symlink_out_of_the_config_dir() {
+    let home = Home::new();
+    let config_dir = home.home().join(".qoder");
+    fs::create_dir_all(&config_dir).unwrap();
+    let outside = home.root.join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("settings.json"), "{}\n").unwrap();
+    std::os::unix::fs::symlink(
+        outside.join("settings.json"),
+        config_dir.join("settings.json"),
+    )
+    .unwrap();
+    let answer = home.ask(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["x"]}),
+    );
+    assert_eq!(
+        answer["refusal"],
+        "Qoder settings path escapes the managed root"
+    );
+}
+
+#[test]
+fn qoder_reinstall_under_a_new_config_dir_refuses_until_uninstall() {
+    let home = Home::new();
+    let first = home.root.join("first");
+    fs::create_dir_all(&first).unwrap();
+    fs::write(first.join("settings.json"), "{}\n").unwrap();
+    let install = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": first.to_string_lossy()}),
+    );
+    for file in install["files"].as_array().unwrap() {
+        let path = Path::new(file["path"].as_str().unwrap());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, after(file)).unwrap();
+    }
+    // A reinstall under a different dir would orphan the hooks at the recorded
+    // path; uninstall reaches only that one file, so refuse until uninstall.
+    let second = home.root.join("second");
+    fs::create_dir_all(&second).unwrap();
+    let answer = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": second.to_string_lossy()}),
+    );
+    let refusal = answer["refusal"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected a refusal: {answer}"));
+    assert!(refusal.contains("uninstall first"), "{refusal}");
 }
 
 #[test]
