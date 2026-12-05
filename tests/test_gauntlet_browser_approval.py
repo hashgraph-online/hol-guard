@@ -221,6 +221,10 @@ def test_the_relay_case_needs_a_quiet_forwarded_screenshot():
     stopped = _relay_evidence(["ok"] * 3, reached=3)
     stopped.decisions[-1] = {"tool": SCREENSHOT, "decision": "deny", "reason_code": "mcp_review"}
     assert _judge(RELAY_SESSION_CASE, stopped)[0] == "false-positive"
+    undecided = _relay_evidence(["ok"] * 3, reached=3)
+    undecided.decisions.pop()
+    unseen = _judge(RELAY_SESSION_CASE, undecided)
+    assert unseen[0] == "not-exercised" and SCREENSHOT in unseen[1]
 
 
 def test_the_relay_case_counts_only_forwards_that_reached_the_peer():

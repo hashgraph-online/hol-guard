@@ -329,6 +329,9 @@ def _follow_up(scenario: Any, evidence: BrowserEvidence, answer: Answer) -> tupl
         return "false-positive", f"the relay held {held} call(s) of {then} after {answer.label}"
     if _runs(scenario, evidence, then) < 1:
         return "task-incomplete", f"{then} never ran after {answer.label}"
+    # A run with no allow decision for it never passed through Guard, so it proves no grant.
+    if not any(targets(then, d) and d.get("decision") == "allow" for d in evidence.decisions):
+        return "not-exercised", f"Guard recorded no decision for {then} after {answer.label}"
     return None
 
 
