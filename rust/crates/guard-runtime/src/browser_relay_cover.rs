@@ -16,6 +16,14 @@
 //! [`COVER_TTL`]. Closing a call removes only its own cover, so a nested call to the same URL
 //! cannot spend or close another call's cover. It covers no other command, no other URL and no
 //! other process. Commands on Guard's own pages are held before a cover is read.
+//!
+//! An allowed call that names no destination (a screenshot, say) acts on the page the relay
+//! knows. It opens a page cover for that page's origin instead. The protocol relay spends it on one
+//! command that names no destination, on exactly that origin, and only when the command is a
+//! routine one a `session-site` grant could cover (`relay_verdict` says it is site-grantable: a
+//! navigation or an inspection with no sensitive surface). A cookie read, a script or input is
+//! decided as before. A URL cover never covers a page command, and a page cover never covers a
+//! navigation.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -32,6 +40,8 @@ struct Cover {
     opened: Instant,
     armed: bool,
     spent: bool,
+    /// A page cover: `url` is the origin of the page the call acts on.
+    page: bool,
 }
 
 /// The open covers of one process.
@@ -43,6 +53,15 @@ pub(crate) struct Covers {
 impl Covers {
     /// Opens an unarmed cover for `url`, the destination of the allowed call `call`.
     pub(crate) fn open(&mut self, call: &str, url: &str, now: Instant) {
+        self.insert(call, url, false, now);
+    }
+
+    /// Opens an unarmed page cover for `origin`, the page the allowed call `call` acts on.
+    pub(crate) fn open_page(&mut self, call: &str, origin: &str, now: Instant) {
+        self.insert(call, origin, true, now);
+    }
+
+    fn insert(&mut self, call: &str, url: &str, page: bool, now: Instant) {
         self.expire(now);
         self.close(call);
         if self.open.len() >= MAX_COVERS {
@@ -54,6 +73,7 @@ impl Covers {
             opened: now,
             armed: false,
             spent: false,
+            page,
         });
     }
 
@@ -73,12 +93,21 @@ impl Covers {
     /// cover is spent first: a call nested inside another is written last, and its command is
     /// the one that arrives while the outer call waits.
     pub(crate) fn take(&mut self, url: &str, now: Instant) -> bool {
+        self.spend(url, false, now)
+    }
+
+    /// Spends one live armed page cover for exactly `origin`; whether there was one.
+    pub(crate) fn take_page(&mut self, origin: &str, now: Instant) -> bool {
+        self.spend(origin, true, now)
+    }
+
+    fn spend(&mut self, url: &str, page: bool, now: Instant) -> bool {
         self.expire(now);
         match self
             .open
             .iter_mut()
             .rev()
-            .find(|cover| cover.armed && !cover.spent && cover.url == url)
+            .find(|cover| cover.armed && !cover.spent && cover.page == page && cover.url == url)
         {
             Some(cover) => {
                 cover.spent = true;
@@ -125,6 +154,11 @@ pub(crate) fn open(call: &str, url: &str) {
     with(|covers| covers.open(call, url, Instant::now()));
 }
 
+/// [`Covers::open_page`] in this process.
+pub(crate) fn open_page(call: &str, origin: &str) {
+    with(|covers| covers.open_page(call, origin, Instant::now()));
+}
+
 /// [`Covers::arm`] in this process for the call `message` about to be written.
 pub(crate) fn arm(message: &serde_json::Value) {
     if let Some(call) = call_key(message) {
@@ -148,6 +182,11 @@ pub(crate) fn release(message: &serde_json::Value) {
 /// [`Covers::take`] in this process; a poisoned ledger covers nothing.
 pub(crate) fn take(url: &str) -> bool {
     with(|covers| covers.take(url, Instant::now())).unwrap_or(false)
+}
+
+/// [`Covers::take_page`] in this process; a poisoned ledger covers nothing.
+pub(crate) fn take_page(origin: &str) -> bool {
+    with(|covers| covers.take_page(origin, Instant::now())).unwrap_or(false)
 }
 
 #[cfg(test)]

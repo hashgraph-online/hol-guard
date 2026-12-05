@@ -25,7 +25,7 @@ from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_wrapper import bounded_output, output_filter
 from .host_steps import run_git_on_host
-from .restricted_pytest_model import RestrictedPytestError
+from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_PUBLISH_REASON, _reject, receipt_matches
 
@@ -42,10 +42,16 @@ def _expect_mapping(value: object) -> Mapping[str, object]:
     return value
 
 
+# A run step is a workspace-contained launch, or a virtual environment's
+# pytest run in the read-only pytest profile, which publishes nothing back.
+_RUN_PROFILES = frozenset({WORKSPACE_PROFILE, PYTEST_READ_ONLY_PROFILE_VERSION})
+
+
 def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     command = plan.get("command")
+    profile = plan.get("profile_version")
     if (
-        plan.get("profile_version") != WORKSPACE_PROFILE
+        profile not in _RUN_PROFILES
         or plan.get("backend") != "windows-appcontainer"
         or not isinstance(command, list)
         or not command
@@ -56,13 +62,13 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     # A Python run's import path, which the runner checks names a folder of
     # its private copy.
     python_path = plan.get("python_path")
-    if python_path is not None and not isinstance(python_path, str):
+    if python_path is not None and (not isinstance(python_path, str) or profile != WORKSPACE_PROFILE):
         raise _reject("Invalid workspace sandbox plan.")
     return [
         str(plan["backend_executable"]),
         "contained-readonly-windows",
         "--profile",
-        WORKSPACE_PROFILE,
+        str(profile),
         "--workspace",
         str(plan["workspace"]),
         "--cwd",
@@ -479,6 +485,14 @@ def run_windows_chain(
             sys.stdout.write(str(step["text"]))
             sys.stdout.flush()
             status = 0
+        elif kind == "fail":
+            # A step the planner read as the failure its program reports
+            # without starting it (`npm run` with no manifest to read).
+            status = step.get("status")
+            if not isinstance(status, int) or isinstance(status, bool) or not 0 < status < 256:
+                raise _reject("Invalid workspace sandbox plan.")
+            sys.stderr.write(str(step["text"]))
+            sys.stderr.flush()
         elif kind == "list":
             status = _list_step(step, root=Path(str(planned["root"])))
         elif kind == "remove":

@@ -93,8 +93,8 @@ def test_unseedable_routes_are_refused() -> None:
         refuse_unseedable(_NAVIGATE, harness)
     with pytest.raises(ValueError, match="omp hook"):
         refuse_unseedable(_NAVIGATE, "omp")
-    with pytest.raises(ValueError, match="managed relay"):
-        refuse_unseedable(_SCENARIOS["browser-relay-quiet-site-grant-navigate"], "claude-code")
+    with pytest.raises(ValueError, match="cannot seed a relay case"):
+        refuse_unseedable(dataclasses.replace(_NAVIGATE, cdp_relay=True), "claude-code")
 
 
 class _Store:
@@ -118,9 +118,7 @@ class _Worker:
         return {"hookSpecificOutput": {"permissionDecision": "deny"}}
 
 
-def _seed(
-    worker: _Worker, tmp_path: Path, resolve: Any, preset: str | None = None
-) -> browser_site_seed.SiteSeed:
+def _seed(worker: _Worker, tmp_path: Path, resolve: Any, preset: str | None = None) -> browser_site_seed.SiteSeed:
     scenario = _NAVIGATE if preset is None else dataclasses.replace(_NAVIGATE, browser_fixture=preset)
     return seed_site_grant(
         scenario,

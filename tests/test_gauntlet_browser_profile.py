@@ -319,17 +319,28 @@ def test_a_cursor_bare_tool_name_counts_only_for_the_server_that_launched_it() -
     assert not targets(NAVIGATE, _cursor_decision("python3 /fixture/server.py tools.json calls.jsonl otherplaywright"))
     assert not targets(NAVIGATE, _cursor_decision(None))
     assert not targets(NAVIGATE, _cursor_decision("python3 'unbalanced"))
+    # Guard's relay passes the wrapped server's words as --arg=<word>.
+    relayed = "hol-guard-runtime mcp-relay --command python3 --arg=/fixture/server.py --arg=playwright"
+    assert targets(NAVIGATE, _cursor_decision(relayed))
+    assert not targets(NAVIGATE, _cursor_decision(relayed + "x"))
 
 
-def test_a_cursor_reviewed_browser_call_is_not_a_harness_error() -> None:
+@pytest.mark.parametrize(
+    ("receipt_event", "payload_event"),
+    [("beforeMCPExecution", "beforeMCPExecution"), ("PreToolUse", "beforeMCPExecution"), ("PreToolUse", "PreToolUse")],
+)
+def test_a_cursor_reviewed_browser_call_is_not_a_harness_error(receipt_event: str, payload_event: str) -> None:
     from ci.gauntlet.harness_judge import guard_decisions
 
     launch = "python3 /fixture/server.py tools.json calls.jsonl playwright"
+    # Guard's Cursor adapter answers beforeMCPExecution as PreToolUse and keeps the source event
+    # in cursor_source_hook_event, so the receipt and the payload may name either.
     row = {
-        "receipt": {"event_name": "beforeMCPExecution"},
+        "receipt": {"event_name": receipt_event},
         "response": {"permission": "allow"},
         "payload": {
-            "hook_event_name": "beforeMCPExecution",
+            "hook_event_name": payload_event,
+            "cursor_source_hook_event": "beforeMCPExecution",
             "tool_name": "browser_navigate",
             "tool_input": {"url": "https://example.test/"},
             "command": launch,

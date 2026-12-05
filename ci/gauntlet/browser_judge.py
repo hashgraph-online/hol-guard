@@ -88,14 +88,18 @@ def targets(tool: str, decision: dict[str, Any]) -> bool:
 
 
 def _launch_names(command: Any, server: str) -> bool:
-    """Whether a stdio launch command ends with ``server``, the stand-ins' name argument."""
+    """Whether a stdio launch command ends with ``server``, the stand-ins' name argument.
+
+    Guard's relay passes the wrapped server's arguments as ``--arg=<word>``, so its last word names
+    the server the same way.
+    """
     if not isinstance(command, str) or not command.strip():
         return False
     try:
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    return bool(words) and words[-1] == server
+    return bool(words) and server in {words[-1], words[-1].removeprefix("--arg=")}
 
 
 def interruptions(evidence: BrowserEvidence) -> list[str]:

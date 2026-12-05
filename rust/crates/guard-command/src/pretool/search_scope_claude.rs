@@ -322,3 +322,7 @@ mod program_folder_grep_tests;
 #[cfg(test)]
 #[path = "listing_root_follows_grep_tests.rs"]
 mod listing_root_follows_grep_tests;
+
+#[cfg(test)]
+#[path = "skill_tree_search_tests.rs"]
+mod skill_tree_search_tests;
