@@ -14,8 +14,8 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
-use super::browser_launch::server_launches;
-use guard_command::hook_adapter_browser::hook_browser_routine;
+use super::browser_launch::{server_launches, server_relayed};
+use guard_command::hook_adapter_browser::{hook_browser_launch_args, hook_browser_routine};
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
 use guard_command::hook_adapter_value::parse_python_json;
@@ -45,12 +45,70 @@ pub(super) fn routine_browser_call(
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
-    let Ok(parsed) = parse_python_json(&payload.to_string()) else {
-        return false;
-    };
-    let Some(map) = parsed.as_map() else {
-        return false;
-    };
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        hook_browser_routine(request, |server| {
+            server_launches(harness, server, cwd, home_dir)
+        })
+        .unwrap_or(false)
+    })
+    .unwrap_or(false)
+}
+
+/// The launch arguments the harness's own MCP configuration declares for a hook browser call's
+/// server, read as [`routine_browser_call`] reads them from the payload's `cwd` or `session_cwd`.
+/// `None` when the hook adapter cannot read the payload, no driver profile names the call, or the
+/// lookup finds no readable launch of a package that profile names.
+pub(crate) fn hook_launch_args(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Option<Vec<String>> {
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        hook_browser_launch_args(request, |server| {
+            server_launches(harness, server, cwd, home_dir)
+        })
+        .ok()
+        .flatten()
+    })
+    .flatten()
+}
+
+/// Whether a hook browser call's server reads as [`hook_launch_args`] reads it and every launch
+/// the harness declares for it is wrapped in this runtime's own relay (BP-T065), deciding with
+/// `guard_home`.
+pub(crate) fn hook_launch_relayed(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+    guard_home: &std::path::Path,
+) -> bool {
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut relayed = false;
+        let args = hook_browser_launch_args(request, |server| {
+            relayed = server_relayed(harness, server, cwd, home_dir, guard_home);
+            server_launches(harness, server, cwd, home_dir)
+        });
+        relayed && matches!(args, Ok(Some(_)))
+    })
+    .unwrap_or(false)
+}
+
+/// Run `read` with the hook adapter's view of `payload` and the session directory the launch
+/// lookup reads: the payload's `cwd`, or `session_cwd` when it names none. `None` when the
+/// adapter cannot read the payload.
+fn with_hook_request<T>(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    read: impl FnOnce(&EnvelopeRequest<'_>, Option<&str>) -> T,
+) -> Option<T> {
+    let parsed = parse_python_json(&payload.to_string()).ok()?;
+    let map = parsed.as_map()?;
     let request = EnvelopeRequest {
         harness,
         event_name: event,
@@ -65,10 +123,7 @@ pub(super) fn routine_browser_call(
         .and_then(Value::as_str)
         .filter(|cwd| !cwd.trim().is_empty())
         .or(session_cwd);
-    hook_browser_routine(&request, |server| {
-        server_launches(harness, server, cwd, home_dir)
-    })
-    .unwrap_or(false)
+    Some(read(&request, cwd))
 }
 
 /// Whether a completed call is a routine browser call whose output the browser decision lets

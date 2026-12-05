@@ -1,0 +1,39 @@
+//! A Python heredoc whose program reaches past the workspace keeps its review
+//! in the workspace sandbox, which exposes the host around the workspace.
+//! When the only reach is code loaded under a computed name
+//! (`import_module(name)`), with every local module read, its `python -c`
+//! spelling is judged as that command, with every rule that reads the
+//! program; only when that spelling runs in the read-only evaluation sandbox
+//! does the heredoc, which the sink runs the same way, take that route. Any
+//! other reach (a host module, a signal, a path outside the workspace) keeps
+//! the review.
+
+use serde_json::Value;
+
+use super::command_rewrite::payload_with_command;
+use guard_contracts::PreToolResultV1;
+
+const EVAL: &str = "native_python_eval_readonly_containment_required";
+
+/// The result of judging `command`'s `python -c` spelling with `evaluate`,
+/// when `command` is a host-reaching Python heredoc and that spelling runs in
+/// the read-only evaluation sandbox; `None` leaves the heredoc's own result.
+pub(super) fn contained(
+    command: &str,
+    payload: &Value,
+    context: crate::pretool::PathContext<'_>,
+    evaluate: impl FnOnce(&Value) -> PreToolResultV1,
+) -> Option<PreToolResultV1> {
+    if !super::super::script_content::fed::text_reaches_host_only_by_dynamic_code(command, context)
+    {
+        return None;
+    }
+    let argv = crate::python_heredoc_eval::python_heredoc_argv(command)?;
+    let inline = crate::python_heredoc_eval::posix_command(&argv);
+    let inline_payload = payload_with_command(payload, command, &inline);
+    if inline_payload == *payload {
+        return None;
+    }
+    let result = evaluate(&inline_payload);
+    (result.minimum_action == "sandbox-required" && result.reason_code == EVAL).then_some(result)
+}

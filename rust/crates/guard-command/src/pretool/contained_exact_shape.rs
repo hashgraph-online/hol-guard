@@ -30,6 +30,14 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
 }
 
 fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
+    // `python3 - <<PY` with a body the shell cannot expand runs the bytes
+    // `python3 - <<'PY'` runs, and the decision judged it quoted.
+    if let Some(shape) = super::generic::inert_unquoted_heredocs::quoted(text)
+        .and_then(|projected| reading_shape(&projected, workspace, round))
+        .filter(runs_whole)
+    {
+        return Some(shape);
+    }
     // A command that is nothing but a list of groups models no command of its
     // own. It is read as the list it runs below, not here.
     if !crate::parser_segments::command_has_top_level_group_list(text) {
@@ -67,6 +75,15 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         };
         if let Some(shape) = super::generic::project_heredoc_script(text, context)
             .and_then(|projected| literal_shape(&projected, workspace))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
+        // `PYTHONPATH=src:$PYTHONPATH pytest`: the parser models only a
+        // literal setting, so the shape is read with the inherited value
+        // written as the working directory, and the raw text runs whole.
+        if let Some(shape) = crate::native_command_controls::literal_inherited_pythonpath(text)
+            .and_then(|literal| reading_shape(&literal, workspace, round))
             .filter(runs_whole)
         {
             return Some(shape);

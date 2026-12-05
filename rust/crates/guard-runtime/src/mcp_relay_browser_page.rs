@@ -25,10 +25,11 @@
 use serde_json::Value;
 
 use crate::browser_page_scope::web_page_origin;
+use crate::mcp_relay_browser_probe_report::probed_page_url;
 use crate::provider_script_set::MAX_SCRIPT_HASHES;
 
 /// The longest page URL the relay keeps. A longer one is not a page report.
-const MAX_PAGE_URL_CHARS: usize = 4096;
+pub(crate) const MAX_PAGE_URL_CHARS: usize = 4096;
 /// The line a Playwright-style driver reports the current page on.
 const PAGE_URL_LABEL: &str = "page url:";
 /// The marker a DevTools-style driver puts after the selected page's URL.
@@ -62,6 +63,9 @@ pub(crate) struct BrowserPage {
     /// The script inventory the probe reported with the page (BP-T086). Only a confirmed page
     /// carries it, so any other answer clears it.
     script_hashes: Vec<String>,
+    /// The page probe answered (or went unanswered) since the last decide, so the decide that
+    /// asked for it may not ask again (BP-T057).
+    probe_answered: bool,
 }
 
 impl BrowserPage {
@@ -84,6 +88,14 @@ impl BrowserPage {
             left_granted_site,
             script_hashes,
         })
+    }
+
+    /// Whether the next decide may ask for the page probe on a page it does not know (BP-T057):
+    /// no page is known, no call is in flight, and the probe has not answered for this call.
+    /// Asking spends the probe's answer, so a probe that reported no page is not sent again.
+    pub(crate) fn may_probe(&mut self) -> bool {
+        let answered = std::mem::take(&mut self.probe_answered);
+        !answered && self.in_flight == 0 && self.url.is_none()
     }
 
     /// A decided call is about to be written to the child.
@@ -122,15 +134,18 @@ impl BrowserPage {
         self.in_flight = self.in_flight.saturating_sub(1);
         self.url = reported_page_url(response);
         self.confirmed = false;
+        self.probe_answered = false;
         self.script_hashes.clear();
     }
 
     /// The page probe answered, or was not answered (`None`). The page is the
     /// one it reports, confirmed for the next decide; a probe that reports no
-    /// single page leaves the page unknown.
+    /// single page leaves the page unknown. A probe's answer may also report the
+    /// page in a shape only a probe is read in (`mcp_relay_browser_probe_report.rs`).
     pub(crate) fn probed(&mut self, response: Option<&Value>) {
-        self.url = response.and_then(reported_page_url);
+        self.url = response.and_then(probed_page_url);
         self.confirmed = self.url.is_some();
+        self.probe_answered = true;
         self.script_hashes = match (&self.url, response) {
             (Some(_), Some(response)) => reported_script_hashes(response),
             _ => Vec::new(),
@@ -231,7 +246,7 @@ enum Section {
 /// whitespace after it. `None` when the text cannot be trusted: a fence left
 /// open at the end, or more than one `Page state` heading anywhere, fenced or
 /// not, since page content may be imitating the driver's report.
-fn report_urls(text: &str) -> Option<Vec<&str>> {
+pub(crate) fn report_urls(text: &str) -> Option<Vec<&str>> {
     let mut urls = Vec::new();
     let mut section = Section::Other;
     let mut fence: Option<(char, usize)> = None;
@@ -291,7 +306,7 @@ fn report_urls(text: &str) -> Option<Vec<&str>> {
 
 /// The marker character and run length of a fence line (three or more
 /// backticks or tildes at the start), if it is one.
-fn fence_marker(line: &str) -> Option<(char, usize)> {
+pub(crate) fn fence_marker(line: &str) -> Option<(char, usize)> {
     let marker = line
         .chars()
         .next()
@@ -304,7 +319,7 @@ fn fence_marker(line: &str) -> Option<(char, usize)> {
 }
 
 /// The title of a Markdown heading line (`#` to `####`), if it is one.
-fn heading_title(line: &str) -> Option<&str> {
+pub(crate) fn heading_title(line: &str) -> Option<&str> {
     let level = line.bytes().take_while(|byte| *byte == b'#').count();
     if !(1..=4).contains(&level) {
         return None;
@@ -313,7 +328,7 @@ fn heading_title(line: &str) -> Option<&str> {
 }
 
 /// The URL of a `Page URL: <url>` list line.
-fn labelled_url(line: &str) -> Option<&str> {
+pub(crate) fn labelled_url(line: &str) -> Option<&str> {
     let line = line.trim_start_matches(['-', '*']).trim();
     if line.len() <= PAGE_URL_LABEL.len()
         || !line.is_char_boundary(PAGE_URL_LABEL.len())
@@ -324,14 +339,53 @@ fn labelled_url(line: &str) -> Option<&str> {
     Some(line[PAGE_URL_LABEL.len()..].trim()).filter(|url| !url.is_empty())
 }
 
-/// The URL of a DevTools page list entry `<index>: <url> [selected]`.
+/// The URL of a DevTools page list entry: `<index>: <url> [selected]` for a
+/// page with no title, `<index>: <title> (<url>) [selected]` for one with a
+/// title. A URL holds no whitespace, so the last ` (` starts it, whatever the
+/// page put in its title.
 fn selected_url(line: &str) -> Option<&str> {
     let line = line.trim_start_matches(['-', '*']).trim();
     let entry = line.strip_suffix(SELECTED_MARKER)?.trim_end();
     let (index, url) = entry.split_once(':')?;
-    (!index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| url.trim())
-        .filter(|url| !url.is_empty())
+    if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let url = url.trim();
+    let url = match url
+        .strip_suffix(')')
+        .and_then(|titled| titled.rsplit_once(" ("))
+    {
+        // An untitled opaque URL can hold ` (...)` itself, as
+        // `data:text/html, (https://bank.example/)` does, so a "title" that
+        // opens with a URL scheme names no page.
+        Some((title, _)) if opens_with_scheme(title.trim()) => return None,
+        Some((_, url)) => url,
+        None => url,
+    };
+    Some(url).filter(|url| !url.is_empty())
+}
+
+/// Whether `text` opens with `<scheme>:` the way a URL does and a title such
+/// as `Docs: Setup` does not. A known opaque scheme counts even when a space
+/// follows its colon, since an opaque path keeps interior spaces
+/// (`data: ,x` or `javascript: void(0)`).
+fn opens_with_scheme(text: &str) -> bool {
+    let Some((scheme, rest)) = text.split_once(':') else {
+        return false;
+    };
+    let mut bytes = scheme.bytes();
+    let well_formed = bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'));
+    well_formed && (!rest.starts_with(char::is_whitespace) || is_opaque_scheme(scheme))
+}
+
+fn is_opaque_scheme(scheme: &str) -> bool {
+    const OPAQUE: [&str; 4] = ["blob", "data", "javascript", "vbscript"];
+    OPAQUE
+        .iter()
+        .any(|opaque| scheme.eq_ignore_ascii_case(opaque))
 }
 
 #[cfg(test)]

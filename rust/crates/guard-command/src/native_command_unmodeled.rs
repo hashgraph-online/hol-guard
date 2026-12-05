@@ -91,14 +91,16 @@ mod xargs;
 use case_labels::without_case_labels;
 use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
-use link_makers::creates_links;
+use link_makers::link_precedes_a_write;
+pub(crate) use link_makers::may_leave_a_link;
 use operands::text_in_command_positions;
 pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
 pub(crate) use stdin_python::{
-    local_pythonpath, python_stdin, without_local_pythonpath, without_python_timeouts,
+    literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
+    without_python_timeouts,
 };
 use substitution::{bounded_substitutions, reviewable_substitutions};
 use xargs::{xargs_input_is_named, xargs_names_its_program, xargs_programs};
@@ -1014,7 +1016,7 @@ fn literal_redirects_only(text: &str) -> bool {
         // those as data movement blocked an ordinary heredoc file write
         // outright, with no approval left to give it.
         let literal = unquoted_literal(&projected).replace(['<', '>'], " ");
-        !(moves_data(&literal) || (names_files && creates_links(&literal)))
+        !(moves_data(&literal) || (names_files && link_precedes_a_write(text, &literal)))
     })
 }
 

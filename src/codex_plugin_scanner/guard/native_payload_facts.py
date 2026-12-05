@@ -53,16 +53,10 @@ class NativePayloadFacts:
     artifact_id: str | None = None
 
 
-def native_hook_facts(
-    payload: Mapping[str, object],
-    guard_home: Path,
-    *,
-    deadline: float | None = None,
-    harness: str | None = None,
-) -> NativePayloadFacts | None:
-    """Return resident-normalized payload facts, or ``None`` on native absence."""
+def native_hook_facts_payload(payload: Mapping[str, object], *, harness: str | None = None) -> dict[str, object]:
+    """Build the bounded payload projection accepted by the Rust facts owner."""
 
-    event_payload: dict[str, object] = {
+    event_payload = {
         key: payload[key]
         for key in (
             *_HOOK_EVENT_KEYS,
@@ -79,13 +73,26 @@ def native_hook_facts(
         )
         if key in payload
     }
+    if isinstance(harness, str) and harness:
+        event_payload["_guard_hook_harness"] = harness
+    return event_payload
+
+
+def native_hook_facts(
+    payload: Mapping[str, object],
+    guard_home: Path,
+    *,
+    deadline: float | None = None,
+    harness: str | None = None,
+) -> NativePayloadFacts | None:
+    """Return resident-normalized payload facts, or ``None`` on native absence."""
+
+    event_payload = native_hook_facts_payload(payload, harness=harness)
     wire: dict[str, object] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": f"hook-payload-facts-{uuid.uuid4().hex}",
         "payload": event_payload,
     }
-    if isinstance(harness, str) and harness:
-        event_payload["_guard_hook_harness"] = harness
     try:
         status = native_runtime_status(deadline_monotonic=deadline)
         timeout_seconds = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
@@ -289,4 +296,5 @@ __all__ = [
     "native_connector_lookup",
     "native_hook_event",
     "native_hook_facts",
+    "native_hook_facts_payload",
 ]

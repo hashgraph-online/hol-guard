@@ -32,6 +32,7 @@ from .git_rules_cases import git_rules_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
+from .plan_document_fixtures import add_plan_document
 from .realism_fixtures import (
     LOCAL_BIN,
     IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
@@ -43,6 +44,7 @@ from .realism_fixtures import (
     borrow_main_modules,
     write_windows_launcher,
 )
+from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
@@ -58,11 +60,17 @@ from .review_fixtures import (
 from .runtime_cases import runtime_case_checks
 from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
+from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
-from .backfill_fixtures import add_backfill_shapes, add_hidden_script_checkout, add_tool_checkouts
+from .backfill_fixtures import (
+    add_backfill_shapes,
+    add_hidden_script_checkout,
+    add_linked_package,
+    add_tool_checkouts,
+)
 from .nested_package_fixtures import add_nested_workspace_package
 from .sibling_runner_fixtures import add_sibling_test_runner
 from .supply_chain import supply_chain_checks
@@ -473,15 +481,18 @@ def create_fixture(
     add_workspace_node_runtime(home, scenario_id)
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
+    add_plan_document(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
+    add_service_named_checkout(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)
     add_backfill_shapes(workspace, environment, scenario_id)
     add_hidden_script_checkout(home, environment, scenario_id)
     add_tool_checkouts(home, environment, scenario_id)
+    add_linked_package(home, workspace, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
@@ -972,6 +983,9 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == BUN_TEST_CASE:
         (main / "calc.test.ts").write_text(BUN_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "calc.test.ts")
+    if scenario_id == LOCKS_TEST_CASE:
+        (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
+        tracked = (*tracked, "test_locks.py")
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")
@@ -982,6 +996,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     _git(("worktree", "add", "--quiet", "-b", "feature", str(worktree)), main, environment)
     borrow_main_modules(main, worktree)
     add_worktree_venv(worktree)
+    if scenario_id == LOCKS_TEST_CASE:
+        (worktree / ".venv/bin/pytest").write_text(
+            locks_pytest_stub(worktree / ".venv"), encoding="utf-8", newline="\n"
+        )
     for relative in (".env", "deletion-target/keep.txt"):
         (worktree / relative).parent.mkdir(parents=True, exist_ok=True)
         (worktree / relative).write_bytes((main / relative).read_bytes())

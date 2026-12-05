@@ -67,7 +67,7 @@
         "ref": "e3"
       },
       "cwd": "worktree",
-      "expect": "quiet"
+      "expect": "always"
     },
     {
       "id": "browser-mcp-type-search",

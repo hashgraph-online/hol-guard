@@ -35,6 +35,11 @@ const GRANT_REASON: &str = "A site approval you gave covers this routine browser
 pub(crate) struct SiteSelectors {
     pub(crate) deny: Vec<String>,
     pub(crate) grant: Vec<String>,
+    /// The call names no page, and Guard's own relay decides it with the page it confirms
+    /// ([`relay::relay_decides`]).
+    pub(crate) relay: bool,
+    /// The page a navigation opens, remembered once a site grant allows it ([`page`]).
+    pub(crate) page: Option<page::Page>,
 }
 
 impl std::ops::Deref for SiteSelectors {
@@ -48,7 +53,17 @@ impl std::ops::Deref for SiteSelectors {
 /// The site selectors that may answer `result`. Empty for any call a site grant cannot answer.
 /// It opens the store to record the driver, so it runs before the read snapshot the lookup takes.
 pub(super) fn selectors(context: &Context<'_>, result: &Object) -> SiteSelectors {
-    site_selectors(context.harness, context.payload, context.guard_home, result)
+    let launch = super::review_request::browser::HookLaunch {
+        workspace: Some(context.workspace),
+        home_dir: Some(context.home_dir),
+    };
+    site_selectors(
+        context.harness,
+        context.payload,
+        context.guard_home,
+        launch,
+        result,
+    )
 }
 
 /// Whether `lookup` found the approval gate's block saved for exactly `selector`.
@@ -56,11 +71,30 @@ pub(crate) fn blocks(lookup: &Value, selector: &str) -> bool {
     saved_by_gate(lookup, selector, "block")
 }
 
+/// Clears the page the harness session remembered when the policy `edge` decided a call without
+/// the browser review [`site_selectors`] reads. A call the policy allowed outright (a routine
+/// browser lift or a saved exact-action allow) never reaches that step, yet a click or a
+/// navigation it allowed may leave the page.
+pub(crate) fn forget_unless_browser_review(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    edge: &[u8],
+) {
+    let reviewed = serde_json::from_slice::<Value>(edge).is_ok_and(|edge| {
+        edge.pointer("/result/reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
+    });
+    if !reviewed {
+        page::forget(harness, payload, guard_home);
+    }
+}
+
 /// [`selectors`] for a hook `payload`, shared with the daemon path's saved-approval step.
 pub(crate) fn site_selectors(
     harness: &str,
     payload: &Map<String, Value>,
     guard_home: &str,
+    launch: super::review_request::browser::HookLaunch<'_>,
     result: &Object,
 ) -> SiteSelectors {
     let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
@@ -69,10 +103,13 @@ pub(crate) fn site_selectors(
     // A provider answer that upheld the review keeps the reason code, so the review it
     // held for this call is what says another layer asked.
     if !reviewed || provider_held(harness, payload) {
+        page::forget(harness, payload, guard_home);
         return SiteSelectors::default();
     }
-    let Some(intent) = super::review_request::browser::browser_intent(harness, payload, guard_home)
+    let Some(intent) =
+        super::review_request::browser::browser_intent(harness, payload, guard_home, launch)
     else {
+        page::forget(harness, payload, guard_home);
         return SiteSelectors::default();
     };
     let risks: Vec<String> = intent
@@ -86,14 +123,37 @@ pub(crate) fn site_selectors(
                 .collect()
         })
         .unwrap_or_default();
-    let grant = site_grant_selectors(&intent, &risks);
-    let text = |key| intent.get(key).and_then(Value::as_str);
+    let read = relay::untargeted_read(&intent, &risks).is_some();
+    if !read {
+        page::forget(harness, payload, guard_home);
+    }
+    let mut grant = site_grant_selectors(&intent, &risks);
+    let scoped = (read && grant.is_empty())
+        .then(|| page::scoped_read(harness, payload, guard_home, &intent))
+        .flatten();
+    if let Some(scoped) = &scoped {
+        grant = site_grant_selectors(scoped, &risks);
+    }
+    let target = scoped.as_ref().unwrap_or(&intent);
+    let text = |key| target.get(key).and_then(Value::as_str);
     let deny = if grant.is_empty() {
         Vec::new()
     } else {
         call_deny_selectors(text("target_origin"), text("target_url"))
     };
-    SiteSelectors { deny, grant }
+    let relay = grant.is_empty()
+        && relay::relay_decides(harness, payload, guard_home, launch, &intent, &risks);
+    let page = if grant.is_empty() {
+        None
+    } else {
+        page::navigation(harness, payload, guard_home, &intent)
+    };
+    SiteSelectors {
+        deny,
+        grant,
+        relay,
+        page,
+    }
 }
 
 /// Whether a provider answer raised or upheld the review this call holds (BP-T064 overlays).
@@ -122,6 +182,11 @@ pub(super) fn answer(
     result: &Object,
     selectors: &SiteSelectors,
 ) -> Result<Option<Value>, HookDirectDefer> {
+    if selectors.relay {
+        return render(context.harness, &relay::deferred(result), "accepted")
+            .map(Some)
+            .ok_or(HookDirectDefer::SavedDecision);
+    }
     if denied(context, connection, &selectors.deny)? {
         return Ok(None);
     }
@@ -142,6 +207,9 @@ pub(super) fn answer(
         // A block saved while the grant was read still outranks it.
         if denied(context, connection, &selectors.deny)? {
             return Ok(None);
+        }
+        if let Some(page) = &selectors.page {
+            page.remember();
         }
         return render(context.harness, &granted(result), "accepted")
             .map(Some)
@@ -192,6 +260,12 @@ fn saved_by_gate(lookup: &Value, selector: &str, action: &str) -> bool {
         && text("action") == Some(action)
         && text("source") == Some("approval-gate")
 }
+
+#[path = "hook_direct_site_grant_page.rs"]
+pub(crate) mod page;
+
+#[path = "hook_direct_site_grant_relay.rs"]
+pub(crate) mod relay;
 
 #[cfg(test)]
 #[path = "hook_direct_site_grant_tests.rs"]

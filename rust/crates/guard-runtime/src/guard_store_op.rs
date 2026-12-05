@@ -174,11 +174,18 @@ fn evaluate_mode(
     .contains(&method)
     .then(|| {
         let budget_ms = request.busy_timeout_ms;
-        native_review_queue::delegate(method, &request.args, owner, budget_ms, |ask| {
-            crate::hook_direct::saved_decision::review_queue::connector::queued_lookup(
-                &ask.request(request),
-            )
-        })
+        native_review_queue::delegate_with_request_id(
+            method,
+            &request.args,
+            owner,
+            budget_ms,
+            Some(&request.request_id),
+            |ask| {
+                crate::hook_direct::saved_decision::review_queue::connector::queued_lookup(
+                    &ask.request(request),
+                )
+            },
+        )
     })
     .transpose()?;
     // The caller's deadline covers the whole call, so the write waits for the

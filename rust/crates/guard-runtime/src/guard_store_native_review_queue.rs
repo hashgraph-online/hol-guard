@@ -39,21 +39,16 @@ use std::time::Instant;
 
 use guard_contracts::{
     ActionEnvelopeQueryV1, GuardStoreRequestV1, HookAdapterHostV1, LocalCliHookRequestV1,
-    PackageApprovalKeyV1, PausedReviewInputsV1, ReviewRequestQueryV1, SilentReviewBlockInputsV1,
-    LOCAL_CLI_HOOK_REQUEST_SCHEMA, MAX_NATIVE_RESPONSE_BYTES,
+    PackageApprovalKeyV1, ReviewRequestQueryV1, LOCAL_CLI_HOOK_REQUEST_SCHEMA,
+    MAX_NATIVE_RESPONSE_BYTES,
 };
-use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use zeroize::Zeroize;
 
-use crate::guard_store_args::Args;
-use crate::guard_store_connector_context::{record_context, scrub_context_text, MAX_SUMMARY_CHARS};
 use crate::guard_store_db::{StoreError, StoreResult};
-use crate::hook_adapter_op::review_request::{self, pre_tool_command};
-use crate::hook_decision_review_response::{
-    paused_review, silent_review_block, silent_review_links,
-};
+use crate::hook_adapter_op::review_request;
+use crate::hook_decision_review_response::silent_review_links;
 use crate::hook_direct::saved_decision::review_hint::op::queued_hint;
 use crate::hook_direct::saved_decision::review_queue::connector::{first_blocked_cause, Connector};
 use crate::native_bash_reply_validation::queued_bound_bash;
@@ -197,7 +192,9 @@ struct ReviewRequestInput {
     host: HookAdapterHostV1,
     result: Value,
     native_receipt: Option<Value>,
-    request_id: String,
+    /// Optional on the wire while the resident owns queue-row identifiers.
+    /// A legacy caller may still provide one and keeps that identifier.
+    request_id: Option<String>,
     approval_center_url: String,
     guard_home: String,
     review_binding: Option<String>,
@@ -208,8 +205,20 @@ struct ReviewRequestInput {
     package_approval: Option<PackageApprovalKeyV1>,
 }
 
-fn review_query_from_input(value: Value) -> Result<ReviewRequestQueryV1, StoreError> {
+fn review_query_from_input(
+    value: Value,
+    resident_request_id: Option<&str>,
+) -> Result<ReviewRequestQueryV1, StoreError> {
     let input: ReviewRequestInput = serde_json::from_value(value).map_err(|_| INVALID)?;
+    let request_id =
+        if let Some(request_id) = input.request_id.filter(|request_id| !request_id.is_empty()) {
+            request_id
+        } else {
+            resident_request_id
+                .map(resident_review_request_id)
+                .transpose()?
+                .ok_or(INVALID)?
+        };
     Ok(ReviewRequestQueryV1 {
         envelope: ActionEnvelopeQueryV1 {
             harness: input.harness,
@@ -223,7 +232,7 @@ fn review_query_from_input(value: Value) -> Result<ReviewRequestQueryV1, StoreEr
         },
         result: input.result,
         native_receipt: input.native_receipt,
-        request_id: input.request_id,
+        request_id,
         approval_center_url: input.approval_center_url,
         guard_home: input.guard_home,
         review_binding: input.review_binding,
@@ -233,6 +242,29 @@ fn review_query_from_input(value: Value) -> Result<ReviewRequestQueryV1, StoreEr
         bound_bash: input.bound_bash,
         package_approval: input.package_approval,
     })
+}
+
+/// Approval rows and their signed links keep the historical `uuid4().hex`
+/// shape. Derive that row id from the authenticated store request so the
+/// resident owns the public id without losing the request's fence binding.
+fn resident_review_request_id(store_request_id: &str) -> Result<String, StoreError> {
+    if store_request_id.is_empty() {
+        return Err(INVALID);
+    }
+    const PREFIX: &str = "guard-store-";
+    if let Some(suffix) = store_request_id.strip_prefix(PREFIX) {
+        if suffix.len() == 32
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Ok(suffix.to_owned());
+        }
+    }
+    // Keep direct/unit callers' arbitrary store ids intact. Production store
+    // calls always use the prefixed UUID form above, which restores the
+    // historical row-id shape without changing the authenticated fence.
+    Ok(store_request_id.to_owned())
 }
 
 impl Drop for Delegated {
@@ -249,6 +281,7 @@ impl Drop for Delegated {
 /// `method` is the call's own, `call_budget_ms` its busy budget: the hint
 /// never spends the part of it the queue write needs. `look_up` names the
 /// connector a non-recognition review's launch waits on.
+#[cfg(test)]
 pub(crate) fn delegate(
     method: &str,
     args: &Map<String, Value>,
@@ -256,12 +289,26 @@ pub(crate) fn delegate(
     call_budget_ms: u64,
     look_up: impl FnOnce(LookupAsk) -> Option<Connector>,
 ) -> StoreResult<Delegated> {
+    delegate_with_request_id(method, args, owner, call_budget_ms, None, look_up)
+}
+
+/// Delegate a queue call while allowing the store operation's authenticated
+/// request id to become the approval-row id. The optional parameter keeps the
+/// unit-test and legacy path strict when no resident id is available.
+pub(crate) fn delegate_with_request_id(
+    method: &str,
+    args: &Map<String, Value>,
+    owner: Option<&PolicySnapshotStore>,
+    call_budget_ms: u64,
+    resident_request_id: Option<&str>,
+    look_up: impl FnOnce(LookupAsk) -> Option<Connector>,
+) -> StoreResult<Delegated> {
     let started = Instant::now();
     let mut delegated = args.clone();
     let mut query = if let Some(review) = delegated.remove("review") {
         serde_json::from_value(review).map_err(|_| INVALID)?
     } else if let Some(review_input) = delegated.remove("review_input") {
-        review_query_from_input(review_input)?
+        review_query_from_input(review_input, resident_request_id)?
     } else {
         return Err(INVALID);
     };
@@ -454,156 +501,16 @@ pub(crate) fn delegate(
     })
 }
 
-impl Delegated {
-    /// Name the committed request even when the reply omits its row.
-    pub(crate) fn connector_notice<'a>(&'a self, reply: &'a Value) -> Option<(&'a str, &'a str)> {
-        let request_id = reply
-            .as_str()
-            .or_else(|| reply.get("request_id")?.as_str())?;
-        let name = self.connector_setup.as_ref()?.get("name")?.as_str()?;
-        (!request_id.is_empty() && !name.is_empty()).then_some((request_id, name))
-    }
-
-    /// Keep the queued review's context with the connector it waits on, on the
-    /// queue write's own connection. Best effort, as the daemon's separate
-    /// call was: the review is queued whether or not this keeps anything. The
-    /// row's wording is kept only when it repeats no argument of the command.
-    /// A context the store refuses answers its failure code for the daemon's log.
-    pub(crate) fn record_connector_context(
-        &self,
-        connection: &Connection,
-        reply: &Value,
-    ) -> Option<&'static str> {
-        let context = self.context.as_ref()?;
-        let row = reply.get("row").and_then(Value::as_object)?;
-        let command = row.get("raw_command_text").and_then(Value::as_str);
-        let mut args = context.clone();
-        for key in ["trigger_summary", "why_now"] {
-            let text = row.get(key).and_then(Value::as_str);
-            let kept = without_operands(text, command)
-                .and_then(|text| scrub_context_text(text, MAX_SUMMARY_CHARS));
-            args.insert(key.to_owned(), json!(kept));
-        }
-        record_context(connection, &Args(&args))
-            .err()
-            .map(|error| error.code())
-    }
-
-    /// `reply` with the hook response rendered from the row it stored, under
-    /// `response`, and the connector the review waits on, under
-    /// `connector_setup`. A reply without its row, a block the resident
-    /// cannot compose, or a response that would not fit the reply frame
-    /// carries no response and the hook renders separately.
-    pub(crate) fn with_response(&self, mut reply: Value, guard_home: &str) -> Value {
-        if let (Some(setup), Some(object)) = (&self.connector_setup, reply.as_object_mut()) {
-            object.insert("connector_setup".to_owned(), setup.clone());
-        }
-        let Some(respond) = &self.respond else {
-            return reply;
-        };
-        let Some(row) = reply.get("row").and_then(Value::as_object) else {
-            return reply;
-        };
-        let text = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
-        let (request_id, approval_url) = (text("request_id"), text("approval_url"));
-        let response = match &respond.ask {
-            RespondAsk::NativeReview(_) => return reply,
-            RespondAsk::PausedReview(PausedAsk {}) => {
-                let mut verdict = respond.result.clone();
-                if let Some(reason) = &respond.setup_reason {
-                    verdict.insert("reason".to_owned(), Value::String(reason.clone()));
-                }
-                crate::browser_hold_text::note_paused(row, &mut verdict);
-                // The renderer reads only the link and the request id.
-                let approval = [
-                    ("approval_url", approval_url),
-                    ("request_id", request_id),
-                    (
-                        "approval_center_url",
-                        Some(respond.approval_center_url.clone()),
-                    ),
-                ]
-                .into_iter()
-                .filter_map(|(key, value)| Some((key.to_owned(), Value::String(value?))))
-                .collect();
-                let mut response = paused_review(&PausedReviewInputsV1 {
-                    harness: respond.harness.clone(),
-                    verdict,
-                    approval: Some(approval),
-                    guard_home: guard_home.to_owned(),
-                })
-                .response;
-                response.insert("prompted".to_owned(), json!(true));
-                response
-            }
-            RespondAsk::SilentReviewBlock(ask) => {
-                let (mut result, mut setup_reason) =
-                    (respond.result.clone(), respond.setup_reason.clone());
-                let unblock = respond.retry_reuses_approval || respond.exact_action_allowable;
-                crate::browser_hold_text::note_silent(row, unblock, &mut result, &mut setup_reason);
-                let inputs = SilentReviewBlockInputsV1 {
-                    harness: respond.harness.clone(),
-                    result,
-                    setup_reason,
-                    queued: true,
-                    request_id,
-                    approval_url,
-                    ask: ask.ask,
-                    retry_reuses_approval: respond.retry_reuses_approval,
-                    exact_action_allowable: respond.exact_action_allowable,
-                    connector_is_local: respond.connector_is_local,
-                    guard_home: guard_home.to_owned(),
-                    home_dir: ask.home_dir.clone(),
-                };
-                match silent_review_block(&inputs) {
-                    Ok(block) => block.response,
-                    Err(_) => return reply,
-                }
-            }
-        };
-        let response = Value::Object(response);
-        if encoded_len(&response) + encoded_len(&reply) > REPLY_BUDGET_BYTES {
-            return reply;
-        }
-        if let Some(object) = reply.as_object_mut() {
-            object.insert("response".to_owned(), response);
-        }
-        reply
-    }
-}
-
-fn encoded_len(value: &Value) -> usize {
-    serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
-}
-
-/// The `claude_review` facts `add_claude_approval_request` signs a notice
-/// from. The hook payload carries only what the notice reads, so the command
-/// is not copied in full a second time.
-fn notice_review(
-    query: &ReviewRequestQueryV1,
-    request: &Map<String, Value>,
-    fields: &Map<String, Value>,
-) -> Value {
-    let mut hook_payload: Map<String, Value> = NOTICE_PAYLOAD_FIELDS
-        .iter()
-        .filter_map(|name| Some(((*name).to_owned(), fields.get(*name)?.clone())))
-        .collect();
-    if let Some(command) = pre_tool_command(fields) {
-        hook_payload.insert("tool_input".to_owned(), json!({ "command": command }));
-    }
-    json!({
-        "harness": query.envelope.harness,
-        "hook_payload": hook_payload,
-        "reason": query.result.get("reason").cloned().unwrap_or(Value::Null),
-        "review_binding": query.review_binding,
-        "config_path": request.get("config_path").cloned().unwrap_or(Value::Null),
-        "source_scope": request.get("source_scope").cloned().unwrap_or(Value::Null),
-    })
-}
-
 #[path = "guard_store_native_review_queue_args.rs"]
 mod args;
 use args::{take_ask, take_flag, without_operands, HintAsk};
+
+#[path = "guard_store_native_review_queue_notice.rs"]
+mod notice;
+use notice::notice_review;
+
+#[path = "guard_store_native_review_queue_response.rs"]
+mod response;
 
 #[cfg(test)]
 #[path = "guard_store_native_review_queue_tests.rs"]

@@ -135,14 +135,40 @@ pub(super) fn peel(
             .ok_or("unsupported wrapper shape")?;
         characters[tilde] = '.';
     }
+    // On Windows the sink runs the peeled core with no shell, so nothing
+    // would expand a home-spelled program word after the `cd`; the Unix
+    // classifier projects it first (`home_exec`), which Windows skips. The
+    // peel expands that one word from the declared home itself, as it does a
+    // `cd ~/<dir>` target, and the core is re-authorized as the path it names.
+    let home_program = home_dir
+        .filter(|_| cfg!(windows))
+        .and_then(|_| home_program_after_cd(&characters));
+    if let Some(tilde) = home_program {
+        characters[tilde] = '.';
+    }
     let text: String = characters.iter().collect();
+    // The core runs in `workspace`, so a glob is only read there: names
+    // matched from another directory would point the core at other files.
+    let base = Path::new(workspace);
+    let in_workspace = cwd.is_none_or(|cwd| {
+        Path::new(cwd) == base
+            || matches!(
+                (Path::new(cwd).canonicalize(), base.canonicalize()),
+                (Ok(cwd), Ok(base)) if cwd == base
+            )
+    });
+    let globbed = in_workspace
+        .then(|| globs::expanded_globs(&text, base, quiet.is_some() || rewritten_home))
+        .flatten();
+    let text = globbed.clone().unwrap_or(text);
     let (mut tokens, exact) = lex(&text)?;
-    let base = Path::new(cwd.unwrap_or(workspace));
     let mut directory = PathBuf::from(workspace);
     // The text `directory` was resolved from, which decides whether a `\\?\`
     // prefix on it is the caller's or one Windows generated.
     let mut spelled = PathBuf::from(workspace);
-    let mut wrapped = report.is_some() || log.is_some();
+    // An expanded glob leaves a core that differs from the text as issued, so
+    // it is asked about again as any peeled core is.
+    let mut wrapped = report.is_some() || log.is_some() || globbed.is_some();
     let mut output: Option<ContainedOutput> = None;
 
     if tokens.first().map(word) == Some("cd") {
@@ -207,6 +233,10 @@ pub(super) fn peel(
         }
         let into_sibling_root = root.as_deref() == Some(directory.as_path()) && !within;
         tokens.drain(..3);
+        if let (Some(home), Some(_)) = (home_dir, home_program) {
+            expand_home_program(&mut tokens, home)?;
+            drop_passthrough_launcher(&mut tokens);
+        }
         wrapped = true;
         // A `cd` below a sibling root leaves no single core to peel once a
         // second command follows, and the edge roots that call's sandbox at
@@ -407,129 +437,7 @@ pub(in crate::pretool) fn sibling_root(
 /// Quoted text is never an operator, so `'|'` or `'print(1)'` stay plain
 /// words.
 pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'static str> {
-    let characters: Vec<char> = command.chars().collect();
-    let mut tokens: Vec<Token> = Vec::new();
-    let mut word: Option<String> = None;
-    let mut exact = true;
-    let mut index = 0;
-    while index < characters.len() {
-        let character = characters[index];
-        if character == ' ' || character == '\t' {
-            if let Some(value) = word.take() {
-                tokens.push((value, false));
-            }
-            index += 1;
-        } else if word.is_none() && merge_at(&characters, index) {
-            tokens.push(("2>&1".to_owned(), true));
-            index += 4;
-        } else if word.is_none() && stderr_at(&characters, index) {
-            tokens.push(("2>".to_owned(), true));
-            index += 2;
-        } else if OPERATOR.contains(character) {
-            if let Some(value) = word.take() {
-                tokens.push((value, false));
-            }
-            let mut end = index;
-            while end < characters.len() && OPERATOR.contains(characters[end]) {
-                end += 1;
-            }
-            tokens.push((characters[index..end].iter().collect(), true));
-            index = end;
-        } else if character == '\'' {
-            let end = characters[index + 1..]
-                .iter()
-                .position(|character| *character == '\'')
-                .map(|offset| index + 1 + offset)
-                .ok_or("unterminated quote")?;
-            word.get_or_insert_with(String::new)
-                .extend(characters[index + 1..end].iter());
-            index = end + 1;
-        } else if character == '"' {
-            let buffer = word.get_or_insert_with(String::new);
-            index += 1;
-            loop {
-                let Some(mut quoted) = characters.get(index).copied() else {
-                    return Err("unterminated quote");
-                };
-                if quoted == '"' {
-                    index += 1;
-                    break;
-                }
-                if quoted == '\\'
-                    && characters
-                        .get(index + 1)
-                        .is_some_and(|next| DOUBLE_QUOTED_ESCAPES.contains(*next))
-                {
-                    index += 1;
-                    quoted = characters[index];
-                } else if quoted == '\\' && characters.get(index + 1) == Some(&'\n') {
-                    return Err("line continuation");
-                } else if quoted == '$' || quoted == '`' {
-                    exact = false;
-                }
-                buffer.push(quoted);
-                index += 1;
-            }
-        } else if character == '\\' {
-            if matches!(characters.get(index + 1), None | Some(&'\n')) {
-                return Err("unsupported escape");
-            }
-            if PRESERVE_UNQUOTED_BACKSLASH
-                && !crate::command_tokens::windows_backslash_escapes(&characters, index)
-            {
-                word.get_or_insert_with(String::new).push(character);
-                index += 1;
-            } else {
-                word.get_or_insert_with(String::new)
-                    .push(characters[index + 1]);
-                index += 2;
-            }
-        } else if character == '{'
-            && word.is_none()
-            && characters
-                .get(index + 1)
-                .is_none_or(|next| *next == ' ' || *next == '\t' || OPERATOR.contains(*next))
-        {
-            // A lone `{` is the group keyword, not a brace expansion.
-            tokens.push(("{".to_owned(), false));
-            index += 1;
-        } else {
-            if (character as u32) < 32
-                || UNQUOTED_EXPANSION.contains(character)
-                || (word.is_none() && (character == '~' || character == '#'))
-            {
-                exact = false;
-            }
-            word.get_or_insert_with(String::new).push(character);
-            index += 1;
-        }
-    }
-    if let Some(value) = word.take() {
-        tokens.push((value, false));
-    }
-    Ok((tokens, exact))
-}
-
-/// `2>` as its own operator: a stderr redirect spelled the way the shell
-/// reads one, with the digit touching the `>` and no quote between them.
-///
-/// `cmd 2 >/dev/null` and `cmd '2'>/dev/null` pass `2` to the program and
-/// redirect standard output instead. Both leave the digit in the word stream,
-/// where the rejoin refuses it rather than writing back a command the shell
-/// would read as this redirect. `2>>log` and `2>&2` are not this operator
-/// either, so the `>` that follows keeps them out of every rejoin.
-fn stderr_at(characters: &[char], index: usize) -> bool {
-    characters.get(index..index + 2) == Some(&['2', '>'][..])
-        && !matches!(characters.get(index + 2).copied(), Some('&' | '>'))
-}
-
-/// `2>&1` as its own operator: the one redirection the sink applies itself.
-fn merge_at(characters: &[char], index: usize) -> bool {
-    characters.get(index..index + 4) == Some(&['2', '>', '&', '1'][..])
-        && matches!(
-            characters.get(index + 4).copied(),
-            None | Some(' ' | '\t' | '|')
-        )
+    lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact))
 }
 
 /// A word as the shell would have to be given it back.
@@ -891,6 +799,12 @@ fn inline_program_index(tokens: &[Token]) -> Option<usize> {
 #[path = "sink_peel_report.rs"]
 mod report;
 
+#[path = "sink_peel_lex.rs"]
+mod lexer;
+
+#[path = "sink_peel_globs.rs"]
+mod globs;
+
 #[path = "sink_peel_log.rs"]
 pub(in crate::pretool) mod scratch_log;
 
@@ -929,6 +843,77 @@ fn home_cd(characters: &[char]) -> bool {
     };
     characters.get(index) == Some(&'~')
         && matches!(characters.get(index + 1).copied(), Some('/' | ' ' | '\t'))
+}
+
+/// The index of the `~` that opens `~/<path>` as the program word right after
+/// `cd <plain target> && `, or `None` for any other shape.
+///
+/// Only a plain, unquoted cd target is stepped over, so the lexer reads the
+/// target as one word and the program as the first word after `&&`.
+fn home_program_after_cd(characters: &[char]) -> Option<usize> {
+    let start = cd_word(characters)?;
+    let mut index = start;
+    while let Some(character) = characters.get(index).copied() {
+        if character == ' ' || character == '\t' {
+            break;
+        }
+        if OPERATOR.contains(character) || matches!(character, '\'' | '"' | '\\' | '$' | '`') {
+            return None;
+        }
+        index += 1;
+    }
+    if index == start {
+        return None;
+    }
+    index = require_blanks(characters, index)?;
+    index = literal(characters, index, "&&")?;
+    index = require_blanks(characters, index)?;
+    (characters.get(index) == Some(&'~') && characters.get(index + 1) == Some(&'/'))
+        .then_some(index)
+}
+
+/// Drop a home passthrough launcher (`~/.local/bin/run-queued -- <command>`)
+/// from the front of the core, so the core is the command it would `exec`.
+/// The sink runs no shell to start the script, and the command it stands for
+/// is then authorized as itself; any other script is left as the program.
+fn drop_passthrough_launcher(tokens: &mut Vec<Token>) {
+    let words: Vec<String> = tokens
+        .iter()
+        .take_while(|(_, operator)| !*operator)
+        .map(|(word, _)| word.clone())
+        .collect();
+    if let Some(rest) = crate::passthrough_launcher::wrapped(&words, None) {
+        tokens.drain(..words.len() - rest.len());
+    }
+}
+
+/// Spell the core's `./<path>` program word, lexed from `~/<path>`, from home.
+///
+/// A `..` component would name a file outside the directory the spelling
+/// shows, so that word is refused rather than expanded.
+fn expand_home_program(tokens: &mut [Token], home: &str) -> Result<(), &'static str> {
+    let (word, operator) = tokens.first_mut().ok_or("unsupported wrapper shape")?;
+    let rest = word
+        .strip_prefix("./")
+        .filter(|_| !*operator)
+        .ok_or("unsupported wrapper shape")?
+        .trim_start_matches('/');
+    // Read the suffix with both separators, as Windows does: `..\x` is a
+    // parent step, and a drive or root (`C:/x`, `\x`) would make the join
+    // drop home and name another program.
+    if rest.is_empty()
+        || rest.starts_with('\\')
+        || rest
+            .split(['/', '\\'])
+            .any(|part| part == ".." || part.contains(':'))
+        || Path::new(rest)
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        return Err("unsupported wrapper shape");
+    }
+    *word = Path::new(home).join(rest).to_string_lossy().into_owned();
+    Ok(())
 }
 
 /// The index just past a leading `cd` and the blanks after it.

@@ -23,7 +23,10 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod pure_urllib;
 mod python_path_entries;
+mod workspace_imports;
+pub(in crate::pretool) use workspace_imports::clean_within;
 mod python_search_paths;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
@@ -89,6 +92,8 @@ static PYTHON_ASYNC_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn python_network(code: &str) -> bool {
+    let code = pure_urllib::set_aside(code);
+    let code = code.as_ref();
     PYTHON_NETWORK.is_match(code)
         || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
         || PYTHON_ASYNC_NETWORK.is_match(code)
@@ -141,6 +146,9 @@ pub(super) struct Findings {
     /// workspace, itself or through a local module it imports
     /// (`host_reach`).
     pub(super) host_reach: bool,
+    /// Host reach by any means but code loaded under a computed name, or
+    /// through a local module the graph left unread.
+    pub(super) host_reach_beyond_dynamic_code: bool,
     /// The program's source and the local modules read with it.
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
@@ -852,11 +860,14 @@ fn assess_programs(
             };
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
             found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
+            found.host_reach_beyond_dynamic_code |=
+                fed_python && host_reach::python_reaches_host_beyond_dynamic_code(source, &graph);
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline
         // or fed.
         found.host_reach |= (fed_python && !complete) || paths.unread;
+        found.host_reach_beyond_dynamic_code |= (fed_python && !complete) || paths.unread;
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
@@ -1072,6 +1083,23 @@ fn read_graph_within(
     paths: &[PathBuf],
     launch: Option<&Path>,
 ) -> Option<(Vec<String>, bool)> {
+    read_graph_files(language, entry, paths, launch)
+        .map(|(sources, _, complete)| (sources, complete))
+}
+
+/// `read_graph_within`, with the file each source after the first was read
+/// from. The first entry is the script itself, or `None` for inline text.
+fn read_graph_files(
+    language: Language,
+    entry: Entry,
+    paths: &[PathBuf],
+    launch: Option<&Path>,
+) -> Option<(Vec<String>, Vec<Option<PathBuf>>, bool)> {
+    let entry_file = match &entry {
+        Entry::File(path) => Some(path.clone()),
+        Entry::Text { .. } => None,
+    };
+    let mut files = vec![entry_file];
     let (root, mut seen, first) = match entry {
         Entry::File(path) => {
             let root = path.parent()?.to_path_buf();
@@ -1113,6 +1141,12 @@ fn read_graph_within(
                     let base = launch.unwrap_or(root);
                     for entry in python_path_entries::entries(&code, base) {
                         if !added.contains(&entry) {
+                            // A module read after the program's own text adds
+                            // a directory the imports already resolved never
+                            // searched, so what they load from it is unread.
+                            if !sources.is_empty() {
+                                complete = false;
+                            }
                             added.push(entry);
                         }
                     }
@@ -1148,12 +1182,13 @@ fn read_graph_within(
             let source = read_text(&path).filter(|source| total + source.len() <= MAX_TOTAL_BYTES);
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
+                files.push(Some(path));
                 break;
             }
             complete = false;
         }
     }
-    Some((sources, complete))
+    Some((sources, files, complete))
 }
 
 fn read_text(path: &Path) -> Option<String> {

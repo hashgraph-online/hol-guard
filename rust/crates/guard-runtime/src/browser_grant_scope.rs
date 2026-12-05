@@ -30,7 +30,7 @@ use guard_command::browser_first_party_drivers::{
 };
 use guard_command::mcp_arguments::mcp_safe_arguments;
 use guard_contracts::{BrowserAutomationIntentV1, McpToolArgumentsV1, McpToolPolicySubjectV1};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::browser_driver_ledger::{
@@ -40,7 +40,9 @@ use crate::browser_grant_eligibility::{grant_tier, surface_clean};
 use crate::browser_session_schema::{ensure_browser_session_schema, is_digest};
 use crate::browser_site_grant::{site_scope, site_selector, site_targets};
 use crate::local_store_read::STORE_FILE_NAME;
-use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase, Stop, ERR_OBSERVATION};
+#[cfg(test)]
+use crate::mcp_tool_policy_flow::Stop;
+use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase};
 use crate::mcp_tool_policy_grants::{category_for, grant_selectors};
 
 pub(crate) const NEED_KIND: &str = "browser_driver_scope";
@@ -79,12 +81,7 @@ pub(crate) fn need(phase: &str, intent: &Map<String, Value>) -> Option<Value> {
     let server_name = text(intent, "mcp_server_name")?;
     let tool_name = text(intent, "mcp_tool_name")?;
     let server_identity_hash = text(intent, "mcp_server_identity_hash")?;
-    let call = BrowserToolCallIdentity {
-        harness_tool_name: tool_name,
-        mcp_server_name: Some(server_name),
-        mcp_tool_name: Some(tool_name),
-        package: None,
-    };
+    let call = BrowserToolCallIdentity::named(tool_name, Some(server_name), Some(tool_name));
     let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
     let profile_digest = first_party_profile_digest(&matched.driver.id)?;
     Some(json!({
@@ -193,6 +190,82 @@ pub(crate) fn driver_identity_hash(guard_home: &Path, intent: &Value) -> Option<
     answered["driver_identity_hash"].as_str().map(str::to_owned)
 }
 
+/// BP-T060: records each profiled tool of a browser driver's catalog when a
+/// relay session reports the catalog, the way a filed call records it. A
+/// decision reads the ledger without writing (`covering`), so the first call
+/// of a tool nothing filed yet would otherwise find no driver identity and no
+/// site grant. A changed schema ends the driver's grants here as a call would.
+/// A catalog the ledger already holds writes nothing, so a session start does
+/// not contend with its first calls. Returns the number of covered tools, or
+/// `None` when the complete catalog could not be recorded.
+pub(crate) fn record_catalog(
+    guard_home: &Path,
+    server_name: &str,
+    server_identity_hash: &str,
+    tools: &[Value],
+) -> Option<usize> {
+    let needs: Vec<Map<String, Value>> = tools
+        .iter()
+        .filter_map(Value::as_object)
+        .filter_map(|definition| catalog_need(definition, server_name, server_identity_hash))
+        .collect();
+    if needs.is_empty() {
+        return Some(0);
+    }
+    let store = open(guard_home)?;
+    let pending: Vec<&Map<String, Value>> = needs
+        .iter()
+        .filter(|need| covering(&store, need).is_none())
+        .collect();
+    let mut recorded = needs.len() - pending.len();
+    if pending.is_empty() {
+        return Some(recorded);
+    }
+    let transaction = Transaction::new_unchecked(&store, TransactionBehavior::Immediate).ok()?;
+    for need in pending {
+        observe(&transaction, need)?;
+        recorded += 1;
+    }
+    transaction.commit().ok()?;
+    Some(recorded)
+}
+
+/// The `browser_driver_scope` need one catalog definition records, or `None`
+/// when the definition names no tool or its profile does not map the tool.
+fn catalog_need(
+    definition: &Map<String, Value>,
+    server_name: &str,
+    server_identity_hash: &str,
+) -> Option<Map<String, Value>> {
+    let tool_name = text(definition, "name")?;
+    let schema = definition
+        .get("inputSchema")
+        .or_else(|| definition.get("input_schema"))
+        .filter(|schema| !schema.is_null());
+    let identity = guard_command::mcp_decision::build_mcp_tool_identity(
+        server_identity_hash,
+        tool_name,
+        schema,
+        None,
+    );
+    let mut intent = Map::new();
+    intent.insert("mcp_server_name".to_owned(), json!(server_name));
+    intent.insert(
+        "mcp_server_identity_hash".to_owned(),
+        json!(server_identity_hash),
+    );
+    intent.insert("mcp_tool_name".to_owned(), json!(tool_name));
+    intent.insert("mcp_schema_hash".to_owned(), json!(identity.schema_hash));
+    let need = need("file", &intent)?;
+    if need.get("profiled").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    match need {
+        Value::Object(need) => Some(need),
+        _ => None,
+    }
+}
+
 pub(crate) fn arguments_map(arguments: &McpToolArgumentsV1) -> Map<String, Value> {
     match arguments {
         McpToolArgumentsV1::Mapping { entries } => entries.iter().cloned().collect(),
@@ -220,12 +293,8 @@ fn surface_facts(
     harness: &str,
 ) -> Option<SurfaceFacts> {
     let tool_name = text(intent, "mcp_tool_name")?;
-    let call = BrowserToolCallIdentity {
-        harness_tool_name: tool_name,
-        mcp_server_name: text(intent, "mcp_server_name"),
-        mcp_tool_name: Some(tool_name),
-        package: None,
-    };
+    let call =
+        BrowserToolCallIdentity::named(tool_name, text(intent, "mcp_server_name"), Some(tool_name));
     let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
     let context = BrowserProjectionContext {
         harness,
@@ -372,43 +441,14 @@ pub(crate) fn selectors_in_order(
     Ok(selectors)
 }
 
-/// The site selectors, tried before the legacy ones. The driver identity
-/// comes from the resident's ledger through a need; with no identity the
-/// list is empty.
-fn site_selectors_for(
-    ctx: &Ctx,
-    phase: Phase,
-    subject: &McpToolPolicySubjectV1,
-    intent: Option<&BrowserAutomationIntentV1>,
-    risks: &[String],
-) -> Flow<Vec<String>> {
-    let Some(filed) = intent.and_then(filed_intent) else {
-        return Ok(Vec::new());
-    };
-    let Some(need) = filed
-        .as_object()
-        .and_then(|fields| need(phase.as_str(), fields))
-    else {
-        return Ok(Vec::new());
-    };
-    let answered = ctx.ask(need)?;
-    let hash = match answered.get("driver_identity_hash") {
-        Some(Value::String(hash)) => hash.as_str(),
-        Some(Value::Null) => return Ok(Vec::new()),
-        _ => return Err(Stop::Fail(ERR_OBSERVATION)),
-    };
-    let arguments = arguments_map(&subject.arguments);
-    let mut scoped = scoped_intent(
-        &filed,
-        Some(hash),
-        &arguments,
-        &subject.harness,
-        ctx.page_url,
-    );
-    with_session(&mut scoped, subject.noise_session.as_deref());
-    Ok(site_grant_selectors(&scoped, risks))
-}
+#[path = "browser_grant_scope_site.rs"]
+mod site;
+use site::site_selectors_for;
 
 #[cfg(test)]
 #[path = "browser_grant_scope_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "browser_grant_scope_catalog_tests.rs"]
+mod catalog_tests;

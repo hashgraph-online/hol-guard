@@ -89,12 +89,43 @@ fn driver(id: &str) -> Option<&'static CompiledBrowserDriverV1> {
         .find(|driver| driver.id == id)
 }
 
-/// The intent a first-party profile gives `operation`. `None` when the profile does not list the
-/// operation as a fixed tool.
+/// The first-party profile that claims an MCP server registered under exactly `server`.
+pub fn first_party_server_driver(server: &str) -> Option<&'static str> {
+    first_party_browser_drivers()
+        .iter()
+        .find(|driver| {
+            driver
+                .matches
+                .mcp_server_names
+                .iter()
+                .any(|name| name == server)
+        })
+        .map(|driver| driver.id.as_str())
+}
+
+/// The intent a first-party profile gives `operation`. A tool whose intent depends on an argument,
+/// such as computer-use's `computer` and its `action`, takes the most powerful intent among its
+/// cases, because this answer is given without the arguments. `None` when the profile does not
+/// list the operation.
 pub fn first_party_operation_intent(driver_id: &str, operation: &str) -> Option<BrowserIntentV1> {
     match driver(driver_id)?.tools.get(operation)? {
         CompiledBrowserToolV1::Fixed(compiled) => Some(compiled.intent),
-        _ => None,
+        CompiledBrowserToolV1::Discriminated { cases, .. } => cases
+            .values()
+            .map(|case| case.intent)
+            .max_by_key(|intent| intent_power(*intent)),
+        CompiledBrowserToolV1::CdpPassthrough { .. } => None,
+    }
+}
+
+/// Orders intents by what a call can do, least first.
+fn intent_power(intent: BrowserIntentV1) -> u8 {
+    match intent {
+        BrowserIntentV1::Inspect => 0,
+        BrowserIntentV1::Navigation => 1,
+        BrowserIntentV1::Interact => 2,
+        BrowserIntentV1::Transfer => 3,
+        BrowserIntentV1::Privileged => 4,
     }
 }
 

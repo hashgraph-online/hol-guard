@@ -259,11 +259,25 @@ fn globs_list_a_linked_worktree_of_a_workspace_repository() {
         );
     }
     // A checkout that is not a worktree of the session's repository keeps
-    // the stricter walk, which a key fixture below the prefix fails.
-    assert!(!allowed(&glob(&copy)));
+    // the stricter walk: a key fixture below the prefix holds a selector
+    // that can name it, never one that cannot.
+    assert!(allowed(&glob(&copy)));
+    let keys = format!("{}/tests/**/*.key", copy.display());
+    assert!(!allowed(&omp(
+        &f,
+        "org",
+        "glob",
+        json!({"path": keys, "gitignore": true})
+    )));
     // So does a worktree whose admin entry does not name it back.
     write(admin.join("gitdir"), &format!("{}/.git\n", copy.display()));
-    assert!(!allowed(&glob(&worktree)));
+    let keys = format!("{}/tests/**/*.key", worktree.display());
+    assert!(!allowed(&omp(
+        &f,
+        "org",
+        "glob",
+        json!({"path": keys, "gitignore": true})
+    )));
 }
 
 #[test]

@@ -156,6 +156,11 @@ struct PendingDirectory {
     beyond: bool,
 }
 
+/// No link out of the root is proven.
+fn no_link(_: &Path, _: &Path) -> bool {
+    false
+}
+
 /// Walks the modeled search scope. With `names`, the walk models a names-only
 /// listing: sensitive names are fine, but every link it walks must resolve
 /// inside `root`. When a sensitive file fails the proof, `blocker` names it.
@@ -167,7 +172,7 @@ pub(super) fn walk_scope(
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
 ) -> Result<(), ScopeUnproven> {
-    walk_scope_with(root, filter, ignores, names, &|_| false, home, blocker)
+    walk_scope_with(root, filter, ignores, names, &no_link, home, blocker, None)
 }
 
 /// [`walk_scope`] for ripgrep's inclusion globs, which also stops at `stop`.
@@ -182,7 +187,7 @@ pub(super) fn walk_rg_glob_scope(
         filter,
         Ignores::RipgrepGlob,
         false,
-        &|_| false,
+        &|_, _| false,
         None,
         false,
         home,
@@ -206,7 +211,7 @@ pub(super) fn walk_include_scope(
         filter,
         Ignores::None,
         false,
-        &|_| false,
+        &|_, _| false,
         None,
         false,
         home,
@@ -261,7 +266,7 @@ pub(super) fn walk_scope_cleared(
         filter,
         ignores,
         false,
-        &|_| false,
+        &|_, _| false,
         clearance,
         false,
         home,
@@ -279,32 +284,35 @@ pub(super) fn walk_listing_scope(
     root: &Path,
     filter: &SearchFilter,
     home: Option<&str>,
+    stop: Option<Instant>,
 ) -> Result<(), ScopeUnproven> {
     walk_scope_inner(
         root,
         filter,
         Ignores::None,
         false,
-        &|_| false,
+        &|_, _| false,
         None,
         true,
         home,
         &mut None,
         None,
-        None,
+        stop,
     )
 }
 
 /// [`walk_scope`], where a names-only walk also accepts a link out of `root`
-/// whose canonical target `outside_link` proves.
+/// that `outside_link` proves from the link and its canonical target.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn walk_scope_with(
     root: &Path,
     filter: &SearchFilter,
     ignores: Ignores,
     names: bool,
-    outside_link: &dyn Fn(&Path) -> bool,
+    outside_link: &dyn Fn(&Path, &Path) -> bool,
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
+    stop: Option<Instant>,
 ) -> Result<(), ScopeUnproven> {
     walk_scope_inner(
         root,
@@ -317,7 +325,7 @@ pub(super) fn walk_scope_with(
         home,
         blocker,
         None,
-        None,
+        stop,
     )
 }
 
@@ -327,7 +335,7 @@ fn walk_scope_inner(
     filter: &SearchFilter,
     ignores: Ignores,
     names: bool,
-    outside_link: &dyn Fn(&Path) -> bool,
+    outside_link: &dyn Fn(&Path, &Path) -> bool,
     clearance: Option<&PatternClearance>,
     listing: bool,
     home: Option<&str>,
@@ -433,9 +441,10 @@ fn walk_scope_inner(
             };
             if name == ".git" {
                 // Ripgrep's walk passes over .git unless an inclusion selects
-                // it, a names walk all but a link; a content walk inspects it.
+                // it, a names walk or listing all but a link; a content walk
+                // inspects it.
                 if !filter.selects_git(name, &relative)
-                    && (ripgrep || (names && !file_type.is_symlink()))
+                    && (ripgrep || ((names || listing) && !file_type.is_symlink()))
                 {
                     continue;
                 }
@@ -452,9 +461,12 @@ fn walk_scope_inner(
                 // a remote URL carrying a token, or an `http.extraHeader`,
                 // would pass it. The recursive-grep check reads those files,
                 // and a path-shaped inclusion must not win what `grep -r`
-                // over the same checkout is refused. A link is not walked
-                // here, so the symlink screen below decides it.
+                // over the same checkout is refused. A listing prints names
+                // only, so a selected `.git` is walked like any folder. A
+                // link is not walked here, so the symlink screen below
+                // decides it.
                 if !names
+                    && !listing
                     && !file_type.is_symlink()
                     && !std::fs::symlink_metadata(&path)
                         .is_ok_and(|metadata| super::search::safe_git_entry(&path, &metadata))
@@ -474,7 +486,9 @@ fn walk_scope_inner(
                     if escapes
                         && !skipped
                         && !single_outside_name(&path, target.as_deref(), home)
-                        && !target.as_deref().is_some_and(outside_link)
+                        && !target
+                            .as_deref()
+                            .is_some_and(|target| outside_link(&path, target))
                     {
                         return Err(ScopeUnproven);
                     }
@@ -529,7 +543,9 @@ fn walk_scope_inner(
             } else if searched
                 && !names
                 && sensitive_scope_file(&path, home)
-                && !(ignores == Ignores::RipgrepGlob && !beyond()? && tracked.committed(&path))
+                && !(ignores == Ignores::RipgrepGlob
+                    && !beyond()?
+                    && tracked.committed(&path, false))
                 && !match tracked.classify(&path) {
                     Tracked::Clean => true,
                     // A committed `Secret` manifest is held for the values it
@@ -547,7 +563,9 @@ fn walk_scope_inner(
                     // their own.
                     Tracked::Unproven => {
                         tracked.tracked_image(&path)
-                            || clearance.is_some_and(|clearance| clearance.clears(&path))
+                            || clearance.is_some_and(|clearance| {
+                                clearance.clears_reached(&path, || tracked.committed(&path, true))
+                            })
                     }
                 }
             {

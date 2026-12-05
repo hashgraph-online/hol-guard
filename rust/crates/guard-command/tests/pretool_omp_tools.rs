@@ -1098,6 +1098,8 @@ fn glob_entries_that_name_nothing_carry_their_folder_listing_proof() {
         absolute.as_str(),
         "calc.py;src/AGENTS.md;scripts/AGENTS.md",
         "src/AGENTS.md",
+        // A selector below a folder that does not exist matches nothing.
+        "calc.py;src/missing/*.md",
     ] {
         let result = omp(
             &f,
@@ -1114,7 +1116,6 @@ fn glob_entries_that_name_nothing_carry_their_folder_listing_proof() {
         "calc.py;.git/missing",
         "calc.py;src/.cache/AGENTS.md",
         "calc.py;src/../../missing.md",
-        "calc.py;src/missing/*.md",
         "calc.py;~/clean/notes/AGENTS.md",
     ] {
         let result = omp(&f, "glob", json!({"path": path}));

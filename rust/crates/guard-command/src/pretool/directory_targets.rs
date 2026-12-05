@@ -27,12 +27,17 @@ pub(crate) fn safe_directory_target(target: &str) -> bool {
 /// [`safe_directory_target`], except that `[` and `]` pass when
 /// `literal_brackets` says the command quotes them (see [`quoted_brackets`]).
 fn safe_directory_target_with(target: &str, literal_brackets: bool) -> bool {
+    safe_directory_target_shape(target, literal_brackets) && !super::sensitive_command(target)
+}
+
+/// Every screen of [`safe_directory_target_with`] except the name screen.
+fn safe_directory_target_shape(target: &str, literal_brackets: bool) -> bool {
     // Windows spells an absolute directory with backslash separators. Check
     // a drive-absolute target in its forward-slash form; a backslash anywhere
     // else may be a shell escape and stays rejected.
     #[cfg(windows)]
     if let Some(target) = windows_drive_target(target) {
-        return safe_directory_target_with(&target, literal_brackets);
+        return safe_directory_target_shape(&target, literal_brackets);
     }
     let tilde_head = target
         .strip_prefix('~')
@@ -45,7 +50,6 @@ fn safe_directory_target_with(target: &str, literal_brackets: bool) -> bool {
         && !directory_history
         && !target.contains(['*', '?', '\\'])
         && (literal_brackets || !target.contains(['[', ']']))
-        && !super::sensitive_command(target)
         && !super::normalized_haystack(target)
             .split('/')
             .any(|component| matches!(component, ".ssh" | ".aws" | ".kube" | ".gnupg" | ".docker"))
@@ -77,9 +81,15 @@ fn verified_cwd_target_with(
         }
         None => value,
     };
+    // A checkout named for its service (`~/Code/token-service`) trips the
+    // name screen on its own folder; that screen is settled once the target
+    // resolves, against the path with the folder renamed. Windows keeps the
+    // name screen on every target.
+    let checkout_named = super::sensitive_command(value);
     if context.home_dir.is_none()
         || context.cwd.is_none()
-        || !safe_directory_target_with(value, literal_brackets)
+        || (cfg!(windows) && checkout_named)
+        || !safe_directory_target_shape(value, literal_brackets)
     {
         return None;
     }
@@ -115,12 +125,23 @@ fn verified_cwd_target_with(
     // Non-aliased targets avoid CDPATH and logical/physical cwd ambiguity.
     if !absolute_path_spelling_matches(supplied, &canonical, anchored)
         || !canonical.is_dir()
-        || !super::read_paths::resolved_path_allowed_in_scope(
+        || !(super::read_paths::resolved_path_allowed_in_scope(
             &canonical,
             context.home_dir,
             context.cwd,
             temporary,
-        )
+        ) || (!cfg!(windows)
+            && super::read_paths::feature_directories::checkout_named_directory_allowed(
+                &canonical,
+                context.home_dir,
+                context.cwd,
+                temporary,
+            )))
+    {
+        return None;
+    }
+    if checkout_named
+        && !super::read_paths::feature_directories::checkout_name_only(&canonical, context.home_dir)
     {
         return None;
     }
@@ -479,7 +500,7 @@ impl<'a> super::PathContext<'a> {
         let shell_home = match execution_environment {
             Some(environment) if environment.has_valid_shape() => environment.home.clone(),
             Some(_) => None,
-            None => std::env::var("HOME").ok(),
+            None => home_variable::runtime_shell_home(),
         };
         let canonical = |path: &str| {
             std::path::Path::new(path)

@@ -153,6 +153,7 @@ mod credential_store_names;
 pub mod cursor_shell_command;
 pub mod editor_task_risk;
 pub mod instruction_file_risk;
+pub mod passthrough_launcher;
 pub mod policy_document;
 pub mod python_heredoc_eval;
 pub use codex_output_env::{Ctx, GitCheck, GitProbe, InspectionHost};
@@ -645,6 +646,7 @@ pub mod hook_adapter_paths;
 #[cfg(test)]
 #[path = "adapters/hook/hook_adapter_target_file_tests.rs"]
 mod hook_adapter_target_file_tests;
+pub mod keychain_interaction;
 use guard_hook_payload::{hook_adapter_cline_tables, hook_adapter_pyjson, hook_adapter_pytext};
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,

@@ -20,13 +20,16 @@ pub(in crate::pretool) fn source_clean(language: Language, source: &str) -> bool
 /// more than builtins can is held to the script-file bar only there: chained
 /// to other commands it could prepare what they run, so a chain keeps the
 /// builtin-only bar.
-pub(in crate::pretool) fn python_alone(projected: &str) -> bool {
+pub(in crate::pretool) fn python_alone(
+    projected: &str,
+    workspace: Option<&std::path::Path>,
+) -> bool {
     let (head, tail) = match projected.split_once('|') {
         Some((head, tail)) => (head, Some(tail.trim())),
         None => (projected, None),
     };
     // A `PYTHONPATH` naming workspace directories only widens the import path.
-    let head = crate::native_command_controls::without_local_pythonpath(head.trim());
+    let head = crate::native_command_controls::without_local_pythonpath(head.trim(), workspace);
     crate::native_command_controls::python_stdin(head)
         && tail.is_none_or(|tail| {
             tail.strip_prefix("tee ").is_some_and(|files| {
@@ -60,6 +63,18 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
 ) -> bool {
     assessed(command, context, |found| {
         (found.network && found.loopback.is_none()) || found.credential_store || found.host_reach
+    })
+}
+
+/// Whether `command` is Python fed on standard input whose only reach past
+/// the workspace is code loaded under a computed name, with every local
+/// module read.
+pub(in crate::pretool) fn text_reaches_host_only_by_dynamic_code(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    assessed(command, context, |found| {
+        found.host_reach && !found.host_reach_beyond_dynamic_code
     })
 }
 

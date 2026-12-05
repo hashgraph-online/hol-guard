@@ -24,6 +24,33 @@ fn home() -> PathBuf {
     let project = home.join("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
     std::fs::write(project.join("notes.txt"), "synthetic\n").unwrap();
+    std::fs::create_dir_all(project.join("public")).unwrap();
+    for page in ["index", "about"] {
+        std::fs::write(
+            project.join(format!("public/{page}.html")),
+            "<title>Widgets</title>\n",
+        )
+        .unwrap();
+    }
+    for (page, markup) in [
+        (
+            "scripted",
+            "<script>location.replace('file:///etc/passwd')</script>",
+        ),
+        (
+            "handler",
+            "<img src=x onerror = \"location='file:///etc/passwd'\">",
+        ),
+        (
+            "refresh",
+            "<meta http-equiv=refresh content='0;url=file:///etc/passwd'>",
+        ),
+        ("framed", "<IFRAME src=file:///etc/passwd></IFRAME>"),
+    ] {
+        std::fs::write(project.join(format!("public/{page}.html")), markup).unwrap();
+    }
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/page.html"), "<title>key</title>\n").unwrap();
     std::fs::canonicalize(home).unwrap()
 }
 
@@ -127,4 +154,103 @@ fn a_linked_profile_keeps_review() {
     let decision = shell(&home, &command);
     std::fs::remove_file(&link).unwrap();
     assert_ne!(decision, "allow", "{command}");
+}
+
+#[test]
+fn a_headless_dump_of_a_workspace_page_proceeds_without_a_named_profile() {
+    let home = home();
+    for command in [
+        "chromium --headless --dump-dom file://$PWD/public/index.html",
+        "chromium --headless=new --dump-dom \"file://${PWD}/public/about.html\" | grep -o '<title>.*</title>'",
+        "chromium --headless --user-data-dir=/tmp/guard-run --dump-dom file://$PWD/public/index.html",
+        "for f in index about; do chromium --headless --dump-dom file://$PWD/public/$f.html | grep -o '<title>.*</title>'; done",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_file_page_outside_a_plain_readable_html_file_keeps_review() {
+    let home = home();
+    for command in [
+        "chromium --headless --dump-dom file://$PWD/notes.txt",
+        "chromium --headless --dump-dom file:///etc/hosts",
+        "chromium --headless --dump-dom file://$HOME/.ssh/page.html",
+        "chromium --headless --dump-dom file://$PWD/public/missing.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html?x=1",
+        "chromium --headless --dump-dom file://$PWD/public/../public/index.html",
+        "chromium --headless --dump-dom file://localhost$PWD/public/index.html",
+        "chromium --headless --remote-debugging-port=9222 --dump-dom file://$PWD/public/index.html",
+        "chromium --headless --allow-file-access-from-files --dump-dom file://$PWD/public/index.html",
+        "chromium --dump-dom file://$PWD/public/index.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html http://127.0.0.1:3000",
+        "ln -sf ~/.ssh/page.html public/index.html; chromium --headless --dump-dom file://$PWD/public/index.html",
+        "for f in index about; do cd ~/.ssh; chromium --headless --dump-dom file://$PWD/$f.html; done",
+        "for PWD in /etc; do chromium --headless --dump-dom file://$PWD/public/index.html; done",
+        "for f in $(ls); do chromium --headless --dump-dom file://$PWD/public/$f.html; done",
+        "while true; do chromium --headless --dump-dom file://$PWD/public/index.html; done",
+        "chromium --headless --dump-dom file://$PWD/public/scripted.html",
+        "chromium --headless --dump-dom file://$PWD/public/handler.html",
+        "chromium --headless --dump-dom file://$PWD/public/refresh.html",
+        "chromium --headless --dump-dom file://$PWD/public/framed.html",
+        "chromium --headless --dump-dom file://$PWD/public/about.html > public/index.html; chromium --headless --dump-dom file://$PWD/public/index.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_page_written_from_a_quoted_heredoc_is_dumped_on_the_next_line() {
+    let home = home();
+    for command in [
+        "cat > public/about.html <<'E'\n<title>About</title>\nE\nchromium --headless --dump-dom file://$PWD/public/about.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nfor f in index contact; do chromium --headless --dump-dom file://$PWD/public/$f.html | grep -o '<title>.*</title>'; done",
+        "cat >public/contact.html <<\"E\"\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+        // An unquoted delimiter over a body with nothing to expand.
+        "cat > public/contact.html <<E\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command}");
+    }
+    std::os::unix::fs::symlink(home.join(".ssh"), home.join("project/linked")).unwrap();
+    for command in [
+        "cat > public/contact.html <<E\n<title>$(cat ~/.ssh/id_rsa)</title>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<script>location.replace('file:///etc/passwd')</script>\nE\nchromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/scripted.html <<'E'\n<title>Fixed</title>\nE\nchromium --headless --dump-dom file://$PWD/public/scripted.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nln -sf ~/.ssh/page.html public/contact.html; chromium --headless --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\ncd ~/.ssh; chromium --headless --dump-dom file://$PWD/page.html",
+        "cat > linked/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/linked/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --remote-debugging-port=9222 --dump-dom file://$PWD/public/contact.html",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nchromium --headless --dump-dom file://$PWD/public/missing.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_page_folder_named_once_is_dumped_over_lines_and_a_plain_for_loop() {
+    let home = home();
+    for command in [
+        "P=$PWD/public\nchromium --headless --dump-dom file://$P/index.html",
+        "P=$PWD/public; for f in index about; do chromium --headless --dump-dom file://$P/$f.html; done",
+        "P=$PWD/public && for f in index about; do chromium --headless --dump-dom file://$P/$f.html | grep -o '<title>[^<]*</title>'; done",
+        "P=$PWD/public\nfor f in index about; do\n  chromium --headless --dump-dom file://$P/$f.html | grep -o '<title>[^<]*</title>'\ndone\n",
+        "cat > public/about.html <<'E'\n<title>About</title>\nE\nP=$PWD/public\nfor f in index about; do chromium --headless --dump-dom file://$P/$f.html | grep -o '<title>[^<]*</title>'; done",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command:?}");
+    }
+    for command in [
+        // The folder is named inside the loop, or the loop sets the name.
+        "for f in index about; do P=$PWD/public; chromium --headless --dump-dom file://$P/$f.html; done",
+        "P=$PWD/public; for P in /etc; do chromium --headless --dump-dom file://$P/hosts; done",
+        // A word list the pass cannot read, or a loop the text never closes.
+        "P=$PWD/public; for f in $(ls); do chromium --headless --dump-dom file://$P/$f.html; done",
+        "P=$PWD/public; for f in index about; do chromium --headless --dump-dom file://$P/$f.html",
+        // A line continuation, or a step that leaves the folder.
+        "P=$PWD/public \\\nX=1\nchromium --headless --dump-dom file://$P/index.html",
+        "P=$HOME/.ssh\nchromium --headless --dump-dom file://$P/page.html",
+        "P=$PWD/public\ncd ~/.ssh\nchromium --headless --dump-dom file://$PWD/page.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command:?}");
+    }
 }

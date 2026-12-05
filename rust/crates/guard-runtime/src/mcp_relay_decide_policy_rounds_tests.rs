@@ -78,7 +78,8 @@ fn a_browser_call_in_a_session_settles_within_the_round_bound() {
     let without = rounds(&navigate(None));
     let within = rounds(&navigate(Some(&"a".repeat(32))));
     eprintln!("rounds without a session {without}, within one {within}");
-    // The session-site grant is one more lookup, and the call still settles within the bound.
-    assert_eq!(within, without + 1);
+    // The session-site grant is one more lookup, and the hook identity's site grants are
+    // one more again; the call still settles within the bound.
+    assert_eq!(within, without + 2);
     assert!(within <= super::MAX_POLICY_ROUNDS);
 }

@@ -450,6 +450,14 @@ fn answer(
         containment_sink: None,
     };
     let (edge, fence_wait) = fence::evaluate(envelope, policy_store)?;
+    if pre_tool && !recording_only {
+        saved_decision::site_grant::forget_unless_browser_review(
+            &request.harness,
+            &saved_decision_payload,
+            &guard_home,
+            &edge,
+        );
+    }
     if let Some(scope) = cursor_probe {
         return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));
     }

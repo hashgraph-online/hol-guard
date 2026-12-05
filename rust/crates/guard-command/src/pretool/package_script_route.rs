@@ -55,8 +55,13 @@ pub(in crate::pretool) fn contained_test_reason(
         if let Some(reason) = super::windows_script_reason(model, context) {
             return Some(reason);
         }
-        if let Some(reason) = python_heredoc_reason(model, context) {
-            return Some(reason);
+        // A heredoc the workspace sandbox runs takes that route, as it does on
+        // macOS and Linux; the read-only evaluation route is kept for one the
+        // workspace planner does not read.
+        if !windows_workspace_heredoc(model, context) {
+            if let Some(reason) = python_heredoc_reason(model, context) {
+                return Some(reason);
+            }
         }
     }
     let Some(core) = contained_core(model, context) else {
@@ -67,9 +72,58 @@ pub(in crate::pretool) fn contained_test_reason(
     // The core runs in its own directory, so the reading that depends on it
     // and the receipt that records it are given the same answer.
     let cwd = core_cwd(model, context);
+    #[cfg(not(unix))]
+    if let Some(launched) = launched_core(&core, context) {
+        // The sink drops the same launcher before it runs the core, so the
+        // core is the command after it, read with that command's own route.
+        let reason = super::readonly_test_reason(&launched, cwd.as_deref())
+            .filter(|reason| *reason == VITEST)?;
+        return resolved(&launched, reason, cwd, context);
+    }
     let reason =
         super::readonly_test_reason(&core, cwd.as_deref()).filter(|reason| *reason != GIT)?;
     resolved(&core, reason, cwd, context)
+}
+
+/// The core a home passthrough launcher (`~/.local/bin/run-queued -- <run>`)
+/// stands for: the run after it, parsed as itself. Windows only, where the
+/// sink peel drops the launcher; any other script stays the program.
+#[cfg(not(unix))]
+fn launched_core(
+    core: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<CanonicalCommandV1> {
+    let [segment] = core.segments.as_slice() else {
+        return None;
+    };
+    let mut words = segment.tokens.clone();
+    if words.last().is_some_and(|word| word == "2>&1") {
+        words.pop();
+    }
+    let rest = crate::passthrough_launcher::wrapped(&words, context.home_dir)?;
+    let launched = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: crate::python_heredoc_eval::posix_command(&rest),
+        dialect: core.dialect.clone(),
+        transport: core.transport.clone(),
+        extraction_provenance: core.extraction_provenance.clone(),
+    })
+    .ok()?;
+    (launched.confidence == "exact" && launched.segments.len() == 1).then_some(launched)
+}
+
+/// Whether the Windows workspace planner reads the command as a Python
+/// heredoc run.
+fn windows_workspace_heredoc(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    crate::python_heredoc_eval::python_heredoc_argv(&model.normalized_text).is_some()
+        && crate::pretool::windows_workspace::split(
+            &model.normalized_text,
+            Path::new(cwd),
+            context.home_dir,
+        )
+        .is_some()
 }
 
 /// A single Python program fed on a heredoc runs what `python -c` runs with
@@ -188,6 +242,20 @@ fn resolved(
         let scripts = crate::windows_script_ops::nearest_scripts(&directory, &session)?;
         return tool_script(&scripts, task, tail, &directory, &session);
     }
+    // `npx --no-install` and `bunx --cwd DIR` name the tool behind the
+    // runner's own options; the sink peels the same options, so the tool and
+    // the directory it starts in are read past them here too.
+    let (named, arguments) = if matches!(manager, "npx" | "bunx") {
+        crate::contained_node_tool::runner_options_peeled(manager, arguments, Some(&directory))
+    } else {
+        (None, arguments)
+    };
+    let directory = match named {
+        Some(named) => std::fs::canonicalize(directory.join(named))
+            .ok()
+            .filter(|named| named.is_dir() && named.starts_with(&session))?,
+        None => directory,
+    };
     let entries: &[&str] = if reason == NODE_BUILD {
         if !build_output_allowed(arguments, Some((&directory, &session))) {
             return None;
@@ -302,6 +370,17 @@ fn staged_runner(
 /// directories.
 #[cfg(not(unix))]
 fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool {
+    // The sink starts a tsx run as Node importing tsx's loader and asks for
+    // that launch again before it runs. With the session's own installed
+    // loader it is the `tsx` run the sink planned, so it is read as one.
+    let relaunched;
+    let argv = match sink_tsx_launch(argv, session) {
+        Some(words) => {
+            relaunched = words;
+            relaunched.as_slice()
+        }
+        None => argv,
+    };
     let Some(executable) = argv.first() else {
         return false;
     };
@@ -336,6 +415,41 @@ fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool
     }
     let (_, entries) = crate::contained_argv::runner_package_entries(tool);
     directory.starts_with(session) && staged_install(directory, session, entries)
+}
+
+/// `node --import file:///<session>/node_modules/tsx/dist/loader.mjs <rest>`,
+/// the launch the Windows sink plans for a tsx test run, read back as the
+/// `tsx <rest>` call it stands for. Only a `file:` URL to an installed tsx
+/// loader inside the session qualifies; any other import is code the run
+/// loads ahead of the tests and keeps its review.
+#[cfg(not(unix))]
+fn sink_tsx_launch(argv: &[String], session: &Path) -> Option<Vec<String>> {
+    let [executable, flag, loader, rest @ ..] = argv else {
+        return None;
+    };
+    if !matches!(crate::program_basename(executable), "node" | "nodejs") || flag != "--import" {
+        return None;
+    }
+    let url = url::Url::parse(loader).ok()?;
+    if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    let path = std::fs::canonicalize(url.to_file_path().ok()?).ok()?;
+    let dist = path.parent()?;
+    let package = dist.parent()?;
+    let modules = package.parent()?;
+    let named = |path: &Path, name: &str| path.file_name().is_some_and(|value| value == name);
+    let installed = path.is_file()
+        && named(&path, "loader.mjs")
+        && named(dist, "dist")
+        && named(package, "tsx")
+        && named(modules, "node_modules")
+        && path.starts_with(session);
+    installed.then(|| {
+        std::iter::once("tsx".to_owned())
+            .chain(rest.iter().cloned())
+            .collect()
+    })
 }
 
 /// The root a staged run copies: the session directory, or the sibling
@@ -768,6 +882,46 @@ mod heredoc_tests {
                 ..Default::default()
             },
         )
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn windows_tsx_loader_relaunch_is_workspace_bound() {
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let session = workspace.path().canonicalize().unwrap();
+        let loader = |root: &std::path::Path| {
+            let path = root.join("node_modules/tsx/dist/loader.mjs");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            url::Url::from_file_path(path).unwrap().to_string()
+        };
+        let installed = loader(workspace.path());
+        let argv = |value: String| {
+            vec![
+                "node.exe".to_owned(),
+                "--import".to_owned(),
+                value,
+                "--test".to_owned(),
+                "example.test.ts".to_owned(),
+            ]
+        };
+        assert_eq!(
+            super::sink_tsx_launch(&argv(installed.clone()), &session),
+            Some(vec![
+                "tsx".to_owned(),
+                "--test".to_owned(),
+                "example.test.ts".to_owned(),
+            ])
+        );
+        for rejected in [
+            loader(outside.path()),
+            format!("{installed}?unexpected=1"),
+            format!("{installed}#fragment"),
+            installed.replace("loader.mjs", "missing.mjs"),
+        ] {
+            assert!(super::sink_tsx_launch(&argv(rejected), &session).is_none());
+        }
     }
 
     #[test]
