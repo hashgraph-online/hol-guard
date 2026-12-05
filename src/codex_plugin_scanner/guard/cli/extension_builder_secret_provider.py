@@ -9,7 +9,9 @@ by this generator.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from ..extension_builder.errors import BuilderError
@@ -81,10 +83,194 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
             "shares_connection_credentials": False,
         },
     }
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    _write_new(output, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    return {"generated": True, "secret_provider": True, "provider_id": manifest["id"], "output": str(output)}
+    manifest_text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+    artifact_dir = getattr(args, "artifact_dir", None)
+    if artifact_dir is None:
+        output = Path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        _write_new(output, manifest_text)
+        return {"generated": True, "secret_provider": True, "provider_id": manifest["id"], "output": str(output)}
+
+    root = Path(artifact_dir)
+    slug_file = slug.translate(str.maketrans({"_": "_u", ".": "_d", "-": "_h"}))
+    manifest_path = root / "contributions" / "secret-providers" / f"provider.{slug}.json"
+    trust_path = root / "contracts" / "secret-providers" / f"provider.{slug}.trust.v1.json"
+    fixture_path = root / "tests" / "fixtures" / "secret-providers" / f"provider.{slug}.v1.json"
+    docs_path = root / "docs" / "guard" / "secret-providers" / f"{slug}.md"
+    test_path = root / "tests" / f"test_secret_provider_{slug_file}_conformance.py"
+    fixture_text = _fixture_text(manifest)
+    trust = {
+        "schema": "guard.secret-provider-trust.v1",
+        "provider_id": _manifest_string(manifest, "id"),
+        "publisher_id": _publisher_id(manifest),
+        "manifest_digest": _digest(json.dumps(manifest, sort_keys=True, separators=(",", ":"))),
+        "schema_version": _manifest_string(manifest, "schema"),
+        "adapter_version": "secret-provider-template-v1",
+        "status": _manifest_string(manifest, "status"),
+        "default_enabled": False,
+        "local_enablement_required": True,
+        "supported_capabilities": _manifest_capabilities(manifest),
+        "supported_platforms": ["macos", "linux", "windows"],
+        "conformance_digest": _digest(fixture_text),
+    }
+    docs_text = _docs_text(manifest)
+    test_text = _test_text(slug, manifest_path.relative_to(root), fixture_path.relative_to(root))
+    artifacts = {
+        manifest_path: manifest_text,
+        trust_path: json.dumps(trust, indent=2, sort_keys=True) + "\n",
+        fixture_path: fixture_text,
+        docs_path: docs_text,
+        test_path: test_text,
+    }
+    _write_artifacts(artifacts)
+    return {
+        "generated": True,
+        "secret_provider": True,
+        "provider_id": manifest["id"],
+        "output": str(manifest_path),
+        "artifact_dir": str(root),
+        "artifacts": [str(path) for path in artifacts],
+    }
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _manifest_string(manifest: Mapping[str, object], key: str) -> str:
+    value = manifest.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _publisher_id(manifest: Mapping[str, object]) -> str:
+    publisher = manifest.get("publisher")
+    return _manifest_string(publisher, "id") if isinstance(publisher, Mapping) else ""
+
+
+def _manifest_capabilities(manifest: Mapping[str, object]) -> list[str]:
+    capabilities = manifest.get("capabilities")
+    return [item for item in capabilities if isinstance(item, str)] if isinstance(capabilities, list) else []
+
+
+def _fixture_text(manifest: Mapping[str, object]) -> str:
+    provider_id = _manifest_string(manifest, "id")
+    path = "/v1/example/record"
+    endpoints = manifest.get("endpoints")
+    if isinstance(endpoints, list) and endpoints and isinstance(endpoints[0], Mapping):
+        paths = endpoints[0].get("paths")
+        if isinstance(paths, list) and paths and isinstance(paths[0], str):
+            path = paths[0]
+    fixture = {
+        "provider_id": provider_id,
+        "host": "provider.example.test",
+        "reference": f"guard-secret://{provider_id}/example/token#value?version=1",
+        "request": {"method": "GET", "path": path, "query": "version=1"},
+        "response": {
+            "status": 200,
+            "body": {
+                "data": {
+                    "metadata": {},
+                    "value": "fixture-value-7",
+                    "version": "1",
+                }
+            },
+        },
+        "expected": {"state": "available", "version": "1", "secret_debug": "REDACTED"},
+        "privacy": {"value_in_outward_response": False, "value_in_journal": False},
+    }
+    return json.dumps(fixture, indent=2, sort_keys=True) + "\n"
+
+
+def _docs_text(manifest: Mapping[str, object]) -> str:
+    provider_id = _manifest_string(manifest, "id")
+    display_name = _manifest_string(manifest, "display_name")
+    return f"""# {display_name} provider contribution
+
+This generated contribution is a synthetic starting point for `{provider_id}`. Replace the example
+endpoint and response pointers with the provider's reviewed public contract before submission.
+
+The provider remains disabled by default and requires local administrator enablement. Connection
+credentials are write-only native-store inputs. Secret values never enter agent messages, tool
+results, receipts, telemetry or contribution artifacts.
+
+Run the generated fixture and `hol-guard extensions validate --secret-provider` before opening a
+pull request. Add public setup, privacy, lease, rotation, revocation and disconnect details.
+"""
+
+
+def _test_text(slug: str, manifest_path: Path, fixture_path: Path) -> str:
+    manifest_name = manifest_path.as_posix()
+    fixture_name = fixture_path.as_posix()
+    return f'''"""Synthetic conformance template for provider.{slug}."""
+
+import json
+from pathlib import Path
+
+from codex_plugin_scanner.guard.cli.extension_builder_secret_provider import validate_secret_provider_manifest
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "{manifest_name}"
+FIXTURE = ROOT / "{fixture_name}"
+
+
+def follow_pointer(value, pointer):
+    assert pointer.startswith("/")
+    for part in pointer.split("/")[1:]:
+        key = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(value, list):
+            assert key.isascii() and key.isdecimal() and (key == "0" or not key.startswith("0"))
+            value = value[int(key)]
+        else:
+            value = value[key]
+    return value
+
+
+def test_generated_secret_provider_is_default_off_and_value_free() -> None:
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert manifest["default_enabled"] is False
+    assert manifest["privacy"]["shares_secret_values"] is False
+    assert manifest["privacy"]["shares_connection_credentials"] is False
+    assert fixture["privacy"]["value_in_outward_response"] is False
+    assert fixture["privacy"]["value_in_journal"] is False
+
+
+def test_generated_secret_provider_fixture_matches_manifest() -> None:
+    result = validate_secret_provider_manifest(MANIFEST)
+    assert result["passed"] is True, result["problems"]
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert fixture["provider_id"] == manifest["id"]
+    assert any(
+        endpoint["host"] == fixture["host"] and fixture["request"]["path"] in endpoint["paths"]
+        for endpoint in manifest["endpoints"]
+    )
+    assert fixture["response"]["status"] == 200
+    body = fixture["response"]["body"]
+    pointers = manifest["responses"]
+    assert isinstance(follow_pointer(body, pointers["metadata_pointer"]), dict)
+    assert isinstance(follow_pointer(body, pointers["value_pointer"]), str)
+    assert follow_pointer(body, pointers["version_pointer"]) == fixture["expected"]["version"]
+'''
+
+
+def _write_artifacts(artifacts: dict[Path, str]) -> None:
+    created: list[Path] = []
+    try:
+        for path in artifacts:
+            if path.exists() or path.is_symlink():
+                raise BuilderError(
+                    "output_exists",
+                    "A generated provider artifact already exists; choose a new artifact directory.",
+                )
+        for path, text in artifacts.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_new(path, text)
+            created.append(path)
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
 
 
 def validate_secret_provider_manifest(manifest: Path) -> dict[str, object]:

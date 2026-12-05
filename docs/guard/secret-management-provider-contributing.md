@@ -50,8 +50,8 @@ The normal contribution contains
 
 ```text
 contributions/secret-providers/provider.<slug>.json
-contracts/extensions/trust/provider.<slug>.v1.json      generated
-tests/fixtures/secret-provider-<slug>.v1.json
+contracts/secret-providers/provider.<slug>.trust.v1.json      generated
+tests/fixtures/secret-providers/provider.<slug>.v1.json
 docs/guard/secret-providers/<slug>.md
 ```
 
@@ -156,7 +156,12 @@ hol-guard extensions validate --secret-provider contributions/secret-providers/p
 hol-guard command explain '<synthetic-sensitive-case>'
 ```
 
-The generator writes a synthetic, default-off manifest with HTTPS-only transport, bounded requests and
+Pass `--artifact-dir <folder>` as the sole output option when preparing a complete contribution root.
+The generator writes the manifest, trust binding, synthetic provider fixture, documentation skeleton and
+conformance-test template under the same folder. Every generated artifact uses synthetic identifiers
+and remains disabled by default.
+
+The manifest-only form writes a synthetic, default-off manifest with HTTPS-only transport, bounded requests and
 responses, closed capabilities, environment and stdin delivery, and a value-free privacy declaration. Replace
 the synthetic endpoint and response pointers with the provider's reviewed public contract, then run
 `hol-guard integrations secret-conformance <manifest>` before submitting the adapter and fixtures.
