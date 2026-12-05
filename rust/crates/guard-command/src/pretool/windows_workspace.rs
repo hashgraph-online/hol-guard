@@ -84,6 +84,11 @@ pub enum Program {
     /// inside the root and away from Git metadata and credential files. Only
     /// [`reader_step::admits`] stages are read.
     Reader { stages: Vec<Vec<String>> },
+    /// `<environment>/<bin|Scripts>/pytest ...`: a virtual environment's own
+    /// pytest launcher inside the root, spelled by the relative path
+    /// `launcher` names from the run's directory. The sink runs it in the
+    /// read-only pytest profile, as it runs the same command on its own.
+    Pytest { launcher: String },
 }
 
 /// What a run does with its standard error.
@@ -147,6 +152,13 @@ pub enum Action {
     /// `echo <words>`: the sink prints `text` itself.
     Print {
         text: String,
+    },
+    /// `npm run <script>` where npm finds no manifest to read the script
+    /// from: the sink writes `text` to standard error and ends the step with
+    /// `status`, as npm does, without starting anything.
+    Fail {
+        text: String,
+        status: i32,
     },
     /// `NAME=$?`: the sink keeps the status the step before it ended with,
     /// and the status is zero after it, as the shell's assignment leaves it.
@@ -1012,7 +1024,9 @@ fn rooted(
                 return None;
             }
             Action::Host(reader(tokens, &current)?)
-        } else if let Some(action) = package::filtered_run(tokens, &current, root) {
+        } else if let Some(action) = package::filtered_run(tokens, &current, root)
+            .or_else(|| package::npm_without_manifest(tokens, &current, root))
+        {
             runs += 1;
             action
         } else {

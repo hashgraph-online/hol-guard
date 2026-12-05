@@ -860,12 +860,14 @@ fn windows_chain(
     if package
         && !chain.steps.iter().all(|step| match &step.action {
             super::windows_workspace::Action::Enter { .. }
-            | super::windows_workspace::Action::Print { .. } => true,
+            | super::windows_workspace::Action::Print { .. }
+            | super::windows_workspace::Action::Fail { .. } => true,
             super::windows_workspace::Action::Run(run) => matches!(
                 run.program,
                 super::windows_workspace::Program::Node { .. }
                     | super::windows_workspace::Program::Bun { .. }
                     | super::windows_workspace::Program::Shim { .. }
+                    | super::windows_workspace::Program::Pytest { .. }
             ),
             _ => false,
         })
@@ -890,6 +892,7 @@ fn windows_chain(
         .any(|step| matches!(step.action, super::windows_workspace::Action::Remove { .. }));
     if windows_content_keeps_review(result, model, text, context)
         || windows_python_steps_keep_review(result, model, &chain, context)
+        || windows_pytest_steps_keep_review(model, &chain)
         || (removes
             && (removal::destroys_workspace(result, model, &chain.root)
                 || removal::loses_work(result, model, context, execution_environment)))
@@ -979,6 +982,39 @@ fn windows_python_steps_keep_review(
             return true;
         };
         windows_content_keeps_review(result, &bare_model, &bare, context)
+    })
+}
+
+/// Whether a pytest step of a Windows chain keeps its review: each one must
+/// be, read as a command of its own, the pytest run the read-only pytest
+/// route delegates, so the sink's pytest planner is the one that decides
+/// which interpreter it starts and whether the profile contains it.
+fn windows_pytest_steps_keep_review(
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+) -> bool {
+    chain.steps.iter().any(|step| {
+        let super::windows_workspace::Action::Run(run) = &step.action else {
+            return false;
+        };
+        let super::windows_workspace::Program::Pytest { launcher } = &run.program else {
+            return false;
+        };
+        if run.output.is_some() || run.redirect.is_some() {
+            return true;
+        }
+        let words: Vec<String> = std::iter::once(launcher.clone())
+            .chain(run.arguments.iter().cloned())
+            .collect();
+        let Ok(alone) = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: crate::command_launcher_floors::shlex_join(&words),
+            dialect: model.dialect.clone(),
+            transport: model.transport.clone(),
+            extraction_provenance: model.extraction_provenance.clone(),
+        }) else {
+            return true;
+        };
+        !super::restricted_test_commands::requires_pytest_containment(&alone)
     })
 }
 

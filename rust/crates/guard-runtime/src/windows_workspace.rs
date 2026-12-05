@@ -95,6 +95,21 @@ fn run_plan(
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
     }
+    // A virtual environment's pytest launcher: the read-only pytest profile's
+    // own planner decides it, as for the same command on its own, so the step
+    // runs exactly as `<launcher> <arguments>` would by itself.
+    if let Program::Pytest { launcher } = &run.program {
+        let command: Vec<&str> = std::iter::once(launcher.as_str())
+            .chain(run.arguments.iter().map(String::as_str))
+            .collect();
+        return crate::windows_pytest::plan(&json!({
+            "read_only_workspace": true,
+            "command": command,
+            "workspace": workspace,
+            "cwd": cwd,
+            "search_path": search_path,
+        }));
+    }
     // A script of the workspace: the same all-users Python on the private
     // copy, started on the path the planner read from the run's directory.
     if let Program::PythonScript {
@@ -142,9 +157,10 @@ fn run_plan(
             bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
         }
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
-        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
-            return Err(unavailable())
-        }
+        Program::Python { .. }
+        | Program::PythonScript { .. }
+        | Program::Reader { .. }
+        | Program::Pytest { .. } => return Err(unavailable()),
     };
     let (runtime, entry) = match &run.program {
         Program::Node {
@@ -170,9 +186,10 @@ fn run_plan(
         // The runner launches a trusted `bun.exe` the same way, with the
         // staged entry and no Node options.
         Program::Bun { entry, .. } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
-        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
-            return Err(unavailable())
-        }
+        Program::Python { .. }
+        | Program::PythonScript { .. }
+        | Program::Reader { .. }
+        | Program::Pytest { .. } => return Err(unavailable()),
     };
     if staged_entry(
         &entry,
@@ -299,6 +316,12 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "link": link(step.link),
                 "kind": "print",
                 "text": text,
+            }),
+            Action::Fail { text, status } => json!({
+                "link": link(step.link),
+                "kind": "fail",
+                "text": text,
+                "status": status,
             }),
             Action::List { directory } => json!({
                 "link": link(step.link),
