@@ -21,6 +21,9 @@ use std::path::{Path, PathBuf};
 #[path = "windows_workspace_remove.rs"]
 mod remove;
 
+#[path = "windows_workspace_control.rs"]
+mod control;
+
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;
 
@@ -64,6 +67,16 @@ pub enum Program {
         source: String,
         environment: Vec<(String, String)>,
         timeout_seconds: Option<u64>,
+    },
+    /// `python3 [-u] [-I] [-S] <script>.py`: one Python script of the workspace,
+    /// started by the path `script` names from the run's directory, with no
+    /// arguments of its own. The interpreter is an all-users Python found on
+    /// `PATH`, started on the private copy of the root, so the script runs the
+    /// same file the hook judged.
+    PythonScript {
+        interpreter: String,
+        runtime_arguments: Vec<String>,
+        script: String,
     },
     /// A read-only search or listing pipeline, each stage a program and its
     /// words. No program starts: `hol-guard-runtime` runs the stages in
@@ -362,6 +375,17 @@ fn split_in(
     hosts: bool,
     need_run: bool,
 ) -> Option<Chain> {
+    // A `for` over literal words is the body written out once per word. Such a
+    // list may hold no tool run: the shell's loop is what the generic review
+    // cannot prove, and each step it expands to is one the sink answers.
+    if let Some(expanded) = control::for_loop(command) {
+        return split_in(&expanded, workspace, home, hosts, false);
+    }
+    // An `if` whose test names a file of the workspace is answered now, and
+    // the list is the body when the test holds.
+    if let Some(body) = control::branch(command, workspace) {
+        return split_in(&body, workspace, home, hosts, need_run);
+    }
     if let Some(head) = saved_status(command) {
         return saved_status_chain(&head, workspace, home, hosts, need_run);
     }
@@ -1184,6 +1208,9 @@ mod run_step;
 #[path = "windows_workspace_reader.rs"]
 pub mod reader_step;
 
+#[cfg(test)]
+#[path = "windows_workspace_control_tests.rs"]
+mod control_tests;
 #[cfg(test)]
 #[path = "windows_workspace_runner_tests.rs"]
 mod runner_tests;

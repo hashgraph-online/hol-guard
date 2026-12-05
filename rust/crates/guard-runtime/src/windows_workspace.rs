@@ -95,6 +95,33 @@ fn run_plan(
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
     }
+    // A script of the workspace: the same all-users Python on the private
+    // copy, started on the path the planner read from the run's directory.
+    if let Program::PythonScript {
+        interpreter,
+        runtime_arguments,
+        script,
+    } = &run.program
+    {
+        let executable = crate::windows_readonly::resolve_executable(interpreter, search_path)?;
+        let mut command = vec![executable.to_string_lossy().into_owned()];
+        command.extend(runtime_arguments.iter().cloned());
+        command.push(script.clone());
+        return Ok(json!({
+            "profile_version": PROFILE,
+            "backend": BACKEND,
+            "backend_executable": backend,
+            "workspace": workspace,
+            "cwd": cwd,
+            "executable": executable,
+            "command": command,
+            "python_path": Value::Null,
+            "environment": serde_json::Map::<String, Value>::new(),
+            "timeout_seconds": Value::Null,
+            "allowed_executables": [executable],
+            "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+        }));
+    }
     let staged = dependencies(&workspace, &cwd)?;
     let named;
     let executable = match &run.program {
@@ -115,7 +142,9 @@ fn run_plan(
             bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
         }
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
-        Program::Python { .. } | Program::Reader { .. } => return Err(unavailable()),
+        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
+            return Err(unavailable())
+        }
     };
     let (runtime, entry) = match &run.program {
         Program::Node {
@@ -141,7 +170,9 @@ fn run_plan(
         // The runner launches a trusted `bun.exe` the same way, with the
         // staged entry and no Node options.
         Program::Bun { entry, .. } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
-        Program::Python { .. } | Program::Reader { .. } => return Err(unavailable()),
+        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
+            return Err(unavailable())
+        }
     };
     if staged_entry(
         &entry,

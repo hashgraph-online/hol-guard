@@ -162,22 +162,35 @@ fn program<'a>(
     if matches!(*first, "python3" | "python") {
         let command: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
         let runtime_arguments = crate::contained_argv::python_runtime_args(&command)?;
-        let [.., flag, source] = command.as_slice() else {
-            return None;
+        let operands = &command[runtime_arguments.len() + 1..];
+        return match operands {
+            [flag, source] if flag == "-c" => Some((
+                Program::Python {
+                    interpreter: (*first).to_owned(),
+                    runtime_arguments,
+                    source: source.clone(),
+                    environment: Vec::new(),
+                    timeout_seconds: None,
+                },
+                &[],
+            )),
+            // One script of the workspace and nothing after it: the file is a
+            // plain `.py` entry inside the root, not a link or Git's own
+            // directory, named by a path that stays below the directory it
+            // runs from.
+            [script] => {
+                script_entry(script, current, root)?;
+                Some((
+                    Program::PythonScript {
+                        interpreter: (*first).to_owned(),
+                        runtime_arguments,
+                        script: script.clone(),
+                    },
+                    &[],
+                ))
+            }
+            _ => None,
         };
-        if flag != "-c" || command.len() != runtime_arguments.len() + 3 {
-            return None;
-        }
-        return Some((
-            Program::Python {
-                interpreter: (*first).to_owned(),
-                runtime_arguments,
-                source: source.clone(),
-                environment: Vec::new(),
-                timeout_seconds: None,
-            },
-            &[],
-        ));
     }
     if first.strip_prefix(HOME_BUN_MARK) == Some(&HOME_BUN[1..]) {
         let (entry, tail) = rest.split_first()?;
@@ -252,6 +265,26 @@ fn program<'a>(
         && SHIMMED_TOOLS.contains(&tool.as_str())
         && spelled.extension().is_none())
     .then_some((Program::Shim { tool }, rest))
+}
+
+/// The file a `python3 <script>` names, when it is a plain `.py` file inside
+/// `root` that a relative path from `current` reaches.
+fn script_entry(script: &str, current: &Path, root: &Path) -> Option<PathBuf> {
+    let named = script
+        .rsplit('/')
+        .next()
+        .is_some_and(|name| name.len() > 3 && name.ends_with(".py"));
+    if !named
+        || !plain(script)
+        || script.starts_with(['-', '/', '~', '$'])
+        || script.contains(['\\', ':', '%'])
+        || !crate::contained_argv::workspace_script_path(script)
+        || script.split('/').any(device_name)
+    {
+        return None;
+    }
+    let entry = remove::removable(script, current, root, false)?;
+    std::fs::metadata(&entry).ok()?.is_file().then_some(entry)
 }
 
 /// The largest package manifest read to find a bin's entry.
