@@ -121,7 +121,7 @@ fn ancestor_git_rules(root: &Path, repository: &Path) -> Result<Vec<IgnoreRule>,
 /// work tree, so the walk admits exactly what a read of that file would. It
 /// relaxes the credential-name screen alone; the sensitive-family screen
 /// still runs on every name.
-fn sensitive_scope_file(path: &Path, home: Option<&str>) -> bool {
+pub(super) fn sensitive_scope_file(path: &Path, home: Option<&str>) -> bool {
     guard_secure_fs::sensitive_path_family(path).is_some()
         || (guard_secure_fs::credential_named_path(path)
             && !super::read_paths::feature_directories::feature_only_credential_name(path, home))
@@ -394,7 +394,7 @@ fn walk_scope_inner(
         // below the root adds nothing it must prove.
         if (names || listing)
             && directory.depth > 0
-            && super::search_scope_cache_tag::tagged_cache_directory(&directory.path, children)
+            && super::search_scope_cache_tag::tagged_cache_directory(&directory.path, root, home)
         {
             continue;
         }

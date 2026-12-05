@@ -4,7 +4,6 @@
 //! directory holds more entries than a listing walk may inspect.
 
 use super::{tagged_cache_directory, SIGNATURE};
-use crate::pretool::search_scope_listing::read_listing;
 use guard_contracts::GuardExecutionEnvironmentV1;
 use serde_json::json;
 use std::fs;
@@ -118,8 +117,7 @@ fn spec_tag() -> Vec<u8> {
 }
 
 fn tagged(directory: &Path) -> bool {
-    let listing = read_listing(directory, 64).unwrap();
-    tagged_cache_directory(directory, &listing)
+    tagged_cache_directory(directory, directory.parent().unwrap(), None)
 }
 
 #[test]
@@ -225,4 +223,62 @@ fn a_glob_rooted_inside_the_cache_still_walks_it() {
     )
     .unwrap();
     assert_ne!(fixture.glob("claude-code", "**/.env", &target), "allow");
+}
+
+/// A tag is the directory's own claim, so a link below it that leaves the
+/// walked root for a directory or a sensitive file keeps the walk going into
+/// it, where the link screen refuses the link. A virtual environment's link to
+/// its interpreter is a plain file outside the root and stays passable.
+#[test]
+fn a_tagged_cache_with_a_link_out_of_the_root_is_walked() {
+    let fixture = Fixture::new("escape");
+    let keys = fixture.home.join(".ssh");
+    fs::create_dir_all(&keys).unwrap();
+    fs::write(keys.join("id_ed25519"), "not a key\n").unwrap();
+    let interpreter = fixture.root.join("interpreter");
+    fs::create_dir_all(&interpreter).unwrap();
+    fs::write(interpreter.join("python3"), "#!/bin/sh\n").unwrap();
+    let target = fixture.build_directory("target", Some(&spec_tag()));
+    let bin = target.join("venv").join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    symlink(interpreter.join("python3"), bin.join("python")).unwrap();
+    symlink(target.join("debug"), target.join("latest")).unwrap();
+    assert!(tagged(&target));
+    assert_eq!(
+        fixture.glob("claude-code", "**/README.md", &fixture.service),
+        "allow"
+    );
+
+    for (name, destination) in [
+        ("escape", keys.clone()),
+        ("identity", keys.join("id_ed25519")),
+        ("dangling", fixture.root.join("missing")),
+    ] {
+        let link = target.join("debug").join(name);
+        symlink(&destination, &link).unwrap();
+        assert!(!tagged(&target), "{name}");
+        for harness in ["claude-code", "qoder"] {
+            assert_ne!(
+                fixture.glob(harness, "**/README.md", &fixture.service),
+                "allow",
+                "{harness} {name}"
+            );
+        }
+        fs::remove_file(&link).unwrap();
+    }
+}
+
+/// The tag is found by reading the whole directory, not the walk's bounded
+/// listing, so a cache with more entries of its own than that listing reads
+/// is still recognized.
+#[test]
+fn a_tag_past_the_bounded_listing_still_marks_the_cache() {
+    let fixture = Fixture::new("wide");
+    let target = fixture.service.join("target");
+    fs::create_dir_all(&target).unwrap();
+    for file in 0..300 {
+        fs::File::create(target.join(format!("unit-{file}.d"))).unwrap();
+    }
+    fs::write(target.join("CACHEDIR.TAG"), spec_tag()).unwrap();
+    assert!(tagged(&target));
 }
