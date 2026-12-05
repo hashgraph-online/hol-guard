@@ -163,15 +163,17 @@ def granted_row(profile: dict[str, Any], verb: str, row: Row) -> bool:
 
 
 def row_verb(profile: dict[str, Any], row: Row) -> str | None:
-    """The verb a harness row's case names, or ``None`` when the row counts for every verb of its tool.
+    """The verb a row's call names, or ``None`` when the row counts for every verb of its tool.
 
-    Relay rows keep counting per tool, as the baseline was drawn up.
+    A tool whose verb depends on an argument (``discriminator``) counts each row only for the verb
+    of the case its arguments name. A relay row of any other tool counts for every verb of the tool.
     """
-    if row.get("state") not in {HARNESS_DEFAULT, HARNESS_ALWAYS}:
-        return None
     tool = next(tool for tool in profile["tools"] if tool["name"] == row["tool"])
     if "verb" in tool:
         return str(tool["verb"])
+    harness = row.get("state") in {HARNESS_DEFAULT, HARNESS_ALWAYS}
+    if not harness and not tool.get("discriminator"):
+        return None
     case = (tool.get("cases") or {}).get(str(row["arguments"].get(tool.get("discriminator"), "")))
     return str(case["verb"]) if case else ""
 
@@ -391,6 +393,29 @@ def test_a_harness_row_counts_only_for_the_verb_its_case_names() -> None:
     ]
 
 
+def test_a_relay_row_of_a_discriminated_tool_counts_only_for_its_action_verb() -> None:
+    profile = {key: value for key, value in _PILOT.items() if key != "tools"}
+    profile["tools"] = [
+        {
+            "name": "browse",
+            "discriminator": "action",
+            "cases": {"open": {"verb": "Navigate"}, "press": {"verb": "Click"}},
+        }
+    ]
+
+    def relay(row_id: str, expect: str, action: str, **extra: Any) -> Row:
+        return _row(row_id, "pilot-browser", "browse", expect, arguments={"action": action}, **extra)
+
+    rows = [
+        relay("neg-relay-open", "block", "open"),
+        relay("relay-open", "allow", "open", state="site-grant"),
+    ]
+    assert verb_class_gaps(profile, rows) == [
+        "Click: no allow row under a grant",
+        "Click: no row that is not allow",
+    ]
+
+
 def test_a_harness_default_allow_does_not_grant_a_nonroutine_verb() -> None:
     profile = {
         "id": "browser.example-harness",
@@ -425,5 +450,5 @@ def test_a_saved_exact_row_follows_every_block_row_of_its_call() -> None:
         call = json.dumps([row.get("server"), row["tool"], row.get("arguments")], sort_keys=True)
         if row.get("state") == "saved-exact":
             saved.setdefault(call, row["id"])
-        elif row["expect"] == "block" and row.get("state", "none") == "none":
+        elif row["expect"] == "block":
             assert call not in saved, f"{row['id']} runs after {saved[call]} saved its exact call"

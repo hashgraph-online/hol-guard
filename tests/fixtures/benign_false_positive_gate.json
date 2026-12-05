@@ -89330,6 +89330,33 @@
       "page": "local-dev"
     },
     {
+      "id": "browser-computer-use-key",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "key", "text": "Return"},
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-cursor-position",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "cursor_position"},
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-scroll",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "scroll", "coordinate": [120, 80], "scroll_direction": "down", "scroll_amount": 3},
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
       "id": "browser-computer-use-left-click-saved-exact",
       "server": "computer-use",
       "tool": "computer",
@@ -89364,6 +89391,24 @@
         "action": "key",
         "text": "Return"
       },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-cursor-position-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "cursor_position"},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-scroll-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {"action": "scroll", "coordinate": [120, 80], "scroll_direction": "down", "scroll_amount": 3},
       "expect": "allow",
       "state": "saved-exact",
       "page": "local-dev"
