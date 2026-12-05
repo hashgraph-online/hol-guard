@@ -294,6 +294,10 @@ fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
         "cd sub && cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py".to_owned(),
         // A `cd` between the write and the launch is still a step in between.
         format!("cat > {DIR}/g.py <<'PY'\nprint(1)\nPY\ncd sub\npython3 {DIR}/g.py"),
+        // A process-relative path names another file once the `cd` has run.
+        "cd sub && cat > /proc/self/cwd/g.py <<'PY'\nprint(1)\nPY\npython3 /proc/self/cwd/g.py"
+            .to_owned(),
+        "cat > /dev/fd/3 <<'PY'\nprint(1)\nPY\npython3 /dev/fd/3".to_owned(),
     ] {
         assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
     }

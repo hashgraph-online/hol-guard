@@ -151,8 +151,13 @@ fn prepares_nothing(step: &Step) -> bool {
 
 /// Whether nothing stands at `path` yet. A relative path is read from the
 /// hook's working directory, so a text that changes directory keeps the
-/// failure.
+/// failure. So does a path under `/proc` or `/dev`: `/proc/self/cwd/g.py`
+/// names a different file once a `cd` has run, and the hook would check the
+/// wrong one.
 fn absent(path: &str, moves: bool, context: PathContext<'_>) -> bool {
+    if process_relative(path) {
+        return false;
+    }
     let full = if Path::new(path).is_absolute() {
         PathBuf::from(path)
     } else {
@@ -162,6 +167,17 @@ fn absent(path: &str, moves: bool, context: PathContext<'_>) -> bool {
         }
     };
     std::fs::symlink_metadata(full).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Whether `path` lies under `/proc` or `/dev`, where what it names can
+/// depend on the process reading it (`/proc/self/cwd`, `/dev/fd/3`).
+fn process_relative(path: &str) -> bool {
+    let mut components = Path::new(path).components();
+    matches!(components.next(), Some(std::path::Component::RootDir))
+        && matches!(
+            components.next(),
+            Some(std::path::Component::Normal(first)) if first == "proc" || first == "dev"
+        )
 }
 
 /// The steps of the text, or `None` when it holds a heredoc this reader does
