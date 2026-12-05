@@ -693,9 +693,8 @@ fn inline_python_finds_an_installed_git_on_its_path() {
     // with only the interpreter's folder and the Windows folders on `PATH`, so
     // starting git failed with `WinError 2` and the contained run exited 1.
     let roots = guard_runtime_windows_process::trusted_install_roots();
-    let Some(git) = git_directory(std::env::var_os("PATH").as_deref(), &roots) else {
-        return;
-    };
+    let git = git_directory(std::env::var_os("PATH").as_deref(), &roots)
+        .expect("git.exe must be on PATH under an installed-programs root");
     let python = Path::new(r"C:\Program Files\Python312\python.exe");
     let path = environment(python, false, None)
         .into_iter()
