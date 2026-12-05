@@ -57,6 +57,7 @@ from ci.gauntlet.source_output_fixtures import FALLBACK_SOURCES
 from ci.gauntlet.source_output_fixtures import SOURCES as TOKEN_SOURCES
 from tests import codex_containment_route
 from tests.benign_fp_gate_configs import write_parent_design_tokens, write_parent_documents
+from tests.benign_fp_gate_cache_tag_repo import write_cache_tag_repo
 from tests.benign_fp_gate_cursor_project import cursor_project_path, write_cursor_projects
 from tests.benign_fp_gate_developer_checkout import head_commit, write_developer_checkout
 from tests.benign_fp_gate_feature_app import build_feature_app, feature_app_path
@@ -490,6 +491,7 @@ def build_fixture(root: Path) -> BenignFixture:
     # Years-old clones gaining sibling worktrees, one with a post-checkout hook.
     write_long_lived_clones(home, _git)
     write_linked_package_repos(home, _git)
+    write_cache_tag_repo(home, _git)
     write_program_vectors_repo(home, _git)
     write_service_checkouts(home, _git)
     _signed_checkout(home)

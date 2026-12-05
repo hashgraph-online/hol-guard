@@ -27741,6 +27741,81 @@
       "expect": "not_allow"
     },
     {
+      "id": "glob-readmes-across-built-rust-service",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/README.md",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-rust-sources-across-built-rust-service",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.rs",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-cargo-manifest-at-built-rust-service-root",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "Cargo.toml",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-python-scripts-across-built-service-with-venv",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.py",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-env-below-forged-cache-tag",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/.env",
+        "path": "${HOME}/built-rust-service"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grep-rln-credential-named-runbook-holding-a-backslash",
       "fix_area": "search",
       "harnesses": [

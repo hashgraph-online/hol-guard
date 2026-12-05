@@ -50,6 +50,13 @@ HIDDEN_SCRIPT_CHECKOUT = ("Code", "acme-platform")
 # A recursive glob in a project whose node_modules holds a package linked in
 # from beside it, the way `npm link` leaves one.
 LINKED_PACKAGE_CASE = "omp-native-glob-markdown-through-linked-package"
+# A recursive glob over a built Rust checkout beside the project, whose tagged
+# `target` cache holds more entries than a listing walk inspects.
+BUILT_CHECKOUT_CASE = "omp-native-glob-readmes-across-built-sibling-checkout"
+# That checkout, below the fixture home.
+BUILT_CHECKOUT = ("Code", "built-rust-service")
+# The tag Cargo writes at the top of a `target` directory.
+CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n"
 # A grep over a committed runbook named for what it rotates whose text holds a
 # backslash, then a glob over `.github` in a checkout with a branch named for it.
 ESCAPED_RUNBOOK_CASE = "omp-native-grep-escaped-runbook-then-glob-workflows"
@@ -404,3 +411,29 @@ def add_linked_package(home: Path, workspace: Path, scenario_id: str | None) -> 
     modules.mkdir(exist_ok=True)
     (modules / "shared-ui-kit").symlink_to(package, target_is_directory=True)
     (workspace / ".env.local").write_text("APP_URL=http://localhost:3000\n", encoding="utf-8", newline="\n")
+
+
+def add_built_checkout(home: Path, environment: dict[str, str], scenario_id: str | None) -> None:
+    """Commit a Rust checkout beside the project and leave a tagged build cache in it."""
+    if scenario_id != BUILT_CHECKOUT_CASE:
+        return
+    checkout = home.joinpath(*BUILT_CHECKOUT)
+    files = {
+        "README.md": "# built-rust-service\n",
+        "Cargo.toml": '[package]\nname = "built-rust-service"\nversion = "0.1.0"\n',
+        "src/main.rs": "fn main() {}\n",
+        "docs/README.md": "# Operating notes\n",
+        ".gitignore": "target/\n",
+    }
+    for relative, text in files.items():
+        target = checkout / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+    _commit(checkout, environment, list(files), ("init", "--quiet"))
+    build = checkout / "target"
+    for folder in range(21):
+        deps = build / "debug" / f"deps-{folder}"
+        deps.mkdir(parents=True)
+        for index in range(1_000):
+            (deps / f"unit-{index}.d").touch()
+    (build / "CACHEDIR.TAG").write_text(CACHE_TAG, encoding="utf-8", newline="\n")

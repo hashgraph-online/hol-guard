@@ -390,6 +390,14 @@ fn walk_scope_inner(
         let limit = (entry_limit + scope_entries).saturating_sub(inspected) + 1;
         let listed = read_listing(&directory.path, limit).ok_or(ScopeUnproven)?;
         let children = &listed[..listed.len().min(limit)];
+        // A listing names entries and opens none, so a regenerable cache
+        // below the root adds nothing it must prove.
+        if (names || listing)
+            && directory.depth > 0
+            && super::search_scope_cache_tag::tagged_cache_directory(&directory.path, children)
+        {
+            continue;
+        }
         let holds = |wanted: &str| listing_may_hold(children, wanted);
         // Most directories add no rules, so they share their parent's tiers
         // rather than copying every inherited rule.
