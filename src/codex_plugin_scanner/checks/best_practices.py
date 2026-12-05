@@ -29,6 +29,8 @@ def _parse_skill_frontmatter(content: str) -> dict[str, object] | None:
     frontmatter = "\n".join(lines[1:closing_index])
     if len(frontmatter) > 32_768:
         return None
+    if any(line.lstrip().startswith("<<:") for line in frontmatter.splitlines()):
+        return None
     try:
         parsed = yaml.safe_load(frontmatter)
     except (AttributeError, KeyError, RecursionError, ValueError, yaml.YAMLError):
@@ -178,11 +180,12 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
 
     issues: list[tuple[str, str]] = []
     for sf in skill_files:
+        relative = str(sf.relative_to(plugin_dir))
         try:
             content = sf.read_text(encoding="utf-8")
-        except OSError:  # pragma: no cover
+        except (OSError, UnicodeDecodeError):  # pragma: no cover
+            issues.append((relative, "file could not be read"))
             continue
-        relative = str(sf.relative_to(plugin_dir))
         fields = _parse_skill_frontmatter(content)
         if fields is None:
             issues.append((relative, "frontmatter is missing or invalid"))
