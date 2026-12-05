@@ -51,19 +51,60 @@ pub(crate) fn relay_decides(
     let Some(driver) = untargeted_read(intent, risks) else {
         return false;
     };
+    launch_relayed(harness, payload, guard_home, launch)
+        && driver_granted(Path::new(guard_home), harness, driver)
+}
+
+/// Whether every launch the harness declares for the call's server is this runtime's own relay,
+/// bound to `guard_home`.
+fn launch_relayed(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> bool {
     let event = payload
         .get("hook_event_name")
         .and_then(Value::as_str)
         .unwrap_or(DEFAULT_EVENT);
-    let relayed = crate::policy_enforcement::hook_launch_relayed(
+    crate::policy_enforcement::hook_launch_relayed(
         &Value::Object(payload.clone()),
         harness,
         event,
         launch.workspace.filter(|cwd| !cwd.is_empty()),
         launch.home_dir.filter(|home| !home.is_empty()),
         Path::new(guard_home),
-    );
-    relayed && driver_granted(Path::new(guard_home), harness, driver)
+    )
+}
+
+/// BP-T087: the handoff a site grant that allows this call records for the relay, so the relay
+/// can try the grant bound to the harness session the hook read (`relay_session_handoff.rs`).
+/// `None` when the call names no harness session or the launch is not Guard's own relay.
+pub(crate) fn handoff(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+    intent: &Value,
+) -> Option<crate::relay_session_handoff::Handoff> {
+    let text = |key| intent.get(key).and_then(Value::as_str);
+    let session_ref_digest = text("session_ref_digest")?.to_owned();
+    let (server, tool) = (text("mcp_server_identity_hash")?, text("mcp_tool_name")?);
+    let call = guard_command::browser_hook_mcp::hook_browser_mcp_call(
+        harness,
+        &Value::Object(payload.clone()),
+    )?;
+    let Value::Object(arguments) = &call.arguments else {
+        return None;
+    };
+    let call_digest = crate::relay_session_handoff::call_digest(harness, server, tool, arguments)?;
+    launch_relayed(harness, payload, guard_home, launch).then(|| {
+        crate::relay_session_handoff::Handoff {
+            guard_home: Path::new(guard_home).to_path_buf(),
+            call_digest,
+            session_ref_digest,
+        }
+    })
 }
 
 /// The driver identity hash of a routine read that names no target, or `None` for any other call.

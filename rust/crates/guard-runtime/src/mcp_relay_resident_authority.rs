@@ -126,9 +126,8 @@ impl RelayAuthority for ResidentRelayAuthority {
     }
 
     fn claim(&mut self, ticket: ClaimTicket) -> ToolCallVerdict {
-        let no_decision = ToolCallVerdict::Respond(ticket.no_decision());
         let Some(payload) = self.claim_payload(&ticket.claim, None) else {
-            return no_decision;
+            return unsettled(&ticket);
         };
         let mut answered = self.send_claim(&payload);
         let asked = answered.as_deref().and_then(reply);
@@ -139,10 +138,10 @@ impl RelayAuthority for ResidentRelayAuthority {
         // the evaluation. The round that asked spent nothing.
         if let Some(Reply::Evaluate { ticket: Some(held) }) = asked {
             let Some(evaluation) = self.evaluation(&ticket.request, true) else {
-                return no_decision;
+                return unsettled(&ticket);
             };
             let Some(payload) = self.claim_payload(&held, Some(evaluation)) else {
-                return no_decision;
+                return unsettled(&ticket);
             };
             answered = self.send_claim(&payload);
         }
@@ -176,7 +175,7 @@ impl RelayAuthority for ResidentRelayAuthority {
             Some(Reply::Claim { .. })
             | Some(Reply::Elicit { .. })
             | Some(Reply::Evaluate { .. })
-            | Some(Reply::ConfirmPage { .. }) => no_decision,
+            | Some(Reply::ConfirmPage { .. }) => unsettled(&ticket),
             // A refused claim names its cause as a refused decision does, so
             // a version skew asks for a restart or repair the same way.
             None => ToolCallVerdict::Respond(refused_claim(&ticket.message, answered.as_deref())),
@@ -400,6 +399,13 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
         }),
         _ => None,
     }
+}
+
+/// A claim that settled nothing: its cause is named on stderr, and the call is answered with no
+/// decision.
+fn unsettled(ticket: &ClaimTicket) -> ToolCallVerdict {
+    defer::note(defer::CLAIM_UNSETTLED);
+    ToolCallVerdict::Respond(ticket.no_decision())
 }
 
 #[cfg(test)]

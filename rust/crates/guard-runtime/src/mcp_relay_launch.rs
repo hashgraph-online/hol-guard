@@ -111,7 +111,14 @@ pub(crate) fn prepare(
     );
     let executable = resolved_runtime_launch_executable(&identity)
         .filter(|executable| !executable.is_empty())
-        .ok_or_else(|| UNVERIFIED.to_owned())?;
+        .ok_or_else(|| {
+            // The reason code (never the path) says why, so a stalled relay lane is diagnosable.
+            let executable = &identity["executable"];
+            let code = |key: &str| executable[key].as_str().unwrap_or("none").to_owned();
+            let (status, reason) = (code("status"), code("reason"));
+            eprintln!("hol-guard mcp-relay: executable_unverified status={status} reason={reason}");
+            UNVERIFIED.to_owned()
+        })?;
     let mut argv = vec![executable];
     argv.extend(args.args.iter().cloned());
     Ok(Launch {

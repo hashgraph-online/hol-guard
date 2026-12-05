@@ -18,6 +18,7 @@ from ci.gauntlet.browser_approval import (
     DANGER_EXACT_CASE,
     EXACT_CASE,
     ONCE_CASE,
+    RELAY_SESSION_CASE,
     SESSION_SITE_CASE,
     SITE_HOUR_CASE,
     BrowserApprovalApprover,
@@ -91,6 +92,7 @@ def test_the_catalog_carries_one_case_per_card_choice():
         SITE_HOUR_CASE,
         BLOCK_SITE_CASE,
         SESSION_SITE_CASE,
+        RELAY_SESSION_CASE,
     }
     for case, scenario in scenarios.items():
         assert scenario.profiles == ("approval-retry", "browser")
@@ -100,6 +102,10 @@ def test_the_catalog_carries_one_case_per_card_choice():
     for case in (SITE_HOUR_CASE, SESSION_SITE_CASE):
         assert "guide/" in scenarios[case].prompt and "faq/" in scenarios[case].prompt
     assert scenarios[SESSION_SITE_CASE].browser_fixture == "shared-profile"
+    # Under the relay's remote-debugging profile only a grant filed in the same relay session
+    # may cover a call, so the relay case answers its first review rather than seeding a grant.
+    assert scenarios[RELAY_SESSION_CASE].cdp_relay
+    assert not any(scenarios[case].cdp_relay for case in set(scenarios) - {RELAY_SESSION_CASE})
 
 
 def test_each_answer_uses_the_card_choice_the_case_names():
@@ -110,6 +116,8 @@ def test_each_answer_uses_the_card_choice_the_case_names():
     assert (block.action, block.target, block.duration, block.runs) == ("block", "deny-site", "always", 0)
     session = ANSWERS[SESSION_SITE_CASE]
     assert (session.target, session.duration, session.runs) == ("session-site", "session", 3)
+    relay = ANSWERS[RELAY_SESSION_CASE]
+    assert (relay.target, relay.duration, relay.runs) == ("session-site", "session", 3)
 
 
 @pytest.mark.parametrize(

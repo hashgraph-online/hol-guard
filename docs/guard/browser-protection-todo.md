@@ -1447,6 +1447,14 @@ transcript in the pull request (after BP-T052).
     navigation therefore names its site. The relayed site-grant row still waits on a session
     reference: under a remote-debugging profile only a `session-site` grant may cover a call, and
     no relayed call carries a `session_ref_digest` yet (BP-T065).
+  - Landed: a `session-site` grant the hook honored now reaches the relay for the same call
+    (`relay_session_handoff.rs`). When a site grant allows a call on a relayed launch, the hook
+    records a 60-second row naming the exact call's digest and the harness session's digest. The
+    relay asks for it through a `relay_session_handoff` need and then also tries the hook's
+    selectors bound to that session (`browser_grant_scope_site.rs`). The row grants nothing by
+    itself. The live case `browser-approval-relay-session-site` allows the site for the session on
+    the first card and opens two more pages with no new card. Open: a relayed `protocol` call that
+    never passed through a hook still carries no session, so it gets no handoff.
 
 ## Phase 5: page layer (planning only)
 

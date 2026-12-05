@@ -9,6 +9,7 @@ use super::{
 };
 use crate::browser_driver_ledger::{driver_identity_hash, driver_key};
 use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase, Stop, ERR_OBSERVATION};
+use crate::relay_session_handoff as handoff;
 
 /// The site selectors, tried before the legacy ones. The driver identity
 /// comes from the resident's ledger through a need; with no identity the
@@ -42,14 +43,57 @@ pub(super) fn site_selectors_for(
         &subject.harness,
     );
     if let Some(hooked) = hooked {
-        let hook = selectors_under(ctx, phase, subject, &hooked, risks)?;
-        for selector in hook.map(|(_, selectors)| selectors).unwrap_or_default() {
-            if !selectors.contains(&selector) {
-                selectors.push(selector);
+        let handed = handed_session(ctx, subject, &hooked)?;
+        let sessions = std::iter::once(Session::Noise(subject.noise_session.as_deref()))
+            .chain(handed.as_deref().map(Session::Handed));
+        for session in sessions {
+            let hook = selectors_in(ctx, phase, subject, &hooked, risks, session)?;
+            for selector in hook.map(|(_, selectors)| selectors).unwrap_or_default() {
+                if !selectors.contains(&selector) {
+                    selectors.push(selector);
+                }
             }
         }
     }
     Ok(selectors)
+}
+
+/// The harness session a site selector is scoped to: the relay's own noise
+/// session, or the session the hook handed over for this exact call
+/// (`relay_session_handoff.rs`).
+#[derive(Clone, Copy)]
+enum Session<'a> {
+    Noise(Option<&'a str>),
+    Handed(&'a str),
+}
+
+/// The digest of the harness session the hook handed over for this exact call,
+/// or `None` when the hook recorded no live handoff for it. Only a relayed call
+/// (one with a noise session) asks.
+fn handed_session(
+    ctx: &Ctx,
+    subject: &McpToolPolicySubjectV1,
+    hooked: &Value,
+) -> Flow<Option<String>> {
+    if subject.noise_session.is_none() {
+        return Ok(None);
+    }
+    let text = |key| hooked.get(key).and_then(Value::as_str);
+    let (Some(server), Some(tool)) = (text("mcp_server_identity_hash"), text("mcp_tool_name"))
+    else {
+        return Ok(None);
+    };
+    let arguments = arguments_map(&subject.arguments);
+    let Some(call) = handoff::call_digest(&subject.harness, server, tool, &arguments) else {
+        return Ok(None);
+    };
+    match ctx.ask(handoff::need(&call))?.get("session_ref_digest") {
+        Some(Value::String(digest)) if crate::browser_session_schema::is_digest(digest) => {
+            Ok(Some(digest.clone()))
+        }
+        Some(Value::Null) => Ok(None),
+        _ => Err(Stop::Fail(ERR_OBSERVATION)),
+    }
 }
 
 /// Whether `hash` is the identity `filed`'s driver had before any schema
@@ -75,6 +119,19 @@ fn selectors_under(
     filed: &Value,
     risks: &[String],
 ) -> Flow<Option<(String, Vec<String>)>> {
+    let session = Session::Noise(subject.noise_session.as_deref());
+    selectors_in(ctx, phase, subject, filed, risks, session)
+}
+
+/// [`selectors_under`] scoped to `session`.
+fn selectors_in(
+    ctx: &Ctx,
+    phase: Phase,
+    subject: &McpToolPolicySubjectV1,
+    filed: &Value,
+    risks: &[String],
+    session: Session<'_>,
+) -> Flow<Option<(String, Vec<String>)>> {
     let Some(need) = filed
         .as_object()
         .and_then(|fields| need(phase.as_str(), fields))
@@ -95,7 +152,17 @@ fn selectors_under(
         &subject.harness,
         ctx.page_url,
     );
-    with_session(&mut scoped, subject.noise_session.as_deref());
+    match session {
+        Session::Noise(noise) => with_session(&mut scoped, noise),
+        Session::Handed(digest) => {
+            if let Some(fields) = scoped.as_object_mut() {
+                fields.insert(
+                    "session_ref_digest".to_owned(),
+                    Value::String(digest.to_owned()),
+                );
+            }
+        }
+    }
     let selectors = site_grant_selectors(&scoped, risks);
     Ok(Some((hash, selectors)))
 }

@@ -372,8 +372,8 @@ pub(super) fn settled(session: Option<&str>, home: Option<&Path>) -> Vec<String>
         match selectors_in_session(&observed, session) {
             Ok(selectors) => return selectors,
             Err(Stop::Need(need)) => {
-                assert_eq!(need["kind"], NEED_KIND);
-                let result = answer(None, home, &need).expect("answered");
+                let handoff = || crate::relay_session_handoff::answer(None, home, &need);
+                let result = answer(None, home, &need).or_else(handoff).unwrap();
                 observed.push(McpToolPolicyObservationV1 { need, result });
             }
             Err(_) => panic!("expected selectors or a scope need"),

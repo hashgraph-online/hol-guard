@@ -19,6 +19,11 @@ and an operator answers that review with one of the card's choices while the age
 - ``browser-approval-session-site-shared``: the driver runs in a shared profile (the
   ``shared-profile`` preset), where no timed site grant is offered, and the operator allows the
   site for this browser session. The agent opens two more pages of the same site with no new card.
+- ``browser-approval-relay-session-site``: the reference driver runs behind Guard's relay against
+  the scripted protocol peer, under a remote-debugging profile where the daemon refuses a timed
+  site grant. The operator allows the site for this relay session. The agent opens two more pages
+  of the same site with no new card, so a relayed call is covered by the grant its own session
+  filed.
 
 ``BrowserApprovalApprover`` answers the case's first review with the same resolution the daemon's
 resolve route sends (``apply_approval_resolution`` with scope ``artifact`` and, for a site choice,
@@ -42,6 +47,7 @@ SITE_HOUR_CASE = "browser-approval-site-hour"
 BLOCK_SITE_CASE = "browser-approval-block-site"
 SESSION_SITE_CASE = "browser-approval-session-site-shared"
 DANGER_EXACT_CASE = "browser-approval-danger-always-exact"
+RELAY_SESSION_CASE = "browser-approval-relay-session-site"
 DANGER_PRESET = "provider-danger"
 
 
@@ -75,6 +81,7 @@ ANSWERS: dict[str, Answer] = {
         runs=3,
         fixture="shared-profile",
     ),
+    RELAY_SESSION_CASE: Answer("This session on this site", "allow", target="session-site", duration="session", runs=3),
 }
 
 
