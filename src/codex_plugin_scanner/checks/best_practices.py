@@ -28,7 +28,7 @@ def _parse_skill_frontmatter(content: str) -> dict[str, object] | None:
         return None
     try:
         parsed = yaml.safe_load(frontmatter)
-    except yaml.YAMLError:
+    except (RecursionError, ValueError, yaml.YAMLError):
         return None
     return parsed if isinstance(parsed, dict) else None
 
@@ -184,7 +184,8 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
         if fields is None:
             issues.append((relative, "frontmatter is missing or invalid"))
             continue
-        skill_name = fields.get("name") if isinstance(fields.get("name"), str) else ""
+        raw_name = fields.get("name")
+        skill_name = raw_name if isinstance(raw_name, str) else ""
         description = fields.get("description")
         if not skill_name or not isinstance(description, str) or not description.strip():
             issues.append((relative, "name and description are required"))
@@ -204,7 +205,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
         passed=False,
         points=0,
         max_points=3,
-        message=f"SKILL.md missing valid frontmatter in: {', '.join(path for path, _reason in issues)}",
+        message=f"SKILL.md missing valid frontmatter in: {', '.join(f'{path} ({reason})' for path, reason in issues)}",
         findings=tuple(
             Finding(
                 rule_id="SKILL_FRONTMATTER_INVALID",
