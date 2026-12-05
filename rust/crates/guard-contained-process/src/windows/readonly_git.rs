@@ -45,6 +45,15 @@ pub(super) fn copy_git_metadata(workspace: &Path, snapshot: &Path, git: &GitMeta
             }
             fs::write(destination, bytes)?;
         }
+        // An unborn repository has no prepared pack, but Git still requires
+        // its object directory. Create an empty directory, never copy live objects.
+        let objects = target.join("objects");
+        if !objects.is_dir() {
+            if budget.entries >= git.max_entries {
+                return Err(super::budget_exceeded());
+            }
+            fs::create_dir(&objects)?;
+        }
         fs::write(target.join("config"), git.config)
     });
     if copied.is_err() {
@@ -112,4 +121,44 @@ fn read_git_link(path: &Path) -> io::Result<String> {
         return Err(bound_fs::changed());
     }
     Ok(line.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unborn_repository_keeps_an_empty_object_directory() {
+        let fixture = tempfile::tempdir().unwrap();
+        let workspace = fixture.path().join("workspace");
+        let snapshot = fixture.path().join("snapshot");
+        let source = workspace.join(".git");
+        fs::create_dir_all(source.join("refs").join("heads")).unwrap();
+        fs::create_dir(source.join("objects")).unwrap();
+        fs::create_dir(&snapshot).unwrap();
+        fs::write(source.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+        fs::write(source.join("objects").join("synthetic-sentinel"), b"withheld").unwrap();
+
+        let keep = |relative: &Path| {
+            relative.components().next().is_some_and(|part| {
+                matches!(part.as_os_str().to_str(), Some("HEAD" | "refs"))
+            })
+        };
+        copy_git_metadata(
+            &workspace,
+            &snapshot,
+            &GitMetadata {
+                keep: &keep,
+                config: b"[core]\n\trepositoryformatversion = 0\n",
+                files: &[],
+                max_entries: 1000,
+                max_bytes: 16 * 1024,
+            },
+        );
+        let copied = snapshot.join(".git");
+        assert!(copied.join("HEAD").is_file());
+        assert!(copied.join("config").is_file());
+        assert!(copied.join("objects").is_dir());
+        assert_eq!(fs::read_dir(copied.join("objects")).unwrap().count(), 0);
+    }
 }
