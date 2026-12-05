@@ -293,8 +293,8 @@ fn npm_run_with_no_manifest_at_its_prefix_is_planned_as_npm_s_failure() {
     }
 }
 
-/// Whether a folder above `root` holds what npm takes as its prefix, which
-/// the host's temporary directory is not expected to.
+/// Whether a folder above `root` holds what npm takes as its prefix. Hosts
+/// normally have none above their temporary directory.
 fn prefix_above(root: &Path) -> bool {
     root.ancestors().skip(1).any(|directory| {
         directory.join("package.json").exists() || directory.join("node_modules").exists()
@@ -314,10 +314,15 @@ fn npm_run_with_no_prefix_anywhere_fails_in_the_run_s_directory() {
     fs::create_dir_all(root.join("dashboard/node_modules")).unwrap();
     write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
     write(&root.join(".venv/bin/pytest"), "launcher");
-    assert!(
-        !prefix_above(&root),
-        "the temporary directory has an npm prefix above it"
-    );
+    if prefix_above(&root) {
+        // A host whose temporary directory sits below an npm prefix: npm
+        // would read that manifest, so the run keeps its review instead.
+        assert!(!matches!(
+            plan(&root, "", "npm run build").as_deref(),
+            Some([Action::Fail { .. }])
+        ));
+        return;
+    }
     let actions = plan(&root, "", "{ npm run build; .venv/bin/pytest -q; }").unwrap();
     match actions.as_slice() {
         [Action::Fail { text, status }, Action::Run(run)] => {
