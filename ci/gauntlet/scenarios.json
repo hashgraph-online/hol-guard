@@ -1787,7 +1787,7 @@
         "python3 - <<'EOF'\nimport listrecipes\nprint(listrecipes.first(['a', 'b']))\nEOF"
       ],
       "decision_paths": [
-        "native_python_eval_readonly_containment_required"
+        "native_workspace_containment_required"
       ]
     },
     {

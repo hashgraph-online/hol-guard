@@ -309,9 +309,70 @@ pub(super) fn without_markup(value: &str) -> String {
         .join("\n")
 }
 
+/// A docstring's value with each reStructuredText explicit markup marker
+/// taken out and the rest of its line kept, for a docstring the program reads
+/// back: `.. note:: see the guide` leaves `see the guide`, `.. [1] url` leaves
+/// `url` and `.. _name: ../notes.html` leaves `../notes.html`, so a path the
+/// markup carries is still screened while the bare `..` that opens the markup
+/// is not taken for one.
+pub(super) fn without_markup_markers(value: &str) -> String {
+    value
+        .split('\n')
+        .map(|line| {
+            let body = line.trim_start();
+            let Some(rest) = body.strip_prefix("..") else {
+                return line.to_owned();
+            };
+            if !rest.starts_with([' ', '\t']) {
+                return line.to_owned();
+            }
+            let rest = rest.trim_start();
+            let Some(marker) = rest.split_whitespace().next() else {
+                return line.to_owned();
+            };
+            let marker_end = if marker.starts_with('|') {
+                // `.. |name| replace:: text`: through the directive's `::`.
+                rest.find("::").map(|at| at + 2)
+            } else if marker.ends_with("::") || marker.starts_with(['[', '_']) {
+                Some(marker.len())
+            } else {
+                None
+            };
+            match marker_end {
+                Some(end) => rest[end..].trim_start().to_owned(),
+                None => line.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{read, read_any, without};
+    use super::{read, read_any, without, without_markup_markers};
+
+    #[test]
+    fn markup_markers_go_and_the_text_after_them_stays() {
+        assert_eq!(
+            without_markup_markers("    .. note:: see the guide"),
+            "see the guide"
+        );
+        assert_eq!(
+            without_markup_markers(".. [1] http://docs.example.org/x.html"),
+            "http://docs.example.org/x.html"
+        );
+        assert_eq!(
+            without_markup_markers(".. [1] ../../etc/hosts"),
+            "../../etc/hosts"
+        );
+        assert_eq!(
+            without_markup_markers(".. _notes: ../notes.html"),
+            "../notes.html"
+        );
+        assert_eq!(without_markup_markers(".. |v| replace:: ../x"), "../x");
+        assert_eq!(without_markup_markers(".. ../etc/hosts"), ".. ../etc/hosts");
+        assert_eq!(without_markup_markers("../etc/hosts"), "../etc/hosts");
+    }
 
     #[test]
     fn comment_lines_are_not_reads() {

@@ -203,15 +203,15 @@ fn a_heredoc_program_whose_local_module_reaches_the_host_takes_the_evaluation_ro
     assert_ne!(action, "allow", "{command}");
 }
 
-/// A library that reads `__doc__` has its docstrings screened as strings, and
-/// reStructuredText markup in them (`.. note::`, `.. [1] http://...`) names
-/// `..`. A heredoc that only imports that library runs in the read-only
-/// evaluation sandbox its `python -c` spelling runs in, which exposes no path
-/// past the workspace. The heredoc's own text keeps the whole screen, and a
-/// module that signals another process keeps the review.
+/// A library that reads `__doc__` has its docstrings screened as strings.
+/// The reStructuredText marker that opens a note or a citation (`.. note::`,
+/// `.. [1] http://...`) is not a path out of the workspace, so a heredoc that
+/// only imports that library runs in the workspace sandbox. A path written
+/// after the marker, a module that signals another process or one that hands
+/// a shell command to `os.system` keeps the review.
 #[test]
-fn a_heredoc_importing_a_library_with_docstring_markup_takes_the_evaluation_route() {
-    const EVAL: &str = "native_python_eval_readonly_containment_required";
+fn a_heredoc_importing_a_library_with_docstring_markup_runs_in_the_workspace_sandbox() {
+    const CONTAINED: &str = "native_workspace_containment_required";
     let ws = workspace("heredoc-docstring-markup", true);
     let _cleanup = Cleanup(ws.clone());
     std::fs::create_dir_all(ws.join("recipes")).unwrap();
@@ -229,6 +229,11 @@ fn a_heredoc_importing_a_library_with_docstring_markup_takes_the_evaluation_rout
     .unwrap();
     // Shell commands handed to `os.system` as strings: no path outside the
     // workspace, so only the host-module screen keeps these reviewed.
+    std::fs::write(
+        ws.join("cited.py"),
+        "\"\"\"Recipes.\n\n.. [1] ../../../../etc/hosts\n\"\"\"\n\nprint(__doc__)\n",
+    )
+    .unwrap();
     std::fs::write(
         ws.join("stopper.py"),
         "\"\"\".. note:: stop\"\"\"\nimport os\n\ndef stop():\n    os.system('kill -TERM 4242')\n\nstop.__doc__ += ''\n",
@@ -259,10 +264,10 @@ fn a_heredoc_importing_a_library_with_docstring_markup_takes_the_evaluation_rout
         let (reason, action) = outcome(command);
         assert_ne!(action, "allow", "{command}");
         if !(cfg!(target_os = "macos") || (cfg!(target_os = "linux") && host())) {
-            eprintln!("skipping evaluation-route assertions: no workspace sandbox on this host");
+            eprintln!("skipping sandbox assertions: no workspace sandbox on this host");
             continue;
         }
-        assert_eq!(reason, EVAL, "{command}");
+        assert_eq!(reason, CONTAINED, "{command}");
         assert_eq!(action, "sandbox-required", "{command}");
     }
     for command in [
@@ -270,10 +275,11 @@ fn a_heredoc_importing_a_library_with_docstring_markup_takes_the_evaluation_rout
         "python3 << 'EOF'\nimport recipes\nprint(open('/etc/hosts').read())\nEOF",
         "python3 << 'EOF'\nimport signals\nsignals.stop(1)\nEOF",
         "python3 << 'EOF'\nimport stopper\nstopper.stop()\nEOF",
+        "python3 << 'EOF'\nimport cited\nEOF",
         "python3 << 'EOF'\nimport renamer\nrenamer.rename()\nEOF",
     ] {
         let (reason, action) = outcome(command);
-        assert_ne!(reason, EVAL, "{command}");
+        assert_ne!(reason, CONTAINED, "{command}");
         assert_ne!(action, "allow", "{command}");
         assert_ne!(action, "sandbox-required", "{command}");
     }
