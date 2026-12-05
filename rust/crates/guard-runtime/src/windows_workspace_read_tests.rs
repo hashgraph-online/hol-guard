@@ -345,3 +345,39 @@ fn nested_reader_output_retains_overflow_without_rejecting_exact_fit() {
         }
     }
 }
+
+#[test]
+fn aggregate_input_budget_accepts_exact_fit_and_refuses_extra_bytes() {
+    let root = tree();
+    let base = root.path();
+    for name in ["a.log", "b.log"] {
+        fs::File::create(base.join(name))
+            .unwrap()
+            .set_len(super::MAX_FILE_BYTES)
+            .unwrap();
+    }
+    fs::write(base.join("c.log"), b"x").unwrap();
+    let fs_view = super::Fs::new(base).unwrap();
+    let ctx = super::Ctx {
+        fs: &fs_view,
+        cwd: base,
+    };
+    let names = ["a.log".to_owned(), "b.log".to_owned(), "c.log".to_owned()];
+    let mut output = super::Output::default();
+    let exact = ctx.inputs("wc", &names[..2], b"", &mut output);
+    assert_eq!(output.status, 0);
+    assert_eq!(exact.len(), 2);
+    assert_eq!(
+        exact.iter().map(|(_, bytes)| bytes.len()).sum::<usize>(),
+        super::MAX_INPUT_TOTAL
+    );
+    drop(exact);
+
+    let mut output = super::Output::default();
+    let excess = ctx.inputs("wc", &names, b"", &mut output);
+    assert!(
+        excess.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() <= super::MAX_INPUT_TOTAL,
+        "the reader retained bytes beyond its aggregate input limit"
+    );
+    assert_ne!(output.status, 0, "the extra input must not succeed");
+}
