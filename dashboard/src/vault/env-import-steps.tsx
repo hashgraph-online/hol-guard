@@ -41,10 +41,15 @@ export function EnvSelectStep({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleFolderPick = (files: FileList | null) => {
+  const clearFolderState = () => {
     setFolderMatches([]);
-    if (!files || files.length === 0) return;
-    const matches = findEnvCandidates(Array.from(files));
+    setFolderNotice(null);
+  };
+
+  const handleFolderPick = (files: File[]) => {
+    setFolderMatches([]);
+    if (files.length === 0) return;
+    const matches = findEnvCandidates(files);
     if (matches.length === 0) {
       setFolderNotice(
         "No .env file was found in that folder. Pick the project folder that contains it, or paste the file contents below.",
@@ -71,6 +76,7 @@ export function EnvSelectStep({
         onDrop={(event) => {
           event.preventDefault();
           setDragActive(false);
+          clearFolderState();
           onSelectFile(event.dataTransfer.files?.[0]);
         }}
         className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors sm:p-8 ${
@@ -106,6 +112,7 @@ export function EnvSelectStep({
           onChange={(event) => {
             const picked = event.target.files?.[0];
             event.target.value = "";
+            clearFolderState();
             onSelectFile(picked);
           }}
         />
@@ -116,7 +123,7 @@ export function EnvSelectStep({
           aria-label="Choose the folder containing your .env file"
           {...{ webkitdirectory: "" }}
           onChange={(event) => {
-            const files = event.target.files;
+            const files = Array.from(event.target.files ?? []);
             event.target.value = "";
             handleFolderPick(files);
           }}
@@ -253,7 +260,10 @@ export function EnvSelectStep({
           onPaste={(event) => {
             event.preventDefault();
             const content = event.clipboardData.getData("text/plain");
-            if (content.trim()) onPasteContent(content);
+            if (content.trim()) {
+              clearFolderState();
+              onPasteContent(content);
+            }
           }}
           onChange={() => {}}
           className="mt-2.5 w-full cursor-pointer rounded-lg border border-dashed border-brand-blue/50 bg-white p-2.5 text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/50 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
