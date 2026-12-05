@@ -273,3 +273,65 @@ fn any_other_job_script_keeps_its_review() {
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
+
+/// The path as the harness reports a cwd or home: a drive path with
+/// backslashes and no `\\?\` prefix. `layout` canonicalizes its root, and the
+/// verbatim spelling that leaves hid a climb the live hook refused.
+fn reported(path: &Path) -> PathBuf {
+    PathBuf::from(spelled(path).replace('/', "\\"))
+}
+
+/// `cd ../other-project && <run>` from a session directory the harness
+/// reports as `C:\...` names the same directory as `cd C:/.../other-project`,
+/// which ran contained while the climb was reviewed. The climb now reaches the
+/// checks in that absolute spelling, as it does on Unix, with or without the
+/// job launcher in front of the run.
+#[test]
+fn a_relative_climb_from_a_reported_cwd_keeps_the_route_of_its_absolute_spelling() {
+    let (home, workspace, sibling) = layout(true);
+    launcher(&home, RUN_QUEUED);
+    let (home, workspace) = (reported(&home), reported(&workspace));
+    let jest = "node node_modules/jest/bin/jest.js --ci";
+    for harness in HARNESSES {
+        for command in [
+            format!("cd ../other-project && {jest} 2>&1 | head -30"),
+            format!("cd ../other-project && {jest}"),
+            format!("cd ../other-project && ~/.local/bin/run-queued -- {jest} 2>&1 | head -30"),
+            format!("cd ../other-project && ~/.local/bin/run-queued -- {jest} 2>&1 | cut -c1-120"),
+            format!("cd {} && {jest} 2>&1 | head -30", spelled(&sibling)),
+        ] {
+            assert_eq!(
+                reason(&home, &workspace, harness, &command),
+                ("sandbox-required".to_owned(), VITEST.to_owned()),
+                "{harness}: {command}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// A climb to a folder that is no repository or package, into a hidden
+/// folder, or spelled in another case than the folder it reaches is not read
+/// as its absolute spelling: the run keeps the review it had.
+#[test]
+fn a_relative_climb_the_absolute_proof_refuses_keeps_its_review() {
+    let (home, workspace, _) = layout(true);
+    for name in ["notes", ".config"] {
+        let entry = home.join(name).join("node_modules/jest/bin/jest.js");
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::write(&entry, "").unwrap();
+    }
+    let (home, workspace) = (reported(&home), reported(&workspace));
+    for harness in HARNESSES {
+        for command in [
+            "cd ../notes && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30",
+            "cd ../.config && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30",
+            "cd ../Other-Project && node node_modules/jest/bin/jest.js --ci 2>&1 | head -30",
+            "cd ../other-project/../notes && node node_modules/jest/bin/jest.js --ci",
+        ] {
+            let (action, code) = reason(&home, &workspace, harness, command);
+            assert_ne!(code, VITEST, "{harness}: {command} {action}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
