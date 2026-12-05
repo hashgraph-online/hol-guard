@@ -17,12 +17,13 @@ const NPM_NO_MANIFEST_STATUS: i32 = 254;
 /// the failure npm reports, or `None` for every other shape.
 ///
 /// npm reads a script from the manifest of its local prefix: the nearest
-/// directory, from the run's directory up, that holds a `package.json` or a
-/// `node_modules` folder. When that directory is inside the root and holds a
-/// `node_modules` folder but no `package.json`, npm stops there with
-/// `ENOENT` and runs nothing, whatever the script is called. Only that case is
-/// read. A prefix with a manifest, an `.npmrc` that could move the prefix, or
-/// no prefix inside the root (npm would keep looking above it) is not.
+/// directory, from the run's directory up to the filesystem root, that holds a
+/// `package.json` or a `node_modules` folder. When no directory does, npm uses
+/// the run's directory itself. When the prefix is inside the root and holds no
+/// `package.json`, npm stops there with `ENOENT` and runs nothing, whatever the
+/// script is called. Only that case is read. A prefix with a manifest, an
+/// `.npmrc` that could move the prefix, a prefix above the root, or a directory
+/// on the way up that cannot be checked is not.
 pub(super) fn npm_without_manifest(
     tokens: &[Token],
     current: &Path,
@@ -41,16 +42,19 @@ pub(super) fn npm_without_manifest(
     if !bare(first, "npm") || !plain(script) || script.starts_with('-') {
         return None;
     }
-    let prefix = current
-        .ancestors()
-        .take_while(|directory| directory.starts_with(root))
-        .find(|directory| {
-            directory.join("package.json").symlink_metadata().is_ok()
-                || directory.join("node_modules").symlink_metadata().is_ok()
-        })?;
-    if prefix.join("package.json").symlink_metadata().is_ok()
-        || prefix.join(".npmrc").symlink_metadata().is_ok()
-        || !std::fs::metadata(prefix.join("node_modules")).is_ok_and(|entry| entry.is_dir())
+    let mut marked = None;
+    for directory in current.ancestors() {
+        if present(&directory.join("package.json"))? || present(&directory.join("node_modules"))? {
+            marked = Some(directory);
+            break;
+        }
+    }
+    let prefix = marked.unwrap_or(current);
+    if !prefix.starts_with(root)
+        || present(&prefix.join("package.json"))?
+        || present(&prefix.join(".npmrc"))?
+        || (marked.is_some()
+            && !std::fs::metadata(prefix.join("node_modules")).is_ok_and(|entry| entry.is_dir()))
     {
         return None;
     }
@@ -61,4 +65,14 @@ pub(super) fn npm_without_manifest(
         ),
         status: NPM_NO_MANIFEST_STATUS,
     })
+}
+
+/// Whether `path` exists, or `None` when that cannot be told (an error other
+/// than the path being absent, such as a folder that refuses listing).
+fn present(path: &Path) -> Option<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Some(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
 }
