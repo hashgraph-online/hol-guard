@@ -610,10 +610,10 @@ def _run_guard_supply_chain_command(
         result = payload.get("result")
         if isinstance(result, dict):
             payload = result
-        payload.setdefault("repaired", True)
+        payload.setdefault("repaired", False)
         payload.setdefault("next_steps", [])
         _emit("supply-chain-repair", payload, getattr(args, "json", False))
-        return 0
+        return 0 if payload.get("repaired") is True else 1
     if supply_chain_command == "explain":
         payload, exit_code = build_supply_chain_explain_payload(
             store=store,
