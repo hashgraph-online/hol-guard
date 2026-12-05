@@ -104,8 +104,13 @@ pub(super) fn answer(
             continue;
         };
         if covers(&found, selector) {
-            return unblocked(lookup, &selectors.deny, &evaluate)
-                .then(|| (granted(verdict), "accepted"));
+            if !unblocked(lookup, &selectors.deny, &evaluate) {
+                return None;
+            }
+            if let Some(page) = &selectors.page {
+                page.remember();
+            }
+            return Some((granted(verdict), "accepted"));
         }
     }
     None

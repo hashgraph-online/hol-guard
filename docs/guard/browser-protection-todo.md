@@ -797,6 +797,12 @@ transcript in the pull request (after BP-T052).
     with no shared-profile risk, and the approval gate saved a site grant for the driver, the hook
     passes the call on. The relay then confirms the open page and applies its full policy, so a
     page no grant covers, or a blocked site, is still reviewed or blocked there.
+  - Landed: on Claude Code, which does not wrap servers in the relay, the hook remembers the site a
+    navigation it allowed under a site grant opened (`hook_direct_site_grant_page.rs`), per harness
+    session and driver, in an unshared profile only. Any other browser MCP call the hook reviews
+    clears it first. A routine read that names no page is then scoped to that site, so only that
+    site's grant may answer it, and a block saved for the site still outranks it. The live case
+    `browser-quiet-read-only-tools` now navigates before it reads.
   - Still open:
     - The filed intent does not carry `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).

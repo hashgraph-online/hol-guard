@@ -65,7 +65,7 @@ pub(crate) fn relay_decides(
 }
 
 /// The driver identity hash of a routine read that names no target, or `None` for any other call.
-fn untargeted_read<'a>(intent: &'a Value, risks: &[String]) -> Option<&'a str> {
+pub(super) fn untargeted_read<'a>(intent: &'a Value, risks: &[String]) -> Option<&'a str> {
     let fields = intent.as_object()?;
     let text = |key| {
         fields

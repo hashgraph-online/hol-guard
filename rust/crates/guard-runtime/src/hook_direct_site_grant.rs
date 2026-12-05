@@ -38,6 +38,8 @@ pub(crate) struct SiteSelectors {
     /// The call names no page, and Guard's own relay decides it with the page it confirms
     /// ([`relay::relay_decides`]).
     pub(crate) relay: bool,
+    /// The page a navigation opens, remembered once a site grant allows it ([`page`]).
+    pub(crate) page: Option<page::Page>,
 }
 
 impl std::ops::Deref for SiteSelectors {
@@ -83,11 +85,13 @@ pub(crate) fn site_selectors(
     // A provider answer that upheld the review keeps the reason code, so the review it
     // held for this call is what says another layer asked.
     if !reviewed || provider_held(harness, payload) {
+        page::forget(harness, payload, guard_home);
         return SiteSelectors::default();
     }
     let Some(intent) =
         super::review_request::browser::browser_intent(harness, payload, guard_home, launch)
     else {
+        page::forget(harness, payload, guard_home);
         return SiteSelectors::default();
     };
     let risks: Vec<String> = intent
@@ -101,8 +105,19 @@ pub(crate) fn site_selectors(
                 .collect()
         })
         .unwrap_or_default();
-    let grant = site_grant_selectors(&intent, &risks);
-    let text = |key| intent.get(key).and_then(Value::as_str);
+    let read = relay::untargeted_read(&intent, &risks).is_some();
+    if !read {
+        page::forget(harness, payload, guard_home);
+    }
+    let mut grant = site_grant_selectors(&intent, &risks);
+    let scoped = (read && grant.is_empty())
+        .then(|| page::scoped_read(harness, payload, guard_home, &intent))
+        .flatten();
+    if let Some(scoped) = &scoped {
+        grant = site_grant_selectors(scoped, &risks);
+    }
+    let target = scoped.as_ref().unwrap_or(&intent);
+    let text = |key| target.get(key).and_then(Value::as_str);
     let deny = if grant.is_empty() {
         Vec::new()
     } else {
@@ -110,7 +125,17 @@ pub(crate) fn site_selectors(
     };
     let relay = grant.is_empty()
         && relay::relay_decides(harness, payload, guard_home, launch, &intent, &risks);
-    SiteSelectors { deny, grant, relay }
+    let page = if grant.is_empty() {
+        None
+    } else {
+        page::navigation(harness, payload, guard_home, &intent)
+    };
+    SiteSelectors {
+        deny,
+        grant,
+        relay,
+        page,
+    }
 }
 
 /// Whether a provider answer raised or upheld the review this call holds (BP-T064 overlays).
@@ -165,6 +190,9 @@ pub(super) fn answer(
         if denied(context, connection, &selectors.deny)? {
             return Ok(None);
         }
+        if let Some(page) = &selectors.page {
+            page.remember();
+        }
         return render(context.harness, &granted(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);
@@ -214,6 +242,9 @@ fn saved_by_gate(lookup: &Value, selector: &str, action: &str) -> bool {
         && text("action") == Some(action)
         && text("source") == Some("approval-gate")
 }
+
+#[path = "hook_direct_site_grant_page.rs"]
+pub(crate) mod page;
 
 #[path = "hook_direct_site_grant_relay.rs"]
 pub(crate) mod relay;
