@@ -850,6 +850,46 @@ mod heredoc_tests {
         )
     }
 
+    #[cfg(not(unix))]
+    #[test]
+    fn windows_tsx_loader_relaunch_is_workspace_bound() {
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let session = workspace.path().canonicalize().unwrap();
+        let loader = |root: &std::path::Path| {
+            let path = root.join("node_modules/tsx/dist/loader.mjs");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            url::Url::from_file_path(path).unwrap().to_string()
+        };
+        let installed = loader(workspace.path());
+        let argv = |value: String| {
+            vec![
+                "node.exe".to_owned(),
+                "--import".to_owned(),
+                value,
+                "--test".to_owned(),
+                "example.test.ts".to_owned(),
+            ]
+        };
+        assert_eq!(
+            super::sink_tsx_launch(&argv(installed.clone()), &session),
+            Some(vec![
+                "tsx".to_owned(),
+                "--test".to_owned(),
+                "example.test.ts".to_owned(),
+            ])
+        );
+        for rejected in [
+            loader(outside.path()),
+            format!("{installed}?unexpected=1"),
+            format!("{installed}#fragment"),
+            installed.replace("loader.mjs", "missing.mjs"),
+        ] {
+            assert!(super::sink_tsx_launch(&argv(rejected), &session).is_none());
+        }
+    }
+
     #[test]
     fn a_python_heredoc_takes_the_inline_evaluation_route() {
         assert_eq!(
