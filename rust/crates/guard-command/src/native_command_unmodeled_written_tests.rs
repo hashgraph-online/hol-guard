@@ -298,8 +298,35 @@ fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
         "cd sub && cat > /proc/self/cwd/g.py <<'PY'\nprint(1)\nPY\npython3 /proc/self/cwd/g.py"
             .to_owned(),
         "cat > /dev/fd/3 <<'PY'\nprint(1)\nPY\npython3 /dev/fd/3".to_owned(),
+        // Climbing into `/proc` is the same path.
+        "cd sub && cat > /tmp/../proc/self/cwd/g.py <<'PY'\nprint(1)\nPY\npython3 /tmp/../proc/self/cwd/g.py"
+            .to_owned(),
     ] {
         assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+    // So is a symbolic link on the way that points into `/proc`.
+    #[cfg(unix)]
+    {
+        let link = root.path().join("here");
+        std::os::unix::fs::symlink("/proc/self/cwd", &link).unwrap();
+        let script = link.join("g.py");
+        let script = script.display();
+        let text = format!("cd sub && cat > {script} <<'PY'\nprint(1)\nPY\npython3 {script}");
+        assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+        let chained = root.path().join("there");
+        std::os::unix::fs::symlink(&link, &chained).unwrap();
+        let script = chained.join("g.py");
+        let script = script.display();
+        let text = format!("cd sub && cat > {script} <<'PY'\nprint(1)\nPY\npython3 {script}");
+        assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+        // A link to an ordinary directory keeps the exemption.
+        let plain = root.path().join("plain");
+        std::fs::create_dir(root.path().join("real")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("real"), &plain).unwrap();
+        let script = plain.join("g.py");
+        let script = script.display();
+        let text = format!("cd sub && cat > {script} <<'PY'\nprint(1)\nPY\npython3 {script}");
+        assert!(runs_only_scripts_it_wrote(&text, context), "{text:?}");
     }
     assert!(runs_only_scripts_it_wrote(
         &format!("cd sub && cat > {DIR}/g.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/g.py"),
