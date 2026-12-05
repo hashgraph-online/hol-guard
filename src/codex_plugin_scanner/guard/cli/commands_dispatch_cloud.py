@@ -544,9 +544,7 @@ def _run_guard_supply_chain_command(
                     retry_payload = None
                 if isinstance(retry_payload, dict):
                     retry_payload["automatic_repair"] = True
-                    retry_payload["supply_chain"] = build_local_supply_chain_posture(
-                        store, config, now=_now()
-                    )
+                    retry_payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
                     _emit("supply-chain-sync", retry_payload, getattr(args, "json", False))
                     return 0
             message = (
@@ -555,10 +553,18 @@ def _run_guard_supply_chain_command(
                 "If Guard Cloud needs pairing, run `hol-guard connect` first."
             )
             if getattr(args, "json", False):
-                _emit("supply-chain-sync", {"synced": False, "error": str(error), "next_steps": [
-                    {"command": "hol-guard supply-chain repair", "title": "Repair and retry"},
-                    {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
-                ]}, True)
+                _emit(
+                    "supply-chain-sync",
+                    {
+                        "synced": False,
+                        "error": str(error),
+                        "next_steps": [
+                            {"command": "hol-guard supply-chain repair", "title": "Repair and retry"},
+                            {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
+                        ],
+                    },
+                    True,
+                )
             else:
                 print(message, file=sys.stderr)
             return 1
@@ -584,10 +590,18 @@ def _run_guard_supply_chain_command(
                 "Retry with `hol-guard supply-chain repair` after reconnecting with `hol-guard connect`."
             )
             if getattr(args, "json", False):
-                _emit("supply-chain-repair", {"repaired": False, "error": str(error), "next_steps": [
-                    {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
-                    {"command": "hol-guard supply-chain repair", "title": "Retry repair"},
-                ]}, True)
+                _emit(
+                    "supply-chain-repair",
+                    {
+                        "repaired": False,
+                        "error": str(error),
+                        "next_steps": [
+                            {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
+                            {"command": "hol-guard supply-chain repair", "title": "Retry repair"},
+                        ],
+                    },
+                    True,
+                )
             else:
                 print(message, file=sys.stderr)
             return 1
