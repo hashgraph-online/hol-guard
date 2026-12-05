@@ -187,9 +187,9 @@ fn project(
         .cwd
         .and_then(|cwd| pwd::project(unopened, cwd, produces));
     let base = directory.as_deref().unwrap_or(unopened);
-    // Whether a `for` loop's settings may be written in is decided before `$HOME` is
-    // projected: a setting under the home directory keeps the loop unrolled-unread.
-    let loop_settings_hold = loops::settings_hold(base);
+    // Whether a `for` loop's settings may be written in is decided on the text as written,
+    // before `$PWD` or `$HOME` is projected into it.
+    let loop_settings_hold = loops::settings_hold(unopened);
     // `$HOME` names the declared home only while the shell's HOME does.
     let homed = context
         .home_dir

@@ -173,7 +173,7 @@ fn setting(word: &str) -> bool {
 }
 
 /// A setting whose name no shell or program reads and whose value expands at
-/// most a leading working directory.
+/// most a leading working directory, and that names no path from the root or the home directory.
 fn plain_setting(word: &str) -> bool {
     let Some((name, value)) = word.split_once('=') else {
         return false;
@@ -184,7 +184,10 @@ fn plain_setting(word: &str) -> bool {
         .find_map(|root| unquoted.strip_prefix(root))
         .filter(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
         .unwrap_or(value);
-    super::ordinary_shell_variable(name) && !rest.contains(['$', '`'])
+    // A path that starts at the root or the home directory may name a place outside the
+    // workspace; the loop keeps its review there.
+    let rooted = rest == value && unquoted.starts_with(['/', '~']);
+    super::ordinary_shell_variable(name) && !rooted && !rest.contains(['$', '`'])
 }
 
 #[cfg(test)]
