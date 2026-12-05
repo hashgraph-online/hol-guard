@@ -169,11 +169,13 @@ fn a_heredoc_program_whose_local_module_reaches_the_host_takes_the_evaluation_ro
         assert_ne!(reason, CONTAINED, "{command}");
         assert_ne!(action, "allow", "{command}");
         // Linux runs it where bubblewrap can mount; Windows narrows by shell.
-        if cfg!(target_os = "macos") || (cfg!(target_os = "linux") && host()) {
-            assert_eq!(reason, EVAL, "{command}");
-            assert_eq!(action, "sandbox-required", "{command}");
-            assert_eq!(outcome(inline).0, EVAL, "{inline}");
+        if !(cfg!(target_os = "macos") || (cfg!(target_os = "linux") && host())) {
+            eprintln!("skipping evaluation-route assertions: no workspace sandbox on this host");
+            continue;
         }
+        assert_eq!(reason, EVAL, "{command}");
+        assert_eq!(action, "sandbox-required", "{command}");
+        assert_eq!(outcome(inline).0, EVAL, "{inline}");
     }
     for command in [
         "python3 - <<'EOF'\nimport probe\nprint(open('/etc/passwd').read())\nEOF",
