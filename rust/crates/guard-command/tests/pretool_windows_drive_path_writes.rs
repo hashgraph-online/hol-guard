@@ -294,6 +294,42 @@ fn a_read_of_the_checkout_a_worktree_add_creates_is_proved() {
     }
 }
 
+/// Listing a directory of the new checkout is proved the same way. The
+/// listing screen refuses `?` as a wildcard, so the path it screens is the
+/// drive spelling of the session's working tree, not the `\\?\` verbatim
+/// form the canonical root has on Windows.
+#[test]
+fn a_listing_of_the_checkout_a_worktree_add_creates_is_proved() {
+    let session = session("wtlist");
+    for command in [
+        "git worktree add ../read-wt -b read-lane HEAD && head -5 ../read-wt/src/report.ts",
+        "git worktree add ../read-wt -b read-lane HEAD && ls ../read-wt/src",
+        "git worktree add ../read-wt -b read-lane HEAD && ls ../read-wt/src && head -5 ../read-wt/src/report.ts",
+        "git worktree add ../read-wt -b read-lane HEAD && cd ../read-wt && ls",
+    ] {
+        assert!(
+            allowed(&session, command),
+            "{command}: {}",
+            action(&session, command)
+        );
+    }
+}
+
+/// Proving the listing does not prove the read beside it: a file the working
+/// tree changed is not what the checkout will hold, so the chain keeps its
+/// review.
+#[test]
+fn a_listing_beside_a_changed_checkout_file_keeps_its_review() {
+    let session = session("wtlistdirty");
+    std::fs::write(
+        session.project.join("src/report.ts"),
+        "export const a = 2;\n",
+    )
+    .unwrap();
+    let command = "git worktree add ../read-wt -b read-lane HEAD && ls ../read-wt/src && head -5 ../read-wt/src/report.ts";
+    assert!(!allowed(&session, command), "{command}");
+}
+
 /// A working-tree copy that differs from the commit is not what the checkout
 /// will hold, so the read keeps its review.
 #[test]
