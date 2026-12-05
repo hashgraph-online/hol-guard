@@ -417,3 +417,21 @@ fn a_crash_is_retried_after_a_pause_a_bounded_number_of_times() {
     assert_eq!(state.crashes, 0);
     assert!(resting(&state));
 }
+
+#[test]
+fn a_stop_clears_the_crash_streak() {
+    let service = Service::default();
+    saved_on(&service);
+    {
+        let mut state = lock(&service.state).unwrap();
+        for _ in 0..4 {
+            state.started = Some(Instant::now());
+            wake::record_closed(&mut state);
+        }
+        assert_eq!(state.crashes, 4);
+    }
+    service.stop().unwrap();
+    let state = lock(&service.state).unwrap();
+    assert_eq!(state.crashes, 0);
+    assert!(state.crashed_at.is_none());
+}

@@ -11,7 +11,8 @@ const SETTLED: Duration = Duration::from_secs(300);
 
 /// A crashed worker waits this long before the next request may wake it.
 const CRASH_RETRY: Duration = Duration::from_secs(300);
-/// Crashes in a row after which the worker stays shown as crashed.
+/// Crashes in a row that are still retried: the fourth crash in a row is
+/// the first that stays shown. A stop or new settings clear the streak.
 const CRASH_RETRIES: u32 = 3;
 
 /// Names a worker that stopped on its own. One that had run a while rests and

@@ -51,6 +51,9 @@ pub(super) fn configure(
         state.settings = settings;
         state.error = None;
         state.last_check = None;
+        // A crash streak belongs to the worker these settings replace.
+        state.crashes = 0;
+        state.crashed_at = None;
         // New settings start fresh: the next request may wake the worker
         // they describe without waiting out an earlier wake's retry window.
         state.woke = None;
@@ -171,6 +174,8 @@ impl Service {
             state.settings.effective.enabled = false;
             state.error = None;
             state.last_check = None;
+            state.crashes = 0;
+            state.crashed_at = None;
             revoke_runtime(&mut state)
         };
         await_cleanup(old);
