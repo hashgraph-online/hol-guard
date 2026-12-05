@@ -336,11 +336,7 @@ pub(crate) fn delegate_with_request_id(
     let lookup_budget = || {
         ask.as_ref()
             .map_or_else(
-                || {
-                    call_budget_ms
-                        .saturating_sub(WRITE_RESERVE_MS)
-                        .saturating_sub(spent())
-                },
+                || call_budget_ms.saturating_sub(WRITE_RESERVE_MS),
                 |ask| ask.budget_ms(call_budget_ms, spent()),
             )
             .min(LOOKUP_BUSY_TIMEOUT_MS)
