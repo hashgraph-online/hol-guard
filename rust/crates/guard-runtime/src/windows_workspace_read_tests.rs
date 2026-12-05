@@ -307,3 +307,41 @@ fn an_answer_too_large_to_send_back_fails_plainly() {
     assert_eq!((out.as_str(), status), ("", 1));
     assert!(err.contains("larger than Guard reads"), "{err}");
 }
+
+#[test]
+fn nested_reader_output_retains_overflow_without_rejecting_exact_fit() {
+    let root = tree();
+    let base = root.path();
+    let commands: &[&[&str]] = &[
+        &["rg", "Z", "big.log"],
+        &["find", "big.log", "-exec", "cat", "{}", ";"],
+        &["find", "big.log", "-exec", "cat", "{}", "+"],
+    ];
+
+    for size in [super::MAX_OUTPUT, super::MAX_OUTPUT + 1] {
+        let mut bytes = vec![b'x'; size];
+        bytes[0] = b'Z';
+        bytes[size - 1] = b'\n';
+        fs::write(base.join("big.log"), bytes).unwrap();
+
+        for command in commands {
+            let stage: Vec<String> = command.iter().map(|word| (*word).to_owned()).collect();
+            let stages = [stage, vec!["wc".to_owned(), "-c".to_owned()]];
+            let output = super::run(&stages, base, base).unwrap();
+            if size == super::MAX_OUTPUT {
+                assert_eq!(output.status, 0, "{command:?}: {:?}", output.stderr);
+                assert_eq!(
+                    String::from_utf8_lossy(&output.stdout).trim(),
+                    size.to_string(),
+                    "{command:?}"
+                );
+            } else {
+                assert_eq!(output.status, 1, "{command:?}");
+                assert!(
+                    String::from_utf8_lossy(&output.stderr).contains(super::TOO_LARGE),
+                    "{command:?}"
+                );
+            }
+        }
+    }
+}
