@@ -138,6 +138,7 @@ fn git_command(git: &Path, workspace: &Path) -> Command {
         .arg(workspace)
         .args(["-c", "core.fsmonitor=false"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env_remove("GIT_DIR")
@@ -169,6 +170,13 @@ fn preparation_git_removes_inherited_repository_locations() {
             "repository location must be removed: {key}"
         );
     }
+    assert!(
+        command.get_envs().any(
+            |(name, value)| name == std::ffi::OsStr::new("GIT_NO_LAZY_FETCH")
+                && value == Some(std::ffi::OsStr::new("1"))
+        ),
+        "preparation Git must never fetch missing objects"
+    );
 }
 
 /// The output of `command` fed `input`, when it succeeds within
