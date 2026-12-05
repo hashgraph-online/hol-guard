@@ -48,6 +48,7 @@ from ..supply_chain_workspace_audit import (
     build_workspace_audit_payload,
     build_workspace_scan_payload,
 )
+from ..supply_chain_repair import repair_sync_intelligence
 from ._commands_shared import *
 from .commands_dispatch_cloud_review import apply_connect_time_cloud_review_consent
 from .commands_parser_helpers import *
@@ -524,13 +525,42 @@ def _run_guard_supply_chain_command(
                 print(str(error), file=sys.stderr)
             return 1
         except RuntimeError as error:
+            message = (
+                f"{error}\n"
+                "Repair path: run `hol-guard supply-chain repair`. "
+                "If Guard Cloud needs pairing, run `hol-guard connect` first."
+            )
             if getattr(args, "json", False):
-                _emit("supply-chain-sync", {"synced": False, "error": str(error)}, True)
+                _emit("supply-chain-sync", {"synced": False, "error": str(error), "next_steps": [
+                    {"command": "hol-guard supply-chain repair", "title": "Repair and retry"},
+                    {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
+                ]}, True)
             else:
-                print(str(error), file=sys.stderr)
+                print(message, file=sys.stderr)
             return 1
         payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
         _emit("supply-chain-sync", payload, getattr(args, "json", False))
+        return 0
+    if supply_chain_command == "repair":
+        try:
+            payload = repair_sync_intelligence(store, workspace_dir=workspace_dir)
+        except Exception as error:
+            message = (
+                f"Guard could not refresh supply-chain protection: {error}\n"
+                "Retry with `hol-guard supply-chain repair` after reconnecting with `hol-guard connect`."
+            )
+            if getattr(args, "json", False):
+                _emit("supply-chain-repair", {"repaired": False, "error": str(error), "next_steps": [
+                    {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
+                    {"command": "hol-guard supply-chain repair", "title": "Retry repair"},
+                ]}, True)
+            else:
+                print(message, file=sys.stderr)
+            return 1
+        payload = dict(payload) if isinstance(payload, dict) else {}
+        payload.setdefault("repaired", True)
+        payload.setdefault("next_steps", [])
+        _emit("supply-chain-repair", payload, getattr(args, "json", False))
         return 0
     if supply_chain_command == "explain":
         payload, exit_code = build_supply_chain_explain_payload(
