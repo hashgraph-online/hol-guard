@@ -50,9 +50,8 @@ def test_native_review_defaults_to_safe_alternative(
     assert response.get("approval_requests", []) == []
     assert_silent_review_recorded(store)
     reason = response.get("reason") or response["hookSpecificOutput"]["permissionDecisionReason"]
-    assert "waiting for the user to approve it in the HOL Guard inbox" in reason
-    assert "hol-guard approvals" in reason
-    assert "Do not retry the same action until it is approved" in reason
+    assert "waiting for the user's approval in the HOL Guard inbox" in reason
+    assert "Do not retry it until it is approved" in reason
     assert "safe, permitted alternative" not in reason
     # The agent hands the queued request's link to the user.
     request_id = store.list_approval_requests(status="pending")[0]["request_id"]
