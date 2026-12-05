@@ -50,13 +50,15 @@ fn lists_program(value: &str, root: &Path) -> bool {
 /// folder must also hold the MSYS runtime, so an `ls` from another toolset,
 /// which would read `/usr/bin` as a folder at the drive root, does not count.
 fn git_bash_root(search_path: &std::ffi::OsStr) -> Option<PathBuf> {
+    // The shell runs the first `ls` on `PATH`, relative entry or not, so
+    // that entry decides; a relative one could name a workspace program.
     let folder = std::env::split_paths(search_path)
-        .filter(|entry| entry.is_absolute())
         .find(|entry| {
             ["ls.exe", "ls"]
                 .iter()
                 .any(|name| entry.join(name).is_file())
-        })?;
+        })
+        .filter(|entry| entry.is_absolute())?;
     let bin = folder.file_name()?.to_str()?;
     let usr = folder.parent()?;
     let usr_name = usr.file_name()?.to_str()?;

@@ -997,7 +997,18 @@ fn expand_home_program(tokens: &mut [Token], home: &str) -> Result<(), &'static 
         .filter(|_| !*operator)
         .ok_or("unsupported wrapper shape")?
         .trim_start_matches('/');
-    if rest.is_empty() || rest.split('/').any(|part| part == "..") {
+    // Read the suffix with both separators, as Windows does: `..\x` is a
+    // parent step, and a drive or root (`C:/x`, `\x`) would make the join
+    // drop home and name another program.
+    if rest.is_empty()
+        || rest.starts_with('\\')
+        || rest
+            .split(['/', '\\'])
+            .any(|part| part == ".." || part.contains(':'))
+        || Path::new(rest)
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+    {
         return Err("unsupported wrapper shape");
     }
     *word = Path::new(home).join(rest).to_string_lossy().into_owned();

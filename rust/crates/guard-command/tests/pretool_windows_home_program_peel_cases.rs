@@ -79,6 +79,9 @@ fn other_home_spellings_after_cd_keep_the_refusal() {
     for command in [
         // `..` would name a file outside the directory the spelling shows.
         "cd dashboard && ~/../other/bun node_modules/vite/bin/vite.js build",
+        // The same parent step and a drive spelled the way Windows reads them.
+        r"cd dashboard && ~/..\other\bun.exe node_modules/vite/bin/vite.js build",
+        "cd dashboard && ~/C:/tools/bun.exe node_modules/vite/bin/vite.js build",
         // Another user's home and the directory stack are not the declared home.
         "cd dashboard && ~other/.bun/bin/bun node_modules/vite/bin/vite.js build",
         "cd dashboard && ~+/bun node_modules/vite/bin/vite.js build",

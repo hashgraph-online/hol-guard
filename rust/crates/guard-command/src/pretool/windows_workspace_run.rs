@@ -246,8 +246,13 @@ fn program<'a>(
             .take_while(|directory| directory.starts_with(root))
             .find_map(|directory| local_bin_entry(name, directory, root))?;
         // `bunx` starts a bin under Node only when its shebang names Node.
-        if bare(first, "bunx") && !node_shebang(&entry) {
-            return None;
+        // The sink starts the entry under a plain `node`, so a shebang that
+        // carries Node options (`env -S node --expose-gc`) would lose them:
+        // that bin is not planned for any runner.
+        match node_shebang(&entry) {
+            Shebang::PlainNode => {}
+            Shebang::Missing if !bare(first, "bunx") => {}
+            _ => return None,
         }
         return Some((
             Program::Node {
@@ -380,23 +385,50 @@ pub(super) fn local_bin_entry(name: &str, current: &Path, root: &Path) -> Option
             word.push_str(part.to_str()?);
         }
     }
-    installed_file(&word, current, root)
+    let entry = installed_file(&word, current, root)?;
+    // The declared path stays inside the package as written; a link in it
+    // must not lead the entry into another package's files.
+    let package = std::fs::canonicalize(modules.join(dependency)).ok()?;
+    let resolved = std::fs::canonicalize(&entry).ok()?;
+    resolved.starts_with(&package).then_some(entry)
 }
 
-/// Whether the first line of `entry` is a shebang that names Node.
-fn node_shebang(entry: &Path) -> bool {
+/// What the first line of a bin's entry says about how it starts.
+#[derive(Debug, PartialEq, Eq)]
+enum Shebang {
+    /// No `#!` line: the runner starts the file under Node.
+    Missing,
+    /// `#!/usr/bin/env node` or `#!<path>/node`, with nothing after Node.
+    PlainNode,
+    /// Another interpreter, Node with options, or an unreadable file.
+    Other,
+}
+
+/// The shebang of `entry`.
+fn node_shebang(entry: &Path) -> Shebang {
     use std::io::{BufRead, BufReader, Read};
     let Ok(file) = std::fs::File::open(entry) else {
-        return false;
+        return Shebang::Other;
     };
     let mut line = String::new();
     if BufReader::new(file.take(256)).read_line(&mut line).is_err() {
-        return false;
+        return Shebang::Other;
     }
-    line.starts_with("#!")
-        && line
-            .split(|c: char| c.is_whitespace() || c == '/')
-            .any(|part| part == "node")
+    let Some(command) = line.strip_prefix("#!") else {
+        return Shebang::Missing;
+    };
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let interpreter = |word: &str| word.rsplit('/').next() == Some("node");
+    let plain = match words.as_slice() {
+        [program] => interpreter(program),
+        [env, program] => env.rsplit('/').next() == Some("env") && *program == "node",
+        _ => false,
+    };
+    if plain {
+        Shebang::PlainNode
+    } else {
+        Shebang::Other
+    }
 }
 
 /// Whether `spelled` sits directly in a `node_modules/.bin` directory inside

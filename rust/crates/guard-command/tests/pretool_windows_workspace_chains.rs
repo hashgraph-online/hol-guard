@@ -577,4 +577,41 @@ fn npx_of_an_installed_commit_hook_runner_is_contained() {
         let verdict = weighed(&home, &work, "omp", command);
         assert!(!contained(&verdict), "{command}: {verdict:?}");
     }
+    // A bin whose shebang passes Node options would lose them under the
+    // sandbox's plain Node, and a bin linked into another package's files is
+    // not the package's own entry: neither is planned.
+    write(
+        "node_modules/gc-tool/package.json",
+        "{\"name\": \"gc-tool\", \"bin\": {\"gc-tool\": \"bin/gc-tool.js\"}}\n",
+    );
+    write(
+        "node_modules/gc-tool/bin/gc-tool.js",
+        "#!/usr/bin/env -S node --expose-gc\nglobalThis.gc();\n",
+    );
+    write(
+        "node_modules/borrowed/package.json",
+        "{\"name\": \"borrowed\", \"bin\": {\"borrowed\": \"bin/borrowed.js\"}}\n",
+    );
+    write(
+        "node_modules/lender/tool.js",
+        "#!/usr/bin/env node\nconsole.log('x');\n",
+    );
+    std::fs::create_dir_all(work.join("node_modules/borrowed/bin")).unwrap();
+    std::os::windows::fs::symlink_file(
+        Path::new(r"..\..\lender\tool.js"),
+        work.join("node_modules/borrowed/bin/borrowed.js"),
+    )
+    .unwrap();
+    for (name, entry) in [
+        ("gc-tool", r"..\gc-tool\bin\gc-tool.js"),
+        ("borrowed", r"..\borrowed\bin\borrowed.js"),
+    ] {
+        std::os::windows::fs::symlink_file(
+            Path::new(entry),
+            work.join(format!("node_modules/.bin/{name}")),
+        )
+        .unwrap();
+        let verdict = weighed(&home, &work, "omp", &format!("npx {name}"));
+        assert!(!contained(&verdict), "{name}: {verdict:?}");
+    }
 }
