@@ -584,6 +584,18 @@ fn environment(
         path.push(root.join("System32"));
         path.push(root);
     }
+    // Inline Python often shells out to `git` for a read such as
+    // `git status`; without it on `PATH` the child fails to start
+    // (`WinError 2`). The run stays inside the read-only, offline sandbox, so
+    // the copy of git it starts is held to the same limits.
+    if !node && binaries.is_none() {
+        if let Some(git) = git_directory(
+            std::env::var_os("PATH").as_deref(),
+            &guard_runtime_windows_process::trusted_install_roots(),
+        ) {
+            path.push(git);
+        }
+    }
     if let Ok(path) = std::env::join_paths(path) {
         environment.push(("PATH".into(), path));
     }
@@ -597,6 +609,21 @@ fn environment(
         environment.push(("PYTEST_ADDOPTS".into(), "-p no:cacheprovider".into()));
     }
     environment
+}
+
+/// The first `PATH` folder holding `git.exe`, accepted only inside an
+/// installed-programs root so that a folder a user can write to never lends
+/// the contained run a program of its own choosing.
+fn git_directory(search_path: Option<&std::ffi::OsStr>, roots: &[PathBuf]) -> Option<PathBuf> {
+    let directory = std::env::split_paths(search_path?)
+        .filter(|directory| directory.is_absolute())
+        .find(|directory| directory.join("git.exe").is_file())?;
+    let directory = canonical(&directory)?;
+    roots
+        .iter()
+        .filter_map(|root| canonical(root))
+        .any(|root| directory.starts_with(root))
+        .then_some(directory)
 }
 
 /// `keep` is a virtual environment a contained pytest run reads from: it is

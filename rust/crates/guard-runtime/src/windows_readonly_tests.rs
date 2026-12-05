@@ -686,3 +686,43 @@ fn only_the_tsx_loader_is_imported_and_only_by_a_test_run() {
         );
     }
 }
+
+#[test]
+fn inline_python_finds_an_installed_git_on_its_path() {
+    // `python -c 'import subprocess; subprocess.run(["git", "status"])'` ran
+    // with only the interpreter's folder and the Windows folders on `PATH`, so
+    // starting git failed with `WinError 2` and the contained run exited 1.
+    let roots = guard_runtime_windows_process::trusted_install_roots();
+    let Some(git) = git_directory(std::env::var_os("PATH").as_deref(), &roots) else {
+        return;
+    };
+    let python = Path::new(r"C:\Program Files\Python312\python.exe");
+    let path = environment(python, false, None)
+        .into_iter()
+        .find(|(name, _)| name == "PATH")
+        .map(|(_, value)| value)
+        .unwrap();
+    assert!(std::env::split_paths(&path).any(|entry| entry == git));
+    let node = environment(python, true, None)
+        .into_iter()
+        .find(|(name, _)| name == "PATH")
+        .map(|(_, value)| value)
+        .unwrap();
+    assert!(!std::env::split_paths(&node).any(|entry| entry == git));
+}
+
+#[test]
+fn a_git_outside_the_installed_programs_roots_is_not_lent_to_the_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = canonical(directory.path()).unwrap();
+    std::fs::write(folder.join("git.exe"), b"").unwrap();
+    let search = std::env::join_paths([folder.clone()]).unwrap();
+    let roots = guard_runtime_windows_process::trusted_install_roots();
+    assert_eq!(git_directory(Some(&search), &roots), None);
+    // The same folder is accepted once it counts as an installed-programs
+    // root, so the refusal above is the root check and not a missing file.
+    assert_eq!(
+        git_directory(Some(&search), std::slice::from_ref(&folder)),
+        Some(folder)
+    );
+}
