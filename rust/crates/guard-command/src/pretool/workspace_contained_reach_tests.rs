@@ -179,6 +179,16 @@ fn a_heredoc_program_whose_local_module_reaches_the_host_takes_the_evaluation_ro
         "python3 - <<'EOF'\nimport probe\nprint(open('/etc/passwd').read())\nEOF",
         "python3 - <<'EOF'\nimport probe\nwith open('/root/.bashrc', 'a') as f:\n    f.write('x')\nEOF",
         "python3 - <<'EOF'\nimport probe\nimport subprocess\nsubprocess.run(['git', 'reset', '--hard', 'HEAD'])\nEOF",
+        // The sandbox does not stop a signal to a host process.
+        "python3 - <<'EOF'\nimport psutil\n\nfor proc in psutil.process_iter(['name']):\n    if proc.info['name'] == 'gdm':\n        proc.kill()\nEOF",
+        "python3 - <<'EOF'\nimport os, signal\nos.kill(1, signal.SIGTERM)\nEOF",
+        "python3 - <<'EOF'\nfrom importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\nEOF",
+        "python3 - <<'EOF'\ndef f():\n    \"\"\".. _x: /etc/passwd\"\"\"\nprint(open(f.__doc__.split()[2]).read())\nEOF",
+        format!(
+            "python3 << 'EOF'\nimport json\nprint(open('{}/.git/config').read())\nEOF",
+            ws.display()
+        )
+        .as_str(),
     ] {
         let (reason, action) = outcome(command);
         assert_ne!(reason, EVAL, "{command}");

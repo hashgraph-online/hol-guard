@@ -602,6 +602,40 @@ fn evaluate_envelope(
             }
         }
     }
+    // A Python heredoc whose program reaches past the workspace keeps its
+    // review in the workspace sandbox, which exposes the host around the
+    // workspace. Its `python -c` spelling is judged here as that command,
+    // with every rule that reads the program; only when that spelling runs in
+    // the read-only evaluation sandbox does the heredoc, which the sink runs
+    // the same way, take that route.
+    if let Some(inline) = signals
+        .command
+        .as_deref()
+        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|command| super::script_content::fed::text_reaches_host(command, context))
+        .and_then(crate::python_heredoc_eval::python_heredoc_argv)
+        .map(|argv| crate::python_heredoc_eval::posix_command(&argv))
+    {
+        let raw_text = signals.command.as_deref().unwrap_or_default();
+        let inline_payload = payload_with_command(payload, raw_text, &inline);
+        if inline_payload != *payload {
+            let inline_result = evaluate_envelope(
+                harness,
+                event,
+                &inline_payload,
+                controls,
+                deadline,
+                context,
+                execution_environment,
+                project_redirects,
+            );
+            if inline_result.minimum_action == "sandbox-required"
+                && inline_result.reason_code == "native_python_eval_readonly_containment_required"
+            {
+                return inline_result;
+            }
+        }
+    }
     // A heredoc that writes an inert page, then a dump of that page on the
     // next line; see `heredoc_page_dump`. Each half must earn its own allow.
     if let Some(split) = signals
