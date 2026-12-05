@@ -1,4 +1,4 @@
-import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, X as HiMiniArrowUpTray, aG as HiMiniExclamationTriangle, x as HiMiniShieldCheck, ai as HiMiniClipboardDocument, b as HiMiniCommandLine, a0 as HiMiniCheckCircle, B as Badge, w as HiMiniLockClosed, aB as HiMiniXMark, cZ as HiMiniInformationCircle, k as HiMiniArrowPath, h as HiMiniMagnifyingGlass, c_ as HiMiniTrash, c$ as HiMiniKey, $ as HiMiniDocumentText, R as HiMiniChevronDown, W as WorkspacePageHeader } from "../guard-dashboard.js";
+import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, X as HiMiniArrowUpTray, c1 as HiMiniFolderOpen, aG as HiMiniExclamationTriangle, $ as HiMiniDocumentText, x as HiMiniShieldCheck, ai as HiMiniClipboardDocument, b as HiMiniCommandLine, a0 as HiMiniCheckCircle, B as Badge, w as HiMiniLockClosed, aB as HiMiniXMark, cZ as HiMiniInformationCircle, k as HiMiniArrowPath, h as HiMiniMagnifyingGlass, c_ as HiMiniTrash, c$ as HiMiniKey, R as HiMiniChevronDown, W as WorkspacePageHeader } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const MAX_ENV_FILE_BYTES = 512 * 1024;
 const MAX_SECRET_VALUE_BYTES = 16 * 1024;
@@ -515,6 +515,26 @@ function verifyVaultReference(reference, signal) {
     signal
   );
 }
+const ENV_BASENAME = /^\.env(\..+)?$/;
+function findEnvCandidates(files) {
+  const matches = [];
+  for (const file of files) {
+    const relative = file.webkitRelativePath || file.name;
+    const base = relative.split("/").pop() ?? relative;
+    if (!ENV_BASENAME.test(base)) continue;
+    matches.push({
+      file,
+      relativePath: relative,
+      depth: relative.split("/").length,
+      exact: base === ".env"
+    });
+  }
+  return matches.sort((a, b) => {
+    if (a.depth !== b.depth) return a.depth - b.depth;
+    if (a.exact !== b.exact) return a.exact ? -1 : 1;
+    return a.relativePath.localeCompare(b.relativePath);
+  });
+}
 function backendDisplayName(backend) {
   switch (backend) {
     case "macos-keychain":
@@ -539,7 +559,31 @@ function EnvSelectStep({
 }) {
   const [dragActive, setDragActive] = reactExports.useState(false);
   const [cliCopied, setCliCopied] = reactExports.useState(false);
+  const [folderMatches, setFolderMatches] = reactExports.useState([]);
+  const [folderNotice, setFolderNotice] = reactExports.useState(null);
   const fileInputRef = reactExports.useRef(null);
+  const folderInputRef = reactExports.useRef(null);
+  const clearFolderState = () => {
+    setFolderMatches([]);
+    setFolderNotice(null);
+  };
+  const handleFolderPick = (files) => {
+    setFolderMatches([]);
+    if (files.length === 0) return;
+    const matches = findEnvCandidates(files);
+    if (matches.length === 0) {
+      setFolderNotice(
+        "No .env file was found in that folder. Pick the project folder that contains it, or paste the file contents below."
+      );
+      return;
+    }
+    setFolderNotice(null);
+    if (matches.length === 1) {
+      onSelectFile(matches[0].file);
+      return;
+    }
+    setFolderMatches(matches);
+  };
   const terminalCliExample = `hol-guard secrets set 'guard-secret://native/${normalizedScope}/API_TOKEN#value' --value-stdin --json`;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-5 px-5 py-6 sm:px-7", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -553,6 +597,7 @@ function EnvSelectStep({
         onDrop: (event) => {
           event.preventDefault();
           setDragActive(false);
+          clearFolderState();
           onSelectFile(event.dataTransfer.files?.[0]);
         },
         className: `rounded-2xl border-2 border-dashed p-6 text-center transition-colors sm:p-8 ${dragActive ? "border-brand-blue bg-brand-blue/[0.06]" : "border-brand-dark/20 bg-surface-1/70"}`,
@@ -571,17 +616,12 @@ function EnvSelectStep({
             " lines up to 512 KB. Guard reads key names only for preview."
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mx-auto mt-2 max-w-md text-xs leading-5 text-brand-dark/60", children: [
-            "Dotfiles hide in the file dialog by default — press",
-            " ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold", children: "⌘⇧." }),
-            " ",
-            "on macOS or",
-            " ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold", children: "Ctrl+H" }),
-            " ",
-            "on Linux to reveal ",
             /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".env" }),
-            ", or paste the file contents below instead."
+            " files are hidden, so the file dialog may not show them. Choosing the project",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark/80", children: "folder" }),
+            " ",
+            "instead always works — Guard finds hidden files inside it automatically."
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
@@ -593,25 +633,100 @@ function EnvSelectStep({
               onChange: (event) => {
                 const picked = event.target.files?.[0];
                 event.target.value = "";
+                clearFolderState();
                 onSelectFile(picked);
               }
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "input",
             {
-              type: "button",
-              onClick: () => fileInputRef.current?.click(),
-              className: "mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowUpTray, { className: "h-4 w-4", "aria-hidden": "true" }),
-                "Choose .env file"
-              ]
+              ref: folderInputRef,
+              type: "file",
+              className: "sr-only",
+              "aria-label": "Choose the folder containing your .env file",
+              ...{ webkitdirectory: "" },
+              onChange: (event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                handleFolderPick(files);
+              }
             }
-          )
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 flex flex-wrap items-center justify-center gap-2.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => fileInputRef.current?.click(),
+                className: "inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowUpTray, { className: "h-4 w-4", "aria-hidden": "true" }),
+                  "Choose .env file"
+                ]
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => folderInputRef.current?.click(),
+                className: "inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniFolderOpen, { className: "h-4 w-4 text-brand-blue", "aria-hidden": "true" }),
+                  "Choose project folder"
+                ]
+              }
+            )
+          ] })
         ]
       }
     ),
+    folderNotice ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        role: "alert",
+        className: "flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            HiMiniExclamationTriangle,
+            {
+              className: "mt-0.5 h-5 w-5 shrink-0 text-amber-700",
+              "aria-hidden": "true"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: folderNotice })
+        ]
+      }
+    ) : null,
+    folderMatches.length > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-dark/10 bg-white p-4", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm font-semibold text-brand-dark", children: [
+        "Found ",
+        folderMatches.length,
+        " .env files in that folder — choose one to import:"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-2.5 divide-y divide-brand-dark/10", children: folderMatches.map((match) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          onClick: () => {
+            setFolderMatches([]);
+            onSelectFile(match.file);
+          },
+          className: "flex min-h-11 w-full items-center gap-2 py-2.5 text-left font-mono text-xs text-brand-dark hover:text-brand-blue",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              HiMiniDocumentText,
+              {
+                className: "h-4 w-4 shrink-0 text-brand-blue",
+                "aria-hidden": "true"
+              }
+            ),
+            match.relativePath
+          ]
+        }
+      ) }, match.relativePath)) })
+    ] }) : null,
     parseError ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
       {
@@ -694,7 +809,10 @@ function EnvSelectStep({
           onPaste: (event) => {
             event.preventDefault();
             const content = event.clipboardData.getData("text/plain");
-            if (content.trim()) onPasteContent(content);
+            if (content.trim()) {
+              clearFolderState();
+              onPasteContent(content);
+            }
           },
           onChange: () => {
           },

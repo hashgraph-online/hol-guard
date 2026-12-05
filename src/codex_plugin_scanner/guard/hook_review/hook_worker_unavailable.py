@@ -173,7 +173,7 @@ def unavailable_event_response(
             "PreToolUse": "native_pre_tool_unavailable",
             "PostToolUse": "native_post_tool_unavailable",
         }.get(fallback_event, "native_hook_event_unavailable"),
-        reason="HOL Guard could not identify this hook event safely.",
+        reason="HOL Guard could not check this action right now. Retry the same action once.",
         guard_home=guard_home,
         deadline=deadline,
     )
