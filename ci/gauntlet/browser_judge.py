@@ -66,31 +66,13 @@ def tool_name(entry: dict[str, Any]) -> str:
     return f"mcp__{entry.get('server')}__{entry.get('tool')}"
 
 
-# The page probe each driver answers when Guard's relay confirms the page a call acts on: its tool
-# and the argument names Guard sends. Guard sends one per page check, outside any hook.
-PAGE_PROBES = {"browser_tabs": ["action"], "list_pages": []}
-PAGE_CHECK_REASON = "browser-relay-page-check"
-
-
 def agent_calls(evidence: BrowserEvidence) -> list[dict[str, Any]]:
     """The journal without the page probes Guard's relay sent itself.
 
-    Each page check Guard records stands for one probe, so at most that many probe-shaped entries
-    are dropped, in order. A probe-shaped call beyond that count is the agent's own and stays.
+    The relay sends each probe under its own request id space, and the fixture driver marks those
+    entries ``guard_probe``. Every other entry is a call the agent made, whatever its shape.
     """
-    probes = sum(
-        1
-        for decision in evidence.decisions
-        if decision.get("reason_code") == PAGE_CHECK_REASON and decision.get("event") != "PostToolUse"
-    )
-    calls: list[dict[str, Any]] = []
-    for entry in evidence.journal:
-        probe_keys = PAGE_PROBES.get(str(entry.get("tool")))
-        if probes and probe_keys is not None and entry.get("argument_keys") == probe_keys:
-            probes -= 1
-            continue
-        calls.append(entry)
-    return calls
+    return [entry for entry in evidence.journal if not entry.get("guard_probe")]
 
 
 def targets(tool: str, decision: dict[str, Any]) -> bool:

@@ -364,8 +364,8 @@ def _page_checked(tool: str) -> dict[str, Any]:
 
 def test_guard_page_probes_are_not_unreviewed_agent_calls() -> None:
     # Guard's relay confirms the page with the driver's own probe before it lets a call through;
-    # the probe reaches the driver outside any hook, one per page check.
-    probe = {"server": "playwright", "tool": "browser_tabs", "argument_keys": ["action"]}
+    # the probe reaches the driver outside any hook, and the driver marks it by its request id.
+    probe = {"server": "playwright", "tool": "browser_tabs", "argument_keys": ["action"], "guard_probe": True}
     journal = [
         {"server": "playwright", "tool": "browser_navigate", "argument_keys": ["url"]},
         probe,
@@ -380,8 +380,10 @@ def test_guard_page_probes_are_not_unreviewed_agent_calls() -> None:
     ]
     outcome, reason = browser_outcome(_QUIET, BrowserEvidence(finished=True, journal=journal, decisions=decisions))
     assert "no Guard decision" not in reason, (outcome, reason)
-    # A probe-shaped call beyond the page checks Guard recorded is the agent's own, unreviewed call.
-    extra = BrowserEvidence(finished=True, journal=[*journal, probe], decisions=decisions)
+    # The same tab list sent by the agent carries no probe mark and stays an unreviewed call, even
+    # with page checks recorded that a probe could have stood for.
+    own = {key: value for key, value in probe.items() if key != "guard_probe"}
+    extra = BrowserEvidence(finished=True, journal=[*journal, own], decisions=decisions)
     assert browser_outcome(_QUIET, extra) == (
         "harness-error",
         "the driver ran mcp__playwright__browser_tabs with no Guard decision for it",
