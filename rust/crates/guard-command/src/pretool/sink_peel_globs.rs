@@ -7,6 +7,10 @@ use super::lexer::lex_marked;
 use super::shlex_join;
 use crate::pretool::workspace_contained::links::glob::shell_words;
 
+/// The most entries the ASCII check reads, the glob scanner's own entry limit;
+/// a larger directory is refused, as the scanner refuses it.
+const MAX_GLOB_ENTRIES: usize = 20_000;
+
 /// The text with each glob word written out as the words the shell hands
 /// the program, read from `base`, the directory the shell expands them in. A
 /// pattern that matches nothing stays one word, quoted, as the shell passes
@@ -87,10 +91,21 @@ fn ascii_directory(pattern: &str, base: &Path) -> bool {
     if directory.contains(['*', '?', '[']) {
         return false;
     }
-    let Ok(entries) = std::fs::read_dir(base.join(directory)) else {
-        return false;
+    // A missing directory lists no names, so the pattern stays one word.
+    let entries = match std::fs::read_dir(base.join(directory)) {
+        Ok(entries) => entries,
+        Err(error) => return error.kind() == std::io::ErrorKind::NotFound,
     };
-    entries
-        .map(|entry| entry.map(|entry| entry.file_name().to_str().is_some_and(str::is_ascii)))
-        .all(|ascii| ascii.unwrap_or(false))
+    for (inspected, entry) in entries.enumerate() {
+        if inspected >= MAX_GLOB_ENTRIES {
+            return false;
+        }
+        let Ok(entry) = entry else {
+            return false;
+        };
+        if !entry.file_name().to_str().is_some_and(str::is_ascii) {
+            return false;
+        }
+    }
+    true
 }

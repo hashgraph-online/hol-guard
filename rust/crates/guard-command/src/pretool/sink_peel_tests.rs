@@ -340,6 +340,13 @@ fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
             5,
         ),
         (
+            // A pattern in a directory that does not exist matches nothing.
+            "python -m pytest -q gone/*.py | tail -5",
+            "python -m pytest -q 'gone/*.py'",
+            Some("tail"),
+            5,
+        ),
+        (
             "python -m pytest -q pkg/?.txt",
             "python -m pytest -q pkg/c.txt",
             None,
