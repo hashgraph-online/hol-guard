@@ -190,17 +190,25 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
             "method": "tools/call",
             "params": Value::Object(params.clone()),
         });
+        // The resident rebuilds the arguments in the order the call names them, as the MCP relay
+        // reads it from the frame; with no order it cannot send a call of two or more arguments.
+        let order: Vec<String> = params
+            .get("arguments")
+            .and_then(Value::as_object)
+            .map(|arguments| arguments.keys().cloned().collect())
+            .unwrap_or_default();
         let before = page_report(page_before(facts), &facts.script_hashes);
         self.authority.page_probed(before.as_ref());
         let mut probed = false;
         loop {
-            let verdict = match self
-                .authority
-                .decide(&message, &params, None, &self.catalog)
-            {
-                ToolCallVerdict::Claim(ticket) => self.authority.claim(ticket),
-                verdict => verdict,
-            };
+            let verdict =
+                match self
+                    .authority
+                    .decide(&message, &params, Some(&order), &self.catalog)
+                {
+                    ToolCallVerdict::Claim(ticket) => self.authority.claim(ticket),
+                    verdict => verdict,
+                };
             let decision = match verdict {
                 ToolCallVerdict::Forward(ticket) => {
                     let mut answered = page_report(page_after(facts), &[])

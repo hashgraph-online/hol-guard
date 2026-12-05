@@ -19,6 +19,7 @@ struct Scripted {
     completed: Vec<Value>,
     settled: usize,
     reported: Vec<Vec<Value>>,
+    orders: Vec<Option<Vec<String>>>,
 }
 
 impl Scripted {
@@ -43,10 +44,11 @@ impl RelayAuthority for Scripted {
         &mut self,
         message: &Value,
         _params: &Map<String, Value>,
-        _order: Option<&[String]>,
+        order: Option<&[String]>,
         catalog: &RelayCatalog,
     ) -> ToolCallVerdict {
         self.decided.push(message.clone());
+        self.orders.push(order.map(<[String]>::to_vec));
         match self.verdicts.pop_front().expect("a scripted verdict") {
             "forward" => Self::forward(message, catalog),
             "claim" => ToolCallVerdict::Claim(ClaimTicket {
@@ -332,4 +334,28 @@ fn the_page_script_inventory_rides_with_the_confirmed_page_only() {
     assert!(authority.completed[0]["result"]["structuredContent"]
         .get("scriptHashes")
         .is_none());
+}
+
+#[test]
+fn every_command_names_its_argument_order() {
+    // The resident sends a call of two or more arguments only with their order.
+    let mut relay = decider(&["forward", "forward"]);
+    relay.decide(&facts(
+        "Page.navigate",
+        None,
+        Some("https://docs.example.test/"),
+    ));
+    relay.decide(&facts(
+        "Runtime.evaluate",
+        Some("https://docs.example.test/"),
+        None,
+    ));
+    let scripted = &relay.authority;
+    assert_eq!(scripted.decided.len(), scripted.orders.len());
+    for (message, order) in scripted.decided.iter().zip(&scripted.orders) {
+        let arguments = message["params"]["arguments"].as_object().unwrap();
+        let keys: Vec<String> = arguments.keys().cloned().collect();
+        assert!(keys.len() >= 2);
+        assert_eq!(Some(keys), order.clone());
+    }
 }
