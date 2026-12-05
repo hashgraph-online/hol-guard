@@ -202,3 +202,65 @@ fn a_heredoc_program_whose_local_module_reaches_the_host_takes_the_evaluation_ro
     assert_ne!(reason, EVAL, "{command}");
     assert_ne!(action, "allow", "{command}");
 }
+
+/// A library that reads `__doc__` has its docstrings screened as strings, and
+/// reStructuredText markup in them (`.. note::`, `.. [1] http://...`) names
+/// `..`. A heredoc that only imports that library runs in the read-only
+/// evaluation sandbox its `python -c` spelling runs in, which exposes no path
+/// past the workspace. The heredoc's own text keeps the whole screen, and a
+/// module that signals another process keeps the review.
+#[test]
+fn a_heredoc_importing_a_library_with_docstring_markup_takes_the_evaluation_route() {
+    const EVAL: &str = "native_python_eval_readonly_containment_required";
+    let ws = workspace("heredoc-docstring-markup", true);
+    let _cleanup = Cleanup(ws.clone());
+    std::fs::create_dir_all(ws.join("recipes")).unwrap();
+    std::fs::write(
+        ws.join("recipes/__init__.py"),
+        "\"\"\"Recipes.\n\n.. [1] http://docs.example.org/recipes.html\n\"\"\"\n\n\
+         def first(seq):\n    \"\"\"Return the first item.\n\n    .. note:: see the guide\n    \"\"\"\n\
+         \x20   return seq[0]\n\nfirst.__doc__ = first.__doc__.strip()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join("signals.py"),
+        "\"\"\".. note:: stop\"\"\"\nimport os\n\ndef stop(pid):\n    os.kill(pid, 15)\n\nstop.__doc__ += ''\n",
+    )
+    .unwrap();
+    let home = ws.parent().unwrap().to_str().unwrap().to_owned();
+    let outcome = |command: &str| {
+        let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls()),
+            None,
+            Some(&home),
+            ws.to_str(),
+        );
+        (result.reason_code, result.minimum_action)
+    };
+    for command in [
+        "python3 << 'EOF'\nimport recipes\nassert recipes.first([3, 4]) == 3, 'bad'\nprint('ok')\nEOF",
+        "python3 - <<'EOF'\nfrom recipes import first\nprint(first('ab'))\nEOF",
+    ] {
+        let (reason, action) = outcome(command);
+        assert_ne!(action, "allow", "{command}");
+        if !(cfg!(target_os = "macos") || (cfg!(target_os = "linux") && host())) {
+            eprintln!("skipping evaluation-route assertions: no workspace sandbox on this host");
+            continue;
+        }
+        assert_eq!(reason, EVAL, "{command}");
+        assert_eq!(action, "sandbox-required", "{command}");
+    }
+    for command in [
+        "python3 << 'EOF'\nimport recipes\nimport os\nprint(os.listdir('..'))\nEOF",
+        "python3 << 'EOF'\nimport recipes\nprint(open('/etc/hosts').read())\nEOF",
+        "python3 << 'EOF'\nimport signals\nsignals.stop(1)\nEOF",
+    ] {
+        let (reason, action) = outcome(command);
+        assert_ne!(reason, EVAL, "{command}");
+        assert_ne!(action, "allow", "{command}");
+        assert_ne!(action, "sandbox-required", "{command}");
+    }
+}

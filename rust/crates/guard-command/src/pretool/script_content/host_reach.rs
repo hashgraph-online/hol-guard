@@ -59,7 +59,9 @@ mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
 
-pub(in crate::pretool) use computed::python_reaches_host_beyond_dynamic_code;
+pub(in crate::pretool) use computed::{
+    module_reaches_host_beyond_evaluation, python_reaches_host_beyond_dynamic_code,
+};
 #[path = "host_reach_workspace.rs"]
 mod workspace;
 
