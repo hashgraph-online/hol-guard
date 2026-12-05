@@ -11,6 +11,7 @@ from codex_plugin_scanner.checks.best_practices import (
     check_skills_directory,
     run_best_practice_checks,
 )
+from codex_plugin_scanner.scanner import scan_plugin
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -88,6 +89,34 @@ class TestCheckSkillFrontmatter:
             result = check_skill_frontmatter(skill_dir)
             assert not result.passed
             assert "name must match" in result.message
+
+    def test_bundled_skill_keeps_existing_frontmatter_compatibility(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / ".codex-plugin").mkdir()
+            (root / ".codex-plugin" / "plugin.json").write_text(
+                '{"name":"bundle","version":"1.0.0","skills":"skills"}', encoding="utf-8"
+            )
+            skill_dir = root / "skills" / "weather"
+            skill_dir.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text(
+                "---\nname: weather-tool\ndescription: Read weather safely.\n---\n# Skill\n",
+                encoding="utf-8",
+            )
+            result = check_skill_frontmatter(root)
+            assert result.passed and result.points == 3
+
+    def test_standalone_skill_identity_finding_survives_full_scan(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            skill_dir = Path(tmpdir) / "weather-skill"
+            skill_dir.mkdir()
+            (skill_dir / "SKILL.md").write_text(
+                "---\nname: WeatherSkill\ndescription: Read weather safely.\n---\n# Skill\n",
+                encoding="utf-8",
+            )
+            result = scan_plugin(skill_dir)
+            assert "skill" in result.ecosystems
+            assert any(finding.rule_id == "SKILL_FRONTMATTER_INVALID" for finding in result.findings)
 
 
 class TestCheckNoEnvFiles:

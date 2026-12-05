@@ -5,11 +5,32 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 from ..models import CheckResult, Finding, Severity
 from .manifest import load_manifest
 
 ENV_FILES = {".env", ".env.local", ".env.production"}
-_SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_SKILL_NAME_RE = re.compile(r"^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _parse_skill_frontmatter(content: str) -> dict[str, object] | None:
+    """Parse bounded YAML frontmatter without treating delimiters in values as closing markers."""
+
+    lines = content.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    closing_index = next((index for index, line in enumerate(lines[1:], start=1) if line.strip() == "---"), None)
+    if closing_index is None:
+        return None
+    frontmatter = "\n".join(lines[1:closing_index])
+    if len(frontmatter) > 32_768:
+        return None
+    try:
+        parsed = yaml.safe_load(frontmatter)
+    except yaml.YAMLError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def check_readme(plugin_dir: Path) -> CheckResult:
@@ -97,6 +118,7 @@ def check_skills_directory(plugin_dir: Path) -> CheckResult:
 
 def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     manifest = load_manifest(plugin_dir)
+    standalone_mode = manifest is None
     if manifest is None:
         standalone = plugin_dir / "SKILL.md"
         if standalone.is_file() and not standalone.is_symlink():
@@ -151,30 +173,23 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 applicable=False,
             )
 
-    issues: list[str] = []
+    issues: list[tuple[str, str]] = []
     for sf in skill_files:
         try:
             content = sf.read_text(encoding="utf-8")
         except OSError:  # pragma: no cover
             continue
         relative = str(sf.relative_to(plugin_dir))
-        if not content.startswith("---"):
-            issues.append(f"{relative} (missing frontmatter)")
+        fields = _parse_skill_frontmatter(content)
+        if fields is None:
+            issues.append((relative, "frontmatter is missing or invalid"))
             continue
-        parts = content.split("---", 2)
-        if len(parts) < 3:
-            issues.append(f"{relative} (unterminated frontmatter)")
-            continue
-        fields: dict[str, str] = {}
-        for line in parts[1].splitlines():
-            key, separator, value = line.partition(":")
-            if separator and key.strip() in {"name", "description"}:
-                fields[key.strip()] = value.strip().strip("'\"")
-        skill_name = fields.get("name", "")
-        if not skill_name or not fields.get("description"):
-            issues.append(f"{relative} (name and description are required)")
-        elif not _SKILL_NAME_RE.fullmatch(skill_name) or skill_name != sf.parent.name:
-            issues.append(f"{relative} (name must match its directory and use lowercase hyphenated form)")
+        skill_name = fields.get("name") if isinstance(fields.get("name"), str) else ""
+        description = fields.get("description")
+        if not skill_name or not isinstance(description, str) or not description.strip():
+            issues.append((relative, "name and description are required"))
+        elif standalone_mode and (not _SKILL_NAME_RE.fullmatch(skill_name) or skill_name != sf.parent.name):
+            issues.append((relative, "name must match its directory and use lowercase hyphenated form"))
 
     if not issues:
         return CheckResult(
@@ -189,18 +204,18 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
         passed=False,
         points=0,
         max_points=3,
-        message=f"SKILL.md missing valid frontmatter in: {', '.join(issues)}",
+        message=f"SKILL.md missing valid frontmatter in: {', '.join(path for path, _reason in issues)}",
         findings=tuple(
             Finding(
                 rule_id="SKILL_FRONTMATTER_INVALID",
                 severity=Severity.MEDIUM,
                 category="best-practices",
                 title="Skill frontmatter is invalid",
-                description=f"{path} is missing valid skill frontmatter.",
+                description=f"{path} is missing valid skill frontmatter: {reason}.",
                 remediation="Add YAML frontmatter with at least name and description fields.",
                 file_path=path,
             )
-            for path in issues
+            for path, reason in issues
         ),
     )
 
