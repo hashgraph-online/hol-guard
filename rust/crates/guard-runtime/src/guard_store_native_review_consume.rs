@@ -268,9 +268,10 @@ pub(crate) fn spend_for_live_resume(
         )
     });
     let Some(row) = one_time else {
-        // A durable Always allow has no retry authority to spend. No resolved
-        // allow at all cannot show that, so the claim is refused.
-        return Ok(rows.is_empty());
+        // A durable Always allow has no retry authority to spend, so it resumes
+        // with nothing to claim. No resolved allow at all cannot prove that, so
+        // the claim is refused rather than resumed on unverified authority.
+        return Ok(!rows.is_empty());
     };
     let artifact_hash = row
         .get("artifact_hash")
