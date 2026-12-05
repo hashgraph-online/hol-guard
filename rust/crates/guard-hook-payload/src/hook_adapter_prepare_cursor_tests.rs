@@ -36,6 +36,23 @@ fn a_result_that_does_not_parse_is_offered_as_its_text() {
 }
 
 #[test]
+fn a_result_the_review_cannot_read_in_full_is_not_offered() {
+    for result in [
+        json!({"content": [{"type": "text", "text": "Guide"}], "structuredContent": {"note": "x"}}),
+        json!({"content": [{"type": "image", "data": "AA=="}]}),
+        json!({"structuredContent": {"note": "x"}}),
+        json!(7),
+    ] {
+        let after = prepared(json!({
+            "hook_event_name": "afterMCPExecution",
+            "tool_name": "browser_navigate",
+            "result_json": result.to_string(),
+        }));
+        assert!(after.get("tool_response").is_none(), "{result}");
+    }
+}
+
+#[test]
 fn a_reported_output_and_other_events_are_left_alone() {
     let after = prepared(json!({
         "hook_event_name": "afterMCPExecution",

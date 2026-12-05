@@ -182,6 +182,11 @@ fn a_cursor_call_the_hook_adapter_prepared_is_read_without_its_launch_command() 
         hook_browser_decision(&call),
         Some(HookBrowserDecision::Routine)
     );
+    // The adapter copies the launch stripped of surrounding whitespace.
+    let mut spaced = prepared.clone();
+    spaced["command"] = json!(format!("  {command}  "));
+    let call = hook_browser_mcp_call("cursor", &spaced).expect("browser call");
+    assert_eq!(call.arguments, json!({"url": url}));
     // Without its source event a renamed call names no server, and another harness is not read.
     let mut unnamed = prepared.clone();
     unnamed

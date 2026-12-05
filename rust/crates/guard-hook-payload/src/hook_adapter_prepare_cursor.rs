@@ -77,15 +77,44 @@ fn cursor_mcp_payload(normalized: &OMap, event: &str) -> Result<OMap, AdapterErr
 /// Cursor reports an MCP call's result as `result_json`, a JSON text, and no key the post-tool
 /// review reads output from. Without it every Cursor MCP result read as no output and was held, so
 /// the result is offered as `tool_response`: the parsed value, or the text when it does not parse.
+/// A parsed value is offered only when the post-tool review reads all of it (text, or text parts
+/// under `content` and nothing else). Any other shape, such as one with `structuredContent`, is
+/// left unoffered and stays held, as before.
 fn cursor_mcp_output(payload: &mut OMap) {
     let Some(text) = payload.get("result_json").and_then(OValue::non_blank_str) else {
         return;
     };
     let output = match parse_python_json(text) {
-        Ok(value) => value,
+        Ok(value) if read_in_full(&value) => value,
+        Ok(_) => return,
         Err(_) => OValue::str(text),
     };
     payload.set_default("tool_response", output);
+}
+
+/// Whether the post-tool review reads every part of an MCP result `value`.
+fn read_in_full(value: &OValue) -> bool {
+    const MAX_TEXT_PARTS: usize = 24;
+    fn text_parts(value: &OValue) -> bool {
+        value.as_list().is_some_and(|items| {
+            items.len() <= MAX_TEXT_PARTS
+                && items.iter().all(|item| {
+                    item.as_map().is_some_and(|part| {
+                        part.len() == 2
+                            && part.get("type").and_then(OValue::as_str) == Some("text")
+                            && part.get("text").and_then(OValue::as_str).is_some()
+                    })
+                })
+        })
+    }
+    match value {
+        OValue::Null | OValue::Str(_) => true,
+        OValue::List(_) => text_parts(value),
+        OValue::Map(map) => {
+            map.is_empty() || (map.len() == 1 && map.get("content").is_some_and(text_parts))
+        }
+        _ => false,
+    }
 }
 
 fn infer_cursor_event(payload: &OMap) -> OMap {

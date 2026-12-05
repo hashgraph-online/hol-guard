@@ -65,7 +65,8 @@ pub fn hook_browser_mcp_call(harness: &str, payload: &Value) -> Option<HookBrows
     if cursor_mcp_event(harness, root) {
         // Preparing a Cursor call copies its launch command into the arguments; it is not one.
         if let (Value::Object(input), Some(command)) = (&mut arguments, root.get("command")) {
-            if input.get("command") == Some(command) {
+            let launch = command.as_str().map(crate::codex_output_py::py_strip);
+            if launch.is_some() && input.get("command").and_then(Value::as_str) == launch {
                 input.remove("command");
             }
         }
