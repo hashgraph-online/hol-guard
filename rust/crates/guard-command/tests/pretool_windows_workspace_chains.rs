@@ -564,4 +564,17 @@ fn npx_of_an_installed_commit_hook_runner_is_contained() {
     // A runner that is not installed would be fetched, so it keeps its review.
     let verdict = weighed(&home, &work, "omp", "npx husky");
     assert!(!contained(&verdict), "not installed: {verdict:?}");
+    // The same installed bin stays reviewed when the runner may fetch from
+    // the registry or another package-manager command rides along.
+    for command in [
+        "npx -y lint-staged",
+        "npx --package=lint-staged lint-staged",
+        "npm exec lint-staged",
+        "npm install && npx lint-staged",
+        "npx lint-staged && npm publish",
+        "yarn lint-staged",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(!contained(&verdict), "{command}: {verdict:?}");
+    }
 }

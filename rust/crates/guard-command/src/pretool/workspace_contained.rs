@@ -770,25 +770,32 @@ pub(super) fn convert(
     mark_contained(result);
 }
 
-/// Whether the chain runs a file under Bun and every package-manager
-/// program the command names is that Bun run. Only the planner's own
-/// `Program::Bun` step qualifies: it starts a file installed below the root.
-fn runs_planned_bun_entry(
+/// Whether every package-manager word in this command is a local runner the
+/// Windows planner already resolved to an installed entry: `bun <entry>`, or
+/// `npx`/`bunx`/`pnpm exec` of a bin the workspace's `node_modules` holds.
+/// The chain plans every segment or none, and the planner refuses installs,
+/// registry fetches (`npx -y`, `--package`) and uninstalled names, so such a
+/// segment reaches here only as a run of a file already in the workspace.
+fn runs_planned_local_entry(
     model: &CanonicalCommandV1,
     chain: &super::windows_workspace::Chain,
 ) -> bool {
-    let bun_runs = chain
+    let entry_runs = chain
         .steps
         .iter()
         .filter(|step| {
             matches!(
                 &step.action,
                 super::windows_workspace::Action::Run(run)
-                    if matches!(run.program, super::windows_workspace::Program::Bun { .. })
+                    if matches!(
+                        run.program,
+                        super::windows_workspace::Program::Bun { .. }
+                            | super::windows_workspace::Program::Node { .. }
+                    )
             )
         })
         .count();
-    let bun_segments = model
+    let manager_segments = model
         .segments
         .iter()
         .filter(|segment| {
@@ -801,14 +808,19 @@ fn runs_planned_bun_entry(
                 })
         })
         .collect::<Vec<_>>();
-    bun_runs > 0
-        && bun_segments.len() == bun_runs
-        && bun_segments.iter().all(|segment| {
-            segment
-                .executable
-                .as_deref()
-                .map(super::executable_basename)
-                == Some("bun")
+    !manager_segments.is_empty()
+        && manager_segments.len() <= entry_runs
+        && manager_segments.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && match segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                {
+                    Some("bun" | "npx" | "bunx") => true,
+                    Some("pnpm") => segment.arguments.first().map(String::as_str) == Some("exec"),
+                    _ => false,
+                }
         })
 }
 
@@ -863,8 +875,8 @@ fn windows_chain(
     // does; the package extension still marks Bun as a package manager. The
     // planner read every step, so no Bun install, registry or one-shot verb
     // is in the list, and the sandbox has no network to fetch one.
-    let bun_entry = !package && runs_planned_bun_entry(model, &chain);
-    if !extensions_contain(result, controls, model, package || bun_entry)
+    let local_entry = !package && runs_planned_local_entry(model, &chain);
+    if !extensions_contain(result, controls, model, package || local_entry)
         || credential_names::names_credential_path(model, &chain.root)
     {
         return;
