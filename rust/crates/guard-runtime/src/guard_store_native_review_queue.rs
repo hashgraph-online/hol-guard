@@ -361,7 +361,10 @@ pub(crate) fn delegate_with_request_id(
                     )
                 })
                 .and_then(|lookup| {
-                    let remaining = lookup_budget(spent());
+                    // A no-hint call keeps the historical reserve gate and
+                    // lookup window. Hint-bearing calls account for work
+                    // already spent before the connector lookup.
+                    let remaining = lookup_budget(if ask.is_some() { spent() } else { 0 });
                     (remaining > 0)
                         .then(|| look_up(lookup, remaining))
                         .flatten()
