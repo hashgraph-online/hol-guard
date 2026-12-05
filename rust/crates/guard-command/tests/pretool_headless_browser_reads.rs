@@ -254,3 +254,26 @@ fn a_page_folder_named_once_is_dumped_over_lines_and_a_plain_for_loop() {
         assert_ne!(shell(&home, command), "allow", "{command:?}");
     }
 }
+
+#[test]
+fn a_dump_that_only_discards_or_merges_its_errors_still_proceeds() {
+    let home = home();
+    for command in [
+        "for f in index about; do echo $f; chromium --headless --dump-dom file://$PWD/public/$f.html 2>/dev/null | grep -o '<title>.*</title>'; done",
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>/dev/null; chromium --headless --dump-dom file://$PWD/public/about.html 2>&1",
+        "for f in index about; do chromium --headless --dump-dom file://$PWD/public/$f.html; done 2>/dev/null",
+        "for f in index; do chromium --headless --dump-dom file://$PWD/public/$f.html; done 2>&1",
+        "cat > public/contact.html <<'E'\n<title>Contact</title>\nE\nfor f in index contact; do echo $f; chromium --headless --dump-dom file://$PWD/public/$f.html 2>/dev/null | grep -o '<title>.*</title>'; done",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command:?}");
+    }
+    for command in [
+        // A peer that sends its errors into the page the other step reads.
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>public/about.html; chromium --headless --dump-dom file://$PWD/public/about.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>>public/about.html; chromium --headless --dump-dom file://$PWD/public/about.html",
+        "chromium --headless --dump-dom file://$PWD/public/index.html 2>/dev/null >public/about.html; chromium --headless --dump-dom file://$PWD/public/about.html",
+        "for f in index about; do chromium --headless --dump-dom file://$PWD/public/$f.html; done 2>public/about.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command:?}");
+    }
+}

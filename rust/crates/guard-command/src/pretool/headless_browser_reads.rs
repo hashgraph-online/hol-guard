@@ -117,12 +117,39 @@ fn profileless_file_dump(segment: &crate::CommandSegmentV1) -> bool {
     };
     segment.wrapper_chain.is_empty()
         && !segment.path_overridden
-        && !segment.text.contains(['<', '>'])
+        && quiet_redirects_only(&segment.text)
         && !segment
             .arguments
             .iter()
             .any(|argument| argument.starts_with("--user-data-dir"))
-        && headless_dump(basename, &segment.arguments, |_| true)
+        && headless_dump(
+            basename,
+            &without_quiet_redirects(&segment.arguments),
+            |_| true,
+        )
+}
+
+/// The arguments with the `2>&1` the parser keeps as a word dropped, after
+/// [`quiet_redirects_only`] has read every redirect of the step.
+fn without_quiet_redirects(arguments: &[String]) -> Vec<String> {
+    arguments
+        .iter()
+        .filter(|argument| !QUIET_REDIRECTS.contains(&argument.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Whether every redirect in a step only discards or merges its output:
+/// `2>/dev/null`, `>/dev/null` or `2>&1`, each written as one word. A dump
+/// that hides the browser's startup noise creates no file, so it stays a
+/// peer that cannot plant the page beside it. Any other `<` or `>` word, a
+/// redirect into a file or one split over two words, refuses.
+/// The redirects that only discard or merge a step's output.
+const QUIET_REDIRECTS: [&str; 3] = ["2>/dev/null", ">/dev/null", "2>&1"];
+
+fn quiet_redirects_only(text: &str) -> bool {
+    text.split_whitespace()
+        .all(|word| !word.contains(['<', '>']) || QUIET_REDIRECTS.contains(&word))
 }
 
 fn headless_dump(basename: &str, arguments: &[String], page: impl Fn(&str) -> bool) -> bool {

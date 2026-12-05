@@ -41544,6 +41544,91 @@
       "expect": "allow"
     },
     {
+      "id": "browser-headless-heredoc-title-loop-discarded-errors",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > site/about.html <<'EOF'\n<title>About widgets</title>\n<a href=\"index.html\">Home</a>\nEOF\nfor f in index about; do echo $f; chromium --headless --dump-dom file://$PWD/site/$f.html 2>/dev/null | grep -o '<title>.*</title>'; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-headless-file-page-loop-discards-errors",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in index; do chromium --headless --dump-dom file://$PWD/site/$f.html; done 2>/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-headless-heredoc-loop-merges-errors",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > site/about.html <<'EOF'\n<title>About widgets</title>\n<a href=\"index.html\">Home</a>\nEOF\nfor f in index about; do chromium --headless --dump-dom file://$PWD/site/$f.html | grep -o '<title>.*</title>'; done 2>&1"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-browser-headless-peer-errors-into-page",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless --dump-dom file://$PWD/site/index.html 2>site/about.html; chromium --headless --dump-dom file://$PWD/site/about.html"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-headless-loop-errors-into-page",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in index about; do chromium --headless --dump-dom file://$PWD/site/$f.html; done 2>site/about.html"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-browser-headless-loop-renames-folder",
       "fix_area": "browser",
       "harnesses": [
