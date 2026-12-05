@@ -27,3 +27,43 @@ fn close_tests_in_a_second_file_are_shown_too() {
     assert!(!first.text.contains("def test_plain():"), "{}", first.text);
     assert_eq!(first.shown.len(), 2);
 }
+
+/// Of test files that match equally well, the one named for the file the
+/// map places code in comes first: `tests/test_types.py` for `src/types.py`,
+/// though `tests/test_core.py` comes first in the project.
+#[test]
+fn the_test_file_named_for_the_placed_code_comes_first() {
+    let test = "def test_sensitive():\n    Choice(['a'], case_sensitive=False)\n";
+    let list = files(&[
+        ("src/types.py", CORE),
+        ("tests/test_core.py", test),
+        ("tests/test_types.py", test),
+    ]);
+    let terms = looking_for(&[("choice", true, 3), ("casesensitive", true, 2)]);
+    let text = map(&list, &terms, &Asked::default(), later()).unwrap().text;
+    let paired = text.find("tests/test_types.py: ").expect("paired file listed");
+    let other = text.find("tests/test_core.py: ").expect("other file listed");
+    assert!(paired < other, "{text}");
+}
+
+/// Only a test file named for the source pairs with it, whatever the
+/// language's naming, and a folder's `__init__.py` pairs with nothing.
+#[test]
+fn test_files_pair_only_with_the_source_they_are_named_for() {
+    use super::more::pairs;
+    for (test, source) in [
+        ("route_test.go", "route.go"),
+        ("tests/test_tracing.py", "src/pluggy/_tracing.py"),
+        ("test/cache.test.ts", "src/cache.ts"),
+        ("tests/test_version.rs", "src/version.rs"),
+    ] {
+        assert!(pairs(test, source), "{test} {source}");
+    }
+    for (test, source) in [
+        ("tests/__init__.py", "src/pkg/__init__.py"),
+        ("mux_test.go", "route.go"),
+        ("tests/test_utils.py", "src/utils_extra.py"),
+    ] {
+        assert!(!pairs(test, source), "{test} {source}");
+    }
+}

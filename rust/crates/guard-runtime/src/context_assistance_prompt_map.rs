@@ -262,7 +262,7 @@ pub(super) fn changed_tests(
     if Instant::now() >= until {
         return None;
     }
-    let tests = more::tests(&files, names, &Asked::default(), earlier);
+    let tests = more::tests(&files, names, &Asked::default(), earlier, &[]);
     render(&[(CHANGED_TESTS_TITLE.to_owned(), tests)])
 }
 
@@ -337,6 +337,11 @@ pub(super) fn map(
     if asked.everywhere {
         mentioned.extend(rename::callers(&files, &chosen, until));
     }
+    // The files the map places code in, closest first, for their own tests.
+    let sources: Vec<String> = (chosen.iter().map(|pick| files[pick.file].path.to_string()))
+        .chain(uses.iter().filter_map(|line| line.split(':').next().map(str::to_owned)))
+        .take(3)
+        .collect();
     let mut blocks: Vec<(String, Vec<Entry>)> = Vec::new();
     let listed = more::listed(&files, &chosen, asked);
     let mut earlier: Vec<Span> = (asked.earlier.iter().cloned())
@@ -359,7 +364,7 @@ pub(super) fn map(
         blocks.push((format!("Where {title} appear in source:"), plain(uses)));
     }
     blocks.extend(renamed.into_iter().map(|(name, body)| (name, quoted(body))));
-    let tests = more::tests(&files, &mentioned, asked, &earlier);
+    let tests = more::tests(&files, &mentioned, asked, &earlier, &sources);
     let shown: Vec<Span> = (earlier.iter().cloned())
         .chain(tests.iter().flat_map(|entry| entry.shown.iter().cloned()))
         .collect();
