@@ -92,7 +92,7 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
         return {"generated": True, "secret_provider": True, "provider_id": manifest["id"], "output": str(output)}
 
     root = Path(artifact_dir)
-    slug_file = slug.replace(".", "_").replace("-", "_")
+    slug_file = slug.translate(str.maketrans({"_": "_u", ".": "_d", "-": "_h"}))
     manifest_path = root / "contributions" / "secret-providers" / f"provider.{slug}.json"
     trust_path = root / "contracts" / "secret-providers" / f"provider.{slug}.trust.v1.json"
     fixture_path = root / "tests" / "fixtures" / "secret-providers" / f"provider.{slug}.v1.json"
@@ -103,7 +103,7 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
         "schema": "guard.secret-provider-trust.v1",
         "provider_id": _manifest_string(manifest, "id"),
         "publisher_id": _publisher_id(manifest),
-        "manifest_digest": _digest(manifest_text),
+        "manifest_digest": _digest(json.dumps(manifest, sort_keys=True, separators=(",", ":"))),
         "schema_version": _manifest_string(manifest, "schema"),
         "adapter_version": "secret-provider-template-v1",
         "status": _manifest_string(manifest, "status"),
@@ -169,8 +169,9 @@ def _fixture_text(manifest: Mapping[str, object]) -> str:
             "status": 200,
             "body": {
                 "data": {
-                    "metadata": {"version": 1},
+                    "metadata": {},
                     "value": "fixture-value-7",
+                    "version": "1",
                 }
             },
         },
@@ -205,9 +206,19 @@ def _test_text(slug: str, manifest_path: Path, fixture_path: Path) -> str:
 import json
 from pathlib import Path
 
+from codex_plugin_scanner.guard.cli.extension_builder_secret_provider import validate_secret_provider_manifest
+
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "{manifest_name}"
 FIXTURE = ROOT / "{fixture_name}"
+
+
+def follow_pointer(value, pointer):
+    assert pointer.startswith("/")
+    for part in pointer.split("/")[1:]:
+        key = part.replace("~1", "/").replace("~0", "~")
+        value = value[int(key)] if isinstance(value, list) else value[key]
+    return value
 
 
 def test_generated_secret_provider_is_default_off_and_value_free() -> None:
@@ -218,6 +229,24 @@ def test_generated_secret_provider_is_default_off_and_value_free() -> None:
     assert manifest["privacy"]["shares_connection_credentials"] is False
     assert fixture["privacy"]["value_in_outward_response"] is False
     assert fixture["privacy"]["value_in_journal"] is False
+
+
+def test_generated_secret_provider_fixture_matches_manifest() -> None:
+    result = validate_secret_provider_manifest(MANIFEST)
+    assert result["passed"] is True, result["problems"]
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert fixture["provider_id"] == manifest["id"]
+    assert any(
+        endpoint["host"] == fixture["host"] and fixture["request"]["path"] in endpoint["paths"]
+        for endpoint in manifest["endpoints"]
+    )
+    assert fixture["response"]["status"] == 200
+    body = fixture["response"]["body"]
+    pointers = manifest["responses"]
+    assert isinstance(follow_pointer(body, pointers["metadata_pointer"]), dict)
+    assert isinstance(follow_pointer(body, pointers["value_pointer"]), str)
+    assert follow_pointer(body, pointers["version_pointer"]) == fixture["expected"]["version"]
 '''
 
 

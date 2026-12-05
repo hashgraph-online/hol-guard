@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import runpy
 from pathlib import Path
 
 import pytest
@@ -56,7 +58,7 @@ def test_secret_provider_generate_is_default_off_and_value_free(
 
 
 def test_secret_provider_generate_writes_a_complete_contribution_root(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     artifact_dir = tmp_path / "contribution"
     status, result = run(
@@ -73,8 +75,6 @@ def test_secret_provider_generate_writes_a_complete_contribution_root(
             "Example Org",
             "--name",
             "Example Secrets",
-            "--output",
-            str(tmp_path / "manifest.json"),
             "--artifact-dir",
             str(artifact_dir),
         ],
@@ -97,8 +97,47 @@ def test_secret_provider_generate_writes_a_complete_contribution_root(
     assert trust["default_enabled"] is False
     assert trust["local_enablement_required"] is True
     assert fixture["privacy"]["value_in_outward_response"] is False
-    generated_test = (artifact_dir / "tests/test_secret_provider_example_conformance.py").read_text()
-    assert str(tmp_path) not in generated_test
+    canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    assert trust["manifest_digest"] == hashlib.sha256(canonical).hexdigest()
+    generated_test = artifact_dir / "tests/test_secret_provider_example_conformance.py"
+    assert str(tmp_path) not in generated_test.read_text()
+    monkeypatch.setattr(
+        extension_builder_secret_provider,
+        "validate_secret_provider_manifest",
+        lambda _path: {"passed": True, "problems": []},
+    )
+    tests = runpy.run_path(str(generated_test))
+    tests["test_generated_secret_provider_is_default_off_and_value_free"]()
+    tests["test_generated_secret_provider_fixture_matches_manifest"]()
+
+
+def test_artifact_directory_requires_secret_provider(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    status, result = run(["generate", "--from", "mcp", "--artifact-dir", str(tmp_path)], capsys)
+    assert status != 0, result
+    assert "--artifact-dir requires --secret-provider" in str(result)
+
+
+def test_secret_provider_artifact_names_preserve_distinct_slugs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for slug in ("example-one", "example_one", "example.one"):
+        status, result = run(
+            [
+                "generate",
+                "--secret-provider",
+                "--from",
+                "secret-provider",
+                "--slug",
+                slug,
+                "--publisher",
+                "example-org",
+                "--artifact-dir",
+                str(tmp_path),
+            ],
+            capsys,
+        )
+        assert status == 0, result
+    assert len(list((tmp_path / "tests").glob("test_*_conformance.py"))) == 3
 
 
 def test_secret_provider_validate_uses_native_conformance(
