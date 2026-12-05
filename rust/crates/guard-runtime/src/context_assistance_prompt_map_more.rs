@@ -205,12 +205,8 @@ pub(super) fn tests(
             }
             _ => test_name(file.opening(*at)).unwrap_or_default(),
         };
-        // The test file named for the code the map places (`route.go` and
-        // `route_test.go`) is where its tests live, so it goes first among
-        // files that match about as well.
-        let paired = sources.iter().any(|source| pairs(&file.path, source));
         found.push((
-            if paired { best * 2.0 } else { best },
+            super::tested::boosted(file.path, sources, best),
             close,
             format!(
                 "{}: {close} related tests, last {name} {}-{}",
@@ -225,7 +221,7 @@ pub(super) fn tests(
     } else {
         MAX_SHOWN_CHARS
     };
-    let top = (scored.iter()).map(|(_, _, score)| *score).fold(0.0, f64::max);
+    let top = (scored.iter()).fold(0.0, |top, (.., score)| f64::max(top, *score));
     let mut listed = Vec::new();
     for (_, _, line, near) in found.into_iter().take(MAX_TEST_FILES) {
         let mut entry = Entry::plain(line);
@@ -251,26 +247,6 @@ pub(super) fn tests(
         listed.push(entry);
     }
     listed
-}
-
-/// Whether `test` is the test file named for `source`: `route_test.go` for
-/// `route.go`, `test_tracing.py` for `_tracing.py`, `cache.test.ts` for
-/// `cache.ts`; never a folder's `tests/__init__.py`.
-pub(super) fn pairs(test: &str, source: &str) -> bool {
-    let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_lowercase();
-    let stem = |name: &str| -> String {
-        let stem = name.split('.').next().unwrap_or(name);
-        stem.trim_start_matches('_').to_owned()
-    };
-    let (test, source) = (name(test), stem(&name(source)));
-    let marked = test.contains(".test.") || test.contains(".spec.");
-    let test = stem(&test);
-    // A file named only by its folder, such as `tests/__init__.py`, is no test of `__init__.py`.
-    let bare = (test.strip_prefix("test_"))
-        .or_else(|| test.strip_suffix("_test"))
-        .or_else(|| test.strip_suffix("_tests"))
-        .or_else(|| marked.then_some(test.as_str()));
-    !source.is_empty() && bare == Some(source.as_str())
 }
 
 /// The doc sections about `words`. A section is about the code names it
