@@ -6134,7 +6134,7 @@
         ".venv/bin/pytest -q"
       ],
       "decision_paths": [
-        "native_workspace_containment_required"
+        "native_pytest_readonly_containment_required"
       ]
     },
     {

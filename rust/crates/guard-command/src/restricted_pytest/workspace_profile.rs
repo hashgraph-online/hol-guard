@@ -54,10 +54,13 @@ pub(super) fn privileged_executables() -> Vec<PathBuf> {
 pub(super) const USER_DATABASE_SERVICE: &str = "com.apple.system.opendirectoryd.libinfo";
 /// Python `multiprocessing` names each lock, event and queue semaphore `/mp-`
 /// and eight random characters, and a test suite using a pool or a queue
-/// fails at once without them. macOS keeps named semaphores machine-wide, so
-/// only that prefix is granted: no other program's semaphore can be opened,
-/// and Python's random suffix leaves another run's unguessable. Shared memory
-/// segments, which carry data, stay denied.
+/// fails at once without them. macOS keeps named semaphores machine-wide and
+/// the sandbox cannot tell which run created one, so the grant covers every
+/// same-user semaphore under that prefix, including another program's whose
+/// name the run already knows. Python's random suffix makes such a name hard
+/// to guess, and a semaphore carries no data: the worst a run can do with one
+/// is take or release another program's lock. Every other semaphore name and
+/// all shared memory segments, which carry data, stay denied.
 pub(super) const PYTHON_SEMAPHORES: &str = "(allow ipc-posix-sem (ipc-posix-name-prefix \"/mp-\"))";
 /// Root-level links (`/var` -> `/private/var`) that system tools name.
 /// xcode-select reads `/var/select/developer_dir`; without metadata on the
