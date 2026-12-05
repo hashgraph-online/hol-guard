@@ -517,6 +517,10 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(pipx_site / "pkg" / "mod.py", "_COLD_START = 0.5\n")
     _write(home / ".local" / "lib" / "python3.12" / "site-packages" / "pkg" / "mod.py", "X = 1\n")
     _write(home / ".cargo" / "registry" / "src" / "index" / "serde-1.0.0" / "src" / "lib.rs", "pub fn serde() {}\n")
+    # An unpacked crate that ships a test key, so a walk of it is never cleared.
+    keyed_crate = home / ".cargo" / "registry" / "src" / "index" / "fixture-keys-0.1.0"
+    _write(keyed_crate / "src" / "lib.rs", "pub fn keys() {}\n")
+    _write(keyed_crate / "tests" / "data" / "id_ed25519", "fixture key body\n")
     rustlib_core = home / ".rustup" / "toolchains" / "stable" / "lib" / "rustlib" / "src" / "rust" / "library" / "core"
     _write(rustlib_core / "src" / "lib.rs", "//! core\n")
     _write(tmp_org / "app" / "package.json", '{"name": "app", "version": "1.0.0"}\n')

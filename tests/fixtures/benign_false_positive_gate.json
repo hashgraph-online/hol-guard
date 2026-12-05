@@ -46397,6 +46397,94 @@
       "expect": "allow"
     },
     {
+      "id": "glob-crate-sources-in-cargo-registry",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.rs",
+        "path": "${HOME}/.cargo/registry/src/index/serde-1.0.0"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-crate-folders-in-cargo-registry-index",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "serde-*/src/*.rs",
+        "path": "${HOME}/.cargo/registry/src/index"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-glob-crate-sources-in-cargo-registry",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/.cargo/registry/src/index/serde-1.0.0/**/*.rs"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-grep-crate-sources-in-cargo-registry",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "pub fn",
+        "path": "${HOME}/.cargo/registry/src/index/serde-1.0.0"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-crate-holding-a-key-in-cargo-registry",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "${HOME}/.cargo/registry/src/index/fixture-keys-0.1.0"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-grep-crate-holding-a-key-in-cargo-registry",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": ".",
+        "path": "${HOME}/.cargo/registry/src/index/fixture-keys-0.1.0"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "linked-worktree-next-and-src-sizes",
       "fix_area": "shell",
       "harnesses": [
