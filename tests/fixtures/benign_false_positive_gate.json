@@ -46656,6 +46656,139 @@
       "expect": "allow"
     },
     {
+      "id": "grep-repository-github-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "setup",
+        "path": ".github"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-repository-github-actions-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "composite",
+        "path": "${ORG}/app-portal/.github/actions"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-repository-github-issue-forms",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "Bug",
+        "path": ".github/ISSUE_TEMPLATE"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-repository-github-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.yml",
+        "path": ".github"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-repository-github-actions-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/action.yml",
+        "path": "${ORG}/app-portal/.github/actions"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-repository-git-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "exit",
+        "path": ".git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-repository-plugin-folder-with-credentials",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "name",
+        "path": ".codex-plugin"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-repository-git-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": ".git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "linked-worktree-private-notes-read",
       "fix_area": "shell",
       "harnesses": [

@@ -359,13 +359,8 @@ pub(super) fn omp_grep_scope_proven(
 /// to a narrower set of starting folders, such as a crate unpacked under
 /// `~/.cargo/registry/src`. The walk below still decides what it may reach.
 fn listing_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
-    // The fallback joins a `~` spelling to the working folder, while the
-    // host expands it to the home folder, so it would prove the wrong tree.
-    unfiltered_directory_root(target, home_dir, cwd).or_else(|| {
-        (!target.starts_with('~'))
-            .then(|| verified_directory_root(target, home_dir, cwd))
-            .flatten()
-    })
+    unfiltered_directory_root(target, home_dir, cwd)
+        .or_else(|| verified_directory_root(target, home_dir, cwd))
 }
 
 fn unfiltered_directory_root(
@@ -373,8 +368,9 @@ fn unfiltered_directory_root(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> Option<PathBuf> {
-    if !super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd)
-        && !super::search::skill_tree_search_root(target, home_dir, cwd)
+    if !(super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd)
+        || super::search::metadata_directory_target(target, home_dir, cwd)
+        || super::search::skill_tree_search_root(target, home_dir, cwd))
     {
         return None;
     }
@@ -472,12 +468,13 @@ fn verified_directory_root(
         return None;
     }
     // A recursive search through `..` reaches a sibling tree whose ignore
-    // rules were never inspected.
-    // A `~` skill root is left out: this root joins it to the working folder.
-    if target.split(['/', '\\']).any(|part| part == "..")
+    // rules were never inspected. A `~` spelling is left out: this root joins
+    // it to the working folder, while the host expands it to the home folder.
+    if target.starts_with('~')
+        || target.split(['/', '\\']).any(|part| part == "..")
         || !(super::safe_reads::bounded_read_target(target, home_dir, cwd, true)
-            || (!target.starts_with('~')
-                && super::search::skill_tree_search_root(target, home_dir, cwd)))
+            || super::search::metadata_directory_target(target, home_dir, cwd)
+            || super::search::skill_tree_search_root(target, home_dir, cwd))
     {
         return None;
     }
