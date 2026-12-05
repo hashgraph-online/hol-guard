@@ -30,6 +30,35 @@ fn a_walk_bounded_to_regenerated_names_is_accepted() {
 }
 
 #[test]
+fn a_walk_rooted_at_cache_directories_is_a_recursive_removal() {
+    for command in [
+        ".pytest_cache -type f -delete",
+        "./.pytest_cache/ -delete",
+        "src/__pycache__ -name *.py -delete",
+        ".mypy_cache .ruff_cache -type f -delete",
+        "__pycache__ -exec rm -rf {} +",
+    ] {
+        let words = words(command);
+        let removal = find_regenerated_removal(&words).expect(command);
+        assert!(removal.recursive && removal.cache_roots, "{command}");
+    }
+    for command in [
+        // A root that is not a cache, beside one that is.
+        ".pytest_cache src -type f -delete",
+        // A name that only starts like a cache, or a cache above the root.
+        ".pytest_cache_old -type f -delete",
+        ".pytest_cache/.. -delete",
+        "/tmp/.pytest_cache -delete",
+        "-L .pytest_cache -delete",
+        "$CACHE/.pytest_cache -delete",
+        ".pytest_cache -type f -print",
+        ".pytest_cache -exec shred -u {} +",
+    ] {
+        assert!(!accepted(command), "{command}");
+    }
+}
+
+#[test]
 fn any_other_walk_is_refused() {
     for command in [
         // No name test, or one that reaches source.
