@@ -164,6 +164,35 @@ fn a_cursor_server_wrapped_in_guards_relay_is_read_as_the_launch_it_wraps() {
 }
 
 #[test]
+fn a_cursor_call_the_hook_adapter_prepared_is_read_without_its_launch_command() {
+    let url = "https://docs.example.test/guide";
+    let command = relayed("npx");
+    // The adapter renames the event, names its source and copies the command into the input.
+    let prepared = json!({
+        "hook_event_name": "PreToolUse",
+        "cursor_source_hook_event": "beforeMCPExecution",
+        "tool_name": "browser_navigate",
+        "command": command,
+        "tool_input": {"url": url, "command": command},
+    });
+    let call = hook_browser_mcp_call("cursor", &prepared).expect("browser call");
+    assert_eq!(call.artifact.name, "@playwright/mcp:browser_navigate");
+    assert_eq!(call.arguments, json!({"url": url}));
+    assert_eq!(
+        hook_browser_decision(&call),
+        Some(HookBrowserDecision::Routine)
+    );
+    // Without its source event a renamed call names no server, and another harness is not read.
+    let mut unnamed = prepared.clone();
+    unnamed
+        .as_object_mut()
+        .unwrap()
+        .remove("cursor_source_hook_event");
+    assert_eq!(hook_browser_mcp_call("cursor", &unnamed), None);
+    assert_eq!(hook_browser_mcp_call("codex", &prepared), None);
+}
+
+#[test]
 fn a_relay_wrapper_that_names_no_browser_launch_is_not_read() {
     // The relay's own launch must name a browser package.
     assert_eq!(launched_package(&relayed("/opt/tools/bin/node")), None);

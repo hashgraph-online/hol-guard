@@ -68,7 +68,24 @@ fn cursor_mcp_payload(normalized: &OMap, event: &str) -> Result<OMap, AdapterErr
         }
         None => payload.set_default("tool_name", OValue::str("MCP")),
     }
+    if event == "afterMCPExecution" {
+        cursor_mcp_output(&mut payload);
+    }
     Ok(payload)
+}
+
+/// Cursor reports an MCP call's result as `result_json`, a JSON text, and no key the post-tool
+/// review reads output from. Without it every Cursor MCP result read as no output and was held, so
+/// the result is offered as `tool_response`: the parsed value, or the text when it does not parse.
+fn cursor_mcp_output(payload: &mut OMap) {
+    let Some(text) = payload.get("result_json").and_then(OValue::non_blank_str) else {
+        return;
+    };
+    let output = match parse_python_json(text) {
+        Ok(value) => value,
+        Err(_) => OValue::str(text),
+    };
+    payload.set_default("tool_response", output);
 }
 
 fn infer_cursor_event(payload: &OMap) -> OMap {
@@ -172,3 +189,7 @@ pub(crate) fn prepare_cursor(payload: &OMap) -> Result<OMap, AdapterError> {
         _ => Ok(normalized),
     }
 }
+
+#[cfg(test)]
+#[path = "hook_adapter_prepare_cursor_tests.rs"]
+mod tests;
