@@ -10,13 +10,15 @@ if [[ "$TARGET" == "x86_64-apple-darwin" ]]; then
   build_target=(--target "$TARGET")
   target_dir="$target_dir/$TARGET"
 fi
-cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source "${build_target[@]}"
+agent_network_feature="$(python scripts/verify_agent_network_release.py --cargo-feature --version "$VERSION" --build-sha "${HOL_GUARD_BUILD_SHA:-}")"
+cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source "${build_target[@]}" ${agent_network_feature:+"$agent_network_feature"}
 runtime="$target_dir/release/hol-guard-runtime"
 source_compiler="$target_dir/release/guard-command-source"
 export HOL_GUARD_BUILD_SOURCE_COMPILER="$source_compiler"
 # The ARM image includes Rosetta for this build-time sanity check.
 # Installed Intel performance is measured on macos-15-intel below.
 "$runtime" self-test --json
+python scripts/verify_agent_network_release.py --runtime "$runtime" --version "$VERSION" --build-sha "$HOL_GUARD_BUILD_SHA"
 # Match Linux: prepare and verify the complete current source tree for every
 # event. Source-only PRs never need to commit generated catalogs or fixtures.
 verification_arguments=(--compiler "$source_compiler")

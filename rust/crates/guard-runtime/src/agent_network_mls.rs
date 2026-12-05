@@ -17,7 +17,7 @@ use openmls_traits::OpenMlsProvider;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const AGENT_NETWORK_CIPHERSUITE: Ciphersuite =
     Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -48,17 +48,25 @@ impl OpenMlsProvider for GuardMlsProvider {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct MlsStorageSnapshot {
     signer_public: Vec<u8>,
     entries: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct MlsGroupSnapshot {
     group_id: Vec<u8>,
     member_snapshot: Vec<u8>,
     fork_paused: bool,
+    #[serde(default)]
+    seen_commits: Vec<Vec<u8>>,
+}
+
+impl Drop for MlsGroupSnapshot {
+    fn drop(&mut self) {
+        self.member_snapshot.zeroize();
+    }
 }
 
 impl GuardMlsProvider {
@@ -212,6 +220,7 @@ impl LocalMlsMember {
             member: self,
             group,
             fork_paused: false,
+            seen_commits: Vec::new(),
         })
     }
 
@@ -225,6 +234,7 @@ impl LocalMlsMember {
             member: self,
             group,
             fork_paused: false,
+            seen_commits: Vec::new(),
         })
     }
 }
@@ -233,6 +243,7 @@ pub struct LocalMlsGroup {
     member: LocalMlsMember,
     group: MlsGroup,
     fork_paused: bool,
+    seen_commits: Vec<Vec<u8>>,
 }
 
 impl LocalMlsGroup {
@@ -240,6 +251,7 @@ impl LocalMlsGroup {
     /// deliver the Welcome to the invited member over the broker as an opaque
     /// ciphertext envelope.
     pub fn add_member(&mut self, key_package: &KeyPackage) -> Result<Vec<u8>, String> {
+        self.require_active()?;
         let (_, welcome, _) = self
             .group
             .add_members(
@@ -257,6 +269,7 @@ impl LocalMlsGroup {
     }
 
     pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
+        self.require_active()?;
         self.group
             .create_message(&self.member.provider, &self.member.signer, plaintext)
             .map_err(|error| format!("encrypt MLS application message: {error:?}"))?
@@ -273,35 +286,57 @@ impl LocalMlsGroup {
         self.fork_paused
     }
 
-    /// Persist the group and its fork-pause decision through Guard's existing
-    /// encrypted secret store. A paused group cannot resume by merely loading
-    /// its MLS provider state.
-    pub fn save_encrypted(&self, home: &Path, secret_id: &str) -> Result<(), String> {
+    fn require_active(&self) -> Result<(), String> {
+        if self.fork_paused {
+            return Err("MLS group is fork-paused".to_string());
+        }
+        Ok(())
+    }
+
+    /// The snapshot contains key material. Store it only in the encrypted
+    /// local Network state and commit it atomically with membership changes.
+    pub fn snapshot(&self) -> Result<Zeroizing<Vec<u8>>, String> {
         let snapshot = MlsGroupSnapshot {
             group_id: self.group.group_id().as_slice().to_vec(),
             member_snapshot: self.member.encrypted_snapshot()?,
             fork_paused: self.fork_paused,
+            seen_commits: self.seen_commits.clone(),
         };
         let bytes = serde_json::to_vec(&snapshot)
             .map_err(|_| "MLS group snapshot encode failed".to_string())?;
-        let encoded = hex::encode(bytes);
+        Ok(Zeroizing::new(bytes))
+    }
+
+    #[cfg(test)]
+    pub fn save_encrypted(&self, home: &Path, secret_id: &str) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        let encoded = Zeroizing::new(hex::encode(snapshot.as_slice()));
         crate::encrypted_secret_store::EncryptedFileSecretStore::new(home)
             .set_secret(secret_id, &encoded)
             .map_err(|_| "MLS group encrypted snapshot write failed".to_string())
     }
 
+    #[cfg(test)]
     pub fn load_encrypted(home: &Path, secret_id: &str, identity: &[u8]) -> Result<Self, String> {
         let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
         let encoded = store
             .get_secret(secret_id)
             .ok_or_else(|| "MLS group encrypted snapshot missing".to_string())?;
-        let bytes = hex::decode(encoded.as_str())
-            .map_err(|_| "MLS group encrypted snapshot malformed".to_string())?;
-        let snapshot: MlsGroupSnapshot = serde_json::from_slice(&bytes)
+        let encoded = Zeroizing::new(encoded);
+        let bytes = Zeroizing::new(
+            hex::decode(encoded.as_str())
+                .map_err(|_| "MLS group encrypted snapshot malformed".to_string())?,
+        );
+        Self::restore_snapshot(identity, &bytes)
+    }
+
+    pub fn restore_snapshot(identity: &[u8], bytes: &[u8]) -> Result<Self, String> {
+        let snapshot: MlsGroupSnapshot = serde_json::from_slice(bytes)
             .map_err(|_| "MLS group snapshot decode failed".to_string())?;
         let member = LocalMlsMember::from_encrypted_snapshot(identity, &snapshot.member_snapshot)?;
         let mut group = member.load_group(&snapshot.group_id)?;
         group.fork_paused = snapshot.fork_paused;
+        group.seen_commits = snapshot.seen_commits.clone();
         Ok(group)
     }
 
@@ -315,6 +350,7 @@ impl LocalMlsGroup {
     }
 
     pub fn self_update(&mut self) -> Result<Vec<u8>, String> {
+        self.require_active()?;
         let (commit, welcome, _) = self
             .group
             .self_update(
@@ -336,6 +372,7 @@ impl LocalMlsGroup {
     }
 
     pub fn remove_first_other_member(&mut self) -> Result<Vec<u8>, String> {
+        self.require_active()?;
         let own_index = self.group.own_leaf_index();
         let index = self
             .group
@@ -359,8 +396,13 @@ impl LocalMlsGroup {
     }
 
     pub fn apply_commit(&mut self, serialized_commit: &[u8]) -> Result<(), String> {
-        if self.fork_paused {
-            return Err("MLS group is fork-paused".to_string());
+        self.require_active()?;
+        if self
+            .seen_commits
+            .iter()
+            .any(|commit| commit == serialized_commit)
+        {
+            return Err("MLS commit was already applied".to_string());
         }
         let message = MlsMessageIn::tls_deserialize_exact(serialized_commit)
             .map_err(|error| format!("deserialize MLS commit: {error:?}"))?
@@ -374,13 +416,19 @@ impl LocalMlsGroup {
             }
         };
         match processed.into_content() {
-            ProcessedMessageContent::StagedCommitMessage(staged) => self
-                .group
-                .merge_staged_commit(&self.member.provider, *staged)
-                .map_err(|error| {
-                    self.fork_paused = true;
-                    format!("merge staged MLS commit: {error:?}")
-                }),
+            ProcessedMessageContent::StagedCommitMessage(staged) => {
+                self.group
+                    .merge_staged_commit(&self.member.provider, *staged)
+                    .map_err(|error| {
+                        self.fork_paused = true;
+                        format!("merge staged MLS commit: {error:?}")
+                    })?;
+                if self.seen_commits.len() >= 256 {
+                    self.seen_commits.remove(0);
+                }
+                self.seen_commits.push(serialized_commit.to_vec());
+                Ok(())
+            }
             _ => {
                 self.fork_paused = true;
                 Err("MLS payload was not a staged commit".to_string())
@@ -418,10 +466,12 @@ pub fn join_group(
         member,
         group,
         fork_paused: false,
+        seen_commits: Vec::new(),
     })
 }
 
 pub fn decrypt(group: &mut LocalMlsGroup, serialized_message: &[u8]) -> Result<Vec<u8>, String> {
+    group.require_active()?;
     let message = MlsMessageIn::tls_deserialize_exact(serialized_message)
         .map_err(|error| format!("deserialize MLS message: {error:?}"))?;
     let processed = group
@@ -624,10 +674,14 @@ mod tests {
         alice_group
             .save_encrypted(dir.path(), "agent_network/mls/fork-pause")
             .expect("save paused group");
-        let restored =
+        let mut restored =
             LocalMlsGroup::load_encrypted(dir.path(), "agent_network/mls/fork-pause", b"alice")
                 .expect("restore paused group");
         assert!(restored.is_fork_paused());
+        assert!(restored.encrypt(b"paused").is_err());
+        assert!(restored.self_update().is_err());
+        assert!(restored.remove_first_other_member().is_err());
+        assert!(decrypt(&mut restored, b"paused").is_err());
         assert!(
             restored
                 .member

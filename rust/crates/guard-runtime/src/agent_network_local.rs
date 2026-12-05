@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+#[cfg(feature = "agent_network_mls")]
+use zeroize::Zeroize;
 use zeroize::Zeroizing;
 
 const SECRET_ID: &str = "agent_network/local_state_v1";
@@ -19,7 +21,7 @@ const MAX_REPLAY_RECORDS: usize = 4096;
 const MAX_HOOK_EFFECTS: usize = 4096;
 const MAX_AUDIT_RECORDS: usize = 4096;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct State {
     schema_version: String,
@@ -51,7 +53,7 @@ struct ContextProposal {
     package: AgentNetworkContextPackageV1,
     state: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Network {
     network_id: String,
@@ -61,6 +63,16 @@ struct Network {
     owner_public_key: Option<String>,
     #[serde(default)]
     owner_fingerprint_sha256: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mls_snapshot: Option<String>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+impl Drop for Network {
+    fn drop(&mut self) {
+        self.mls_snapshot.zeroize();
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -188,7 +200,8 @@ fn load(home: &Path) -> State {
         .unwrap_or_else(|| recovery_state("local_state_invalid"))
 }
 fn save(home: &Path, state: &State) -> Result<(), &'static str> {
-    let encoded = serde_json::to_string(state).map_err(|_| "network_state_encode_failed")?;
+    let encoded =
+        Zeroizing::new(serde_json::to_string(state).map_err(|_| "network_state_encode_failed")?);
     let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
     store
         .set_secret(SECRET_ID, &encoded)
@@ -258,6 +271,10 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    create_enabled(home, body)
+}
+
+fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let Some(name) = body
         .get("display_name")
         .and_then(Value::as_str)
@@ -269,6 +286,9 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
         return (400, json!({"error":"validation_failed"}));
     }
     let mut state = load(home);
+    if state.recovery.required {
+        return (409, json!({"error":"network_recovery_required"}));
+    }
     if state.networks.len() >= MAX_NETWORKS {
         return (429, json!({"error":"network_quota"}));
     }
@@ -276,14 +296,29 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
         "network-{}",
         hex::encode(crate::encrypted_secret_store::random_bytes(16))
     );
-    let owner_public_key = invite_public_key(&state.device_secret).unwrap_or_default();
+    let Some(owner_public_key) = invite_public_key(&state.device_secret) else {
+        return (409, json!({"error":"network_recovery_required"}));
+    };
     let owner_fingerprint_sha256 = invite_public_key_fingerprint(&owner_public_key);
+    #[cfg(feature = "agent_network_mls")]
+    let mls_snapshot = {
+        use crate::agent_network_mls::LocalMlsMember;
+        let Ok(snapshot) = LocalMlsMember::new(state.device_key_id.as_bytes())
+            .and_then(|member| member.create_group(id.as_bytes()))
+            .and_then(|group| group.snapshot())
+        else {
+            return (500, json!({"error":"network_group_create_failed"}));
+        };
+        Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(snapshot.as_slice()))
+    };
     state.networks.push(Network {
         network_id: id.clone(),
         display_name: name.into(),
         created_at: now(),
         owner_public_key: Some(owner_public_key.clone()),
         owner_fingerprint_sha256: Some(owner_fingerprint_sha256.clone()),
+        #[cfg(feature = "agent_network_mls")]
+        mls_snapshot,
     });
     if let Err(error) = save(home, &state) {
         return (500, json!({"error":error}));
@@ -406,6 +441,8 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
         created_at: now(),
         owner_public_key: Some(owner_public_key),
         owner_fingerprint_sha256: Some(owner_fingerprint_sha256),
+        #[cfg(feature = "agent_network_mls")]
+        mls_snapshot: None,
     });
     audit_event(&mut state, "network_joined", &invite_id, "joined");
     if let Err(error) = save(home, &state) {
@@ -1258,6 +1295,36 @@ mod tests {
             std::fs::read(dir.path().join("secrets/agent_network_local_state_v1.enc")).unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains(&state.device_secret));
         assert_eq!(load(dir.path()).device_key_id, state.device_key_id);
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    #[test]
+    fn owner_group_is_created_and_restored_from_encrypted_network_state() {
+        use crate::agent_network_mls::LocalMlsGroup;
+
+        let dir = tempdir().unwrap();
+        let (code, response) = create_enabled(dir.path(), &json!({"display_name":"MLS test"}));
+        assert_eq!(code, 201, "{response}");
+        let state = load(dir.path());
+        let network = &state.networks[0];
+        let encoded = network
+            .mls_snapshot
+            .as_deref()
+            .expect("owner group snapshot");
+        let bytes = Zeroizing::new(
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(encoded)
+                .unwrap(),
+        );
+        let mut group = LocalMlsGroup::restore_snapshot(state.device_key_id.as_bytes(), &bytes)
+            .expect("restore group from saved Network state");
+        assert!(group.encrypt(b"test message").is_ok());
+        assert_eq!(response["network_id"], network.network_id);
+        assert!(!response.to_string().contains(encoded));
+        let encrypted_file =
+            std::fs::read_to_string(dir.path().join("secrets/agent_network_local_state_v1.enc"))
+                .unwrap();
+        assert!(!encrypted_file.contains(encoded));
     }
 
     #[test]

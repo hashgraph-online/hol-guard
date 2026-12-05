@@ -4,11 +4,18 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 
 ALPHA = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)a([1-9][0-9]*)$")
+RUNTIME_CARGO_FEATURE = "--features=hol-guard-runtime/agent_network_mls"
+ELIGIBILITY_KEY = "network_alpha_eligible"
+SETTINGS_KEY = "experimental_agent_networks_enabled"
 
 
 def canonical_alpha(version: str) -> bool:
@@ -22,12 +29,58 @@ def eligible(version: str, build_sha: str) -> bool:
     return canonical_alpha(version) and bool(re.fullmatch(r"[0-9a-f]{40}", build_sha))
 
 
+def runtime_cargo_feature(version: str, build_sha: str) -> str:
+    return RUNTIME_CARGO_FEATURE if eligible(version, build_sha) else ""
+
+
+def verify_runtime(runtime: Path, *, expected_alpha: bool) -> None:
+    with tempfile.TemporaryDirectory(prefix="guard-network-release-") as directory:
+        home = Path(directory)
+        for enabled in (False, True):
+            if enabled:
+                config = home / "config.toml"
+                config.touch(mode=0o600, exist_ok=False)
+                config.write_text(f"{SETTINGS_KEY} = true\n", encoding="utf-8")
+            request = {"schema": "guard-config-load.v1", "guard_home": directory}
+            result = subprocess.run(
+                [str(runtime.resolve(strict=True)), "guard-config-load", "--stdin"],
+                input=json.dumps(request),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            )
+            response = json.loads(result.stdout)
+            if response.get("ok") is not True:
+                raise ValueError("native settings load failed")
+            settings = response["config"]["native_settings"]
+            if expected_alpha:
+                if settings.get(ELIGIBILITY_KEY) is not True or settings.get(SETTINGS_KEY) is not enabled:
+                    raise ValueError("alpha runtime does not enforce the Agent Networks opt-in")
+            elif ELIGIBILITY_KEY in settings or SETTINGS_KEY in settings:
+                raise ValueError("Agent Networks settings exposed in an ineligible runtime")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", required=True)
     parser.add_argument("--build-sha", required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cargo-feature", action="store_true")
+    mode.add_argument("--runtime", type=Path)
     args = parser.parse_args()
+    if args.cargo_feature:
+        print(runtime_cargo_feature(args.version, args.build_sha))
+        return 0
     allowed = eligible(args.version, args.build_sha)
+    if args.runtime is not None:
+        try:
+            verify_runtime(args.runtime, expected_alpha=allowed)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+            print(f"Agent Networks native release check failed: {error}", file=sys.stderr)
+            return 1
+        print(f"Agent Networks native release check passed (alpha={str(allowed).lower()})")
+        return 0
     print("agent_network_alpha_eligible=true" if allowed else "agent_network_alpha_eligible=false")
     return 0 if allowed else 1
 
