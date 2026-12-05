@@ -238,7 +238,13 @@ fn program<'a>(
     // installed, and the run is the `node <entry>` run already planned above.
     if let Some(words) = local_runner_words(first, rest) {
         let (name, tail) = words.split_first()?;
-        let entry = local_bin_entry(name, current, root)?;
+        // The runner puts every `node_modules/.bin` from this directory up on
+        // the path, so a bin a workspace hoisted to its root is found from a
+        // package below it. The search stops at the root.
+        let entry = current
+            .ancestors()
+            .take_while(|directory| directory.starts_with(root))
+            .find_map(|directory| local_bin_entry(name, directory, root))?;
         // `bunx` starts a bin under Node only when its shebang names Node.
         if bare(first, "bunx") && !node_shebang(&entry) {
             return None;

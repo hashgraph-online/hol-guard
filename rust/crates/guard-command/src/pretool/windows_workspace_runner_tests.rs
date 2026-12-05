@@ -147,3 +147,59 @@ fn bunx_keeps_a_bin_whose_shebang_names_another_runtime() {
     assert_eq!(entry_of(&root, "bunx tool"), None);
     assert!(entry_of(&root, "npx tool").is_some());
 }
+
+/// `cd packages/app && npx tsc`: the bin is hoisted to the workspace root, and
+/// the runner finds it there from the package below.
+#[test]
+fn a_bin_hoisted_to_the_root_is_found_from_a_package_below_it() {
+    let (_temp, root) = installed(
+        "typescript",
+        r#"{"tsc": "./bin/tsc"}"#,
+        "bin/tsc",
+        "#!/usr/bin/env node",
+    );
+    shim(&root, "tsc");
+    write(&root.join("packages/app/package.json"), "{}");
+    let home = root.parent().unwrap().to_str().unwrap();
+    let chain = split(
+        "cd packages/app && npx tsc -p tsconfig.json",
+        &root,
+        Some(home),
+    )
+    .unwrap();
+    let expected = root
+        .join("node_modules/typescript/bin/tsc")
+        .canonicalize()
+        .unwrap();
+    let run = chain
+        .steps
+        .iter()
+        .find_map(|step| match &step.action {
+            Action::Run(run) => Some(run),
+            _ => None,
+        })
+        .unwrap();
+    assert!(matches!(&run.program, Program::Node { entry, .. } if *entry == expected));
+    assert_eq!(run.arguments, ["-p", "tsconfig.json"]);
+}
+
+/// A bin installed above the workspace root is not the workspace's own, so
+/// the search never leaves the root for it.
+#[test]
+fn a_bin_installed_above_the_root_is_not_found() {
+    let (temp, root) = installed(
+        "typescript",
+        r#"{"tsc": "./bin/tsc"}"#,
+        "bin/tsc",
+        "#!/usr/bin/env node",
+    );
+    let outer = temp.path().canonicalize().unwrap();
+    let modules = outer.join("node_modules");
+    write(
+        &modules.join("other/package.json"),
+        r#"{"name": "other", "bin": {"other": "bin/other.js"}}"#,
+    );
+    write(&modules.join("other/bin/other.js"), "#!/usr/bin/env node\n");
+    write(&modules.join(".bin/other"), "shim");
+    assert_eq!(entry_of(&root, "npx other"), None);
+}
