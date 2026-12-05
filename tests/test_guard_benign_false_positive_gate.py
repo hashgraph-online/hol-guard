@@ -221,6 +221,9 @@ _CASES = _expand()
 _ROWS: dict[str, list[dict[str, object]]] = {}
 # Read-only families for which a review row must always offer a lasting Always allow.
 _ALWAYS_TOOLS = {"read", "glob", "grep", "eval", "task", "wait", "todo", "todo_write", "ls"}
+# Harness built-in browser tools: no site grant reaches them, so a review's lasting Always allow is
+# the grant that settles the call (``tests/test_browser_driver_gate_coverage.py``).
+_ALWAYS_REVIEW_TOOLS = {"harness_browser", "harness_browser_action", "open_url", "visit_url"}
 
 
 def _always_expected(case: GateCase) -> bool:
@@ -523,6 +526,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert approvals > 0, f"review case did not create an approval row: {description}"
         assert _decision(result) != "allow", f"review case was allowed: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
+        if case.tool in _ALWAYS_REVIEW_TOOLS:
+            assert not always_gap(_ROWS.get(case.case_id, [])), f"browser review offers no Always allow: {description}"
         return
     gap = always_gap(_ROWS.get(case.case_id, [])) if _always_expected(case) else []
     if case.expect == "allow_or_review":
