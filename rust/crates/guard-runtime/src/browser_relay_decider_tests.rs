@@ -363,7 +363,7 @@ fn every_command_names_its_argument_order() {
 #[test]
 fn a_managed_relay_forwards_the_navigation_its_mcp_call_allowed_once() {
     let allowed = "https://covered.example.test/one/";
-    crate::browser_relay_cover::open(allowed);
+    armed_cover("decider-one", allowed);
     // An unmanaged relay never reads the covers.
     let mut unmanaged = decider(&["block"]);
     let navigate = facts("Page.navigate", None, Some(allowed));
@@ -401,7 +401,7 @@ fn a_managed_relay_forwards_the_navigation_its_mcp_call_allowed_once() {
 #[test]
 fn a_cover_never_reaches_guard_pages() {
     let guard_page = format!("{GUARD}/requests/covered");
-    crate::browser_relay_cover::open(&guard_page);
+    armed_cover("decider-guard", &guard_page);
     let mut managed = decider(&[]).covered(true);
     let navigate = facts("Page.navigate", None, Some(&guard_page));
     assert!(matches!(
@@ -410,4 +410,10 @@ fn a_cover_never_reaches_guard_pages() {
     ));
     assert!(managed.authority.decided.is_empty());
     assert!(crate::browser_relay_cover::take(&guard_page));
+}
+
+fn armed_cover(call: &str, url: &str) {
+    let key = serde_json::to_string(call).unwrap();
+    crate::browser_relay_cover::open(&key, url);
+    crate::browser_relay_cover::arm(&serde_json::json!({"id": call}));
 }

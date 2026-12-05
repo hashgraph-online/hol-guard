@@ -22,7 +22,7 @@
 //! Only a known page is sent with a decide request, and only a page with an
 //! origin (`about:blank` names none) is known.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::browser_page_scope::web_page_origin;
 use crate::mcp_relay_browser_probe_report::probed_page_url;
@@ -106,25 +106,27 @@ impl BrowserPage {
         self.covering = true;
     }
 
-    /// An allowed call with `params` is about to be written: it covers its destination.
-    pub(crate) fn cover(&self, params: &Map<String, Value>) {
-        if let Some(url) = self
-            .covering
-            .then(|| crate::browser_relay_cover::call_destination(params))
-            .flatten()
-        {
-            crate::browser_relay_cover::open(url);
+    /// The allowed call `message` will be written: it opens a cover for its destination, armed
+    /// only when the call is written (`browser_relay_cover.rs`).
+    pub(crate) fn cover(&self, message: &Value) {
+        let destination = message
+            .get("params")
+            .and_then(Value::as_object)
+            .and_then(crate::browser_relay_cover::call_destination);
+        if let (true, Some(url), Some(call)) = (
+            self.covering,
+            destination,
+            crate::browser_relay_cover::call_key(message),
+        ) {
+            crate::browser_relay_cover::open(&call, url);
         }
     }
 
-    /// The call `message` was answered or not written, so its cover closes.
+    /// The call `message` was answered or not written, so its own cover closes.
     pub(crate) fn uncover(&self, message: &Value) {
-        let params = message.get("params").and_then(Value::as_object);
-        if let Some(url) = params
-            .filter(|_| self.covering)
-            .and_then(crate::browser_relay_cover::call_destination)
+        if let Some(call) = crate::browser_relay_cover::call_key(message).filter(|_| self.covering)
         {
-            crate::browser_relay_cover::close(url);
+            crate::browser_relay_cover::close(&call);
         }
     }
 

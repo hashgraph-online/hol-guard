@@ -33,7 +33,6 @@ what the case exists to rule out, so it stays pending and the judge fails on it.
 
 from __future__ import annotations
 
-import json
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -306,23 +305,24 @@ def _runs(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
     """How many calls of ``tool`` ran.
 
     Behind the relay a journaled call ran only when its forward succeeded and the command reached
-    the protocol peer: a held or failed forward is journaled too, and must not count. The peer
-    must also have seen that many distinct commands, so opening one page three times is not three
-    runs.
+    the protocol peer: a held or failed forward is journaled too, and must not count. Each
+    forwarded call names the digest of the command it sent, which the peer's journal shares, so
+    the count is the distinct commands that both succeeded and reached the peer. Opening one page
+    three times is one run.
     """
     entries = [entry for entry in evidence.journal if tool_name(entry) == tool]
     if not getattr(scenario, "cdp_relay", False):
         return len(entries)
-    from .browser_cdp_peer import forwarded_method
+    from .browser_cdp_peer import command_digest, forwarded_method
 
     method = forwarded_method(tool)
-    forwarded = sum(1 for entry in entries if entry.get("outcome") == "ok")
+    succeeded = {entry.get("forwarded") for entry in entries if entry.get("outcome") == "ok"}
     reached = {
-        json.dumps(entry.get("params"), sort_keys=True)
+        command_digest(entry.get("method"), entry.get("params"))
         for entry in evidence.peer_journal or []
         if method and entry.get("method") == method
     }
-    return min(forwarded, len(reached))
+    return len((succeeded - {None}) & reached)
 
 
 def _relay_held(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:

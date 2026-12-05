@@ -20,8 +20,8 @@
 //! A row is also bound to one relay. The first relay that reads it claims it, and no other relay
 //! can read it after that. Rows are kept per call and session, so two sessions that make the
 //! same call each keep their own row; a relay not yet paired that finds more than one live row for
-//! its call cannot tell which is its own and takes none. The claim pairs the relay's own session (`noise_session`, random per
-//! relay process) with the harness session for that server, so one relay serves one harness
+//! its call cannot tell which is its own and takes none. The claim pairs the relay's own session
+//! (`noise_session`, random per relay process) with the harness session for that server, so one relay serves one harness
 //! session and one harness session's calls to a server go to one relay. Another session's relay
 //! that sends the identical call therefore gets nothing once the pairing exists, and a relay that
 //! loses the race for a row only reviews its call again.
@@ -50,10 +50,11 @@ const CREATE: &str = "create table if not exists guard_relay_session_handoffs (
     primary key (call_digest, session_ref_digest)
 );
 create table if not exists guard_relay_session_pairs (
-    relay_session text primary key,
+    relay_session text not null,
     session_ref_digest text not null,
     server_identity_hash text not null,
-    expires_unix integer not null
+    expires_unix integer not null,
+    primary key (relay_session, server_identity_hash)
 )";
 
 /// The digest of the exact call a handoff names, or `None` when the call names no server
@@ -199,12 +200,17 @@ pub(crate) fn claim_in(
     now_unix: i64,
 ) -> rusqlite::Result<Option<String>> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
+    // A relay asking again in a later round of the same decision reads its own claim without a
+    // write, so a caller that already holds the store's write lock never waits on it.
+    if let Some(session) = own_claim(connection, call, relay, server, now_unix)? {
+        return Ok(Some(session));
+    }
     let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let paired: Option<String> = tx
         .query_row(
             "select session_ref_digest from guard_relay_session_pairs \
-             where relay_session = ?1 and expires_unix > ?2",
-            params![relay, now_unix],
+             where relay_session = ?1 and server_identity_hash = ?2 and expires_unix > ?3",
+            params![relay, server, now_unix],
             |row| row.get(0),
         )
         .optional()?;
@@ -246,6 +252,26 @@ pub(crate) fn claim_in(
     )?;
     tx.commit()?;
     Ok(Some(session))
+}
+
+/// The session of the one live row for `call` and `server` that `relay` already claimed.
+fn own_claim(
+    connection: &Connection,
+    call: &str,
+    relay: &str,
+    server: &str,
+    now_unix: i64,
+) -> rusqlite::Result<Option<String>> {
+    let rows = live_rows(connection, call, now_unix)?;
+    let mut own = rows
+        .iter()
+        .filter(|row| row.server == server && row.claimed_by.as_deref() == Some(relay));
+    Ok(match (own.next(), own.next()) {
+        (Some(row), None) if crate::browser_session_schema::is_digest(&row.session) => {
+            Some(row.session.clone())
+        }
+        _ => None,
+    })
 }
 
 /// The resident's answer to a handoff need, or `None` for any other need. It claims the handoff

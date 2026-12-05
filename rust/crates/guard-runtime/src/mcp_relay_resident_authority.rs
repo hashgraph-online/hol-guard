@@ -118,10 +118,10 @@ impl RelayAuthority for ResidentRelayAuthority {
                 ToolCallVerdict::Respond(undecided_response(id, params, &cause))
             }
         };
-        match verdict {
+        match &verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
-            ToolCallVerdict::Forward(_) => {
-                self.page.cover(params);
+            ToolCallVerdict::Forward(ticket) => {
+                self.page.cover(&ticket.message);
                 match granted_page {
                     Some(url) => self.page.forwarding_on_confirmed(&url),
                     None => self.page.forwarding(),
@@ -154,9 +154,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         }
         match answered.as_deref().and_then(reply) {
             Some(Reply::Forward { ticket: evidence }) => {
-                if let Some(params) = ticket.message.get("params").and_then(Value::as_object) {
-                    self.page.cover(params);
-                }
+                self.page.cover(&ticket.message);
                 self.page.forwarding();
                 ToolCallVerdict::Forward(ForwardTicket {
                     message: ticket.message,

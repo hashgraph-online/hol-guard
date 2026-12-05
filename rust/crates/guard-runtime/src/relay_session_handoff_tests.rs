@@ -190,3 +190,49 @@ fn answer_claims_from_the_store_and_ignores_other_needs() {
     assert!(is_need(&need("call", "relay-a", SERVER)));
     assert!(!is_need(&json!({"kind": "browser_driver_scope"})));
 }
+
+#[test]
+fn a_pairing_for_one_server_survives_a_claim_for_another() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    record_in(&connection, &handoff("first", SESSION), 100).unwrap();
+    assert!(claim(&mut connection, "first", "relay-a", 100).is_some());
+    // Relay A claims SESSION's row for another server too.
+    record_in(
+        &connection,
+        &Handoff {
+            server_identity_hash: OTHER.to_owned(),
+            ..handoff("other-server", SESSION)
+        },
+        110,
+    )
+    .unwrap();
+    assert!(
+        claim_in(&mut connection, "other-server", "relay-a", OTHER, 110)
+            .unwrap()
+            .is_some()
+    );
+    // SESSION's calls to SERVER still go to relay A only.
+    record_in(&connection, &handoff("second", SESSION), 120).unwrap();
+    assert_eq!(None, claim(&mut connection, "second", "relay-b", 120));
+    assert!(claim(&mut connection, "second", "relay-a", 120).is_some());
+}
+
+#[test]
+fn asking_again_reads_the_claim_without_a_write() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("store.db");
+    let mut connection = Connection::open(&path).unwrap();
+    record_in(&connection, &handoff("call", SESSION), 100).unwrap();
+    assert!(claim(&mut connection, "call", "relay-a", 100).is_some());
+    // Another connection holds the write lock, as an approval claim does during revalidation.
+    let holder = Connection::open(&path).unwrap();
+    holder.execute_batch("begin immediate").unwrap();
+    let mut asker = Connection::open(&path).unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(
+        Some(SESSION),
+        claim(&mut asker, "call", "relay-a", 101).as_deref()
+    );
+    assert!(started.elapsed() < BUSY_TIMEOUT);
+    holder.execute_batch("rollback").unwrap();
+}

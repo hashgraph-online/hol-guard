@@ -7,12 +7,15 @@
 //! session and decides under its own driver identity, so a `session-site` grant the user gave
 //! for the MCP call never matches there, and it held the very navigation the user had allowed.
 //!
-//! So while the MCP relay has an allowed call that names a destination in flight, that call opens
-//! a cover for its exact URL. The in-process protocol relay forwards one URL-bearing command to
-//! exactly that URL without asking again, and the cover is spent. A cover lives only until the
-//! child answers the MCP call, and never longer than [`COVER_TTL`]. It covers no other command,
-//! no other URL and no other process: a command the driver sends on its own, or a navigation
-//! elsewhere, is decided as before. Commands on Guard's own pages are held before a cover is read.
+//! So an allowed call that names a destination opens a cover for its exact URL, keyed by the call's
+//! JSON-RPC id. The cover is armed only at the call's final write boundary, after the catalog and
+//! quiet-edge checks, right before the relay writes the call to the child
+//! (`mcp_relay_core.rs`). The in-process protocol relay forwards one URL-bearing command (a
+//! navigation or a new target) to exactly that URL without asking again, and the cover is spent.
+//! The cover closes when the child answers that call or it is not written, and never outlives
+//! [`COVER_TTL`]. Closing a call removes only its own cover, so a nested call to the same URL
+//! cannot spend or close another call's cover. It covers no other command, no other URL and no
+//! other process. Commands on Guard's own pages are held before a cover is read.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -24,8 +27,11 @@ pub(crate) const MAX_COVERS: usize = 16;
 
 #[derive(Debug)]
 struct Cover {
+    call: String,
     url: String,
     opened: Instant,
+    armed: bool,
+    spent: bool,
 }
 
 /// The open covers of one process.
@@ -35,31 +41,47 @@ pub(crate) struct Covers {
 }
 
 impl Covers {
-    /// Opens a cover for `url`, an allowed MCP call's destination.
-    pub(crate) fn open(&mut self, url: &str, now: Instant) {
+    /// Opens an unarmed cover for `url`, the destination of the allowed call `call`.
+    pub(crate) fn open(&mut self, call: &str, url: &str, now: Instant) {
         self.expire(now);
+        self.close(call);
         if self.open.len() >= MAX_COVERS {
             self.open.remove(0);
         }
         self.open.push(Cover {
+            call: call.to_owned(),
             url: url.to_owned(),
             opened: now,
+            armed: false,
+            spent: false,
         });
     }
 
-    /// Closes one open cover for `url`: the MCP call that opened it was answered or not written.
-    pub(crate) fn close(&mut self, url: &str) {
-        if let Some(index) = self.open.iter().position(|cover| cover.url == url) {
-            self.open.remove(index);
+    /// Arms `call`'s cover: the call passed its last checks and is being written now.
+    pub(crate) fn arm(&mut self, call: &str) {
+        if let Some(cover) = self.open.iter_mut().find(|cover| cover.call == call) {
+            cover.armed = true;
         }
     }
 
-    /// Spends one live cover for exactly `url`; whether there was one.
+    /// Closes `call`'s cover: the call was answered or not written.
+    pub(crate) fn close(&mut self, call: &str) {
+        self.open.retain(|cover| cover.call != call);
+    }
+
+    /// Spends one live armed cover for exactly `url`; whether there was one. The newest call's
+    /// cover is spent first: a call nested inside another is written last, and its command is
+    /// the one that arrives while the outer call waits.
     pub(crate) fn take(&mut self, url: &str, now: Instant) -> bool {
         self.expire(now);
-        match self.open.iter().position(|cover| cover.url == url) {
-            Some(index) => {
-                self.open.remove(index);
+        match self
+            .open
+            .iter_mut()
+            .rev()
+            .find(|cover| cover.armed && !cover.spent && cover.url == url)
+        {
+            Some(cover) => {
+                cover.spent = true;
                 true
             }
             None => false,
@@ -90,14 +112,29 @@ pub(crate) fn call_destination(
     (lower.starts_with("https://") || lower.starts_with("http://")).then_some(url)
 }
 
+/// The key of the call `message`: its JSON-RPC id, or `None` when it has none.
+pub(crate) fn call_key(message: &serde_json::Value) -> Option<String> {
+    message
+        .get("id")
+        .filter(|id| !id.is_null())
+        .and_then(|id| serde_json::to_string(id).ok())
+}
+
 /// [`Covers::open`] in this process.
-pub(crate) fn open(url: &str) {
-    with(|covers| covers.open(url, Instant::now()));
+pub(crate) fn open(call: &str, url: &str) {
+    with(|covers| covers.open(call, url, Instant::now()));
+}
+
+/// [`Covers::arm`] in this process for the call `message` about to be written.
+pub(crate) fn arm(message: &serde_json::Value) {
+    if let Some(call) = call_key(message) {
+        with(|covers| covers.arm(&call));
+    }
 }
 
 /// [`Covers::close`] in this process.
-pub(crate) fn close(url: &str) {
-    with(|covers| covers.close(url));
+pub(crate) fn close(call: &str) {
+    with(|covers| covers.close(call));
 }
 
 /// [`Covers::take`] in this process; a poisoned ledger covers nothing.

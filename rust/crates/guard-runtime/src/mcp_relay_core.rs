@@ -416,6 +416,8 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                 Err(ChildEof) => return Err(CHILD_EOF.to_owned()),
             }
         }
+        // The call passed its last checks: only now may its cover forward the driver's command.
+        crate::browser_relay_cover::arm(message);
         self.child.send(message)?;
         self.await_response(message.get("id"))
             .map(Guarded::Response)

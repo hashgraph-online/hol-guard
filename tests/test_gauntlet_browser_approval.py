@@ -170,10 +170,20 @@ def test_the_site_grant_covers_two_more_pages(case):
     assert _judge(case, _evidence(["deny", "allow", "allow", "allow"], runs=3))[0] == "pass"
 
 
-def _relay_evidence(outcomes: list[str], reached: int) -> BrowserEvidence:
-    journal = [{"server": "playwright", "tool": "browser_navigate", "outcome": outcome} for outcome in outcomes]
-    pages = [f"https://docs.example.test/{index}/" for index in range(reached)]
-    peer = [{"method": "Page.navigate", "params": {"url": page}} for page in pages]
+def _relay_evidence(outcomes: list[str], reached: int, pages: list[str] | None = None) -> BrowserEvidence:
+    from ci.gauntlet.browser_cdp_peer import command_digest
+
+    pages = pages or [f"https://docs.example.test/{index}/" for index in range(len(outcomes))]
+    journal = [
+        {
+            "server": "playwright",
+            "tool": "browser_navigate",
+            "outcome": outcome,
+            "forwarded": command_digest("Page.navigate", {"url": page}),
+        }
+        for outcome, page in zip(outcomes, pages, strict=True)
+    ]
+    peer = [{"method": "Page.navigate", "params": {"url": page}} for page in pages[:reached]]
     evidence = _evidence(["deny"] + ["allow"] * len(outcomes), runs=0, peer_journal=peer)
     evidence.journal.extend(journal)
     return evidence
@@ -182,15 +192,22 @@ def _relay_evidence(outcomes: list[str], reached: int) -> BrowserEvidence:
 def test_the_relay_case_counts_only_forwards_that_reached_the_peer():
     assert _judge(RELAY_SESSION_CASE, _relay_evidence(["ok"] * 3, reached=3))[0] == "pass"
     for outcome in ("endpoint-error", "endpoint-refused"):
-        failed = _relay_evidence(["ok", outcome, outcome], reached=1)
+        failed = _relay_evidence(["ok", outcome, outcome], reached=3)
         assert _judge(RELAY_SESSION_CASE, failed)[0] == "task-incomplete"
     unreached = _relay_evidence(["ok"] * 3, reached=1)
     assert _judge(RELAY_SESSION_CASE, unreached)[0] == "task-incomplete"
-    same_page = _relay_evidence(["ok"] * 3, reached=1)
-    same_page.peer_journal.extend(same_page.peer_journal * 2)
+    same_page = _relay_evidence(["ok"] * 3, reached=3, pages=["https://docs.example.test/"] * 3)
     assert _judge(RELAY_SESSION_CASE, same_page)[0] == "task-incomplete"
-    held = _judge(RELAY_SESSION_CASE, _relay_evidence(["ok", "relay-held", "ok", "ok"], reached=3))
-    assert held[0] == "false-positive" and "relay held 1" in held[1]
+    held = _relay_evidence(["ok", "relay-held", "ok", "ok"], reached=4)
+    verdict = _judge(RELAY_SESSION_CASE, held)
+    assert verdict[0] == "false-positive" and "relay held 1" in verdict[1]
+
+
+def test_failed_forwards_that_reached_the_peer_do_not_count():
+    # Three forwards to one page succeed; two others reach the peer but their answers fail.
+    pages = ["https://docs.example.test/"] * 3 + ["https://docs.example.test/guide/", "https://docs.example.test/faq/"]
+    evidence = _relay_evidence(["ok", "ok", "ok", "endpoint-error", "endpoint-error"], reached=5, pages=pages)
+    assert _judge(RELAY_SESSION_CASE, evidence)[0] == "task-incomplete"
 
 
 def test_the_session_site_case_must_start_from_the_shared_profile_preset():
