@@ -66,6 +66,18 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
     })
 }
 
+/// Whether `command` is Python fed on standard input whose only reach past
+/// the workspace is code loaded under a computed name, with every local
+/// module read.
+pub(in crate::pretool) fn text_reaches_host_only_by_dynamic_code(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    assessed(command, context, |found| {
+        found.host_reach && !found.host_reach_beyond_dynamic_code
+    })
+}
+
 fn assessed(
     command: &str,
     context: crate::pretool::PathContext<'_>,

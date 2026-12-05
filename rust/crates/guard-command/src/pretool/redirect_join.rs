@@ -24,7 +24,11 @@ pub(in crate::pretool) fn join(
         projection.init_chain && projected.reason_code != crate::pretool::git_init_chain::REASON;
     // A scratch log the sink writes itself leaves the core's own sandbox
     // route intact: the redirect is peeled before anything runs.
-    let sink_log = projection.sink_log
+    // On Windows the workspace planner writes `> file` itself, so the
+    // redirect leaves the projection's own workspace route in place.
+    let windows_log =
+        projection.windows_log && projected.reason_code == "native_workspace_containment_required";
+    let sink_log = (projection.sink_log || windows_log)
         && projected.minimum_action == "sandbox-required"
         && !projected.action.sensitive_target
         && !raw.action.sensitive_target

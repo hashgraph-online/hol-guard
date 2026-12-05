@@ -34,9 +34,13 @@ impl RelayAuthority for ResidentRelayAuthority {
         };
         // The answer belongs to this call: the relay raised its prompt with
         // nothing else running, so the next request it sends spends it.
+        let answer = self.inline_answer.take();
+        // A decide carrying an answer never offers the probe: the probe's
+        // offer returns before the answer is read, which would drop it.
+        let may_probe = self.page.may_probe() && answer.is_none();
         let inline = json!({
             "available": self.inline_available,
-            "answer": self.inline_answer.take(),
+            "answer": answer,
         });
         let page = self.page.for_decide();
         // A call allowed on the page the probe just confirmed was allowed by
@@ -45,7 +49,7 @@ impl RelayAuthority for ResidentRelayAuthority {
             .filter(|page| page.confirmed)
             .map(|page| page.url.to_owned());
         let Some((message, request, expected)) =
-            prepare(facts, message, order, catalog, &inline, page)
+            prepare(facts, message, order, catalog, &inline, page, may_probe)
         else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
@@ -271,6 +275,7 @@ pub(super) fn prepare(
     catalog: &RelayCatalog,
     inline: &Value,
     page: Option<crate::mcp_relay_browser_page::SentPage<'_>>,
+    may_probe: bool,
 ) -> Option<(Value, Value, CatalogSnapshot)> {
     let frame = python_canonical(message).filter(|frame| frame.get("id") == message.get("id"))?;
     let call = frame.get("params")?.as_object()?;
@@ -296,6 +301,11 @@ pub(super) fn prepare(
         request
             .as_object_mut()?
             .insert("browser_page".to_owned(), page);
+    } else if may_probe {
+        // BP-T057: no page is known, so the resident may ask for the probe once.
+        request
+            .as_object_mut()?
+            .insert("browser_page_probe".to_owned(), Value::Bool(true));
     }
     Some((frame, request, expected))
 }

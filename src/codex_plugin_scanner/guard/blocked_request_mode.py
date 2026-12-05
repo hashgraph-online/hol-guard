@@ -38,9 +38,8 @@ def asks_for_approval(config: object) -> bool:
 
 
 _APPROVAL_WAIT = (
-    "It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`). "
-    "Allow once runs it one time; Always allow keeps allowing it. "
-    "Do not retry the same action until it is approved; continue with other work meanwhile."
+    "It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). "
+    "Do not retry it until it is approved; continue with other work meanwhile."
 )
 # A queued row whose retry cannot reuse a one-time approval (no retry binding):
 # telling the agent to wait for approval sends it into a retry that is blocked again.
@@ -67,11 +66,7 @@ _CONNECTOR_SETUP_WAIT = (
 )
 # A local CLI or script Guard has not been set up for is an ordinary review: the user's Allow once or
 # Always allow in the inbox is what lets the agent's retry run (`docs/guard/approval-invariant.md`).
-_CONNECTOR_APPROVAL_WAIT = (
-    "It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where "
-    "Allow once or Always allow lets it run. Do not retry the same action until it is approved; "
-    "continue with other work meanwhile."
-)
+_CONNECTOR_APPROVAL_WAIT = _APPROVAL_WAIT
 _CONNECTOR_SURFACE_LABELS = {"cli": "local CLI", "package-scripts": "package script", "mcp": "MCP server"}
 # Connector surfaces whose setup review is an ordinary approvable review.
 LOCAL_CONNECTOR_SURFACES = frozenset({"cli", "package-scripts"})

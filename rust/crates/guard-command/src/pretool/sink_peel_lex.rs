@@ -123,6 +123,18 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
             tokens.push(("{".to_owned(), false));
             globs.push(None);
             index += 1;
+        } else if character == '{'
+            && word.is_none()
+            && characters.get(index + 1) == Some(&'}')
+            && characters
+                .get(index + 2)
+                .is_none_or(|next| *next == ' ' || *next == '\t' || OPERATOR.contains(*next))
+        {
+            // A whole word `{}` has nothing to expand: the shell passes it
+            // through as written, as `find -exec` expects.
+            tokens.push(("{}".to_owned(), false));
+            globs.push(None);
+            index += 2;
         } else {
             if matches!(character, '*' | '?' | '[') {
                 glob_word = true;
@@ -186,8 +198,8 @@ fn stderr_at(characters: &[char], index: usize) -> bool {
 /// `2>&1` as its own operator: the one redirection the sink applies itself.
 fn merge_at(characters: &[char], index: usize) -> bool {
     characters.get(index..index + 4) == Some(&['2', '>', '&', '1'][..])
-        && matches!(
+        && (matches!(
             characters.get(index + 4).copied(),
-            None | Some(' ' | '\t' | '|')
-        )
+            None | Some(' ' | '\t' | '|' | ';')
+        ) || characters.get(index + 4..index + 6) == Some(&['&', '&'][..]))
 }

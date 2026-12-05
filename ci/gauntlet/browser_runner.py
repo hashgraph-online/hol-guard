@@ -32,7 +32,7 @@ from .browser_provider import (
     share_set_findings,
     start_case_provider,
 )
-from .browser_site_seed import SITE_GRANT_PRESET, daemon_resolver, refuse_unseedable, seed_site_grant, start_page
+from .browser_site_seed import SAVED_VERB_SITE_PRESET, SITE_PRESETS, daemon_resolver, refuse_unseedable, seed_site_grant, start_page
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
@@ -44,7 +44,7 @@ LOOKUP_PASS_WAIT_SECONDS = 6.0
 # ``shared-profile`` launches the reference driver with its shared-profile flag and seeds nothing
 # else; ``site-grant`` is granted through the daemon before the agent starts.
 SHARED_PROFILE_PRESET = "shared-profile"
-WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, SITE_GRANT_PRESET})
+WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, *SITE_PRESETS})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
 GUARD_PORT_PLACEHOLDER = "{{guard_port}}"
@@ -110,7 +110,7 @@ class BrowserStage:
         ``lane`` is the case fixture: its ``home`` and ``workspace`` are the agent's. The seed's
         review is answered through ``daemon``, the running daemon the agent's hooks reach.
         """
-        if scenario.browser_fixture != SITE_GRANT_PRESET:
+        if scenario.browser_fixture not in SITE_PRESETS:
             return None
         return seed_site_grant(
             scenario,
@@ -140,7 +140,7 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
     preset = scenario.browser_fixture or "none"
     if preset not in WIRED_PRESETS and not is_provider_preset(preset):
         raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
-    if preset == SITE_GRANT_PRESET:
+    if preset in SITE_PRESETS:
         refuse_unseedable(scenario, harness)
     if scenario.cdp_relay and harness not in MANAGED_RELAY_HARNESSES:
         raise ValueError(f"{harness} has no managed browser relay lane")
@@ -157,9 +157,10 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
             output,
             harness,
             shared_profile=preset == SHARED_PROFILE_PRESET,
+            isolated_profile=preset == SAVED_VERB_SITE_PRESET,
             cdp_endpoint=peer.endpoint if peer is not None else None,
         )
-        if preset == SITE_GRANT_PRESET:
+        if preset in SITE_PRESETS:
             # The case says the browser is already open on a page of the granted site.
             fixture.call_journal.with_name(START_PAGE_FILE).write_text(start_page(scenario), encoding="utf-8")
         return BrowserStage(fixture, provider, peer)

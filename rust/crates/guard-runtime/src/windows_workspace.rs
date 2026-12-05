@@ -51,8 +51,77 @@ fn run_plan(
     backend: &Path,
     node: Option<&Path>,
     bun: Option<&Path>,
+    search_path: &str,
 ) -> Result<Value, RestrictedPytestError> {
     let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
+    if let Program::Python {
+        interpreter,
+        runtime_arguments,
+        source,
+        environment,
+        timeout_seconds,
+    } = &run.program
+    {
+        // The runner starts an all-users Python on the private copy and
+        // copies its changes back; there is no install to stage.
+        let executable = crate::windows_readonly::resolve_executable(interpreter, search_path)?;
+        let mut command = vec![executable.to_string_lossy().into_owned()];
+        command.extend(runtime_arguments.iter().cloned());
+        command.push("-c".to_owned());
+        command.push(source.clone());
+        return Ok(json!({
+            "profile_version": PROFILE,
+            "backend": BACKEND,
+            "backend_executable": backend,
+            "workspace": workspace,
+            "cwd": cwd,
+            "executable": executable,
+            "command": command,
+            // The runner takes the import path as its own option, never from
+            // the caller's settings, and checks it names a folder of the copy.
+            // The last assignment wins, as in the shell.
+            "python_path": environment
+                .iter()
+                .rev()
+                .find(|(name, _)| name == "PYTHONPATH")
+                .map(|(_, value)| value.as_str()),
+            "environment": environment
+                .iter()
+                .filter(|(name, _)| name != "PYTHONPATH")
+                .map(|(name, value)| (name.clone(), Value::from(value.as_str())))
+                .collect::<serde_json::Map<String, Value>>(),
+            "timeout_seconds": timeout_seconds,
+            "allowed_executables": [executable],
+            "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+        }));
+    }
+    // A script of the workspace: the same all-users Python on the private
+    // copy, started on the path the planner read from the run's directory.
+    if let Program::PythonScript {
+        interpreter,
+        runtime_arguments,
+        script,
+    } = &run.program
+    {
+        let executable = crate::windows_readonly::resolve_executable(interpreter, search_path)?;
+        let mut command = vec![executable.to_string_lossy().into_owned()];
+        command.extend(runtime_arguments.iter().cloned());
+        command.push(script.clone());
+        return Ok(json!({
+            "profile_version": PROFILE,
+            "backend": BACKEND,
+            "backend_executable": backend,
+            "workspace": workspace,
+            "cwd": cwd,
+            "executable": executable,
+            "command": command,
+            "python_path": Value::Null,
+            "environment": serde_json::Map::<String, Value>::new(),
+            "timeout_seconds": Value::Null,
+            "allowed_executables": [executable],
+            "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+        }));
+    }
     let staged = dependencies(&workspace, &cwd)?;
     let named;
     let executable = match &run.program {
@@ -73,6 +142,9 @@ fn run_plan(
             bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
         }
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
+        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
+            return Err(unavailable())
+        }
     };
     let (runtime, entry) = match &run.program {
         Program::Node {
@@ -98,6 +170,9 @@ fn run_plan(
         // The runner launches a trusted `bun.exe` the same way, with the
         // staged entry and no Node options.
         Program::Bun { entry, .. } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
+        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
+            return Err(unavailable())
+        }
     };
     if staged_entry(
         &entry,
@@ -125,6 +200,32 @@ fn run_plan(
     }))
 }
 
+/// The folder a read step runs from, in the form the plan's root has.
+///
+/// The check still canonicalizes both and refuses a folder outside the root,
+/// but the step keeps the planned spelling. `canonical` drops the `\\?\`
+/// prefix the root keeps, and the sink compares the step's folder with the
+/// root, so a shortened folder would never sit inside the root there.
+fn read_cwd(root: &Path, cwd: &Path) -> Result<PathBuf, RestrictedPytestError> {
+    workspace_and_cwd(root, cwd)?;
+    Ok(cwd.to_path_buf())
+}
+
+/// The file a run's `> file` writes, when its folder lies inside the root.
+///
+/// The sink checks the entry again before it writes, but a plan that names a
+/// file elsewhere is refused here, as a read step's folder is.
+fn redirect_file<'a>(root: &Path, run: &'a Run) -> Result<Option<&'a Path>, RestrictedPytestError> {
+    let Some(file) = run.redirect.as_deref() else {
+        return Ok(None);
+    };
+    let folder = file
+        .parent()
+        .ok_or_else(|| error(INVALID, "Protected runs require a local command list."))?;
+    read_cwd(root, folder)?;
+    Ok(Some(file))
+}
+
 fn link(link: Link) -> &'static str {
     match link {
         Link::First => "first",
@@ -148,10 +249,10 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let chain =
         split_with_hosts(command, Path::new(workspace), text(input, "home")).ok_or_else(invalid)?;
     let search_path = text(input, "search_path").unwrap_or_default();
-    // Only a list with a Node or shim step needs Node on the path; a
-    // Bun-only list runs on a machine without it.
+    // Only a list with a Node or shim step needs Node on the path; a Bun or
+    // Python list runs on a machine without it.
     let node = if chain.steps.iter().any(|step| {
-        matches!(&step.action, Action::Run(run) if !matches!(run.program, Program::Bun { .. }))
+        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Node { .. } | Program::Shim { .. }))
     }) {
         let found = first_on_path(&["node.exe".to_owned()], search_path)
             .ok_or_else(node_unavailable)?;
@@ -189,6 +290,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Host(host) => json!({
                 "link": link(step.link),
                 "kind": "host",
+                "program": host.program,
                 "cwd": host.cwd,
                 "arguments": host.words,
                 "text": host.text,
@@ -203,6 +305,33 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "kind": "list",
                 "directory": directory,
             }),
+            Action::SaveStatus => json!({
+                "link": link(step.link),
+                "kind": "save",
+            }),
+            Action::ExitSaved => json!({
+                "link": link(step.link),
+                "kind": "exit",
+            }),
+            // A reader list runs inside Guard itself, never as a program:
+            // the runtime reads the workspace in place and prints the answer.
+            Action::Run(Run {
+                program: Program::Reader { stages },
+                cwd,
+                stderr: errors,
+                output,
+                ..
+            }) => {
+                let cwd = read_cwd(&chain.root, cwd)?;
+                json!({
+                    "link": link(step.link),
+                    "kind": "read",
+                    "stages": stages,
+                    "cwd": cwd,
+                    "stderr": stderr(*errors),
+                    "output": output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
+                })
+            }
             Action::Remove {
                 paths,
                 recursive,
@@ -217,9 +346,10 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",
-                "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref())?,
+                "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref(), search_path)?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
+                "redirect": redirect_file(&chain.root, run)?,
             }),
         });
     }
@@ -231,5 +361,55 @@ pub(crate) fn prepare(input: &Value) -> Value {
     match plan(input) {
         Ok(plan) => json!({ "value": plan }),
         Err(error) => json!({ "reason_code": error.reason_code, "message": error.message }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_cwd, redirect_file};
+    use guard_command::pretool::windows_workspace::{Program, Run, Stderr};
+
+    #[test]
+    fn a_read_step_keeps_the_root_spelling_of_its_folder() {
+        let base = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(base.path()).unwrap();
+        assert!(root.to_string_lossy().starts_with(r"\\?\"), "{root:?}");
+        let inner = root.join("src");
+        std::fs::create_dir(&inner).unwrap();
+        for cwd in [root.clone(), inner] {
+            let planned = read_cwd(&root, &cwd).unwrap();
+            assert_eq!(planned, cwd);
+            assert!(planned.starts_with(&root), "{planned:?}");
+        }
+        let outside = tempfile::tempdir().unwrap();
+        let outside = std::fs::canonicalize(outside.path()).unwrap();
+        assert!(read_cwd(&root, &outside).is_err());
+        assert!(read_cwd(&root, &root.join("missing")).is_err());
+    }
+
+    #[test]
+    fn a_redirect_file_must_sit_inside_the_root() {
+        let base = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(base.path()).unwrap();
+        let run = |redirect: Option<std::path::PathBuf>| Run {
+            cwd: root.clone(),
+            program: Program::Shim {
+                tool: "tsc".to_owned(),
+            },
+            arguments: Vec::new(),
+            stderr: Stderr::Keep,
+            output: None,
+            redirect,
+        };
+        let inside = root.join("calc.log");
+        assert_eq!(
+            redirect_file(&root, &run(Some(inside.clone()))).unwrap(),
+            Some(inside.as_path())
+        );
+        assert_eq!(redirect_file(&root, &run(None)).unwrap(), None);
+        let outside = tempfile::tempdir().unwrap();
+        let outside = std::fs::canonicalize(outside.path()).unwrap();
+        assert!(redirect_file(&root, &run(Some(outside.join("calc.log")))).is_err());
+        assert!(redirect_file(&root, &run(Some(root.join("missing/calc.log")))).is_err());
     }
 }

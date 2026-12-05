@@ -77,8 +77,11 @@ def run_git_on_host(
     workspace: Path,
     timeout_seconds: int,
     excluded: tuple[Path, ...] = (),
+    program: str = "git",
 ) -> int:
-    """Run `git <arguments>` in `cwd` without a shell and return its exit status.
+    """Run `<program> <arguments>` in `cwd` without a shell and return its exit status.
+
+    `program` is `git` or a reader the hook planned as a host step.
 
     The Windows workspace sandbox has no shell for its Git steps. `git` is found
     on a search path that drops every entry inside `workspace`, as `run_on_host`
@@ -89,11 +92,11 @@ def run_git_on_host(
     environment = {name: value for name, value in os.environ.items() if name not in _GIT_LOCATION}
     search_path = outside_search_path(os.environ.get("PATH", ""), workspace, *excluded)
     environment["PATH"] = search_path
-    git = _git_outside(search_path)
+    git = _git_outside(search_path, program)
     if git is None:
         raise RestrictedPytestError(
             "pytest_restricted_sandbox_unavailable",
-            "Git could not be found outside the workspace for the Git steps.",
+            f"{program} could not be found outside the workspace for the host steps.",
         )
     process = subprocess.Popen(
         # The arguments were proved by Guard as given, and no shell reads them.
@@ -115,8 +118,8 @@ def run_git_on_host(
         ) from error
 
 
-def _git_outside(search_path: str) -> str | None:
-    """The first `git` found inside one of the absolute `search_path` entries.
+def _git_outside(search_path: str, program: str = "git") -> str | None:
+    """The first `program` (by default `git`) found inside one of the absolute `search_path` entries.
 
     `shutil.which` also looks in the current directory on Windows (Python 3.10
     does so even with an explicit path), where the run could have planted a
@@ -130,7 +133,7 @@ def _git_outside(search_path: str) -> str | None:
         if not entry or not os.path.isabs(entry):
             continue
         for extension in extensions:
-            candidate = os.path.join(entry, "git" + extension)
+            candidate = os.path.join(entry, program + extension)
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                 return candidate
     return None

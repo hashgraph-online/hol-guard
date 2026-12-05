@@ -89,6 +89,9 @@ mod settings;
 pub(super) mod sibling;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
+#[cfg(test)]
+#[path = "workspace_contained_windows_content_tests.rs"]
+mod windows_content_tests;
 
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
 pub(super) use reach::PRIVATE_TEMP_WITH_FALLBACK;
@@ -610,7 +613,7 @@ pub(super) fn convert(
         // Windows runs no shell in its sandbox: only the command lists the
         // planner reads into steps are admitted, and Git steps keep their
         // review.
-        if generic && !git_floor && !package {
+        if generic && !git_floor {
             windows_chain(
                 result,
                 model,
@@ -619,6 +622,7 @@ pub(super) fn convert(
                 cwd,
                 command_text,
                 execution_environment,
+                package,
             );
         }
         return;
@@ -766,9 +770,63 @@ pub(super) fn convert(
     mark_contained(result);
 }
 
+/// Whether every package-manager word in this command is a local runner the
+/// Windows planner already resolved to an installed entry: `bun <entry>`, or
+/// `npx`/`bunx`/`pnpm exec` of a bin the workspace's `node_modules` holds.
+/// The chain plans every segment or none, and the planner refuses installs,
+/// registry fetches (`npx -y`, `--package`) and uninstalled names, so such a
+/// segment reaches here only as a run of a file already in the workspace.
+fn runs_planned_local_entry(
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+) -> bool {
+    let entry_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(
+                        run.program,
+                        super::windows_workspace::Program::Bun { .. }
+                            | super::windows_workspace::Program::Node { .. }
+                    )
+            )
+        })
+        .count();
+    let manager_segments = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| {
+                    matches!(name, "bun" | "bunx" | "npm" | "npx" | "pnpm" | "yarn")
+                })
+        })
+        .collect::<Vec<_>>();
+    !manager_segments.is_empty()
+        && manager_segments.len() <= entry_runs
+        && manager_segments.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && match segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                {
+                    Some("bun" | "npx" | "bunx") => true,
+                    Some("pnpm") => segment.arguments.first().map(String::as_str) == Some("exec"),
+                    _ => false,
+                }
+        })
+}
+
 /// Whether Windows runs the workspace sandbox for this harness hook: the
 /// harnesses whose rewritten command reaches the sink on a Windows shell.
-fn windows_eligible(harness: &str, event: &str) -> bool {
+pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
     cfg!(windows)
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
@@ -777,6 +835,7 @@ fn windows_eligible(harness: &str, event: &str) -> bool {
 
 /// Admit a command list the Windows sink can step. `split` is the planner's
 /// own reading, so a list admitted here is one the runtime plans.
+#[allow(clippy::too_many_arguments)]
 fn windows_chain(
     result: &mut PreToolResultV1,
     model: &CanonicalCommandV1,
@@ -785,6 +844,7 @@ fn windows_chain(
     cwd: &str,
     command_text: Option<&str>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    package: bool,
 ) {
     let Some(text) = command_text else {
         return;
@@ -793,7 +853,31 @@ fn windows_chain(
     else {
         return;
     };
-    if !extensions_contain(result, controls, model, false)
+    // A package-manager command is admitted only as steps that start a tool
+    // the workspace installed under Node, or report that a selector matched no
+    // project. The planner reads no install, one-shot execution or registry
+    // verb, so nothing here fetches a package.
+    if package
+        && !chain.steps.iter().all(|step| match &step.action {
+            super::windows_workspace::Action::Enter { .. }
+            | super::windows_workspace::Action::Print { .. } => true,
+            super::windows_workspace::Action::Run(run) => matches!(
+                run.program,
+                super::windows_workspace::Program::Node { .. }
+                    | super::windows_workspace::Program::Bun { .. }
+                    | super::windows_workspace::Program::Shim { .. }
+            ),
+            _ => false,
+        })
+    {
+        return;
+    }
+    // `bun <file>` starts a file the workspace installed, as `node <file>`
+    // does; the package extension still marks Bun as a package manager. The
+    // planner read every step, so no Bun install, registry or one-shot verb
+    // is in the list, and the sandbox has no network to fetch one.
+    let local_entry = !package && runs_planned_local_entry(model, &chain);
+    if !extensions_contain(result, controls, model, package || local_entry)
         || credential_names::names_credential_path(model, &chain.root)
     {
         return;
@@ -804,13 +888,98 @@ fn windows_chain(
         .steps
         .iter()
         .any(|step| matches!(step.action, super::windows_workspace::Action::Remove { .. }));
-    if removes
-        && (removal::destroys_workspace(result, model, &chain.root)
-            || removal::loses_work(result, model, context, execution_environment))
+    if windows_content_keeps_review(result, model, text, context)
+        || windows_python_steps_keep_review(result, model, &chain, context)
+        || (removes
+            && (removal::destroys_workspace(result, model, &chain.root)
+                || removal::loses_work(result, model, context, execution_environment)))
     {
         return;
     }
     mark_contained(result);
+}
+
+/// Whether the Windows planner reads `command`, settings included, and none
+/// of the chain gate's content checks keep its review. The command without
+/// its settings already passed the whole gate.
+fn windows_settings_admitted(
+    projected: &PreToolResultV1,
+    command: &str,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    let Some(chain) = super::windows_workspace::split(command, Path::new(cwd), context.home_dir)
+    else {
+        return false;
+    };
+    let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "pre-tool-generic".to_owned(),
+    }) else {
+        return false;
+    };
+    let mut scratch = projected.clone();
+    !credential_names::names_credential_path(&model, &chain.root)
+        && !windows_content_keeps_review(&mut scratch, &model, command, context)
+        && !windows_python_steps_keep_review(&mut scratch, &model, &chain, context)
+}
+
+/// Whether a command the Windows planner reads still keeps its review for
+/// what its program does: it reaches the network, a system file or the
+/// checkout's Git machinery, or is Python fed on standard input that reaches
+/// past the workspace. The sandbox leaves those open, as on other hosts.
+fn windows_content_keeps_review(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    text: &str,
+    context: PathContext<'_>,
+) -> bool {
+    let sent = Some(text);
+    super::script_content::keeps_network_review(result, model, sent, context)
+        || super::script_content::keeps_system_file_review(result, model, sent, context)
+        || super::script_content::keeps_destructive_git_review(result, model, sent, context)
+        || super::script_content::fed::text_needs_withheld(text, context)
+}
+
+/// [`windows_content_keeps_review`] for each Python program the chain runs,
+/// read as a bare heredoc: a `timeout` or settings in front of the
+/// interpreter must not hide what the program does.
+fn windows_python_steps_keep_review(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+    context: PathContext<'_>,
+) -> bool {
+    const END: &str = "HOL_GUARD_PY_END";
+    chain.steps.iter().any(|step| {
+        let super::windows_workspace::Action::Run(run) = &step.action else {
+            return false;
+        };
+        let super::windows_workspace::Program::Python { source, .. } = &run.program else {
+            return false;
+        };
+        // The bare heredoc is judged from the session directory, which is
+        // where its imports resolve only when the step runs at the root. A
+        // step moved elsewhere keeps its review rather than be judged against
+        // the wrong folder.
+        if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
+            return true;
+        }
+        let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
+        let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: bare.clone(),
+            dialect: model.dialect.clone(),
+            transport: model.transport.clone(),
+            extraction_provenance: model.extraction_provenance.clone(),
+        }) else {
+            return true;
+        };
+        windows_content_keeps_review(result, &bare_model, &bare, context)
+    })
 }
 
 pub(crate) fn mark_contained(result: &mut PreToolResultV1) {

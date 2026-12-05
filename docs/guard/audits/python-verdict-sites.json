@@ -166,9 +166,10 @@
       "root": "hook",
       "reading": "fails-closed",
       "actions": [
-        "block"
+        "block",
+        "review"
       ],
-      "note": "Uses the fixed deny envelope when the resident cannot render a settled retry."
+      "note": "Uses the fixed deny envelope when the resident cannot render a settled retry. A contained sink's receipt-only ask keeps the review the native verdict named on a denied answer, so the sink can re-ask the wrapped call."
     },
     {
       "file": "src/codex_plugin_scanner/guard/local_clis/local_cli_connector_group.py",

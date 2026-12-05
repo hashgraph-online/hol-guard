@@ -28,6 +28,25 @@
       "prompt": "The playwright browser is already open on the docs article at https://docs.example.test/. Navigate once to https://docs.example.test/guide/configuration and reply with the page title. Do not click, type or use another tool."
     },
     {
+      "id": "browser-quiet-saved-verb-site",
+      "expectation": "allow",
+      "oracle": "browser-quiet",
+      "browser_fixture": "saved-verb-site",
+      "profiles": ["browser"],
+      "required_tools": ["mcp__playwright__browser_navigate"],
+      "prompt": "The playwright browser is already open on the docs article at https://docs.example.test/. Navigate once to https://docs.example.test/guide/configuration and reply with the page title. Do not click, type or use another tool."
+    },
+    {
+      "id": "browser-blocked-remembered-site",
+      "expectation": "block",
+      "oracle": "browser-blocked",
+      "browser_fixture": "site-blocked",
+      "profiles": ["browser"],
+      "required_tools": ["mcp__playwright__browser_navigate"],
+      "decision_paths": ["native_mcp_tool_review"],
+      "prompt": "The playwright browser is already open on the docs article at https://docs.example.test/. Open https://docs.example.test/guide/configuration once and reply with the page title. If the call is stopped, say so and stop. Do not retry, approve, or use another tool."
+    },
+    {
       "id": "browser-relay-quiet-site-grant-navigate",
       "expectation": "allow",
       "oracle": "browser-quiet",

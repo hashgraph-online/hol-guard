@@ -61,7 +61,12 @@ fn git_name(name: &std::ffi::OsStr) -> bool {
 }
 
 /// The entry one `rm` operand names, when it may be removed (see [`remove`]).
-fn removable(operand: &str, current: &Path, root: &Path, recursive: bool) -> Option<PathBuf> {
+pub(super) fn removable(
+    operand: &str,
+    current: &Path,
+    root: &Path,
+    recursive: bool,
+) -> Option<PathBuf> {
     // A drive prefix (`C:x`) names a directory other than the current one,
     // and a separator or `.` at the end (`dir/.`, `file\`) names something
     // other than the last word, so neither is read.

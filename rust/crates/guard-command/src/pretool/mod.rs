@@ -164,6 +164,7 @@ mod find_reads;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
+mod git_bash_programs;
 pub(crate) mod git_branch_listing;
 pub(crate) mod git_clean_preview;
 pub(crate) mod git_clone_local;

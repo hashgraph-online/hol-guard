@@ -305,6 +305,56 @@ fn a_quoted_alternation_survives_the_peel() {
     }
 }
 
+/// `find -exec` names each file with a bare `{}`. The shell expands nothing
+/// in it, so the lex stays exact; a brace with something inside or beside it
+/// may expand and still makes the lex inexact.
+#[test]
+fn a_bare_find_placeholder_lexes_exactly_and_other_braces_do_not() {
+    let (tokens, exact) = super::lex("find . -type d -exec basename {} ';'").unwrap();
+    assert!(exact);
+    assert!(tokens.contains(&("{}".to_owned(), false)), "{tokens:?}");
+    let (_, exact) = super::lex("find src -exec grep -l x {} +").unwrap();
+    assert!(exact);
+    for command in [
+        "echo {a,b}",
+        "echo {1..3}",
+        "echo x{}",
+        "echo {}x",
+        "echo {}{}",
+        "echo {,}",
+    ] {
+        let (_, exact) = super::lex(command).unwrap();
+        assert!(!exact, "{command}");
+    }
+}
+
+#[test]
+fn a_merge_ending_its_command_against_the_separator_is_one_operator() {
+    for (command, after) in [
+        ("python3 -c 'print(1)' > out.log 2>&1; tail -1 out.log", ";"),
+        ("node a.js 2>&1&& echo ok", "&&"),
+    ] {
+        let (tokens, exact) = super::lex(command).unwrap();
+        assert!(exact, "{command}");
+        let at = tokens
+            .iter()
+            .position(|token| token.1 && token.0 == "2>&1")
+            .unwrap_or_else(|| panic!("no merge in {command}"));
+        assert_eq!(tokens[at + 1], (after.to_owned(), true), "{command}");
+    }
+}
+
+#[test]
+fn a_merge_run_into_a_background_ampersand_or_a_word_is_not_a_merge() {
+    for command in ["node a.js 2>&1& echo ok", "node a.js 2>&1x"] {
+        let (tokens, _) = super::lex(command).unwrap();
+        assert!(
+            !tokens.iter().any(|token| token.1 && token.0 == "2>&1"),
+            "{command}"
+        );
+    }
+}
+
 /// A pytest node id with a parameter (`::test[less]`) and a file pattern
 /// (`pkg/*.py`) are globs the shell reads before pytest does. The peel used
 /// to refuse any wrapped text holding one, and the sink then refused the
