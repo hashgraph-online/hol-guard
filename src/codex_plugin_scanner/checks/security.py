@@ -950,7 +950,8 @@ def _extract_mcp_urls(payload: object, *, registry: bool = False) -> list[str]:
             if isinstance(package_entries, list)
             else []
         )
-        return [*remotes, *package_urls]
+        generic_urls = _extract_mcp_urls(payload)
+        return list(dict.fromkeys([*remotes, *package_urls, *generic_urls]))
     urls: list[str] = []
     if isinstance(payload, dict):
         targeted = False

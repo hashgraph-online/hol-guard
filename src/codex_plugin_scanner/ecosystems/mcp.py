@@ -52,6 +52,20 @@ class MCPAdapter:
                 continue
             manifest = _load_manifest(root, manifest_path)
             if not _looks_like_mcp_manifest(manifest, manifest_path.name):
+                # Keep unreadable or oversized MCP-named files in the scan so
+                # the security checks can report the failure instead of
+                # treating the file as absent.
+                if manifest or manifest_path.name not in {".mcp.json", "mcp.json", "server.json"}:
+                    continue
+                candidates.append(
+                    PackageCandidate(
+                        ecosystem=Ecosystem.MCP,
+                        package_kind="mcp-server",
+                        root_path=manifest_path.parent,
+                        manifest_path=manifest_path,
+                        detection_reason=f"found MCP declaration with unreadable metadata {manifest_path.name}",
+                    )
+                )
                 continue
             candidates.append(
                 PackageCandidate(
