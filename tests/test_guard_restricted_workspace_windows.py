@@ -57,6 +57,13 @@ def windows_sink(monkeypatch, tmp_path):
             state.setdefault("reads", []).append(dict(fields))
             return state["read"]
         assert operation == "prepare_workspace_contained"
+        state["prepares"] = state.get("prepares", 0) + 1
+        if state.get("silent", 0) >= state["prepares"]:
+            raise RestrictedPytestError(
+                "pytest_restricted_sandbox_unavailable",
+                "Native restricted execution preparation is unavailable (native_request_context_timeout); "
+                "execution was not started.",
+            )
         if state.get("refuse"):
             raise RestrictedPytestError("pytest_restricted_invalid_command", "not a list")
         return {"root": str(tmp_path), "steps": state["steps"]}
@@ -181,6 +188,34 @@ def test_a_list_native_authority_does_not_read_is_left_to_the_other_routes(windo
     state, launches, call, _ = windows_sink
     state["refuse"] = True
     assert call() is None
+    assert launches == []
+
+
+def test_a_runtime_that_answers_late_once_is_asked_again(windows_sink):
+    state, launches, call, root = windows_sink
+    state["silent"] = 1
+    state["steps"] = [_run(root, "")]
+    state["codes"] = [0]
+    assert call() == 0
+    assert state["prepares"] == 2
+    assert len(launches) == 1
+
+
+def test_a_runtime_that_never_answers_stops_the_command_instead_of_other_routes(windows_sink):
+    state, launches, call, root = windows_sink
+    state["silent"] = 2
+    state["steps"] = [_run(root, "")]
+    with pytest.raises(RestrictedPytestError, match="did not answer in time"):
+        call()
+    assert state["prepares"] == 2
+    assert launches == []
+
+
+def test_a_refusal_is_not_asked_again(windows_sink):
+    state, launches, call, _ = windows_sink
+    state["refuse"] = True
+    assert call() is None
+    assert state["prepares"] == 1
     assert launches == []
 
 
@@ -843,7 +878,7 @@ def test_the_save_leaves_a_zero_status_for_the_step_after_it(windows_sink):
 
 
 def test_an_exit_with_no_status_saved_is_refused(windows_sink):
-    state, launches, call, root = windows_sink
+    state, _launches, call, root = windows_sink
     state["steps"] = [_run(root, "", link="first"), {"link": "then", "kind": "exit"}]
     state["codes"] = [0]
     with pytest.raises(RestrictedPytestError):

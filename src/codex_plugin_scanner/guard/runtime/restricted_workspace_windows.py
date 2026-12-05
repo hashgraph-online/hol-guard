@@ -399,6 +399,30 @@ def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
     return status
 
 
+# How `restricted_native` reports a request the runtime never answered, as
+# opposed to a refusal the runtime gave.
+_NO_ANSWER = "Native restricted execution preparation is unavailable ("
+
+
+def _prepare(fields: dict[str, object]) -> dict[str, object] | None:
+    """The command list native authority reads, or `None` when it refuses one.
+
+    A runtime that did not answer in time says nothing about the command, so
+    ask once more and then stop, rather than hand the command to routes built
+    for other receipts."""
+    for attempt in range(2):
+        try:
+            return restricted_native("prepare_workspace_contained", fields, dict)
+        except RestrictedPytestError as error:
+            if not str(error).startswith(_NO_ANSWER):
+                return None
+            if attempt:
+                raise _reject(
+                    "Guard's runtime did not answer in time, so the command was not started. Try it again."
+                ) from error
+    return None
+
+
 def run_windows_chain(
     payload: dict[str, object],
     *,
@@ -417,17 +441,8 @@ def run_windows_chain(
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return None
-    try:
-        planned = restricted_native(
-            "prepare_workspace_contained",
-            {
-                "text": tool_input["command"],
-                "workspace": workspace,
-                "home": home_dir or Path.home(),
-            },
-            dict,
-        )
-    except RestrictedPytestError:
+    planned = _prepare({"text": tool_input["command"], "workspace": workspace, "home": home_dir or Path.home()})
+    if planned is None:
         return None
     steps = planned.get("steps")
     if not isinstance(steps, list) or not 0 < len(steps) <= _MAX_STEPS:
