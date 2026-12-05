@@ -362,9 +362,16 @@ fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
 fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
     let root = fixture("globs-refused");
     std::fs::create_dir_all(root.join("pkg")).unwrap();
-    std::fs::write(root.join("pkg/a.py"), "").unwrap();
+    for name in ["pkg/a.py", "pkg/ab.py", "pkg/B.py"] {
+        std::fs::write(root.join(name), "").unwrap();
+    }
     for command in [
         "python -m pytest pkg/'a'*.py | tail -3",
+        "CI=1 SELECTED=*.py python -m pytest pkg/a.py | tail -3",
+        "CI=1 pk*/a.py -q | tail -3",
+        // Byte order and a glibc locale disagree on these names.
+        "python -m pytest pkg/a*.py | tail -3",
+        "python -m pytest pkg/?.py | tail -3",
         "python -m pytest pkg/\\a*.py | tail -3",
         "python -m pytest $ARGS pkg/*.py | tail -3",
         "cd pkg && python -m pytest *.py | tail -3",

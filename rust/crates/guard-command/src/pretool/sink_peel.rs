@@ -137,7 +137,7 @@ pub(super) fn peel(
     }
     let text: String = characters.iter().collect();
     let base = Path::new(cwd.unwrap_or(workspace));
-    let globbed = expanded_globs(&text, base, quiet.is_some() || rewritten_home);
+    let globbed = globs::expanded_globs(&text, base, quiet.is_some() || rewritten_home);
     let text = globbed.clone().unwrap_or(text);
     let (mut tokens, exact) = lex(&text)?;
     let mut directory = PathBuf::from(workspace);
@@ -333,45 +333,6 @@ pub(super) fn peel(
     }))
 }
 
-/// The text with each glob word written out as the words the shell hands
-/// the program, read from `base`, the directory the shell expands them in. A
-/// pattern that matches nothing stays one word, quoted, as the shell passes
-/// it. `None` when there is nothing to expand or the expansion is not fully
-/// known: any other expansion, a glob word with a quoted part, a pattern in
-/// command or redirect position, or a directory change, after which the shell
-/// expands the words somewhere else.
-fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<String> {
-    let lexed = lex_marked(text).ok()?;
-    if entered
-        || lexed.exact
-        || lexed.inexact_beyond_globs
-        || lexed
-            .tokens
-            .iter()
-            .any(|(value, operator)| !operator && matches!(value.as_str(), "cd" | "pushd" | "popd"))
-    {
-        return None;
-    }
-    let characters: Vec<char> = text.chars().collect();
-    let mut expanded = String::new();
-    let mut at = 0;
-    for (index, span) in lexed.globs.iter().enumerate() {
-        let Some((from, to)) = *span else {
-            continue;
-        };
-        if index == 0 || lexed.tokens[index - 1].1 {
-            return None;
-        }
-        let words =
-            super::workspace_contained::links::glob::shell_words(&lexed.tokens[index].0, base)?;
-        expanded.extend(&characters[at..from]);
-        expanded.push_str(&shlex_join(words.iter().map(String::as_str)));
-        at = to;
-    }
-    expanded.extend(&characters[at..]);
-    Some(expanded)
-}
-
 /// The directory as Python's `Path.resolve` would spell it.
 ///
 /// The sink compares this directory against its own `workspace.resolve()` and
@@ -450,175 +411,7 @@ pub(in crate::pretool) fn sibling_root(
 /// Quoted text is never an operator, so `'|'` or `'print(1)'` stay plain
 /// words.
 pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'static str> {
-    lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact))
-}
-
-/// `lex`, with what a glob expansion needs besides: for each token, the span
-/// of the text it came from when it is a word written wholly unquoted whose
-/// only expansion is a glob, and whether anything other than such words made
-/// the reading inexact.
-struct Lexed {
-    tokens: Vec<Token>,
-    exact: bool,
-    globs: Vec<Option<(usize, usize)>>,
-    inexact_beyond_globs: bool,
-}
-
-fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
-    let characters: Vec<char> = command.chars().collect();
-    let mut tokens: Vec<Token> = Vec::new();
-    let mut word: Option<String> = None;
-    let mut exact = true;
-    let mut globs: Vec<Option<(usize, usize)>> = Vec::new();
-    let mut beyond = false;
-    // Where the current word starts, whether any of it was quoted or escaped,
-    // and whether an unquoted glob character appeared in it.
-    let (mut start, mut quoted_word, mut glob_word) = (0, false, false);
-    let mut index = 0;
-    while index < characters.len() {
-        let character = characters[index];
-        if word.is_none() {
-            (start, quoted_word, glob_word) = (index, false, false);
-        }
-        if character == ' ' || character == '\t' {
-            if let Some(value) = word.take() {
-                tokens.push((value, false));
-                globs.push((glob_word && !quoted_word).then_some((start, index)));
-                beyond |= glob_word && quoted_word;
-            }
-            index += 1;
-        } else if word.is_none() && merge_at(&characters, index) {
-            tokens.push(("2>&1".to_owned(), true));
-            globs.push(None);
-            index += 4;
-        } else if word.is_none() && stderr_at(&characters, index) {
-            tokens.push(("2>".to_owned(), true));
-            globs.push(None);
-            index += 2;
-        } else if OPERATOR.contains(character) {
-            if let Some(value) = word.take() {
-                tokens.push((value, false));
-                globs.push((glob_word && !quoted_word).then_some((start, index)));
-                beyond |= glob_word && quoted_word;
-            }
-            let mut end = index;
-            while end < characters.len() && OPERATOR.contains(characters[end]) {
-                end += 1;
-            }
-            tokens.push((characters[index..end].iter().collect(), true));
-            globs.push(None);
-            index = end;
-        } else if character == '\'' {
-            quoted_word = true;
-            let end = characters[index + 1..]
-                .iter()
-                .position(|character| *character == '\'')
-                .map(|offset| index + 1 + offset)
-                .ok_or("unterminated quote")?;
-            word.get_or_insert_with(String::new)
-                .extend(characters[index + 1..end].iter());
-            index = end + 1;
-        } else if character == '"' {
-            quoted_word = true;
-            let buffer = word.get_or_insert_with(String::new);
-            index += 1;
-            loop {
-                let Some(mut quoted) = characters.get(index).copied() else {
-                    return Err("unterminated quote");
-                };
-                if quoted == '"' {
-                    index += 1;
-                    break;
-                }
-                if quoted == '\\'
-                    && characters
-                        .get(index + 1)
-                        .is_some_and(|next| DOUBLE_QUOTED_ESCAPES.contains(*next))
-                {
-                    index += 1;
-                    quoted = characters[index];
-                } else if quoted == '\\' && characters.get(index + 1) == Some(&'\n') {
-                    return Err("line continuation");
-                } else if quoted == '$' || quoted == '`' {
-                    exact = false;
-                    beyond = true;
-                }
-                buffer.push(quoted);
-                index += 1;
-            }
-        } else if character == '\\' {
-            quoted_word = true;
-            if matches!(characters.get(index + 1), None | Some(&'\n')) {
-                return Err("unsupported escape");
-            }
-            if PRESERVE_UNQUOTED_BACKSLASH
-                && !crate::command_tokens::windows_backslash_escapes(&characters, index)
-            {
-                word.get_or_insert_with(String::new).push(character);
-                index += 1;
-            } else {
-                word.get_or_insert_with(String::new)
-                    .push(characters[index + 1]);
-                index += 2;
-            }
-        } else if character == '{'
-            && word.is_none()
-            && characters
-                .get(index + 1)
-                .is_none_or(|next| *next == ' ' || *next == '\t' || OPERATOR.contains(*next))
-        {
-            // A lone `{` is the group keyword, not a brace expansion.
-            tokens.push(("{".to_owned(), false));
-            globs.push(None);
-            index += 1;
-        } else {
-            if matches!(character, '*' | '?' | '[') {
-                glob_word = true;
-                exact = false;
-            } else if (character as u32) < 32
-                || UNQUOTED_EXPANSION.contains(character)
-                || (word.is_none() && (character == '~' || character == '#'))
-            {
-                exact = false;
-                beyond = true;
-            }
-            word.get_or_insert_with(String::new).push(character);
-            index += 1;
-        }
-    }
-    if let Some(value) = word.take() {
-        tokens.push((value, false));
-        globs.push((glob_word && !quoted_word).then_some((start, characters.len())));
-        beyond |= glob_word && quoted_word;
-    }
-    Ok(Lexed {
-        tokens,
-        exact,
-        globs,
-        inexact_beyond_globs: beyond,
-    })
-}
-
-/// `2>` as its own operator: a stderr redirect spelled the way the shell
-/// reads one, with the digit touching the `>` and no quote between them.
-///
-/// `cmd 2 >/dev/null` and `cmd '2'>/dev/null` pass `2` to the program and
-/// redirect standard output instead. Both leave the digit in the word stream,
-/// where the rejoin refuses it rather than writing back a command the shell
-/// would read as this redirect. `2>>log` and `2>&2` are not this operator
-/// either, so the `>` that follows keeps them out of every rejoin.
-fn stderr_at(characters: &[char], index: usize) -> bool {
-    characters.get(index..index + 2) == Some(&['2', '>'][..])
-        && !matches!(characters.get(index + 2).copied(), Some('&' | '>'))
-}
-
-/// `2>&1` as its own operator: the one redirection the sink applies itself.
-fn merge_at(characters: &[char], index: usize) -> bool {
-    characters.get(index..index + 4) == Some(&['2', '>', '&', '1'][..])
-        && matches!(
-            characters.get(index + 4).copied(),
-            None | Some(' ' | '\t' | '|')
-        )
+    lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact))
 }
 
 /// A word as the shell would have to be given it back.
@@ -979,6 +772,12 @@ fn inline_program_index(tokens: &[Token]) -> Option<usize> {
 
 #[path = "sink_peel_report.rs"]
 mod report;
+
+#[path = "sink_peel_lex.rs"]
+mod lexer;
+
+#[path = "sink_peel_globs.rs"]
+mod globs;
 
 #[path = "sink_peel_log.rs"]
 pub(in crate::pretool) mod scratch_log;
