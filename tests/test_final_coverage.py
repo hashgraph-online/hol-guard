@@ -49,4 +49,4 @@ def test_skill_frontmatter_oserror_in_loop():
 
         with patch.object(Path, "read_text", mock_read_text):
             r = check_skill_frontmatter(d)
-            assert r.passed  # OSError is caught, file is skipped
+            assert not r.passed  # unreadable skill files lower coverage instead of passing silently
