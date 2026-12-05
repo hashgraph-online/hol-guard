@@ -206,10 +206,16 @@ def native_render_cli(
         "review_reuse",
         "unavailable_event",
     }:
-        max_request_bytes = (
-            _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES if kind == "exact_command_block" else _DAEMON_REPLY_MAX_REQUEST_BYTES
+        payload = _render_payload(
+            wire,
+            guard_home,
+            deadline,
+            max_request_bytes=(
+                _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES
+                if kind == "exact_command_block"
+                else _DAEMON_REPLY_MAX_REQUEST_BYTES
+            ),
         )
-        payload = _render_payload(wire, guard_home, deadline, max_request_bytes=max_request_bytes)
     elif kind in {"availability_response", "fail_closed_verdict"}:
         payload = _render_payload(
             wire,
