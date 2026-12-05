@@ -1425,6 +1425,8 @@ mod windows_readonly;
 mod windows_trusted_directories;
 #[cfg(windows)]
 mod windows_workspace;
+#[cfg(any(windows, test))]
+mod windows_workspace_read;
 mod workspace_assessment_sync;
 mod workspace_audit_sync;
 mod workspace_findings_carry;

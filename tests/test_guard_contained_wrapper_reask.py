@@ -202,6 +202,60 @@ def test_a_node_tool_planned_in_its_directory_is_asked_again_from_the_session_fo
     ]
 
 
+def test_a_call_without_its_own_folder_is_asked_again_from_the_workspace(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Oh My Pi sends no `cwd` for a call made in the session folder.
+
+    Native authority then asks from the workspace, which is the session
+    folder, so the wrapped call is still asked again there.
+    """
+    web = tmp_path / "packages" / "app"
+    web.mkdir(parents=True)
+    (web / "tsconfig.json").write_text("{}\n", encoding="utf-8")
+    entry = tmp_path / "node_modules" / "typescript" / "bin" / "tsc"
+    planned = ("/usr/bin/node", str(entry), "-p", "tsconfig.json")
+    plan = SimpleNamespace(profile_version="node-tool-readonly-v1", command=planned, cwd=web.resolve())
+    executed: list[object] = []
+    monkeypatch.setattr(restricted_node_tool, "prepare_restricted_node_tool", lambda *args, **kwargs: plan)
+    monkeypatch.setattr(
+        restricted_node_tool, "run_restricted_node_tool", lambda run, **kwargs: executed.append(run) or 0
+    )
+    issued = f"cd {web} && npx tsc -p tsconfig.json"
+    anchored = shlex.join((*planned[:3], str(web.resolve() / "tsconfig.json")))
+    seen: list[tuple[str, object]] = []
+
+    def authorize(original):
+        command, cwd = original["tool_input"]["command"], original.get("cwd")
+        seen.append((command, cwd))
+        if command == issued and cwd is None:
+            return NODE_TOOL
+        if command == anchored and cwd is None:
+            return NODE_TOOL
+        return REVIEW
+
+    original: dict[str, object] = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "bash",
+        "tool_input": {"command": issued},
+    }
+    assert sink.run_authorized_contained_test(original, workspace=tmp_path, timeout_seconds=20, authorize=authorize) == 0
+    assert executed == [plan]
+    assert (anchored, None) in seen
+
+    # Asked from the workspace, a core that is reviewed there as well still
+    # keeps its review.
+    executed.clear()
+
+    def reviewed(original):
+        command = original["tool_input"]["command"]
+        return NODE_TOOL if command == issued and "cwd" not in original else REVIEW
+
+    with pytest.raises(RestrictedPytestError):
+        sink.run_authorized_contained_test(original, workspace=tmp_path, timeout_seconds=20, authorize=reviewed)
+    assert executed == []
+
+
 def test_only_words_naming_a_path_in_the_run_folder_are_anchored(tmp_path: Path) -> None:
     """Subcommands and plain flag values stay as issued; real files are anchored."""
     (tmp_path / "tsconfig.json").write_text("{}\n", encoding="utf-8")
