@@ -57,11 +57,20 @@ pub fn hook_browser_mcp_call(harness: &str, payload: &Value) -> Option<HookBrows
         return None;
     }
     let tool_name = text(root, &["tool_name", "toolName"])?;
-    let arguments = match root.get("tool_input").or_else(|| root.get("toolInput")) {
+    let mut arguments = match root.get("tool_input").or_else(|| root.get("toolInput")) {
         None | Some(Value::Null) => Value::Object(Map::new()),
         Some(Value::Object(input)) => Value::Object(input.clone()),
         Some(_) => return None,
     };
+    if cursor_mcp_event(harness, root) {
+        // Preparing a Cursor call copies its launch command into the arguments; it is not one.
+        if let (Value::Object(input), Some(command)) = (&mut arguments, root.get("command")) {
+            let launch = command.as_str().map(crate::codex_output_py::py_strip);
+            if launch.is_some() && input.get("command").and_then(Value::as_str) == launch {
+                input.remove("command");
+            }
+        }
+    }
     let artifact = artifact(harness, root, tool_name)?;
     is_browser_server(&artifact).then_some(HookBrowserMcpCall {
         artifact,
@@ -92,11 +101,20 @@ pub fn cursor_hook_server(harness: &str, payload: &Value) -> Option<String> {
 }
 
 fn cursor_launched_package(harness: &str, root: &Map<String, Value>) -> Option<String> {
-    let cursor_mcp = harness == "cursor"
-        && root.get("hook_event_name").and_then(Value::as_str) == Some("beforeMCPExecution");
-    cursor_mcp
+    cursor_mcp_event(harness, root)
         .then(|| launched_package(text(root, &["command"])?))
         .flatten()
+}
+
+/// Whether `root` is Cursor's `beforeMCPExecution`, as Cursor sends it or as the hook adapter
+/// prepares it: a `PreToolUse` that names `beforeMCPExecution` as its source event.
+fn cursor_mcp_event(harness: &str, root: &Map<String, Value>) -> bool {
+    const SOURCE: &str = "beforeMCPExecution";
+    let field = |key| root.get(key).and_then(Value::as_str);
+    harness == "cursor"
+        && (field("hook_event_name") == Some(SOURCE)
+            || (field("hook_event_name") == Some("PreToolUse")
+                && field("cursor_source_hook_event") == Some(SOURCE)))
 }
 
 fn artifact(
