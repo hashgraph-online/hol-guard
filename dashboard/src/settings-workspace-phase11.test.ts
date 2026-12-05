@@ -88,10 +88,13 @@ function testResponsiveLayoutContract(): void {
     new URL("./settings/settings-section-shell.tsx", import.meta.url),
     "utf8",
   );
-  const shellNavigationCss = readFileSync(
-    new URL("./shell-navigation.css", import.meta.url),
-    "utf8",
-  );
+  const shellNavigationCss = [
+    ...readFileSync(new URL("./shell-navigation.css", import.meta.url), "utf8").matchAll(
+      /@import "\.\/([^"]+)";/g,
+    ),
+  ]
+    .map((match) => readFileSync(new URL(`./${match[1]}`, import.meta.url), "utf8"))
+    .join("\n");
   const responsiveCss = readFileSync(
     new URL("./responsive-layout.css", import.meta.url),
     "utf8",
@@ -117,7 +120,9 @@ function testResponsiveLayoutContract(): void {
   );
   assert(
     shellNavigationCss.includes("@media (min-width: 48rem)")
-      && shellNavigationCss.includes("padding-left: var(--guard-shell-rail-width)")
+      && shellNavigationCss.includes(
+        "padding-left: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left))",
+      )
       && shellNavigationCss.includes("@media (min-width: 80rem)"),
     "Intermediate desktop widths should use a persistent compact rail before the expanded sidebar",
   );
