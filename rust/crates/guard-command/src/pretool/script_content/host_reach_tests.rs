@@ -228,6 +228,8 @@ fn only_a_computed_import_is_left_out_of_the_reach_beyond_dynamic_code() {
         "print(eval(\"__import__('os').getcwd()\"))\n",
         "exec(code)\n",
         "run = eval\nrun(code)\n",
+        "import importlib\nm = importlib.import_module(name)\nrun = m.eval\nrun(code)\n",
+        "import importlib\nm = importlib.import_module(name)\nm.\\\nkill(4242, 15)\n",
         "import builtins\ngetattr(builtins, name)(code)\n",
         "globals()['__builtins__'].eval(code)\n",
         "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
