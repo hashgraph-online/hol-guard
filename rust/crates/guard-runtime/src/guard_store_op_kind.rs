@@ -210,6 +210,9 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "peek_waited_exact_cloud_package_allow" => Kind::Snapshot,
         "consume_waited_exact_cloud_package_allow" => Kind::Write,
         "workflow_capability_commit" => Kind::Write,
+        // The native schema chain (BP-T040): every step in one write
+        // transaction, so a failed check leaves the store as it was.
+        "ensure_native_schema" => Kind::Write,
         "consume_native_review_approval"
         | "settle_native_review_reuse"
         | "record_native_admitted_call"

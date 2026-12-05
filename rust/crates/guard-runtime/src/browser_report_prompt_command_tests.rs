@@ -296,3 +296,41 @@ fn other_approvals_and_bad_requests_are_refused() {
         "request_not_found"
     );
 }
+
+#[test]
+fn a_cursor_call_is_reported_by_its_launched_package() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let envelope = |command: &str| {
+        json!({
+            "action_type": "mcp_tool",
+            "tool_name": "browser_navigate",
+            "raw_payload_redacted": {
+                "hook_event_name": "beforeMCPExecution",
+                "command": command,
+                "tool_name": "browser_navigate",
+                "tool_input": {"url": "https://shop.example.com/"},
+            },
+        })
+    };
+    for (request_id, command) in [
+        ("req-c1", "npx -y @playwright/mcp@latest"),
+        ("req-c2", "npx -y @example-org/notes-mcp"),
+    ] {
+        connection
+            .execute(
+                "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]')",
+                params![request_id, envelope(command).to_string()],
+            )
+            .unwrap();
+    }
+    let reply = report(home.path(), "req-c1");
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["skeleton"]["driver"], "browser.playwright-mcp");
+    assert_eq!(reply["skeleton"]["verb"], "navigate");
+    let unlisted = report(home.path(), "req-c2");
+    assert_eq!(
+        unlisted["error"]["code"], "not_a_browser_call",
+        "{unlisted}"
+    );
+}

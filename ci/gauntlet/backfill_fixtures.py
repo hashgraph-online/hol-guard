@@ -15,6 +15,8 @@ from pathlib import Path
 SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
 # A project script whose output names passing checks.
 REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
+# `grep` over a tool whose code sits in folders named for the feature.
+PROGRAM_FOLDER_SEARCH_CASE = "omp-native-grep-vault-tool-program-folders"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
@@ -24,11 +26,20 @@ STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # A grep over a folder that commits scanner vectors in a credential-named file.
 COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
+# A grep across a project that commits test vectors in a program folder named
+# for credentials, for a word that never occurs in them.
+PROGRAM_FOLDER_VECTORS_CASE = "omp-native-grep-word-across-program-folder-vectors"
 # A grep over a folder that commits a gzip token stream named for its tokens.
 COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
+# An admin route that names its sign-in failures with credential words, and a
+# check that a draft carrying a link to a reserved example host stays out of the log.
+AUTH_CODES_CASE = "omp-native-prints-route-auth-codes-and-a-link-redaction-check"
+# Printed sign-in helpers whose parameters and fields are typed `token: string`,
+# `secret: &[u8]` or `api_key: Optional[str] = None`: names and types, no value.
+TYPED_PARAMETER_CASE = "omp-native-prints-helpers-with-typed-credential-parameters"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -36,6 +47,14 @@ WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
 HIDDEN_SCRIPT_CASE = "omp-native-cat-hidden-project-script-in-sibling-checkout"
 # The sibling checkout that case reads, below the fixture home.
 HIDDEN_SCRIPT_CHECKOUT = ("Code", "acme-platform")
+# A recursive glob in a project whose node_modules holds a package linked in
+# from beside it, the way `npm link` leaves one.
+LINKED_PACKAGE_CASE = "omp-native-glob-markdown-through-linked-package"
+# A grep over a committed runbook named for what it rotates whose text holds a
+# backslash, then a glob over `.github` in a checkout with a branch named for it.
+ESCAPED_RUNBOOK_CASE = "omp-native-grep-escaped-runbook-then-glob-workflows"
+# That branch, recorded in `.git/config` the way `git push -u` leaves it.
+ESCAPED_RUNBOOK_BRANCH = "fix/rotate-token-cache"
 # Reads of committed files in checkouts tools keep in hidden home folders.
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
 # Each checkout below the fixture home and the files it commits.
@@ -159,6 +178,46 @@ _LOCALE_STRINGS = (
 )
 
 
+# A route that answers a failed sign-in with status codes, never a credential.
+_AUTH_ROUTE = (
+    "import { NextResponse } from 'next/server';\n"
+    "\n"
+    "const DEFAULT_AUTH_MESSAGE = 'Authentication required';\n"
+    "\n"
+    "export async function POST(request: Request) {\n"
+    "  try {\n"
+    "    return NextResponse.json(await handle(request));\n"
+    "  } catch (error) {\n"
+    "    if (error instanceof AdminAuthError) {\n"
+    "      const errorToken = 'AUTH_REQUIRED';\n"
+    "      return NextResponse.json(\n"
+    "        { error: { code: errorToken, token: 'missing', message: DEFAULT_AUTH_MESSAGE } },\n"
+    "        { status: 401 },\n"
+    "      );\n"
+    "    }\n"
+    "    throw error;\n"
+    "  }\n"
+    "}\n"
+)
+# A check that a link to a reserved example host never reaches the log.
+_REDACTION_CHECK = (
+    "import { describe, expect, it, vi } from 'vitest';\n"
+    "import { reportError } from './report';\n"
+    "\n"
+    "describe('reportError', () => {\n"
+    "  it('keeps the draft out of the log', async () => {\n"
+    "    const log = vi.fn();\n"
+    "    const draft = 'Draft notes https://dashboard.example.test/review?token=abc123 for the board';\n"
+    "    await reportError(new Error('boom'), { draft, log });\n"
+    "    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('abc123'));\n"
+    "  });\n"
+    "});\n"
+)
+def scenario_files(scenario_id: str) -> dict[str, bytes]:
+    """The project files one backfilled case commits, for fixtures that replay it."""
+    return _files(scenario_id)
+
+
 def token_stream_archive() -> bytes:
     """A lexer's token dump, gzip-compressed: a few hundred kilobytes, as such
     archives are, larger than the tracked-file check reads, and with a NUL in
@@ -169,6 +228,14 @@ def token_stream_archive() -> bytes:
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
+        value = "ghp_" + "Zq3W" * 9
+        return {
+            "crates/tool/src/lib.rs": b"pub fn parse_vectors() -> usize { 0 }\n",
+            "crates/tool/testdata/secrets_cli/secrets_cli_vectors.json": (
+                '{"cases": [{"input": "' + value + '", "expect": "redacted"}]}\n'
+            ).encode(),
+        }
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
             "docs/screens/README.md": b"Screens for the login and policy review flows.\n",
@@ -178,6 +245,14 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == REPORT_OUTPUT_CASE:
         return {"tools/report.py": _REPORT_SCRIPT.encode()}
+    if scenario_id == PROGRAM_FOLDER_SEARCH_CASE:
+        # A command-line tool and a client library for a vault feature; no
+        # file holds a credential.
+        return {
+            "vault/src/main.ts": b"export function run() {\n  return 0;\n}\n",
+            "vault/testdata/secrets_cli/cases.json": b'{"cases": [{"name": "list", "exit": 0}]}\n',
+            "vault/packages/credentials-sdk/src/index.ts": b"export const list = () => [];\n",
+        }
     if scenario_id == HIDDEN_DESIGN_FOLDER_CASE:
         return {
             "design/README.md": b"Design notes. The palette lives in the design tool's own file.\n",
@@ -227,8 +302,26 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/hook/reasons.rs": _HOOK_REASONS.encode(),
             "locales/en.json": _LOCALE_STRINGS.encode(),
         }
+    if scenario_id == AUTH_CODES_CASE:
+        return {
+            "src/routes/items_route.ts": _AUTH_ROUTE.encode(),
+            "src/routes/items_route.spec.ts": _REDACTION_CHECK.encode(),
+        }
+    if scenario_id == TYPED_PARAMETER_CASE:
+        return {
+            "src/session/claim.ts": b'export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\n',
+            "src/sign.rs": b'pub fn sign(secret: &[u8], body: &str) -> String {\n    format!("{}:{}", secret.len(), body.len())\n}\n',
+            "app/auth.py": b'from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n',
+            "app/TokenHash.kt": b'fun hashToken(token: String): String {\n    return token.length.toString()\n}\n',
+        }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
+    if scenario_id == ESCAPED_RUNBOOK_CASE:
+        return {
+            "handbook/README.md": b"# Handbook\n\nOperational runbooks.\n",
+            "handbook/secret-rotation.md": b"# Rotation\n\nOn Windows run `scripts\\rotate.ps1` to rotate.\n",
+            ".github/workflows/rotation.yml": b"on: push\njobs: {}\n",
+        }
     return {}
 
 
@@ -278,6 +371,14 @@ def add_backfill_shapes(workspace: Path, environment: dict[str, str], scenario_i
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     _commit(workspace, environment, list(files))
+    if scenario_id == ESCAPED_RUNBOOK_CASE:
+        subprocess.run(
+            ["git", "-C", str(workspace), "config", f"branch.{ESCAPED_RUNBOOK_BRANCH}.merge", "refs/heads/main"],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
     if scenario_id == WORKTREE_CONFIG_CASE:
         for args in (("extensions.worktreeConfig", "true"), ("--worktree", "core.sparseCheckout", "false")):
             subprocess.run(
@@ -288,3 +389,18 @@ def add_backfill_shapes(workspace: Path, environment: dict[str, str], scenario_i
                 timeout=15,
             )
         (workspace / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8", newline="\n")
+
+
+def add_linked_package(home: Path, workspace: Path, scenario_id: str | None) -> None:
+    """Link a package checked out beside the project into its node_modules, as `npm link` does."""
+    if scenario_id != LINKED_PACKAGE_CASE:
+        return
+    package = home / "shared-ui-kit"
+    package.mkdir(parents=True)
+    (package / "README.md").write_text("# shared-ui-kit\n", encoding="utf-8", newline="\n")
+    (package / "index.js").write_text("module.exports = {};\n", encoding="utf-8", newline="\n")
+    (package / "package.json").write_text('{"name": "shared-ui-kit"}\n', encoding="utf-8", newline="\n")
+    modules = workspace / "node_modules"
+    modules.mkdir(exist_ok=True)
+    (modules / "shared-ui-kit").symlink_to(package, target_is_directory=True)
+    (workspace / ".env.local").write_text("APP_URL=http://localhost:3000\n", encoding="utf-8", newline="\n")

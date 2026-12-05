@@ -98,8 +98,8 @@ def test_provider_validate_runs_conformance_and_fails_on_a_failed_check(
     status = cli.main(["guard", "extensions", "validate", "--provider", str(FIXTURE)])
     text = capsys.readouterr().out
     assert status == 1
-    assert "FAIL  recordings" in text
-    assert "no recording answers ok" in text
+    assert "The provider manifest fails conformance." in text
+    assert "Use --json for bounded conformance diagnostics." in text
 
     assert (
         run("validate", ["--browser", str(FIXTURE), "--recordings", str(recordings)], capsys)[1]["error"]["code"]

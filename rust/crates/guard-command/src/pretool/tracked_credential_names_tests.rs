@@ -316,6 +316,18 @@ fn a_linked_worktree_of_the_same_repository_is_proven() {
 mod secret_manifest_walk;
 
 #[cfg(test)]
+#[path = "tracked_escaped_document_tests.rs"]
+mod escaped_document;
+
+#[cfg(test)]
+#[path = "tracked_program_folder_walk_tests.rs"]
+mod program_folder_walk;
+
+#[cfg(test)]
+#[path = "glob_pattern_scope_tests.rs"]
+mod glob_pattern_scope;
+
+#[cfg(test)]
 #[path = "tracked_binary_head_walk_tests.rs"]
 mod binary_head_walk;
 

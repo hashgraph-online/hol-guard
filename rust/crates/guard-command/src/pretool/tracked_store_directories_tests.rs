@@ -73,3 +73,45 @@ fn a_store_part_reads_every_component() {
     assert!(store_part(Path::new(".SSH")));
     assert!(!store_part(Path::new("a/config/b")));
 }
+
+#[test]
+fn a_folder_holding_a_credential_tool_s_code_is_not_a_store() {
+    for relative in [
+        "rust/crates/runtime/testdata/secrets_cli/secrets_cli_vectors.json",
+        "packages/credentials-sdk/src/index.ts",
+        "services/api-tokens-service/handler.go",
+        "secrets-scanner/tests/cases.json",
+        "Secrets_CLI/README.md",
+    ] {
+        assert!(!in_store(PROJECT, relative), "{relative}");
+    }
+}
+
+#[test]
+fn a_store_beside_or_around_a_program_folder_stays_a_store() {
+    for relative in [
+        // A store on its own, a hidden or one-word name, a store word last.
+        "secrets/app.json",
+        "deploy/prod-secrets/app.json",
+        ".secrets-cli/app.json",
+        "secrets_cli_secrets/app.json",
+        "secrets-cli-credentials/app.json",
+        // A store above or below the program folder.
+        "secrets/secrets_cli/app.json",
+        "secrets_cli/prod-secrets/app.json",
+        "secrets_cli/.ssh/app.json",
+        // A name split on an empty word.
+        "secrets__cli/app.json",
+    ] {
+        assert!(in_store(PROJECT, relative), "{relative}");
+    }
+    // The checkout is home itself, above home, or home is unknown.
+    let program = "secrets_cli/cases.json";
+    assert!(in_store(HOME, program));
+    assert!(in_store("/srv/runner", program));
+    assert!(file_in_store_below(
+        Path::new(PROJECT),
+        Path::new(program),
+        None
+    ));
+}

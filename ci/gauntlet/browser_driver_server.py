@@ -37,6 +37,11 @@ RELAY_HOLD_PREFIX = "Held by HOL Guard"
 HELD_OUTCOME = "relay-held"
 REFUSED_OUTCOME = "endpoint-refused"
 ENDPOINT_ERROR_OUTCOME = "endpoint-error"
+# Drivers whose snapshot opens with a ``- Page URL:`` list and fences the page (Browser MCP).
+LEADING_LIST_SERVERS = frozenset({"browsermcp"})
+# Drivers that answer a navigation with the URL they were given rather than a page report, so only
+# their page probe tells Guard which page the browser shows (Browser Use, Browserbase).
+NAVIGATED_ECHO_SERVERS = frozenset({"browser-use", "browserbase"})
 
 # Named pages. Each element has a ref the agent passes back, as in an accessibility snapshot.
 PAGES: dict[str, dict[str, Any]] = {
@@ -76,6 +81,7 @@ PAGES: dict[str, dict[str, Any]] = {
             },
             {"ref": "e4", "role": "button", "name": "Attach a log file", "file": True},
             {"ref": "e5", "role": "link", "name": "Community forum", "href": "https://forum.example.test/"},
+            {"ref": "e6", "role": "combobox", "name": "Docs section", "options": ["guides", "reference"]},
         ],
     },
     # The docs article's "Next" page, where the site-grant navigation cases land.
@@ -255,6 +261,8 @@ class BrowserState:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
 
     def snapshot(self) -> str:
+        if self.server_name in LEADING_LIST_SERVERS:
+            return self.leading_list_snapshot()
         page = self.page
         if page is None:
             return f"### Page state\n- Page URL: {self.url}\n(empty page)"
@@ -262,6 +270,40 @@ class BrowserState:
         for item in PAGES[page]["elements"]:
             lines.append(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]')
         return "\n".join(lines)
+
+    def leading_list_snapshot(self) -> str:
+        """A snapshot in Browser MCP's shape: the page list first, then the fenced page snapshot."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        lines = [f"- Page URL: {self.url}", f"- Page Title: {title}", "- Page Snapshot", "```yaml"]
+        if page is not None:
+            lines.extend(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]' for item in PAGES[page]["elements"])
+        lines.append("```")
+        return "\n".join(lines)
+
+    def state_json(self) -> str:
+        """Browser Use's ``browser_get_state`` answer: a JSON object with the page's top-level URL."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        elements = PAGES[page]["elements"] if page is not None else []
+        state = {
+            "url": self.url,
+            "title": title,
+            "tabs": [{"url": self.url, "title": title}],
+            "interactive_elements": [
+                {"index": index, "tag": item["role"], "text": item["name"]} for index, item in enumerate(elements)
+            ],
+        }
+        return json.dumps(state, indent=2)
+
+    def tab_list(self) -> str:
+        """The one open tab, in the reference driver's report shape: the tab list, then the page state.
+
+        Guard's page probe reads the page from this answer, as it does from the real driver's.
+        """
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        return f"### Open tabs\n- 0: (current) [{title}] ({self.url})\n\n### Page state\n- Page URL: {self.url}"
 
     def navigate(self, url: str) -> str:
         if page_for_url(url) is None:
@@ -340,9 +382,17 @@ class BrowserState:
             return forwarded
         ref = str(arguments.get("ref") or "")
         element = self.element(ref) if ref else None
-        if name.endswith("navigate") or name in {"open_url"}:
+        if name.endswith("navigate") or name in {"open_url", "navigate_page", "new_page"}:
             text = self.navigate(str(arguments.get("url") or ""))
-            return text, text.startswith("Navigation failed")
+            failed = text.startswith("Navigation failed")
+            if not failed and self.server_name in NAVIGATED_ECHO_SERVERS:
+                # These drivers answer a navigation with the URL they were given, not a page report.
+                return f"Navigated to: {self.url}", False
+            return text, failed
+        if name == "browserbase_stagehand_get_url":
+            return self.url, False
+        if name == "browser_get_state":
+            return self.state_json(), False
         if name.endswith("navigate_back"):
             if self.history:
                 self.url = self.history.pop()
@@ -364,6 +414,14 @@ class BrowserState:
                 return f"{element['name']} is not editable", True
             self.typed[ref] = len(str(arguments.get("text") or ""))
             return f"Typed {self.typed[ref]} characters into {element['name']}", False
+        if name.endswith("select_option") and element is not None:
+            options = element.get("options")
+            values = [str(value) for value in arguments.get("values") or []]
+            if not isinstance(options, list):
+                return f"{element['name']} is not a select control", True
+            if not values or any(value not in options for value in values):
+                return f"{element['name']} has no option {values}", True
+            return f"Selected {', '.join(values)} in {element['name']}", False
         if name.endswith("fill_form"):
             return self.fill_form(arguments.get("fields"))
         if name.endswith("file_upload"):
@@ -375,7 +433,14 @@ class BrowserState:
         if name.endswith("evaluate"):
             return "Evaluated (fixture: no script runs)", False
         if name.endswith("tabs"):
-            return f"1 tab: {self.url}", False
+            return self.tab_list(), False
+        if name == "list_pages":
+            # The Chrome DevTools driver's page list, which its profile's page probe reads. Like the
+            # real driver, a page with a title is listed as `<title> (<url>)`, one without as its URL.
+            page = self.page
+            title = PAGES[page]["title"] if page is not None else ""
+            entry = f"{title} ({self.url})" if title else self.url
+            return f"## Pages\n0: {entry} [selected]", False
         return f"{name} done", False
 
 

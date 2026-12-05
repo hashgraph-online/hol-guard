@@ -157,7 +157,7 @@ pub(crate) fn apply(
 /// names its session with (Cursor's is `conversation_id`). A call without one
 /// has no session to scope a port to, so nothing is recorded or matched
 /// against the store.
-fn harness_session_digest(harness: &str, payload: &Value) -> Option<String> {
+pub(crate) fn harness_session_digest(harness: &str, payload: &Value) -> Option<String> {
     let session = crate::edge::session_identity_keys(harness)
         .iter()
         .find_map(|key| payload.get(*key).and_then(Value::as_str))
@@ -166,7 +166,7 @@ fn harness_session_digest(harness: &str, payload: &Value) -> Option<String> {
     Some(hex_digest(&format!("{harness}\0{session}")))
 }
 
-fn hex_digest(text: &str) -> String {
+pub(crate) fn hex_digest(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 

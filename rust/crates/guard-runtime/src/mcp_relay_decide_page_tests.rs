@@ -206,3 +206,44 @@ fn a_grant_allow_on_a_confirmed_page_records_the_confirmation() {
         assert_eq!(decision.action, action);
     }
 }
+
+#[test]
+fn a_reviewed_call_on_an_unknown_page_asks_for_the_probe() {
+    for (server, tool, probe) in [
+        ("browsermcp", "browser_click", "browser_snapshot"),
+        ("browser-use", "browser_click", "browser_get_state"),
+        (
+            "browserbase",
+            "browserbase_stagehand_act",
+            "browserbase_stagehand_get_url",
+        ),
+        ("playwright", "browser_click", "browser_tabs"),
+    ] {
+        let mut asked = request(server, tool, None);
+        asked.browser_page_probe = true;
+        let review = resolved(GuardAction::Review, "policy").decision;
+        let Some(Answer::ConfirmPage { tool: sent, .. }) = probe_unknown(&asked, &review) else {
+            panic!("{server} declares a page probe");
+        };
+        assert_eq!(sent, probe, "{server}");
+    }
+}
+
+#[test]
+fn the_unknown_page_probe_is_asked_only_when_the_relay_offers_it() {
+    let review = resolved(GuardAction::Review, "policy").decision;
+    let unasked = request("browsermcp", "browser_click", None);
+    assert!(probe_unknown(&unasked, &review).is_none());
+    let mut paged = request("browsermcp", "browser_click", unconfirmed());
+    paged.browser_page_probe = true;
+    assert!(probe_unknown(&paged, &review).is_none());
+    let mut offered = request("browsermcp", "browser_click", None);
+    offered.browser_page_probe = true;
+    for action in [GuardAction::Allow, GuardAction::Block, GuardAction::Warn] {
+        let decision = resolved(action, "policy").decision;
+        assert!(probe_unknown(&offered, &decision).is_none(), "{action:?}");
+    }
+    let mut unclaimed = request("example-unknown", "example_action", None);
+    unclaimed.browser_page_probe = true;
+    assert!(probe_unknown(&unclaimed, &review).is_none());
+}

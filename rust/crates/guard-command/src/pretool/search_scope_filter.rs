@@ -7,6 +7,7 @@
 
 use super::search_scope_glob::{expand_braces, glob_matches};
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 
 /// Code-only type definitions from ripgrep 15.1. Data types such as `sh`
 /// (which includes `.env`), `json`, or `yaml` are deliberately absent, so
@@ -64,6 +65,9 @@ pub(super) struct SearchFilter {
     /// The search root's own path from the directory those paths are
     /// matched against, empty when the two are the same directory.
     base: String,
+    /// Inclusions are stored lowercased and matched against lowercased
+    /// names, for a host that may select names regardless of letter case.
+    fold_case: bool,
 }
 
 impl SearchFilter {
@@ -75,6 +79,7 @@ impl SearchFilter {
             types: &[],
             path_shaped: false,
             base: String::new(),
+            fold_case: false,
         };
         if let Some(kind) = input.get("type") {
             let kind = kind.as_str()?;
@@ -170,7 +175,37 @@ impl SearchFilter {
             types: &[],
             path_shaped,
             base: String::new(),
+            fold_case: false,
         })
+    }
+
+    /// The pattern of a names-only glob tool (Claude and Qoder `Glob`, Oh My
+    /// Pi `glob`), relative to the folder it lists. It is modeled as a
+    /// ripgrep inclusion, which selects at least what each host's matcher
+    /// does: a pattern without a `/` matches a name at any depth, and one
+    /// with a `/` matches the path from that folder. Both sides are folded
+    /// to lower case, so a host that ignores letter case selects no more.
+    ///
+    /// A leading `./` names the listed folder itself and is dropped. Any
+    /// other `.` or `..` component is refused: the walk renders paths
+    /// without them, so the proof could select less than the host.
+    pub(super) fn from_glob_tool(pattern: &str) -> Option<Self> {
+        let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
+        if pattern.split('/').any(|part| part == "." || part == "..") {
+            return None;
+        }
+        let folded = pattern.to_lowercase();
+        let mut filter = Self::from_rg_inclusions(&[folded.as_str()])?;
+        filter.fold_case = true;
+        Some(filter)
+    }
+
+    fn folded<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if self.fold_case {
+            Cow::Owned(text.to_lowercase())
+        } else {
+            Cow::Borrowed(text)
+        }
     }
 
     /// A copy whose walk renders every entry under `base`, the search
@@ -230,7 +265,7 @@ impl SearchFilter {
                 if component == "**" {
                     return true;
                 }
-                if !glob_matches(component, part).unwrap_or(true) {
+                if !glob_matches(component, &self.folded(part)).unwrap_or(true) {
                     return false;
                 }
             }
@@ -257,7 +292,7 @@ impl SearchFilter {
             } else {
                 name
             };
-            glob_matches(pattern, text).unwrap_or(true)
+            glob_matches(pattern, &self.folded(text)).unwrap_or(true)
         })
     }
 

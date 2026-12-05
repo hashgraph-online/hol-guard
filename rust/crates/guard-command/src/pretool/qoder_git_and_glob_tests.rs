@@ -271,7 +271,7 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
         let root_glob = evaluate_pre_tool_envelope_with_context(
             harness,
             "PreToolUse",
-            &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "**/*.ts"}}),
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "**/*"}}),
             None,
             None,
             f.home.to_str(),
@@ -317,7 +317,7 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
     let secret_inside = evaluate_pre_tool_envelope_with_context(
         "qoder",
         "PreToolUse",
-        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "src/**/*.ts"}}),
+        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "src/**/*"}}),
         None,
         None,
         f.home.to_str(),
@@ -341,4 +341,89 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
     // A hidden folder inside the workspace lists the names `find` already
     // gets there; the walk still refuses links out and credential folders.
     assert_eq!(hidden_prefix.minimum_action, "allow", "{hidden_prefix:?}");
+}
+
+fn glob(f: &RepoFixture, harness: &str, cwd: &Path, input: serde_json::Value) -> String {
+    evaluate_pre_tool_envelope_with_context(
+        harness,
+        "PreToolUse",
+        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": input}),
+        None,
+        None,
+        f.home.to_str(),
+        cwd.to_str(),
+    )
+    .minimum_action
+}
+
+#[test]
+fn a_repository_glob_lists_names_whatever_the_git_folder_holds() {
+    let f = RepoFixture::new("glob-git-folder");
+    fs::create_dir_all(f.repo.join(".github/workflows")).unwrap();
+    fs::write(f.repo.join(".github/workflows/ci.yml"), "on: push\n").unwrap();
+    fs::write(
+        f.repo.join(".github/PULL_REQUEST_TEMPLATE.md"),
+        "## Summary\n",
+    )
+    .unwrap();
+    // A tracked branch whose name holds a credential word puts that word in
+    // `.git/config`, which a content search must still refuse to read.
+    let status = Command::new("git")
+        .args([
+            "config",
+            "branch.fix/rotate-token-cache.merge",
+            "refs/heads/main",
+        ])
+        .current_dir(&f.repo)
+        .env("HOME", &f.home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    // A package linked in from outside the checkout, as `npm link` leaves it,
+    // keeps a repository-wide walk from proving the whole tree.
+    fs::create_dir_all(f.root.join("shared-lib")).unwrap();
+    fs::create_dir_all(f.repo.join("node_modules")).unwrap();
+    std::os::unix::fs::symlink(
+        f.root.join("shared-lib"),
+        f.repo.join("node_modules/shared-lib"),
+    )
+    .unwrap();
+    let neighbour = f.home.join("notes-app");
+    fs::create_dir_all(&neighbour).unwrap();
+    let repo = f.repo.to_str().unwrap();
+
+    for harness in ["claude-code", "qoder"] {
+        for pattern in [
+            ".github/workflows/ci*.yml",
+            ".github/*TEMPLATE*",
+            ".github/**/*",
+        ] {
+            let action = glob(&f, harness, &f.repo, json!({"pattern": pattern}));
+            assert_eq!(action, "allow", "{harness} {pattern}");
+        }
+        // From a neighbouring workspace the listing walk proves the checkout,
+        // and it lists names only, so the git folder's settings never print.
+        for pattern in ["src/*.ts", "**/*.md"] {
+            let input = json!({"pattern": pattern, "path": repo});
+            assert_eq!(
+                glob(&f, harness, &neighbour, input),
+                "allow",
+                "{harness} {pattern}"
+            );
+        }
+    }
+
+    // A selected credential file still fails the listing, and so does a link
+    // out of the checkout that the pattern reaches.
+    fs::create_dir_all(f.repo.join(".aws")).unwrap();
+    fs::write(f.repo.join(".aws/credentials"), "[default]\n").unwrap();
+    std::os::unix::fs::symlink(&f.root, f.repo.join(".github/outside")).unwrap();
+    for harness in ["claude-code", "qoder"] {
+        for pattern in [".aws/*", ".github/outside/*", ".github/**/*"] {
+            let action = glob(&f, harness, &f.repo, json!({"pattern": pattern}));
+            assert_ne!(action, "allow", "{harness} {pattern}");
+        }
+    }
 }

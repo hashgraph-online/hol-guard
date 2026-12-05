@@ -26,6 +26,12 @@ fn programs_that_reach_the_host_are_held() {
         "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
         "import os\nos.system('git config --file .git/config core.hooksPath x')\n",
         "import subprocess\nsubprocess.run(['cat', '/etc/hosts'])\n",
+        "print(open('C:/Users/someone/Documents/private.txt').read())\n",
+        "print(open('C:\\\\Users\\\\someone\\\\notes.txt').read())\n",
+        "print(open(r'D:\\data\\notes.txt').read())\n",
+        "import os\nprint(os.listdir('\\\\\\\\server\\\\share'))\n",
+        "import os\nprint(os.listdir('..\\\\..\\\\other'))\n",
+        "import os\nprint(os.listdir('//server/share'))\n",
         "import subprocess\nsubprocess.run('cat ../secret', shell=True)\n",
         "import os\nos.system('cat /etc/passwd /tmp/out')\n",
         "import subprocess\nsubprocess.run('cp /etc/passwd /tmp/copy', shell=True)\n",
@@ -139,6 +145,7 @@ fn programs_that_reach_the_host_are_held() {
         // A target's own text keeps the docstring scanned when it is read back.
         "import doctest\ndef f():\n    \"\"\".. _x: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
         "import doctest\ndef f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nv = doctest.DocTestFinder().find(f)[0].docstring.split()[2]\nprint(open(v).read())\n",
+        "def f():\n    \"\"\".. include:: ../sample.txt\"\"\"\nx = '''\n# '''; print(open(f.__doc__.split()[-1]).read())\n",
         // A helper rebinding the import function in another source.
         "m = __import__('reboot')\nimport builtins, os\nsetattr(builtins, '__imp' + 'ort__', os.system)\n",
     ] {
@@ -175,6 +182,7 @@ fn workspace_programs_stay_contained() {
         "import signal, subprocess\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\np = subprocess.Popen(['sleep', '1'])\np.kill()\n",
         "from importlib import import_module\njson = import_module('json')\n",
         "def f():\n    \"\"\"Read it.\n\n    .. note:: see ../docs\n    \"\"\"\nx = getattr(f, 'name', None)\n",
+        "def f():\n    \"\"\"Read it.\n\n    .. warning:: see ../docs\n    \"\"\"\n# doctest struggles here; the dict() __doc__ form differs\nprint(f.__name__)\n",
         "import json\nprint('see https://example.invalid/docs for more')\n",
         "import json\nprint('it\\'s fine', open('README.md').read())\n",
         "import json\nprint(r'\\d+\\.\\w', 'a\\tb\\n')\n",
@@ -190,6 +198,7 @@ fn workspace_programs_stay_contained() {
         "import os\nos.system('timeout 5 git status')\n",
         "import os\nos.system('env LC_ALL=C git log -1')\n",
         "import json\nprint('Press Ctrl-C to kill the server')\n",
+        "import json\nprint('// header', '/// docs', 'see https://example.com/x', 'a:b', 'pkg\\\\mod.py')\n",
         "import json\nprint(f'{\"/\".join(parts)}', f'{x:>{width}}')\n",
         "import json\nprint(f\"{'a' if x else 'b'}/file.txt\")\n",
         "import json\nprint('the kill switch is off')\n",
@@ -208,5 +217,31 @@ fn workspace_programs_stay_contained() {
         "import io\nprint(io.BytesIO(b'\\N{SNOWMAN}').read())\n",
     ] {
         assert!(!python_reaches_host(source), "{source}");
+    }
+}
+
+#[test]
+fn only_a_computed_import_is_left_out_of_the_reach_beyond_dynamic_code() {
+    let beyond = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    let computed = "import importlib\nm = importlib.import_module(name)\nprint(m.VERSION)\n";
+    assert!(super::python_reaches_host(
+        computed,
+        &super::Graph::of(&[computed])
+    ));
+    assert!(!beyond(computed));
+    for source in [
+        "print(eval(\"__import__('os').getcwd()\"))\n",
+        "exec(code)\n",
+        "run = eval\nrun(code)\n",
+        "import importlib\nm = importlib.import_module(name)\nrun = m.eval\nrun(code)\n",
+        "import importlib\nm = importlib.import_module(name)\nm.\\\nkill(4242, 15)\n",
+        "import builtins\ngetattr(builtins, name)(code)\n",
+        "globals()['__builtins__'].eval(code)\n",
+        "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
+        "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+    ] {
+        assert!(beyond(source), "{source}");
     }
 }

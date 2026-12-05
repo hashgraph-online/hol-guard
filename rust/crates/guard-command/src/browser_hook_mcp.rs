@@ -84,6 +84,21 @@ pub fn hook_browser_decision(call: &HookBrowserMcpCall) -> Option<HookBrowserDec
     Some(HookBrowserDecision::Review(categories))
 }
 
+/// The server name a Cursor `beforeMCPExecution` payload implies: the package its launch command
+/// runs. Cursor names no server, so a reader of a stored payload (the review card, the browser
+/// report) takes the name from here, the way the hook route does.
+pub fn cursor_hook_server(harness: &str, payload: &Value) -> Option<String> {
+    cursor_launched_package(harness, payload.as_object()?)
+}
+
+fn cursor_launched_package(harness: &str, root: &Map<String, Value>) -> Option<String> {
+    let cursor_mcp = harness == "cursor"
+        && root.get("hook_event_name").and_then(Value::as_str) == Some("beforeMCPExecution");
+    cursor_mcp
+        .then(|| launched_package(text(root, &["command"])?))
+        .flatten()
+}
+
 fn artifact(
     harness: &str,
     root: &Map<String, Value>,
@@ -104,10 +119,7 @@ fn artifact(
     if let Some((server, tool)) = tool_name.split_once('/') {
         return (!server.is_empty() && !tool.is_empty()).then(|| named(server, tool));
     }
-    let cursor_mcp = harness == "cursor"
-        && root.get("hook_event_name").and_then(Value::as_str) == Some("beforeMCPExecution");
-    if cursor_mcp {
-        let package = launched_package(text(root, &["command"])?)?;
+    if let Some(package) = cursor_launched_package(harness, root) {
         let mut artifact = named(&package, tool_name);
         artifact.metadata.insert(
             "mcp_server_identity".to_owned(),

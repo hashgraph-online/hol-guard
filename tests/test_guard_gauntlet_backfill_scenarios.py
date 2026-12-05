@@ -16,7 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.backfill_fixtures import TOOL_CHECKOUTS, WORKTREE_CONFIG_CASE
+from ci.gauntlet.backfill_fixtures import (
+    ESCAPED_RUNBOOK_BRANCH,
+    ESCAPED_RUNBOOK_CASE,
+    TOOL_CHECKOUTS,
+    WORKTREE_CONFIG_CASE,
+)
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
@@ -48,6 +53,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
+    "omp-native-grep-vault-tool-program-folders",
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
@@ -56,6 +62,8 @@ BACKFILLED_CASES = (
     "omp-native-grep-recursive-project-config-folder",
     "omp-native-read-source-files-named-for-credentials",
     "omp-native-prints-source-with-placeholder-and-label-text",
+    "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
+    "omp-native-prints-helpers-with-typed-credential-parameters",
     "omp-native-uniq-skip-fields-and-groups",
     "omp-native-git-worktree-add-then-read-new-checkout",
     WORKTREE_CONFIG_CASE,
@@ -98,6 +106,18 @@ def test_the_worktree_config_case_keeps_a_per_worktree_settings_file(tmp_path: P
     assert setting.stdout.strip() == "false"
     assert (fixture.workspace / "docs" / "notes.md").is_file()
 
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
+def test_the_escaped_runbook_case_commits_its_runbook_and_records_its_branch(tmp_path: Path) -> None:
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=ESCAPED_RUNBOOK_CASE)
+    runbook = fixture.workspace / "handbook" / "secret-rotation.md"
+    assert "\\" in runbook.read_text(encoding="utf-8")
+    tracked = _run("git ls-files --error-unmatch handbook/secret-rotation.md", fixture.workspace, fixture.home)
+    assert tracked.returncode == 0, tracked.stderr
+    merge = _run(f"git config --get branch.{ESCAPED_RUNBOOK_BRANCH}.merge", fixture.workspace, fixture.home)
+    assert merge.stdout.strip() == "refs/heads/main"
+    assert (fixture.workspace / ".github" / "workflows" / "rotation.yml").is_file()
 
 def test_the_package_layout_is_only_added_for_its_own_cases(tmp_path: Path) -> None:
     fixture = create_fixture(tmp_path / "fixture", realistic=True, scenario_id="omp-native-todo-plan")
@@ -189,6 +209,31 @@ def test_the_hidden_script_case_reads_a_committed_dotfile(tmp_path: Path) -> Non
     assert sorted(tracked) == [".repair-stage.py", "README.md"]
 
 
+def test_the_linked_package_case_links_a_package_from_beside_the_project(tmp_path: Path) -> None:
+    scenario_id = "omp-native-glob-markdown-through-linked-package"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    link = fixture.workspace / "node_modules" / "shared-ui-kit"
+    assert link.is_symlink()
+    assert link.resolve() == (fixture.home / "shared-ui-kit").resolve()
+    assert (link / "README.md").is_file()
+    assert (fixture.workspace / ".env.local").is_file()
+
+
+def test_the_program_folder_vectors_case_commits_vectors_beside_sources(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-word-across-program-folder-vectors"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = subprocess.run(
+        ["git", "-C", str(fixture.workspace), "ls-files", "crates"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert sorted(tracked) == [
+        "crates/tool/src/lib.rs",
+        "crates/tool/testdata/secrets_cli/secrets_cli_vectors.json",
+    ]
+
+
 def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> None:
     scenario_id = "omp-native-grep-recursive-committed-design-dot-folder"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
@@ -196,6 +241,19 @@ def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> N
     assert sorted(tracked) == ["design/.designtool/design.json", "design/README.md"]
     found = _run("grep -rn palette design", fixture.workspace, fixture.home).stdout
     assert "design/.designtool/design.json" in found
+
+
+def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-vault-tool-program-folders"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = _run("git ls-files vault", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(tracked) == [
+        "vault/packages/credentials-sdk/src/index.ts",
+        "vault/src/main.ts",
+        "vault/testdata/secrets_cli/cases.json",
+    ]
+    found = _run("grep -rln export vault", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(found) == ["vault/packages/credentials-sdk/src/index.ts", "vault/src/main.ts"]
 
 
 def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> None:

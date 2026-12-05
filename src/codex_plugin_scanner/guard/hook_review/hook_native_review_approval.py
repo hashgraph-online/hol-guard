@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
-import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -140,6 +139,7 @@ def pause_native_pre_tool_for_approval(
         workspace=workspace,
         deadline=deadline,
         payload=payload,
+        home_dir=home_dir,
     )
     if saved is not None:
         return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
@@ -193,6 +193,17 @@ def pause_native_pre_tool_for_approval(
             payload=payload,
             response=response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
         )
+    if payload.get("guard_containment_receipt_only") is True:
+        # The contained sink asks only for the receipt its run must carry. It
+        # never prompts, and a review answer is either re-asked as the issued
+        # call or refused, so a row queued here is one nobody can act on.
+        # Unqueued, the harness rendering of a review is a plain block with no
+        # approval to wait on, which the sink would refuse outright, so the
+        # answer keeps naming the review the verdict asked for.
+        rendered = render_pre_tool(harness, native_result, guard_home=guard_home, deadline=deadline)
+        if native_result.get("policy_action") == "review" and rendered.get("decision") != "allow":
+            return {**rendered, "policy_action": "review"}
+        return rendered
     package_review = native_package_review_response(
         store,
         harness=harness,
@@ -303,11 +314,13 @@ def queue_native_pre_tool_review(
     queue = getattr(store, "queue_native_review", None)
     if not callable(queue):
         return None
-    request_id = uuid.uuid4().hex
     review = {
         "result": dict(native_result),
         "native_receipt": dict(native_receipt) if native_receipt is not None else None,
-        "request_id": request_id,
+        # The authenticated resident store call owns the approval-row id.
+        # Older residents reject the missing identifier and the hook fails
+        # closed instead of queuing an unbound review.
+        "request_id": None,
         "approval_center_url": (
             native_review_approval_center_url(store) if approval_center_url is None else approval_center_url
         ),
@@ -336,7 +349,7 @@ def queue_native_pre_tool_review(
         # Exception messages can contain private tool input; log only the error class and, for
         # native adapter outages, its fixed reason code (unavailable, deadline, size).
         reason = error.code if isinstance(error, NativeHookAdapterError) else type(error).__name__
-        _LOGGER.warning("Native review presentation failed for %s (%s)", request_id, reason)
+        _LOGGER.warning("Native review presentation failed for native review (%s)", reason)
         return None
     now = datetime.now(tz=timezone.utc).isoformat()
     try:
@@ -363,7 +376,7 @@ def queue_native_pre_tool_review(
         # The action fails closed. Only the store's fixed reason code, never an
         # exception message that can carry tool input, reaches the log.
         reason = error.reason if isinstance(error, NativeGuardStoreUnavailable) else type(error).__name__
-        _LOGGER.warning("Native review queue failed for %s (%s)", request_id, reason)
+        _LOGGER.warning("Native review queue failed for native review (%s)", reason)
         return None
     return stored if isinstance(stored, dict) else None
 

@@ -42,6 +42,26 @@ fn enum_text<T: serde::Serialize>(value: &T) -> Option<String> {
     }
 }
 
+/// The exact-match context `intent` is looked up under. A call with no URL of
+/// its own takes the origin of the page the relayed session is on, as its
+/// review row files it (`browser_grant_scope::scoped_intent`, BP-T062), so the
+/// allow saved from that row answers it on that site only.
+pub(crate) fn lookup_context(
+    intent: Option<&BrowserAutomationIntentV1>,
+    arguments: &McpToolArgumentsV1,
+    page_url: Option<&str>,
+) -> Option<String> {
+    let mut scoped = intent?.clone();
+    let origin = serde_json::to_value(&scoped).ok().and_then(|fields| {
+        let arguments = crate::browser_grant_scope::arguments_map(arguments);
+        crate::browser_page_scope::page_origin(fields.as_object()?, &arguments, page_url)
+    });
+    if origin.is_some() {
+        scoped.target_origin = origin;
+    }
+    exact_match_context(Some(&scoped))
+}
+
 /// The exact-match context a saved browser approval is stored under.
 pub(crate) fn exact_match_context(intent: Option<&BrowserAutomationIntentV1>) -> Option<String> {
     let intent = intent?;

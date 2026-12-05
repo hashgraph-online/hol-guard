@@ -13,10 +13,12 @@ export const BACKEND_PROVIDER = 'openai-codex';
 export const BACKEND_MODEL = 'gpt-6-luna';
 // Every native backend this transport may load, with the efforts its catalog entry accepts.
 // Only the Responses lane streams SSE argument bytes; Devin's agent API is protobuf.
+// Devstral has no reasoning effort of its own, so it is pinned to the default level only.
 export const BACKENDS: Record<string, string[]> = {
   [`${BACKEND_PROVIDER}/${BACKEND_MODEL}`]: THINKING_LEVELS,
   'openai-codex/gpt-6.1-sol': THINKING_LEVELS,
   'devin/swe-2': ['medium', 'high'],
+  'mistral/devstral-latest': ['medium'],
 };
 export function nativeBackend(value: string | undefined) {
   const name = value || `${BACKEND_PROVIDER}/${BACKEND_MODEL}`;

@@ -168,6 +168,7 @@ mod claude_hook_bridge;
 mod claude_hook_bridge_auth;
 #[cfg(windows)]
 mod claude_hook_bridge_auth_windows;
+mod claude_hook_bridge_browser_page;
 #[cfg(all(test, unix))]
 mod claude_hook_bridge_fixture;
 mod claude_hook_bridge_harness;
@@ -694,6 +695,7 @@ mod guard_store_native_review_consume;
 #[cfg(test)]
 mod guard_store_native_review_consume_tests;
 mod guard_store_native_review_queue;
+mod guard_store_native_schema;
 mod guard_store_observed_mcp;
 mod guard_store_op;
 mod guard_store_op_dispatch;
@@ -913,6 +915,7 @@ mod secret_reference;
 mod secret_store_platform;
 mod swarm_op;
 mod sync_state_ledger;
+mod vault_routes;
 // The seams the evidence writer runs on. Each is reached through
 // hook_evidence_writer_op; the readers also have their own tests.
 mod cloud_bundle_command;
@@ -1048,6 +1051,7 @@ mod mcp_relay_args;
 mod mcp_relay_authority;
 mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
+mod mcp_relay_browser_probe_report;
 mod mcp_relay_catalog;
 mod mcp_relay_claims;
 mod mcp_relay_core;
@@ -1421,6 +1425,8 @@ mod windows_readonly;
 mod windows_trusted_directories;
 #[cfg(windows)]
 mod windows_workspace;
+#[cfg(any(windows, test))]
+mod windows_workspace_read;
 mod workspace_assessment_sync;
 mod workspace_audit_sync;
 mod workspace_findings_carry;
@@ -1568,6 +1574,12 @@ pub fn launch() {
     // wheel ships a single native binary. Dispatch before the panic hook so
     // compiler behavior (including its own exit paths) stays identical.
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    // Keychain reads that shell out to `/usr/bin/security` run only while the
+    // whole search list is unlocked; the probe never opens a dialog.
+    #[cfg(target_os = "macos")]
+    guard_command::keychain_interaction::register_search_list_unlocked_probe(
+        guard_seatbelt::search_list_unlocked,
+    );
     #[cfg(windows)]
     if windows_readonly::is_command(&arguments) {
         std::process::exit(windows_readonly::main(&arguments));
