@@ -673,6 +673,13 @@ transcript in the pull request (after BP-T052).
     the Chrome DevTools driver answers its `list_pages` page probe. Each tool has a reviewed row,
     and each verb has a granted allow row (a site grant for routine verbs, an exact saved
     approval for the rest), so neither profile has a baseline gap left.
+    Progress: Browser MCP, Browser Use and Browserbase now declare page probes
+    (`browser_snapshot`, `browser_get_state` and `browserbase_stagehand_get_url`), and the relay
+    reads a probe's answer in those drivers' own shapes (`mcp_relay_browser_probe_report.rs`): a
+    bare URL, a JSON state object's top-level `url`, and the `- Page URL:` list a snapshot opens
+    with. The stand-in answers in the same shapes, and their URL-less routine grant rows are now
+    allow rows, so their baseline gaps are gone. Puppeteer reports no page URL at all (its
+    navigation echoes the requested URL), and computer-use names no page, so their gaps stay.
     Progress: the harness built-in browser tools (`browser`, `browser_action`, `open_url`,
     `visit_url`) have hook rows: a reviewed row per action family and protect rows for a key
     upload, a `javascript:` open and a `file:` visit. Their allow-under-grant gaps stay until site

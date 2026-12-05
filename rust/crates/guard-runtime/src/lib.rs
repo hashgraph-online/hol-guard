@@ -1051,6 +1051,7 @@ mod mcp_relay_args;
 mod mcp_relay_authority;
 mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
+mod mcp_relay_browser_probe_report;
 mod mcp_relay_catalog;
 mod mcp_relay_claims;
 mod mcp_relay_core;

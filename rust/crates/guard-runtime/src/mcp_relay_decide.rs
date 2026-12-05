@@ -115,6 +115,11 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// the call fails closed until the resident is restarted.
     #[serde(default)]
     pub(crate) browser_page: Option<BrowserPageV1>,
+    /// BP-T057: set by a relay that knows no page, has no call in flight and has not probed for
+    /// this call, so the resident may ask for the driver's page probe before it reviews a call a
+    /// site grant could cover. Sent only when set.
+    #[serde(default)]
+    pub(crate) browser_page_probe: bool,
     /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]

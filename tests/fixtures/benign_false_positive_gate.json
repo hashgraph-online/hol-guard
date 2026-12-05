@@ -91210,6 +91210,197 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browsermcp-click-site-grant",
+      "server": "browsermcp",
+      "tool": "browser_click",
+      "arguments": {
+        "element": "Configuration",
+        "ref": "e3"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-press-key-site-grant",
+      "server": "browsermcp",
+      "tool": "browser_press_key",
+      "arguments": {
+        "key": "Enter"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-snapshot-site-grant",
+      "server": "browsermcp",
+      "tool": "browser_snapshot",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-screenshot-site-grant",
+      "server": "browsermcp",
+      "tool": "browser_screenshot",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-select-option-site-grant",
+      "server": "browsermcp",
+      "tool": "browser_select_option",
+      "arguments": {
+        "element": "Docs section",
+        "ref": "e6",
+        "values": [
+          "guides"
+        ]
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-type-search-site-grant",
+      "server": "browsermcp",
+      "tool": "browser_type",
+      "arguments": {
+        "element": "Search the docs",
+        "ref": "e2",
+        "text": "install",
+        "submit": false
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-click-site-grant",
+      "server": "browser-use",
+      "tool": "browser_click",
+      "arguments": {
+        "index": 3
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-get-state-site-grant",
+      "server": "browser-use",
+      "tool": "browser_get_state",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-screenshot-site-grant",
+      "server": "browser-use",
+      "tool": "browser_screenshot",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-scroll-site-grant",
+      "server": "browser-use",
+      "tool": "browser_scroll",
+      "arguments": {
+        "direction": "down"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-type-search-site-grant",
+      "server": "browser-use",
+      "tool": "browser_type",
+      "arguments": {
+        "index": 2,
+        "text": "install"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-stagehand-get-url-site-grant",
+      "server": "browserbase",
+      "tool": "browserbase_stagehand_get_url",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-screenshot-site-grant",
+      "server": "browserbase",
+      "tool": "browserbase_screenshot",
+      "arguments": {
+        "name": "docs-page"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-start-saved-exact",
+      "server": "browserbase",
+      "tool": "start",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-click-at",
+      "server": "chrome-devtools",
+      "tool": "click_at",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-resize-page",
+      "server": "chrome-devtools",
+      "tool": "resize_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-delete",
+      "server": "playwright",
+      "tool": "browser_cookie_delete",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-drop",
+      "server": "playwright",
+      "tool": "browser_drop",
+      "arguments": {
+        "element": "Search the docs",
+        "ref": "e2",
+        "paths": []
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
       "id": "echo-ready-lookup",
       "server": "echo-ready",
       "tool": "lookup",

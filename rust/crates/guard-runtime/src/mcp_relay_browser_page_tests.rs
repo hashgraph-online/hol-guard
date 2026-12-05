@@ -381,3 +381,30 @@ fn a_malformed_or_oversized_inventory_is_none() {
         assert!(sent.script_hashes.is_empty());
     }
 }
+
+#[test]
+fn an_unknown_page_may_be_probed_once_per_call() {
+    let mut page = BrowserPage::default();
+    assert!(page.may_probe());
+    // The probe reported no page: the call is decided again with none and no second probe.
+    page.probed(Some(&text_response("no pages open")));
+    assert!(!page.may_probe());
+    // The next call may ask again.
+    answered(&mut page, "Clicked");
+    assert!(page.may_probe());
+    // The probe reported a page: it is known and confirmed, so there is nothing to probe.
+    page.probed(Some(&text_response("https://docs.example.test/guide")));
+    assert!(!page.may_probe());
+    let sent = page.for_decide().expect("the probed page is known");
+    assert!(sent.confirmed);
+}
+
+#[test]
+fn a_known_page_or_a_call_in_flight_is_never_probed() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.may_probe());
+    let mut busy = BrowserPage::default();
+    busy.forwarding();
+    assert!(!busy.may_probe());
+}

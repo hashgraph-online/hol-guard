@@ -117,6 +117,24 @@ pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Che
     }
 }
 
+/// BP-T057: the page probe to send for a reviewed call when the relay knows no page. A driver
+/// whose ordinary answers name no page leaves the relay without one, so without this a site grant
+/// could never cover its calls that carry no URL. The relay asks only when it has no page, no call
+/// in flight and no probe answer for this call, so the call is decided again at most once, with the
+/// page the probe confirmed or with none.
+pub(super) fn probe_unknown(
+    request: &McpRelayDecideRequestV1,
+    decision: &crate::mcp_tool_policy_decision::Decision,
+) -> Option<Answer> {
+    if request.browser_page.is_some()
+        || !request.browser_page_probe
+        || decision.action != GuardAction::Review
+    {
+        return None;
+    }
+    probe(request)
+}
+
 /// The page probe the first-party profile that claims this call declares.
 fn probe(request: &McpRelayDecideRequestV1) -> Option<Answer> {
     let tool = request.build.tool_name.as_str();

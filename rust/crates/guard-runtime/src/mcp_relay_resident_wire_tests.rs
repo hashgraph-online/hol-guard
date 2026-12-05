@@ -13,8 +13,16 @@ fn the_child_frame_and_the_request_share_one_python_rewrite() {
         "params":{"name":"read","arguments":{"b":1.00,"a":[-0,1e5,"2.50"]}}}"#;
     let message: Value = serde_json::from_str(host).unwrap();
     let order = ["b".to_owned(), "a".to_owned()];
-    let (frame, request, expected) =
-        prepare(&facts, &message, Some(&order), &catalog, &no_prompt(), None).unwrap();
+    let (frame, request, expected) = prepare(
+        &facts,
+        &message,
+        Some(&order),
+        &catalog,
+        &no_prompt(),
+        None,
+        false,
+    )
+    .unwrap();
     assert_eq!(expected, catalog.snapshot());
     assert_eq!(
         serde_json::to_string(&frame).unwrap(),
@@ -33,7 +41,8 @@ fn only_a_known_page_travels_with_the_decide_request() {
     let catalog = RelayCatalog::default();
     let message = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
         "params": {"name": "browser_click", "arguments": {"ref": "e3"}}});
-    let (_, unknown, _) = prepare(&facts, &message, None, &catalog, &no_prompt(), None).unwrap();
+    let (_, unknown, _) =
+        prepare(&facts, &message, None, &catalog, &no_prompt(), None, false).unwrap();
     assert!(unknown.get("browser_page").is_none());
     let sent = |confirmed, left_granted_site| {
         Some(crate::mcp_relay_browser_page::SentPage {
@@ -50,6 +59,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
         &catalog,
         &no_prompt(),
         sent(false, false),
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -63,6 +73,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
         &catalog,
         &no_prompt(),
         sent(true, false),
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -76,6 +87,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
         &catalog,
         &no_prompt(),
         sent(false, true),
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -89,8 +101,16 @@ fn only_a_known_page_travels_with_the_decide_request() {
         left_granted_site: false,
         script_hashes: &hashes,
     });
-    let (_, scripts, _) =
-        prepare(&facts, &message, None, &catalog, &no_prompt(), inventoried).unwrap();
+    let (_, scripts, _) = prepare(
+        &facts,
+        &message,
+        None,
+        &catalog,
+        &no_prompt(),
+        inventoried,
+        false,
+    )
+    .unwrap();
     assert_eq!(
         scripts["browser_page"],
         json!({"url": "https://shop.example.test/cart", "confirmed": true,
@@ -139,7 +159,7 @@ fn a_frame_the_proxy_would_not_relay_unchanged_is_not_sent() {
     ] {
         let message: Value = serde_json::from_str(host).unwrap();
         assert!(
-            prepare(&facts, &message, None, &catalog, &no_prompt(), None).is_none(),
+            prepare(&facts, &message, None, &catalog, &no_prompt(), None, false).is_none(),
             "{host}"
         );
     }
@@ -160,4 +180,30 @@ fn a_relay_without_an_evaluation_sends_the_same_call_back_saying_so() {
     assert_eq!(sent["request"]["build"]["server_name"], "files");
     assert_eq!(sent["request"]["package_evaluation_unsettled"], true);
     assert!(sent["request"].get("package_evaluation").is_none());
+}
+
+#[test]
+fn the_unknown_page_probe_offer_travels_only_without_a_page() {
+    let facts = facts();
+    let catalog = RelayCatalog::default();
+    let message = json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+        "params": {"name": "browser_click", "arguments": {"ref": "e3"}}});
+    let (_, offered, _) =
+        prepare(&facts, &message, None, &catalog, &no_prompt(), None, true).unwrap();
+    assert_eq!(offered["browser_page_probe"], json!(true));
+    let request: crate::mcp_relay_decide::McpRelayDecideRequestV1 =
+        serde_json::from_value(offered).unwrap();
+    assert!(request.browser_page_probe);
+    let (_, unoffered, _) =
+        prepare(&facts, &message, None, &catalog, &no_prompt(), None, false).unwrap();
+    assert!(unoffered.get("browser_page_probe").is_none());
+    let page = Some(crate::mcp_relay_browser_page::SentPage {
+        url: "https://shop.example.test/cart",
+        confirmed: false,
+        left_granted_site: false,
+        script_hashes: &[],
+    });
+    let (_, paged, _) =
+        prepare(&facts, &message, None, &catalog, &no_prompt(), page, true).unwrap();
+    assert!(paged.get("browser_page_probe").is_none());
 }
