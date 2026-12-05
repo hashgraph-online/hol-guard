@@ -800,8 +800,33 @@ transcript in the pull request (after BP-T052).
     - A hook the direct lane leaves to the daemon gets the same answer: the daemon's
       saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
       itself and honors only the approval gate's allow for one of them.
+  - Landed: a hook-routed read that names no page (snapshot, console, screenshot) is left to the
+    relay when the relay is on its path (`hook_direct_site_grant_relay.rs`). The hook cannot tell
+    which site such a call acts on, so no site grant covers it there. When every launch the harness
+    declares for the server is this runtime's own `mcp-relay`, the call is a routine inspection
+    with no shared-profile risk, and the approval gate saved a site grant for the driver, the hook
+    passes the call on. The relay then confirms the open page and applies its full policy, so a
+    page no grant covers, or a blocked site, is still reviewed or blocked there.
+  - Landed: on Claude Code, which does not wrap servers in the relay, the hook remembers the site a
+    navigation it allowed under a site grant opened (`hook_direct_site_grant_page.rs`), per harness
+    session and driver, in an unshared profile only. The navigation's origin stays pending until
+    its `PostToolUse` answer reports a page on that origin, so a navigation that redirected
+    elsewhere is remembered as nothing (`hook_direct_site_grant_page_bridge.rs`). The Claude Code
+    bridge clears the page before the resident or the daemon decides any other MCP call, including
+    one a lane defers or allows outright, and stops the call when the clear fails. A routine read
+    that names no page is then scoped to that site, so only that site's grant may answer it, and a
+    block saved for the site still outranks it. The live case `browser-quiet-read-only-tools` now
+    navigates before it reads.
   - Still open:
     - The filed intent does not carry `site_group` yet.
+    - A page that navigates itself after the navigation's answer (a timed redirect) is not seen
+      by the Claude Code hook until the next call that may change the page.
+    - Hook pass-through trusts the launch the harness declares. A harness that has not reloaded
+      its configuration since Guard wrapped the server still runs the unwrapped server until it
+      restarts, so a pass-through read there reaches no relay.
+    - Hook pass-through to the relay honors only grants saved under the hook's driver identity. A
+      grant saved from a relay review is keyed to the relay's launch identity, so the hook keeps
+      its review for it until the two identities are matched.
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
