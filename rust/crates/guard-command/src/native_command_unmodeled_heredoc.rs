@@ -96,6 +96,132 @@ pub(super) fn input_heredoc(text: &str) -> bool {
     heredoc.quoted || lines.iter().all(|body| !body.contains(['$', '`', '\\']))
 }
 
+/// The substitution read of a command whose heredocs only feed data, taken
+/// over the text with those heredocs removed.
+///
+/// `cat > notes.txt <<'EOF' … EOF` followed by `git log -1 $(git rev-parse
+/// HEAD)` reviews as either half on its own, yet together they blocked
+/// outright with no approval left to give: the substitution reader refuses
+/// any `<<`, and the redirect reader refuses any `$(`. `data_heredocs` proves
+/// each body is data handed to `cat`, or a Python program spelled in the
+/// text, and leaves the shell text around them; the substitution read then
+/// runs over that text exactly as it does over a command with no heredoc, so
+/// the programs a substitution runs and the place its output lands are judged
+/// the same way.
+///
+/// A heredoc opened inside a substitution or a process substitution feeds
+/// whatever runs there rather than the command around it, so a heredoc
+/// whose `<<` sits inside an open `$(`, backtick, `<(` or `>(`, on its own
+/// line or one before it, keeps the refusal.
+pub(super) fn substitutions_after_data_heredocs(
+    text: &str,
+) -> Option<super::substitution::BoundedSubstitutions> {
+    if !text.contains("<<") || opens_a_heredoc_inside_a_substitution(text) {
+        return None;
+    }
+    let (shell, _) = super::shapes::data_heredocs(text)?;
+    if shell.contains("<<") {
+        return None;
+    }
+    super::substitution::bounded_substitutions(&shell)
+        .or_else(|| super::substitution::reviewable_substitutions(&shell))
+}
+
+/// Whether any heredoc's `<<` sits inside a substitution that is still open
+/// there, counted across lines.
+///
+/// The scan follows the shell's own nesting: single quotes hide everything,
+/// double quotes hide all but `$(`, backticks and escapes, and heredoc bodies
+/// are skipped. A completed `$(…)` before the heredoc closes again and does
+/// not count. Text the scan cannot follow, a `)` with nothing open or a
+/// `case` whose patterns close with `)`, reads as nested so the refusal stays.
+fn opens_a_heredoc_inside_a_substitution(text: &str) -> bool {
+    let heredocs = crate::shell_structure::extract_heredocs(text);
+    if heredocs.is_empty() {
+        return true;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    // Each frame is one open construct: `true` for a substitution, `false`
+    // for a plain group, with the double-quote state outside it.
+    let mut frames: Vec<(bool, bool)> = Vec::new();
+    let (mut single, mut double, mut word_start) = (false, false, true);
+    let mut backtick = false;
+    let mut index = 0;
+    while index < chars.len() {
+        if let Some(heredoc) = heredocs.iter().find(|h| h.body_start == index) {
+            index = heredoc.end.max(index + 1);
+            word_start = true;
+            continue;
+        }
+        if heredocs.iter().any(|h| h.operator_start == index)
+            && (backtick || frames.iter().any(|f| f.0))
+        {
+            return true;
+        }
+        let character = chars[index];
+        let next = chars.get(index + 1).copied();
+        let starts_word = word_start;
+        word_start = false;
+        if single {
+            single = character != '\'';
+            index += 1;
+            continue;
+        }
+        match character {
+            '\\' => index += 1,
+            '\'' if !double => single = true,
+            '"' => double = !double,
+            '`' => backtick = !backtick,
+            '$' if next == Some('(') => {
+                frames.push((true, double));
+                double = false;
+                index += 1;
+            }
+            '$' if next == Some('{') => {
+                let Some(close) = chars[index..].iter().position(|c| *c == '}') else {
+                    return true;
+                };
+                index += close;
+            }
+            '<' | '>' if next == Some('(') && !double => {
+                frames.push((true, double));
+                index += 1;
+            }
+            '(' if !double => frames.push((false, double)),
+            ')' if !double => {
+                let Some((_, outer)) = frames.pop() else {
+                    return true;
+                };
+                double = outer;
+            }
+            '#' if starts_word && !double => {
+                index = chars[index..]
+                    .iter()
+                    .position(|c| *c == '\n')
+                    .map_or(chars.len(), |at| index + at);
+                continue;
+            }
+            _ if starts_word && !double && keyword_at(&chars, index, "case") => return true,
+            _ => {}
+        }
+        word_start = !double && (character.is_whitespace() || ";&|()".contains(character));
+        index += 1;
+    }
+    false
+}
+
+fn keyword_at(chars: &[char], index: usize, word: &str) -> bool {
+    let length = word.chars().count();
+    chars.len() >= index + length
+        && chars[index..index + length]
+            .iter()
+            .copied()
+            .eq(word.chars())
+        && chars
+            .get(index + length)
+            .is_none_or(|c| c.is_whitespace() || ";&|()".contains(*c))
+}
+
 /// The text with each `$(cat <<'EOF' … EOF)` read as the `$(cat)` it is.
 ///
 /// `git commit -m "$(cat <<'EOF' … EOF)"` is how agents write a multi-line

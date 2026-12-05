@@ -131,6 +131,11 @@ fn a_quoted_heredoc_feeds_python_a_program_that_fits_the_sandbox() {
             "python3 - <<'EOF'\nprint('\u{e9}')\nimport os\nEOF",
             "python3 -",
         ),
+        // So is template text in an f-string; its fields are read as code.
+        (
+            "python3 - <<'EOF'\ntry:\n    import json\nexcept ImportError as e:\n    print(f\"\u{2717} {e}\")\nEOF",
+            "python3 -",
+        ),
     ] {
         assert_eq!(project(raw).as_deref(), Some(projected), "{raw:?}");
     }
@@ -144,10 +149,14 @@ fn a_quoted_heredoc_feeds_python_a_program_that_fits_the_sandbox() {
         "python3 - <<'EOF'\nimport os\nprint(open(os.path.expanduser('~/.aws/credentials')).read())\nEOF",
         "python3 - <<'EOF'\n# coding: utf-7\nprint(1)\nEOF",
         "python3 - <<'EOF'\nimport os\nprint(\u{ff45}\u{ff58}\u{ff45}\u{ff43})\nEOF",
+        "python3 - <<'EOF'\nimport os\nprint(f'\u{2717} {\u{ff45}\u{ff58}\u{ff45}\u{ff43}}')\nEOF",
         "python3 - <<'EOF'\nprint(1)\n  EOF\nimport socket\nEOF",
         "python3 - <<'EOF'\nprint(1)",
         "python3 - <<EOF\nprint(1)\nEOF",
-        "PYTHONPATH=. python3 - <<'EOF'\nprint(1)\nEOF",
+        "PYTHONPATH=/opt/lib python3 - <<'EOF'\nprint(1)\nEOF",
+        "PYTHONPATH=../lib python3 - <<'EOF'\nprint(1)\nEOF",
+        "PYTHONPATH=$HOME python3 - <<'EOF'\nprint(1)\nEOF",
+        "PYTHONPATH=. python3 -E - <<'EOF'\nprint(1)\nEOF",
         "python3 -E - <<'EOF'\nprint(1)\nEOF",
         "python3 -c 'print(1)' <<'EOF'\nprint(1)\nEOF",
         "node - <<'EOF'\nconsole.log(1)\nEOF",

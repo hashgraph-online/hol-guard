@@ -72,8 +72,8 @@ pub(crate) const OMP: DirectHarness = DirectHarness {
 /// The bounded bridge harnesses the resident answers. The resident routes a
 /// ZCode sandbox requirement to contained execution as the daemon does.
 /// Grok runs its own client, which asks through [`grok_direct_answer`].
-pub(crate) const BOUNDED_DIRECT_HARNESSES: [&str; 8] = [
-    "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode",
+pub(crate) const BOUNDED_DIRECT_HARNESSES: [&str; 9] = [
+    "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "qoder",
 ];
 const BOUNDED_DIRECT_SWITCH: &str = "HOL_GUARD_BOUNDED_DIRECT_HOOK";
 const GROK: &str = "grok";
@@ -458,7 +458,7 @@ pub(crate) fn bounded_direct_answer(
     if !bounded_event(harness, event_name) {
         return Err(DirectMiss::Event);
     }
-    let deadline = Instant::now() + remaining(rpc_deadline).min(DIRECT_TIMEOUT);
+    let deadline = Instant::now() + remaining(rpc_deadline).min(direct_timeout(event_name));
     let request = bounded_direct_request(harness, guard_home, data, remaining(deadline))
         .ok_or(DirectMiss::Request)?;
     let output =
@@ -560,12 +560,7 @@ fn daemon_switch(harness: &str) -> Option<&'static str> {
 
 /// Whether the resident may answer this hook event for `harness`, as its
 /// bridge would ask. Oh My Pi has no bridge, so every event is asked.
-fn daemon_event(harness: &str, payload: &Value) -> bool {
-    let event = payload
-        .get("hook_event_name")
-        .or_else(|| payload.get("event"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+fn daemon_event(harness: &str, event: &str) -> bool {
     if [PI.name, OMP.name].contains(&harness) {
         return true;
     }
@@ -598,10 +593,15 @@ pub(crate) fn daemon_direct_answer(
     payload: &Value,
     rpc_deadline: Instant,
 ) -> Option<String> {
-    if !direct_enabled(daemon_switch(harness)?) || !daemon_event(harness, payload) {
+    let event = payload
+        .get("hook_event_name")
+        .or_else(|| payload.get("event"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if !direct_enabled(daemon_switch(harness)?) || !daemon_event(harness, event) {
         return None;
     }
-    let deadline = Instant::now() + remaining(rpc_deadline).min(DIRECT_TIMEOUT);
+    let deadline = Instant::now() + remaining(rpc_deadline).min(direct_timeout(event));
     let data = serde_json::to_string(payload).ok()?;
     let request = request_body(
         harness,

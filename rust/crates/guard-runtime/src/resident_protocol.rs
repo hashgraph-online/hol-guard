@@ -169,6 +169,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE.into());
+    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
@@ -273,6 +274,7 @@ pub(crate) enum ResidentOperationV1 {
     HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
     HookConnectorFacts(crate::hook_connector_facts_op::HookConnectorFactsRequestV1),
     HookPolicyFenceWindow(crate::hook_policy_fence_window_op::HookPolicyFenceWindowRequestV1),
+    AgentNetworkHook(guard_contracts::AgentNetworkHookEffectV1),
     HookWorkspaceOverlayReadiness(
         crate::policy_store::policy_store_direct_lane::subdirectory::WorkspaceOverlayReadinessRequest,
     ),

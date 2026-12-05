@@ -42,6 +42,11 @@ use guard_contracts::{
     GuardExecutionEnvironmentV1, GuardHookEnvelopeV2, GuardHookSourceMetadataV2,
     GUARD_HOOK_ENVELOPE_V2_SCHEMA,
 };
+pub(crate) use names::DIRECT_HARNESSES;
+use names::{
+    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
+    PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, QODER, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -72,26 +77,6 @@ pub(crate) const HOOK_DIRECT_ACTIVITY_RECORD_FEATURE: &str = "hook-direct-activi
 /// with the mediation the edge attaches on the daemon path.
 pub(crate) const HOOK_DIRECT_STRUCTURED_OUTPUT_FEATURE: &str = "hook-direct-structured-output-v1";
 const HOOK_DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
-/// The harnesses whose allow the daemon returns as the edge rendered it.
-/// The bounded bridge harnesses after Cursor have no harness-specific step
-/// on the daemon path for the hooks answered here; the `pi` module defers
-/// the Oh My Pi steps the resident cannot repeat.
-pub(crate) const DIRECT_HARNESSES: [&str; 14] = [
-    "codex",
-    CLAUDE_CODE,
-    CURSOR,
-    "copilot",
-    "kimi",
-    "devin",
-    ZCODE,
-    "openclaw",
-    "hermes",
-    "cline",
-    "opencode",
-    GROK,
-    "pi",
-    "omp",
-];
 const TRANSITION_PROBE_FIELD: &str = "guard_transition_probe";
 pub(crate) const EXECUTION_ENVIRONMENT_FIELD: &str = "guard_execution_environment";
 /// The desktop notice for a connector-setup review the resident queued: the
@@ -103,40 +88,6 @@ const SOURCE_REFERENCE_FIELD: &str = "guard_source_ref";
 /// structured output mediation scans.
 pub(crate) const STRUCTURED_OUTPUT_FIELD: &str = "structured_output_json";
 const PAYLOAD_REFERENCE_FIELDS: [&str; 2] = [ENCRYPTED_PAYLOAD_FIELD, SOURCE_REFERENCE_FIELD];
-const EVENT_NAME_FIELDS: [&str; 6] = [
-    "event",
-    "eventName",
-    "hook_event_name",
-    "hookEventName",
-    "hook_name",
-    "hookName",
-];
-const PRE_TOOL_USE: &str = "PreToolUse";
-const POST_TOOL_USE: &str = "PostToolUse";
-const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
-const USER_PROMPT_EVENT_NAMES: [&str; 3] = ["prompt", "userpromptsubmit", "userpromptsubmitted"];
-const CLAUDE_CODE: &str = "claude-code";
-const CURSOR: &str = "cursor";
-const ZCODE: &str = "zcode";
-const GROK: &str = "grok";
-const PRE_TOOL_EVENT_NAMES: [&str; 7] = [
-    "pretool",
-    "pretooluse",
-    "pretoolcall",
-    "beforeshellexecution",
-    "beforereadfile",
-    "beforewritefile",
-    "beforemcpexecution",
-];
-const POST_TOOL_EVENT_NAMES: [&str; 7] = [
-    "posttool",
-    "posttooluse",
-    "posttoolcall",
-    "aftershellexecution",
-    "afterreadfile",
-    "afterwritefile",
-    "aftermcpexecution",
-];
 /// The daemon's budget when the caller sends none, and its upper bound.
 pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 750;
 pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
@@ -457,11 +408,11 @@ fn answer(
         }
         rule_payload
     });
-    // Claude Code, ZCode and Grok apply `updatedInput`, so the daemon routes
-    // their sandbox requirements to contained execution with the sink command
-    // it binds.
-    let contained = pre_tool
-        && (request.harness == CLAUDE_CODE || request.harness == ZCODE || request.harness == GROK);
+    // Claude Code, ZCode, Grok and Qoder apply `updatedInput`, so the daemon
+    // routes their sandbox requirements to contained execution with the sink
+    // command it binds.
+    let contained =
+        pre_tool && [CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str());
     let sink_command = binding.contained_sink_command.clone().filter(|_| contained);
     let guard_home = request.guard_home.clone();
     // The daemon reads a reviewed `PreToolUse` against the exact-action
@@ -499,6 +450,14 @@ fn answer(
         containment_sink: None,
     };
     let (edge, fence_wait) = fence::evaluate(envelope, policy_store)?;
+    if pre_tool && !recording_only {
+        saved_decision::site_grant::forget_unless_browser_review(
+            &request.harness,
+            &saved_decision_payload,
+            &guard_home,
+            &edge,
+        );
+    }
     if let Some(scope) = cursor_probe {
         return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));
     }
@@ -741,6 +700,8 @@ mod fence;
 pub(crate) mod lifecycle;
 #[path = "hook_direct_local_cli.rs"]
 pub(crate) mod local_cli;
+#[path = "hook_direct_names.rs"]
+mod names;
 #[path = "hook_direct_pi.rs"]
 pub(crate) mod pi;
 #[path = "hook_direct_saved_decision.rs"]

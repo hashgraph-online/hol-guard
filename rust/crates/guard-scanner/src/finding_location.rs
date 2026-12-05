@@ -87,12 +87,34 @@ const RULE_KINDS: &[&str] = &[
 /// read as the setting name, so the file, rule id and line are read from the
 /// whole word rather than from the match alone.
 pub(crate) fn is_finding_location(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
-    let lead_start = preceding.rfind(char::is_whitespace).map_or(0, |at| {
-        at + preceding[at..].chars().next().map_or(1, char::len_utf8)
-    });
-    let tail_end = rest_of_line
+    // A word longer than the cap is never read, so the search for its ends
+    // stops one character past the cap.
+    let mut window = preceding.len().saturating_sub(MAX_WORD + 1);
+    while !preceding.is_char_boundary(window) {
+        window -= 1;
+    }
+    let lead_start = match preceding[window..].rfind(char::is_whitespace) {
+        Some(at) => {
+            window
+                + at
+                + preceding[window + at..]
+                    .chars()
+                    .next()
+                    .map_or(1, char::len_utf8)
+        }
+        None if window == 0 => 0,
+        None => return false,
+    };
+    let mut reach = rest_of_line.len().min(MAX_WORD + 1);
+    while !rest_of_line.is_char_boundary(reach) {
+        reach += 1;
+    }
+    let Some(tail_end) = rest_of_line[..reach]
         .find(char::is_whitespace)
-        .unwrap_or(rest_of_line.len());
+        .or((reach == rest_of_line.len()).then_some(reach))
+    else {
+        return false;
+    };
     let (lead, tail) = (&preceding[lead_start..], &rest_of_line[..tail_end]);
     if lead.len() + matched.len() + tail.len() > MAX_WORD {
         return false;

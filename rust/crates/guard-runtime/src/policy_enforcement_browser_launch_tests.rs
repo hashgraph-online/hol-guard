@@ -1,6 +1,6 @@
 //! BP-T163: which harness configuration entries give the hook a launch it can read.
 
-use super::{server_launches, set_test_home, LaunchLookup};
+use super::{server_launches, server_relayed, set_test_home, LaunchLookup};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -27,7 +27,8 @@ impl Fixture {
 
     fn launches(&self, harness: &str, cwd: Option<&str>) -> bool {
         set_test_home(Some(self.home.path().to_path_buf()));
-        let found = server_launches(harness, LaunchLookup::Server("playwright"), cwd).is_some();
+        let found =
+            server_launches(harness, LaunchLookup::Server("playwright"), cwd, None).is_some();
         set_test_home(None);
         found
     }
@@ -147,7 +148,7 @@ fn packages(
         std::fs::write(path, config.to_string()).expect("config");
     }
     set_test_home(Some(home.path().to_path_buf()));
-    let found = server_launches(harness, lookup, session.to_str());
+    let found = server_launches(harness, lookup, session.to_str(), None);
     set_test_home(None);
     found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
 }
@@ -271,6 +272,7 @@ fn zcode_packages(files: &[(&str, Value)]) -> Option<Vec<String>> {
         "zcode",
         LaunchLookup::Server("playwright"),
         session.to_str(),
+        None,
     );
     set_test_home(None);
     found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
@@ -324,7 +326,165 @@ fn zcode_reads_its_desktop_cli_and_project_server_tables() {
         "zcode",
         LaunchLookup::Server("playwright"),
         session.to_str(),
+        None,
     );
     set_test_home(None);
     assert!(found.is_none());
+}
+
+#[test]
+fn the_home_the_hook_reports_wins_over_the_resident_home() {
+    // The resident can run with another HOME than the harness, for example when the Desktop app
+    // started it. The launch is read from the harness's own home, which the hook reports.
+    // The session sits outside both homes, so neither is read as a project layer.
+    let fixture = Fixture::new(&plain());
+    let elsewhere = tempfile::tempdir().expect("session");
+    let session = elsewhere.path().to_str().expect("printable").to_owned();
+    let resident = tempfile::tempdir().expect("resident home");
+    let reported = fixture.home.path().to_str().expect("printable");
+    for harness in ["claude-code", "codex"] {
+        set_test_home(Some(resident.path().to_path_buf()));
+        let lookup = LaunchLookup::Server("playwright");
+        let from_hook = server_launches(harness, lookup, Some(&session), Some(reported));
+        let lookup = LaunchLookup::Server("playwright");
+        let from_resident = server_launches(harness, lookup, Some(&session), None);
+        let lookup = LaunchLookup::Server("playwright");
+        let relative = server_launches(harness, lookup, Some(&session), Some("home"));
+        set_test_home(None);
+        assert!(from_hook.is_some(), "{harness}");
+        assert!(from_resident.is_none(), "{harness}");
+        assert!(
+            relative.is_none(),
+            "{harness}: a relative home is not a home"
+        );
+    }
+}
+
+/// Guard's installer wrapping `playwright` in the relay, launched by `runtime`.
+fn relayed(runtime: &str, relay_args: &[&str]) -> Value {
+    let mut args = vec![
+        "mcp-relay",
+        "python3",
+        "-m",
+        "codex_plugin_scanner.cli",
+        "guard",
+        "codex-mcp-proxy",
+        "--guard-home",
+        "/guard-home",
+        "--server-name",
+        "playwright",
+        "--config-path",
+        "/config.toml",
+    ];
+    args.extend_from_slice(relay_args);
+    json!({"command": runtime, "args": args})
+}
+
+fn relayed_packages(entry: &Value) -> Option<Vec<String>> {
+    let fixture = Fixture::new(entry);
+    let session = fixture.session();
+    set_test_home(Some(fixture.home.path().to_path_buf()));
+    let found = server_launches(
+        "codex",
+        LaunchLookup::Server("playwright"),
+        Some(&session),
+        None,
+    );
+    set_test_home(None);
+    found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
+}
+
+#[test]
+fn guard_relay_launched_by_this_runtime_is_read_as_the_launch_it_wraps() {
+    let own = std::env::current_exe().expect("test executable");
+    let own = own.to_str().expect("printable");
+    let wrapped = relayed(
+        own,
+        &["--command", "npx", "--arg=-y", "--arg=@playwright/mcp"],
+    );
+    // The fixture's home holds the session directory, so the user config is also its project
+    // layer and the entry is read twice.
+    assert_eq!(
+        relayed_packages(&wrapped),
+        Some(vec!["@playwright/mcp".to_owned(); 2])
+    );
+    // The wrapped launch is checked as any other: an attach variable it passes through, a value
+    // the harness may expand or a driver configuration file keeps the review.
+    for extra in [
+        vec!["--server-env-key", "PLAYWRIGHT_CDP_ENDPOINT"],
+        vec!["--arg=$PROFILE"],
+        vec!["--arg=--config", "--arg=c.json"],
+    ] {
+        let mut args = vec!["--command", "npx", "--arg=@playwright/mcp"];
+        args.extend(extra.iter().copied());
+        assert_eq!(relayed_packages(&relayed(own, &args)), None, "{extra:?}");
+    }
+    // A relay argv the relay itself refuses keeps the review.
+    assert_eq!(relayed_packages(&relayed(own, &["--unknown", "x"])), None);
+}
+
+#[test]
+fn a_relay_launched_by_any_other_executable_keeps_the_review() {
+    let dir = tempfile::tempdir().expect("other runtime");
+    let other = dir.path().join("hol-guard-runtime");
+    std::fs::write(&other, "#!/bin/sh\n").expect("other runtime");
+    let other = other.to_str().expect("printable");
+    // The launch is read as the other executable's own, or not at all, never as the one it wraps.
+    let wrapped = relayed(other, &["--command", "npx", "--arg=@playwright/mcp"]);
+    let wrapped_package = |entry: &Value| {
+        relayed_packages(entry)
+            .unwrap_or_default()
+            .iter()
+            .any(|package| package == "@playwright/mcp")
+    };
+    assert!(!wrapped_package(&wrapped));
+    // A relative name is never this runtime.
+    let relative = relayed(
+        "hol-guard-runtime",
+        &["--command", "npx", "--arg=@playwright/mcp"],
+    );
+    assert!(!wrapped_package(&relative));
+}
+
+#[test]
+fn only_a_server_every_entry_wraps_in_this_runtimes_relay_reads_as_relayed() {
+    let own = std::env::current_exe().expect("test executable");
+    let own = own.to_str().expect("printable");
+    let guard_home = tempfile::tempdir().expect("guard home");
+    let relayed_with = |entry: &Value, home: &Path| {
+        let fixture = Fixture::new(entry);
+        let session = fixture.session();
+        set_test_home(Some(fixture.home.path().to_path_buf()));
+        let found = server_relayed(
+            "codex",
+            LaunchLookup::Server("playwright"),
+            Some(&session),
+            None,
+            home,
+        );
+        set_test_home(None);
+        found
+    };
+    let wraps = ["--command", "npx", "--arg=@playwright/mcp"];
+    // `relayed` names `/guard-home`: each entry is moved to the real home, escaped as JSON text
+    // (a Windows path holds backslashes), so only the launch checks can tell the entries apart.
+    let named = serde_json::to_string(guard_home.path().to_str().expect("printable")).unwrap();
+    let named = &named[1..named.len() - 1];
+    let at_home = |entry: Value| -> Value {
+        serde_json::from_str(&entry.to_string().replace("/guard-home", named)).unwrap()
+    };
+    let relayed_here = |entry: Value| relayed_with(&at_home(entry), guard_home.path());
+    assert!(relayed_here(relayed(own, &wraps)));
+    let elsewhere = tempfile::tempdir().expect("another home");
+    assert!(!relayed_with(
+        &at_home(relayed(own, &wraps)),
+        elsewhere.path()
+    ));
+    // A home that does not exist reads as no relay.
+    let missing = guard_home.path().join("missing");
+    assert!(!relayed_with(&at_home(relayed(own, &wraps)), &missing));
+    assert!(!relayed_here(plain()));
+    let attach = [&wraps[..], &["--server-env-key", "PLAYWRIGHT_CDP_ENDPOINT"]].concat();
+    assert!(!relayed_here(relayed(own, &attach)));
+    assert!(!relayed_here(relayed("hol-guard-runtime", &wraps)));
 }

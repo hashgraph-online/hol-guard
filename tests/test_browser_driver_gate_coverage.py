@@ -1,19 +1,27 @@
 """The benign gate pins every browser driver tool, verb class, provider state and protect row.
 
-Four rules over ``mcp_cases`` of ``tests/fixtures/benign_false_positive_gate.json``:
+Four rules over ``mcp_cases`` of ``tests/fixtures/benign_false_positive_gate.json``, and over its
+hook ``cases`` for a profile's harness built-in tools (``harnessTools``):
 
 1. Every tool of the gate's driver stand-ins and of every shipped driver profile
    (``contributions/browser-drivers``) has a row on a server the driver answers as.
 2. Every verb a shipped profile maps has an ``allow`` row under a grant preset and a row that is not
-   ``allow``, both on tools the profile maps to that verb.
+   ``allow``, both on tools the profile maps to that verb. A verb no site grant may cover (anything
+   outside the routine verbs) is granted by an exact saved approval instead, the pair
+   ``extensions generate --browser`` drafts for it.
 3. Every shipped provider manifest (``contributions/provider-integrations``) has a row, naming it
    in ``provider``, for each verdict and failure state.
 4. Every browser protect row (an id starting ``neg-``) has a benign pair: an ``allow`` row for the
    same server and tool.
 
+A harness built-in tool reaches Guard through the harness hook, not the relay, and no site grant
+covers it: the hook decides it as the network request it is. Its hook rows count under
+``HARNESS_DEFAULT``, and an ``allow`` there is the routine verb running with no grant at all. A row
+on a tool with a discriminator counts only for the verb its case names.
+
 Rules 1 to 3 also run against a synthetic driver and provider here. The first-party profiles map
-more tools than the driver stand-in serves, and no grant preset is wired yet, so their current gaps
-are listed in ``tests/fixtures/browser_driver_gate_baseline.json``. A gap missing from that file
+more tools than the driver stand-in serves, so their current gaps are listed in
+``tests/fixtures/browser_driver_gate_baseline.json``. A gap missing from that file
 fails, and so does a listed gap that has closed: the list only shrinks.
 """
 
@@ -36,6 +44,21 @@ _BASELINE = _ROOT / "tests" / "fixtures" / "browser_driver_gate_baseline.json"
 
 # Presets that grant a site or a verb class (PRD 8.2); an exact saved approval is not a class grant.
 GRANT_STATES = frozenset({"site-grant", "session-site-grant", "saved-verb-site"})
+# Verbs a site grant may cover (``ROUTINE_VERBS`` in ``browser_driver_gate_rows.rs``). Any other verb
+# is only ever allowed by an exact saved approval, so that preset is its grant row.
+ROUTINE_VERBS = frozenset({"Navigate", "Read", "Screenshot", "Scroll", "Click", "Type", "Key", "Select"})
+SAVED_EXACT = "saved-exact"
+# Hook rows of a harness built-in tool: the hook decides it with no grant to lean on.
+HARNESS_DEFAULT = "harness-default"
+HARNESS_SERVER = "harness"
+# The gate's tool families for harness built-in browser tools (``_FIXED_TOOLS`` in
+# ``test_guard_benign_false_positive_gate.py``) and the tool name each sends.
+HARNESS_BROWSER_TOOLS = {
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
+}
 # A provider's verdicts and the state it fails into (PRD 8.3).
 PROVIDER_STATES = ("provider-ok", "provider-unknown", "provider-caution", "provider-danger", "provider-down")
 
@@ -43,7 +66,24 @@ Row = dict[str, Any]
 
 
 def gate_rows() -> list[Row]:
-    return list(json.loads(_GATE.read_text(encoding="utf-8"))["mcp_cases"])
+    gate = json.loads(_GATE.read_text(encoding="utf-8"))
+    return list(gate["mcp_cases"]) + harness_rows(gate["cases"])
+
+
+def harness_rows(cases: list[Row]) -> list[Row]:
+    """Hook cases on a harness built-in browser tool, as rows on ``HARNESS_SERVER``."""
+    return [
+        {
+            "id": case["id"],
+            "server": HARNESS_SERVER,
+            "tool": HARNESS_BROWSER_TOOLS[case["tool"]],
+            "arguments": case.get("tool_input") or {},
+            "expect": case["expect"],
+            "state": HARNESS_DEFAULT,
+        }
+        for case in cases
+        if case["tool"] in HARNESS_BROWSER_TOOLS
+    ]
 
 
 def _documents(root: Path) -> list[dict[str, Any]]:
@@ -55,6 +95,8 @@ def profile_servers(profile: dict[str, Any]) -> set[str]:
     match = profile.get("match") or {}
     servers = set(match.get("mcpServerNames") or [])
     servers.update(namespace.removesuffix("__") for namespace in match.get("toolNamespaces") or [])
+    if match.get("harnessTools"):
+        servers.add(HARNESS_SERVER)
     return servers
 
 
@@ -80,12 +122,33 @@ def verb_class_gaps(profile: dict[str, Any], rows: list[Row]) -> list[str]:
             by_verb.setdefault(verb, set()).add(tool["name"])
     gaps = []
     for verb, tools in sorted(by_verb.items()):
-        mapped = [row for row in rows if row["server"] in servers and row["tool"] in tools]
-        if not any(row["expect"] == "allow" and row.get("state", "none") in GRANT_STATES for row in mapped):
+        mapped = [
+            row
+            for row in rows
+            if row["server"] in servers and row["tool"] in tools and row_verb(profile, row) in {verb, None}
+        ]
+        # A harness default allow stands in for a grant only on a routine verb; a nonroutine verb
+        # still needs a grant or an exact saved approval.
+        granted = GRANT_STATES | {HARNESS_DEFAULT} if verb in ROUTINE_VERBS else GRANT_STATES | {SAVED_EXACT}
+        if not any(row["expect"] == "allow" and row.get("state", "none") in granted for row in mapped):
             gaps.append(f"{verb}: no allow row under a grant")
         if not any(row["expect"] != "allow" for row in mapped):
             gaps.append(f"{verb}: no row that is not allow")
     return gaps
+
+
+def row_verb(profile: dict[str, Any], row: Row) -> str | None:
+    """The verb a harness row's case names, or ``None`` when the row counts for every verb of its tool.
+
+    Relay rows keep counting per tool, as the baseline was drawn up.
+    """
+    if row.get("state") != HARNESS_DEFAULT:
+        return None
+    tool = next(tool for tool in profile["tools"] if tool["name"] == row["tool"])
+    if "verb" in tool:
+        return str(tool["verb"])
+    case = (tool.get("cases") or {}).get(str(row["arguments"].get(tool.get("discriminator"), "")))
+    return str(case["verb"]) if case else ""
 
 
 def provider_gaps(provider: str, rows: list[Row]) -> list[str]:
@@ -189,6 +252,18 @@ def test_a_verb_needs_both_a_granted_allow_and_a_stop() -> None:
     ]
 
 
+def test_a_verb_no_site_grant_covers_is_granted_by_an_exact_saved_approval() -> None:
+    profile = {**_PILOT, "tools": [{"name": "run", "verb": "Evaluate"}, {"name": "go", "verb": "Navigate"}]}
+    rows = [
+        _row("neg-pilot-run-site-grant", "pilot-browser", "run", "block", state="site-grant"),
+        _row("pilot-run-exact", "pilot-browser", "run", "allow", state="saved-exact"),
+        _row("neg-pilot-go", "pilot-browser", "go", "block"),
+        _row("pilot-go-exact", "pilot-browser", "go", "allow", state="saved-exact"),
+    ]
+    # A routine verb still needs a class grant; an exact approval proves nothing about the site.
+    assert verb_class_gaps(profile, rows) == ["Navigate: no allow row under a grant"]
+
+
 def test_a_cdp_passthrough_tool_adds_no_verb_of_its_own() -> None:
     assert tool_verbs(_PILOT["tools"][2]) == set()
     assert tool_verbs(_PILOT["tools"][1]) == {"Click", "Type"}
@@ -228,3 +303,64 @@ def test_a_protect_row_without_an_allow_pair_is_reported() -> None:
         _row("neg-elsewhere", "echo-mcp", "lookup", "review"),
     ]
     assert unpaired_protect_rows(rows, set(BROWSER_SERVERS)) == ["neg-alone"]
+
+
+# Harness built-in tools.
+
+
+def test_harness_rows_name_every_built_in_tool_family() -> None:
+    profile = json.loads((_PROFILES / "browser.harness-builtins.json").read_text(encoding="utf-8"))
+    assert set(HARNESS_BROWSER_TOOLS.values()) == set(profile["match"]["harnessTools"])
+
+
+def test_a_harness_row_counts_only_for_the_verb_its_case_names() -> None:
+    profile = {
+        "id": "browser.example-harness",
+        "match": {"mcpServerNames": [], "packages": [], "toolNamespaces": [], "harnessTools": ["browse"]},
+        "tools": [
+            {
+                "name": "browse",
+                "discriminator": "action",
+                "cases": {"open": {"verb": "Navigate"}, "press": {"verb": "Click"}},
+            }
+        ],
+    }
+
+    def harness(row_id: str, expect: str, action: str) -> Row:
+        return _row(row_id, HARNESS_SERVER, "browse", expect, state=HARNESS_DEFAULT, arguments={"action": action})
+
+    rows = [
+        harness("harness-open", "allow", "open"),
+        harness("neg-harness-open", "review", "open"),
+        harness("harness-unknown", "review", "drag"),
+    ]
+    assert verb_class_gaps(profile, rows) == [
+        "Click: no allow row under a grant",
+        "Click: no row that is not allow",
+    ]
+
+
+def test_a_harness_default_allow_does_not_grant_a_nonroutine_verb() -> None:
+    profile = {
+        "id": "browser.example-harness",
+        "match": {"mcpServerNames": [], "packages": [], "toolNamespaces": [], "harnessTools": ["browse"]},
+        "tools": [
+            {
+                "name": "browse",
+                "discriminator": "action",
+                "cases": {"open": {"verb": "Navigate"}, "send": {"verb": "Upload"}},
+            }
+        ],
+    }
+
+    def harness(row_id: str, expect: str, action: str) -> Row:
+        return _row(row_id, HARNESS_SERVER, "browse", expect, state=HARNESS_DEFAULT, arguments={"action": action})
+
+    rows = [
+        harness("harness-open", "allow", "open"),
+        harness("neg-harness-open", "review", "open"),
+        harness("harness-send", "allow", "send"),
+        harness("neg-harness-send", "review", "send"),
+    ]
+    # Upload needs a grant or an exact saved approval; the hook's default allow is neither.
+    assert verb_class_gaps(profile, rows) == ["Upload: no allow row under a grant"]

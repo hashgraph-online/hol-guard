@@ -292,10 +292,15 @@ pub(crate) fn sets_ordinary_variables(segment: &CommandSegmentV1) -> bool {
         && segment.tokens.len() == segment.environment_names.len()
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
-        && expands_nothing(&segment.text)
-        && segment.environment_names.iter().all(|name| {
-            crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
-        })
+        && ((expands_nothing(&segment.text)
+            && segment.environment_names.iter().all(|name| {
+                crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(
+                    name,
+                )
+            }))
+            || crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                segment.text.trim(),
+            ))
 }
 
 /// Whether `text` holds no expansion or substitution: every `$` and backtick

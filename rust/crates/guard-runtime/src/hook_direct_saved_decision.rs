@@ -129,6 +129,8 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
         Path::new(context.guard_home),
     );
 
+    // The driver is recorded before the read snapshot opens (BP-T065).
+    let site_selectors = site_grant::selectors(context, &result);
     let custom;
     let store_path = Path::new(context.guard_home).join(STORE_FILE_NAME);
     {
@@ -178,6 +180,13 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             Err(_) if store.decided(None)? => return Err(HookDirectDefer::SavedDecision),
             Err(_) => {}
         }
+        // A site grant answers the review a saved exact decision left standing.
+        if let Some(response) = site_grant::answer(context, &connection, &result, &site_selectors)?
+        {
+            admit_if_accepted(context, &response);
+            parsed["harness_response"] = response;
+            return Ok(parsed);
+        }
     }
     // The custom allow lifts only an overridable review due to non-recognition,
     // so it never weakens a block, a floor or a risk signal on the operands.
@@ -199,7 +208,17 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             admit_if_accepted(context, &response);
             (response, None)
         }
-        None => review_queue::answer(context, &result, receipt, &exact, &token)?,
+        None => {
+            let queued = review_queue::answer(context, &result, receipt, &exact, &token)?;
+            // The review is shown, so its provider caution counts against the session (BP-T127).
+            use crate::mcp_tool_policy_provider::hook;
+            hook::count_shown(
+                hook::session_id_of(context.harness, context.payload).as_deref(),
+                hook::call_id_of(context.payload).as_deref(),
+                result.get("reason_code").and_then(Value::as_str),
+            );
+            queued
+        }
     };
     parsed["harness_response"] = response;
     // The desktop setup notice for a connector-setup review is raised by the
@@ -415,6 +434,9 @@ mod store;
 
 #[path = "hook_direct_saved_lookup.rs"]
 mod lookup;
+
+#[path = "hook_direct_site_grant.rs"]
+pub(crate) mod site_grant;
 
 #[path = "hook_direct_saved_exact_command.rs"]
 mod exact_command;

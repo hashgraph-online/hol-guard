@@ -22,6 +22,8 @@ struct CliRequest {
     reason: Option<String>,
     #[serde(default)]
     prompt_reason: Option<String>,
+    #[serde(default)]
+    watch_continue: bool,
 }
 
 pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
@@ -39,6 +41,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     }
     if let Some(value) = request.prompt_reason {
         params.insert("prompt_reason".to_owned(), Value::String(value));
+    }
+    if request.watch_continue {
+        params.insert("watch_continue".to_owned(), Value::Bool(true));
     }
     render(&request.harness, &request.payload, &params, None)
         .map(Value::Object)
@@ -92,6 +97,10 @@ pub(super) fn render(
         ("event_name".to_owned(), Value::String(event.to_owned())),
         ("response".to_owned(), response),
         (
+            "watch_continue".to_owned(),
+            Value::Bool(params.get("watch_continue") == Some(&Value::Bool(true))),
+        ),
+        (
             "activity_recorded".to_owned(),
             Value::Bool(activity_recorded),
         ),
@@ -118,6 +127,19 @@ fn response(
             }
             _ => {}
         }
+    }
+    if event == "PreToolUse" && params.get("watch_continue") == Some(&Value::Bool(true)) {
+        let reason_code = params
+            .get("reason_code")
+            .and_then(Value::as_str)
+            .unwrap_or("native_hook_event_unavailable");
+        return Ok(Value::Object(
+            guard_command::hook_responses::recording_only_pre_tool(
+                harness,
+                reason_code,
+                "Watch recorded this action without stopping it.",
+            ),
+        ));
     }
     let reason = params
         .get("reason")

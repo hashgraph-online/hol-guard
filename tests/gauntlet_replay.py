@@ -70,12 +70,22 @@ FIXED = {
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
     "agent": "Agent",
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "task_get": "TaskGet",
+    "monitor": "Monitor",
     "edit": "edit",
     "goal": "goal",
     # Claude desktop app tools; the case carries the app's `mcp_server` record.
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # Abstract tools upstream Pi also ships; omp-only tools (eval, task, todo, glob, ...) are not mirrored.
 PI_TOOLS = frozenset({"shell", "read", "write", "grep", "ls"})

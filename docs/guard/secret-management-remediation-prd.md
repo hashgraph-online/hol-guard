@@ -1,7 +1,7 @@
 # Secret Management Outcome Remediation PRD
 
 **Status** Remediation required before the secret-management outcome can be called complete
-**Date** 2026-11-30
+**Date** 2026-12-04
 **Owner** HOL Guard runtime, extensions, browser, dashboard, and qualification owners
 
 ## 1. Decision summary
@@ -15,7 +15,7 @@ The next implementation must close the gaps that prevent the intended outcome.
 | External providers can contribute integrations | Contract and synthetic adapter scaffolding exists. No production provider connection is wired through the broker. | Ship a stable provider SDK and one real read path with a synthetic conformance server before adding more providers. |
 | A secret cannot leak through agent text, telemetry, or arbitrary network egress | Metadata-only responses and redaction helpers exist. There is no complete child-process network boundary and no browser secret sink. | Separate authorized delivery from forbidden egress, then enforce both in the resident and browser driver. |
 | Secrets work inside browser and CDP integrations | No first-class secret input capability or browser secret tests were found. | Add an origin-bound, one-use browser input capability mediated by an owned browser session. |
-| Secrets are protected by the local device | OS-store adapters exist, but the product does not yet establish an encrypted envelope, device-bound key lifecycle, or a clear access-control contract. | Add a wrapped data-encryption key, platform access controls, rotation, and failure behavior without plaintext fallback. |
+| Secrets are protected by the local device | OS-store adapters exist, but the product does not yet establish complete platform qualification for the authenticated envelope, key lifecycle, or access-control contract. | Qualify the per-write data key stored as a separate device-protected credential item, platform access controls, rotation, and failure behavior without plaintext fallback. |
 | The workflows work with real inference | OMP, Codex, and Claude Guard preflight could not reach inference because the source checkout lacked a compatible native runtime. | Make exact-source native runtime identity and three-harness inference evidence release gates. |
 
 The product promise is precise. Guard keeps values in resident memory and in a device-protected store until a user-approved operation sends them to one declared target. The model, dashboard, receipts, and telemetry never receive the value. A target process or web origin that is deliberately authorized to receive a value can observe it, so Guard must apply a network and origin policy to reduce post-delivery exfiltration. No implementation can honestly promise that a malicious authorized target will not copy a value after it receives it.
@@ -44,15 +44,18 @@ requirements above.
 
 ### Verified implementation checkpoint on `origin/main`
 
-Two reviewed slices have since landed, while the end-to-end claim remains intentionally open.
+Three reviewed slices have since landed, while the end-to-end claim remains intentionally open.
 
 | Slice | Evidence | Boundary that remains |
 | --- | --- | --- |
 | Resident execution scaffold | PR #9034, merged at `d0e1052d3e107ac07673775b21593e9da28b913f`. `secret_broker::materialize` resolves only inside the resident path after approval payload validation. `ApprovedExecutionBinding` is resident-constructed. Environment and stdin are the only advertised v1 sinks. The resident response is metadata-only. | The public `hol-guard secrets exec` route still returns `secret_execution_binding_unavailable`. The execution feature is not advertised until the saved-decision path supports Allow once and Always allow. Child network isolation, provider resolution, browser delivery, and public CLI wiring remain open. |
 | Browser input contract | PR #9061, merged at `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. `BrowserSecretInputRequestV1` validates lower-case digests, HTTPS origins, optional ports, one-use state, resident-clock expiry, and bounded purpose text. | No browser driver or CDP sink consumes the contract yet. No value is resolved or injected, and no browser E2E collector is qualified. |
 | Dependency security | PR #9067 pins the Pi continuation fixture's transitive `cross-spawn` dependency to the patched `7.1.0` release. | This is a fixture supply-chain fix and does not qualify secret delivery. |
+| Device-protected native payloads | PR #9161, merged at `ea37f7d9c08cf1dbe7a86ace583d88580e8adcfd`. Native secret records now use an authenticated AES-256-GCM envelope with a fresh data key stored in a separate OS credential item. Associated data binds the envelope to the reference account. Windows Credential Manager payloads use bounded generation-scoped chunks when a single item is too small. | The slice proves storage protection and fail-closed tamper handling in focused Rust coverage and CI. It does not make `secrets exec`, provider resolve, browser input, egress isolation, or real inference available. |
 
-The requested inference qualification was attempted against source head `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. Oh My Pi, Codex, and Claude Code all stopped at the same Guard preflight with `NativeRuntimeStatus(mode='auto', available=False, compatible=False, reason='native_unavailable')`, before a model turn. The result is unavailable evidence, never a pass. The current host's debug runtime is version-mismatched and the Gauntlet release path rejects force-mode overrides, so no harness has been qualified.
+| Secret-provider contribution tooling | PR #9106, merged at `d8d2c241a283eb24292ff27b94b41f27afaeecf1`. The default-off generator creates a synthetic manifest with bounded transport, capabilities, delivery, and privacy declarations. The validator delegates to native conformance and the contributor guide includes a value-free workflow. | This is an authoring and validation surface only. No external provider is connected to the resident broker, and provider values are not available to agents or browsers. |
+
+The requested inference qualification was reattempted against source head `1d89faf9cb384209b155f38436ffa07a20bdc7ee`. Oh My Pi, Codex, and Claude Code all stopped at the same Guard preflight with `NativeRuntimeStatus(mode='auto', available=False, compatible=False, reason='native_unavailable')`, before a model turn. The result is unavailable evidence, never a pass. A later local native build was also unavailable because the host linker rejected the installed SDK metadata, so no harness has been qualified at the current source head.
 
 ## 3. Goals
 
@@ -84,11 +87,11 @@ The resident returns metadata and a stable error code to the agent. It never ret
 
 ### 5.2 Native storage and device-bound encryption
 
-The native store uses a per-install random data-encryption key. The key is wrapped by a platform-protected key and stored through the operating-system secure store. Secret records are encrypted with an AEAD envelope such as AES-256-GCM or ChaCha20-Poly1305. The envelope includes a schema version, random nonce, ciphertext, key generation, and associated data that binds provider, connection, canonical reference, field, and record version. Values are zeroized after the operation.
+The native store now generates a fresh random data-encryption key for each record write and stores that key as a separate item in the operating-system secure store. The record contains only an authenticated AES-256-GCM envelope with a schema version, key id, random nonce, ciphertext, and associated data bound to the reference account. A new write creates a new key and attempts best-effort cleanup of the old referenced key after verification. Guaranteed key cleanup and orphan detection remain part of the outstanding platform qualification work. Values are zeroized after the operation.
 
-On macOS, use a generic-password item with a device-only, unlocked access class where supported and an optional user-presence policy. A Secure Enclave key can protect the wrapping key, but arbitrary secret bytes cannot be stored directly in the Secure Enclave. On Windows, use Credential Manager with the user profile and DPAPI or an equivalent device-bound primitive. On Linux, use Secret Service with a clear unavailable result when no session or unlocked collection exists. Unsupported, headless, and denied environments fail closed.
+On macOS, use a generic-password item with a device-only, unlocked access class where supported and an optional user-presence policy. A Secure Enclave key can protect a platform key used by a future wrapping layer, but arbitrary secret bytes cannot be stored directly in the Secure Enclave. The current native slice stores each fresh data key as a separate credential item and keeps the ciphertext in the record item. On Windows, use Credential Manager with the user profile and DPAPI or an equivalent device-bound primitive. On Linux, use Secret Service with a clear unavailable result when no session or unlocked collection exists. Unsupported, headless, and denied environments fail closed.
 
-Key rotation creates a new wrapping generation and re-encrypts records inside the resident. Delete removes the ciphertext and wrapped-key reference. Crash, tracing, debug, panic, and core-dump paths must not contain plaintext. The product must document that local end-to-end protection ends at the deliberately authorized target. Cloud services and the model never receive the value by default.
+The native store rejects records without the authenticated envelope. An operator must explicitly re-save a legacy record through the native secret command, so a read cannot reinterpret a replaced or downgraded credential as trusted plaintext. Delete removes the ciphertext and referenced key item. Windows Credential Manager uses bounded generation-scoped chunks for envelopes larger than one credential item. Crash, tracing, debug, panic, and core-dump paths must not contain plaintext. The product must document that local end-to-end protection ends at the deliberately authorized target. Cloud services and the model never receive the value by default.
 
 These choices follow platform guidance that Keychain items are encrypted and can have access controls, Secure Enclave private keys do not leave the enclave, Windows credential APIs are user-scoped, and Secret Service is the native Linux pattern. See [Apple Keychain Services](https://developer.apple.com/documentation/security/keychain-services), [Apple access control](https://developer.apple.com/documentation/security/access-control-lists), [Apple Secure Enclave](https://developer.apple.com/documentation/Security/protecting-keys-with-the-secure-enclave), and [Windows credential handling](https://learn.microsoft.com/en-us/windows/win32/SecBP/handling-passwords).
 

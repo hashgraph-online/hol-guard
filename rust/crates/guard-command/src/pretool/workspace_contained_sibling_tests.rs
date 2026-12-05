@@ -89,6 +89,7 @@ fn home_result(
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
@@ -212,6 +213,7 @@ fn the_home_projection_answers_for_a_sibling_root() {
         npm_config_inert: false,
         pip_config_inert: false,
         python_environment_inert: false,
+        perl_environment_inert: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
@@ -812,3 +814,7 @@ mod cat;
 #[cfg(unix)]
 #[path = "workspace_contained_sibling_chain_tests.rs"]
 mod chain;
+
+#[cfg(unix)]
+#[path = "checkout_named_cd_tests.rs"]
+mod checkout_named_cd_tests;

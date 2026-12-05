@@ -81,7 +81,7 @@ static ASSIGNMENT_HOOK: LazyLock<Regex> =
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     let code: Vec<String> = sources
         .iter()
-        .map(|source| without_docstring_text(source.as_ref()))
+        .map(|source| without_comment_lines(&without_docstring_text(source.as_ref())))
         .collect();
     let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
     code.iter().any(|source| {
@@ -91,6 +91,67 @@ pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
             reads(&DOC_COPY.replace_all(source, ""))
         }
     })
+}
+
+/// A formatted or template string prefix (`f'`, `rf"`, `t'`). Since Python
+/// 3.12 a replacement field may nest the string's own quotes and span lines,
+/// which the line scan below cannot follow, so a source holding one keeps
+/// every line.
+static FORMATTED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\b(?:[fFtT][rRbB]?|[rRbB][fFtT])['"]"#).unwrap());
+
+/// `code` without the lines that are only a comment: a line whose first
+/// non-blank character is a `#` outside every string literal. A line that
+/// starts inside a string is kept whatever it holds, since `str.format`,
+/// `exec`, `timeit` and the like can turn that text into a read. A comment
+/// after code on the same line stays, and lines split at a bare carriage
+/// return as Python splits them.
+fn without_comment_lines(code: &str) -> String {
+    if FORMATTED.is_match(code) {
+        return code.to_owned();
+    }
+    let mut kept = String::with_capacity(code.len());
+    let mut open = None;
+    for line in code.split_inclusive(['\n', '\r']) {
+        if open.is_some() || !line.trim_start().starts_with('#') {
+            kept.push_str(line);
+        }
+        open = string_open_after(line, open);
+    }
+    kept
+}
+
+/// The string literal still open after `line`, given the one open before it,
+/// as its quote character and whether it is triple-quoted. A backslash in a
+/// string, raw or not, keeps the next character from closing it, and a `#`
+/// outside a string ends the line's code.
+fn string_open_after(line: &str, mut open: Option<(char, bool)>) -> Option<(char, bool)> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        let triple = |quote: char| chars.get(index..index + 3) == Some(&[quote; 3][..]);
+        match open {
+            Some(_) if character == '\\' => index += 1,
+            Some((quote, true)) if triple(quote) => {
+                open = None;
+                index += 2;
+            }
+            Some((quote, false)) if character == quote => open = None,
+            Some(_) => {}
+            None if character == '#' => break,
+            None if matches!(character, '\'' | '"') => {
+                let long = triple(character);
+                open = Some((character, long));
+                if long {
+                    index += 2;
+                }
+            }
+            None => {}
+        }
+        index += 1;
+    }
+    open
 }
 
 /// `code` with the text of its docstrings removed. Each docstring becomes an
@@ -224,8 +285,11 @@ pub(super) fn without<T>(
 }
 
 /// A docstring's value without its reStructuredText explicit markup lines,
-/// those whose first word is a bare `..` (`.. note:: see ../docs`,
-/// `.. include:: ../README.rst`), for the path screen to read the rest.
+/// those whose first word is a bare `..`, for the path screen to read the
+/// rest: a directive (`.. note:: see ../docs`, `.. include:: ../README.rst`),
+/// a footnote or citation (`.. [1]`), a hyperlink target
+/// (`.. _numeronym: http://example.com/wiki`, `.. __: ../notes.html`) or a
+/// substitution definition (`.. |name| replace:: text`).
 pub(super) fn without_markup(value: &str) -> String {
     value
         .split('\n')
@@ -235,7 +299,9 @@ pub(super) fn without_markup(value: &str) -> String {
                 return true;
             }
             match words.next() {
-                Some(directive) => !directive.ends_with("::") && !directive.starts_with('['),
+                Some(directive) => {
+                    !directive.ends_with("::") && !directive.starts_with(['[', '_', '|'])
+                }
                 None => true,
             }
         })
@@ -246,6 +312,29 @@ pub(super) fn without_markup(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{read, read_any, without};
+
+    #[test]
+    fn comment_lines_are_not_reads() {
+        assert!(!read_any(&["# doctest just struggles with it\nx = 1\n"]));
+        assert!(!read_any(&["    # the dict() __doc__ form\nx = 1\n"]));
+        assert!(read_any(&["x = 1  # __doc__\n"]));
+        assert!(read_any(&["# note\rprint(f.__doc__)\n"]));
+        assert!(read_any(&["x = '''\n# '''; print(f.__doc__)\n"]));
+        assert!(read_any(&["x = \"\"\"\n#\"\"\" ; v = C.__doc__\n"]));
+        assert!(read_any(&["x = 'a\\\n# __doc__'\n"]));
+        assert!(read_any(&[
+            "s = '''\n# __doc__\n'''\nexec(s.replace('#', ''))\n"
+        ]));
+        assert!(read_any(&["x = f'''\n# {f.__doc__}\n'''\n"]));
+        assert!(read_any(&[
+            "def f():\n    \"\"\"x\"\"\"\np = '''\n# {0.__doc__}\n'''.format(f)\n"
+        ]));
+        assert!(read_any(&["timeit.timeit('''\n# __doc__\n''')\n"]));
+        assert!(!read_any(&["# don't read __doc__ here\nx = 1\n"]));
+        assert!(!read_any(&["x = '#'\n# \"__doc__\" is fine\ny = 2\n"]));
+        assert!(read_any(&["x = Rf\"\"\"\n# {C.__doc__}\n\"\"\"\n"]));
+        assert!(read_any(&["x = t'''\n# {f.__doc__}\n'''\n"]));
+    }
 
     fn strings(code: &str) -> Vec<String> {
         let spans: Vec<(usize, usize)> =
@@ -322,6 +411,12 @@ mod tests {
         assert_eq!(
             without_markup(".. ../sample.txt\n.. note:: x"),
             ".. ../sample.txt"
+        );
+        assert_eq!(
+            without_markup(
+                "See it.\n.. _site: ../index.html\n.. __: /etc/x\n.. |v| image:: ../v.png"
+            ),
+            "See it."
         );
         assert_eq!(
             without_markup("See /etc/passwd ..\n"),

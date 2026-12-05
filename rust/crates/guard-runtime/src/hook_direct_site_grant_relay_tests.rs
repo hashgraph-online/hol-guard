@@ -1,0 +1,205 @@
+use super::super::super::tests::{binding, local_store, sign_decision, workspace, SIGNED_AT};
+use super::super::{answer, selectors, Context, SiteSelectors, BROWSER_REVIEW_CODE};
+use super::*;
+use rusqlite::Connection;
+
+const HARNESS: &str = "codex";
+
+fn call(tool: &str, input: Value) -> Map<String, Value> {
+    json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": "relay-site-session",
+        "tool_use_id": "relay-site-call",
+        "tool_name": format!("mcp__playwright__{tool}"),
+        "tool_input": input,
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+fn review() -> Object {
+    json!({
+        "decision": "ask",
+        "minimum_action": "review",
+        "policy_action": "review",
+        "reason_code": BROWSER_REVIEW_CODE,
+        "reason": "Review this browser action.",
+        "action": {"action_type": "mcp_tool", "event": "PreToolUse"},
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+/// The Codex user config under `home`, declaring `playwright` launched by `command`.
+fn declare(home: &Path, command: &str, args: &[&str]) {
+    let mut entry = toml::Table::new();
+    entry.insert("command".into(), command.into());
+    entry.insert(
+        "args".into(),
+        toml::Value::Array(args.iter().map(|arg| (*arg).into()).collect()),
+    );
+    let mut servers = toml::Table::new();
+    servers.insert("playwright".into(), toml::Value::Table(entry));
+    let mut config = toml::Table::new();
+    config.insert("mcp_servers".into(), toml::Value::Table(servers));
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    std::fs::write(home.join(".codex/config.toml"), config.to_string()).unwrap();
+}
+
+/// Guard's installer wrapping the Playwright server in this runtime's relay, deciding with
+/// `guard_home`.
+fn declare_relayed(home: &Path, guard_home: &str) {
+    let own = std::env::current_exe().unwrap();
+    declare(
+        home,
+        own.to_str().unwrap(),
+        &[
+            "mcp-relay",
+            "python3",
+            "-m",
+            "codex_plugin_scanner.cli",
+            "guard",
+            "codex-mcp-proxy",
+            "--guard-home",
+            guard_home,
+            "--server-name",
+            "playwright",
+            "--config-path",
+            "/config.toml",
+            "--command",
+            "npx",
+            "--arg=@playwright/mcp",
+        ],
+    );
+}
+
+fn save_grant(connection: &Connection, selector: &str, source: &str) {
+    connection
+        .execute(
+            "insert into policy_decisions
+             (harness, scope, artifact_id, action, artifact_hash, source, created_at, updated_at,
+              expires_at)
+             values (?1, 'artifact', ?2, 'allow', null, ?3, ?4, ?4, '2999-01-01T00:00:00+00:00')",
+            params![HARNESS, selector, source, SIGNED_AT],
+        )
+        .unwrap();
+    sign_decision(connection, connection.last_insert_rowid());
+}
+
+struct Call {
+    payload: Map<String, Value>,
+    home: String,
+    workspace: String,
+}
+
+impl Call {
+    fn selectors(&self) -> SiteSelectors {
+        selectors(&self.context(&binding()), &review())
+    }
+
+    fn context<'a>(
+        &'a self,
+        binding: &'a crate::policy_store::policy_store_direct_lane::DirectLaneBinding,
+    ) -> Context<'a> {
+        Context {
+            harness: HARNESS,
+            payload: &self.payload,
+            recorded_payload: &self.payload,
+            workspace: &self.workspace,
+            home_dir: &self.home,
+            guard_home: &self.home,
+            binding,
+            hint: None,
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_that_names_no_page_is_left_to_the_relay_once_its_driver_has_a_site_grant() {
+    let (path, connection) = local_store("relay-site-grant");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-site-grant");
+    declare_relayed(Path::new(&home), &home);
+    let make = |tool: &str, input: Value| Call {
+        payload: call(tool, input),
+        home: home.clone(),
+        workspace: workspace.clone(),
+    };
+    let snapshot = make("browser_snapshot", json!({}));
+    let evaluate = make(
+        "browser_evaluate",
+        json!({"function": "() => document.title"}),
+    );
+    // No site grant yet: the hook's review stands.
+    assert!(!snapshot.selectors().relay);
+    // A routine navigation on the relayed launch files the driver's site grant.
+    let navigate = make(
+        "browser_navigate",
+        json!({"url": "https://docs.example.test/guide"}),
+    );
+    let site = navigate.selectors().grant[0].clone();
+    save_grant(&connection, &site, "cloud-sync");
+    assert!(
+        !snapshot.selectors().relay,
+        "only the approval gate's allow"
+    );
+    save_grant(&connection, &site, "approval-gate");
+
+    let relayed = snapshot.selectors();
+    assert!(relayed.relay && relayed.grant.is_empty(), "{relayed:?}");
+    let bound = binding();
+    let answered = answer(&snapshot.context(&bound), &connection, &review(), &relayed)
+        .unwrap()
+        .expect("the relay decides the read");
+    assert_eq!(answered["approval_reuse_status"], json!("accepted"));
+    // A script, or a call that names its page, is never left to the relay this way.
+    assert!(!evaluate.selectors().relay);
+    assert!(!navigate.selectors().relay);
+
+    // A relay told another Guard home would decide with another policy: the review stands.
+    let other = tempfile::tempdir().unwrap();
+    declare_relayed(Path::new(&home), other.path().to_str().unwrap());
+    assert!(!snapshot.selectors().relay);
+    declare_relayed(Path::new(&home), &home);
+    assert!(snapshot.selectors().relay);
+
+    // A launch the relay does not wrap keeps the review, whatever the grant.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert!(!snapshot.selectors().relay);
+}
+
+#[test]
+fn only_an_untargeted_routine_inspection_reads_as_one() {
+    let driver = "ab12";
+    let intent = |extra: Value| {
+        let mut intent = json!({"intent": INSPECT_INTENT, "driver_identity_hash": driver});
+        for (key, value) in extra.as_object().unwrap() {
+            intent[key] = value.clone();
+        }
+        intent
+    };
+    let inspection = ["browser_inspection".to_owned()];
+    assert_eq!(
+        untargeted_read(&intent(json!({})), &inspection),
+        Some(driver)
+    );
+    let shared = [
+        "browser_inspection".to_owned(),
+        "browser_shared_profile".to_owned(),
+    ];
+    assert_eq!(untargeted_read(&intent(json!({})), &shared), None);
+    let origin = json!({"target_origin": "https://docs.example.test"});
+    assert_eq!(untargeted_read(&intent(origin), &inspection), None);
+    let surface = json!({"sensitive_surface_flags": ["password"]});
+    assert_eq!(untargeted_read(&intent(surface), &inspection), None);
+    let navigation = json!({"intent": "browser.navigation"});
+    assert_eq!(untargeted_read(&intent(navigation), &inspection), None);
+    let odd = json!({"driver_identity_hash": "ab%"});
+    assert_eq!(untargeted_read(&intent(odd), &inspection), None);
+    let reviewed = deferred(&review());
+    assert_eq!(reviewed["decision"], json!("allow"));
+    assert_eq!(reviewed["reason_code"], json!(RELAY_REASON_CODE));
+}

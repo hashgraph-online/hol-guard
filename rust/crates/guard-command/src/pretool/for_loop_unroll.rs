@@ -201,7 +201,19 @@ fn unrolled<'a>(
     // written-out `cd ..` would prove the later commands in the wrong place.
     // A body that reads the variable, or carries shell state from pass to
     // pass, is written out once per word, which the word bound keeps finite.
+    // A link one pass leaves is state the next pass's write can follow:
+    // `git checkout links; gh pr view 12 > l/policy.json` writes through the
+    // checked-out link on the second pass, so a body that both writes and can
+    // leave a link is written out for every pass too.
+    let body_text = items
+        .iter()
+        .map(|(text, _)| text.to_string())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let links_reach_a_later_write =
+        body_text.contains('>') && crate::native_command_controls::may_leave_a_link(&body_text);
     let same_every_pass = passes.is_none()
+        && !links_reach_a_later_write
         && !items
             .iter()
             .any(|(text, _)| body::reads_the_variable(text) || carries_state(text));
@@ -228,6 +240,12 @@ fn unrolled<'a>(
     if patterned && spaced {
         return None;
     }
+    // A pattern is written out once however many names it matches, so the
+    // later passes a link from an earlier one can redirect are not in the
+    // unrolled text at all.
+    if patterned && links_reach_a_later_write {
+        return None;
+    }
     // A word written inside a substitution is read by a shell of its own,
     // where the body's quotes no longer hold it to one field or keep its
     // pattern unexpanded, so only a plain word may stand there.
@@ -235,6 +253,16 @@ fn unrolled<'a>(
         && items
             .iter()
             .any(|(text, _)| body::reads_the_variable_in_a_substitution(text))
+    {
+        return None;
+    }
+    // A redirection expands its target as a pattern too, and refuses one that
+    // matches more than one name, so a pattern written where the loop opened
+    // one matched name is not the file the loop opened.
+    if patterned
+        && items
+            .iter()
+            .any(|(text, _)| body::reads_the_variable_in_a_redirect(text))
     {
         return None;
     }
@@ -410,11 +438,11 @@ fn bracket_value(value: &str) -> bool {
 /// the loop is written.
 ///
 /// The body reads the loop variable unquoted, so each name the pattern matches
-/// has to be a single field once the shell splits it. The proofs that expand
-/// the pattern own that rule: `read_globs` admits a match only when its name
-/// holds no whitespace, and refuses a match of a directoryless pattern that
-/// begins with `-` or holds the `name=value` an operand would read as an
-/// assignment rather than as a file. Those proofs read the pattern the body
+/// is split into fields once more. The proofs that expand the pattern own that
+/// rule: `read_globs` admits a match holding a space only when every field it
+/// splits into is a read of its own, and refuses a match of a directoryless
+/// pattern that begins with `-` or holds the `name=value` an operand would
+/// read as an assignment rather than as a file. Those proofs read the pattern the body
 /// is handed, so the body has to read the loop variable as a whole word of
 /// its own; `references_stand_alone` holds it to that.
 fn pattern_value(value: &str) -> bool {

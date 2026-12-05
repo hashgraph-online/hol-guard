@@ -14,11 +14,18 @@
 //!   derived from the resolved Guard home and the next ports after it, the same derivation
 //!   `daemon_lifecycle_ports.rs` uses.
 //!
-//! The Guard home is the one the runtime was started with (`--guard-home`, `HOL_GUARD_HOME`, or
-//! the home it is installed in), so a non-default home is checked against its own state file.
+//! The Guard home is the one the call names: a hook call decides for the Guard home its envelope
+//! carries ([`scope_call_guard_home`]). Otherwise it is the one the runtime was started with
+//! (`--guard-home`, `HOL_GUARD_HOME`, or the home it is installed in), so a non-default home is
+//! checked against its own state file. The resident runtime is started with a state directory and
+//! no `--guard-home`, so without the call's home it would read `$HOME/.hol-guard` and miss a daemon
+//! serving another home.
 
+use std::cell::RefCell;
+use std::marker::PhantomData;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
@@ -31,6 +38,40 @@ const PORT_RANGE: u32 = 1000;
 const CANDIDATE_WINDOW: u32 = 25;
 
 static PROCESS_GUARD_HOME: OnceLock<PathBuf> = OnceLock::new();
+
+thread_local! {
+    /// The Guard home the call this thread is deciding names.
+    static CALL_GUARD_HOME: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// The call's Guard home while it is in scope; the home in scope before it returns on drop.
+#[must_use = "the call's Guard home is in scope only while this is held"]
+pub struct CallGuardHome {
+    previous: Option<PathBuf>,
+    /// Not `Send`: the home is this thread's, so it must be restored on this thread.
+    _thread: PhantomData<Rc<()>>,
+}
+
+impl Drop for CallGuardHome {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        CALL_GUARD_HOME.with(|home| *home.borrow_mut() = previous);
+    }
+}
+
+/// Decide the browser targets of the call on this thread for `guard_home`, the Guard home its
+/// envelope carries, until the returned value drops. A blank or missing home keeps the home
+/// already in scope.
+pub fn scope_call_guard_home(guard_home: Option<&str>) -> CallGuardHome {
+    let previous = CALL_GUARD_HOME.with(|home| home.borrow().clone());
+    if let Some(guard_home) = guard_home.filter(|home| !home.trim().is_empty()) {
+        CALL_GUARD_HOME.with(|home| *home.borrow_mut() = Some(PathBuf::from(guard_home)));
+    }
+    CallGuardHome {
+        previous,
+        _thread: PhantomData,
+    }
+}
 
 /// Record the Guard home this process decides for. The first call wins.
 pub fn set_process_guard_home(guard_home: PathBuf) {
@@ -62,13 +103,15 @@ pub(crate) fn daemon_port_possible(port: u16) -> bool {
             .contains(&u32::from(port))
 }
 
-/// The process Guard home and `GUARD_DAEMON_PORT`, or a test's override home.
+/// The call's Guard home, else the process Guard home, and `GUARD_DAEMON_PORT`; or a test's
+/// override home.
 fn current_daemon_inputs() -> (Option<PathBuf>, Option<u16>) {
     #[cfg(test)]
     if let Some(home) = tests::override_home() {
         return (Some(home), None);
     }
-    (process_guard_home(), daemon_env_port())
+    let call_home = CALL_GUARD_HOME.with(|home| home.borrow().clone());
+    (call_home.or_else(process_guard_home), daemon_env_port())
 }
 
 /// [`is_guard_origin`] for an explicit Guard home and `GUARD_DAEMON_PORT` value.

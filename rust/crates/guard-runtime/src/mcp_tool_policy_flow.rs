@@ -21,14 +21,16 @@ use serde_json::{json, Map, Value};
 use crate::approval_proof_op::{claim_disposition, fresh_tool_approval, Disposition};
 use crate::mcp_tool_policy_composio::{provider_floor_blocks, requires_action_review};
 use crate::mcp_tool_policy_decision::{replaced, with_reuse, Current, Decision};
-use crate::mcp_tool_policy_grants::{browser_intent, exact_match_context};
-use crate::mcp_tool_policy_lookup::policy_lookup;
+use crate::mcp_tool_policy_grants::browser_intent;
 use crate::mcp_tool_policy_provider::with_provider_floor;
 use crate::mcp_tool_policy_site_deny::{blocked_by_site, site_denied};
 
 #[path = "mcp_tool_policy_memo.rs"]
 mod memo;
 pub(crate) use memo::PassMemo;
+#[path = "mcp_tool_policy_saved.rs"]
+mod saved;
+use saved::saved_evidence;
 
 pub(crate) const ERR_OBSERVATION: &str = "native_mcp_tool_policy_decide_observation_invalid";
 const ERR_ACTION: &str = "native_mcp_tool_policy_decide_action_invalid";
@@ -282,103 +284,6 @@ fn apply_temporary_grant(
         ));
     }
     Ok(current)
-}
-
-/// What the saved evidence for this call says, before composition.
-struct Saved {
-    row: Option<Map<String, Value>>,
-    action: Value,
-    validation_reason: Option<String>,
-}
-
-fn saved_evidence(
-    ctx: &Ctx,
-    phase: Phase,
-    subject: &McpToolPolicySubjectV1,
-    intent: Option<&BrowserAutomationIntentV1>,
-) -> Flow<Option<Saved>> {
-    let need = json!({
-        "kind": "policy_lookup",
-        "phase": phase.as_str(),
-        "harness": subject.harness,
-        "artifact_id": subject.artifact_id,
-        "artifact_hash": subject.artifact_hash,
-        "workspace": subject.workspace,
-        "publisher": subject.publisher,
-        "runtime_exact_match_context": exact_match_context(intent),
-        "memory_command": subject.artifact.command,
-        "memory_artifact_type": subject.artifact_type,
-        "memory_artifact_name": subject.artifact.name,
-    });
-    let read;
-    let lookup = match (ctx.lookup, phase) {
-        // Only the initial pass reads the store itself: a fresh pass judges a
-        // refreshed subject the caller's evidence was not built for. Every round
-        // replays this pass, so a pinned observation wins over a new read, and a
-        // saved row (which a claim can consume) is pinned as an observation
-        // instead of being trusted to be read the same way again.
-        (Some(input), Phase::Initial) if !ctx.has_observed(&need) => {
-            read = policy_lookup(input, subject, exact_match_context(intent))?;
-            if field(&read, "decision")?.is_null() {
-                &read
-            } else {
-                return_need(&need)?
-            }
-        }
-        _ => ctx.ask(need)?,
-    };
-    let row = row_of(field(lookup, "decision")?)?;
-    let Some(ignored) = field(lookup, "ignored_local_integrity")?.as_bool() else {
-        return invalid();
-    };
-    if row.is_none() && !ignored {
-        // The caller diagnoses a miss in the same effect when it can, saving a
-        // round trip; the stand-alone effect remains for callers that do not.
-        let diagnosed = match lookup.get("reuse_diagnostic") {
-            Some(inline) => inline,
-            None => ctx.ask(json!({
-                "kind": "reuse_diagnostic",
-                "phase": phase.as_str(),
-                "harness": subject.harness,
-                "artifact_id": subject.artifact_id,
-                "artifact_hash": subject.artifact_hash,
-                "workspace": subject.workspace,
-                "publisher": subject.publisher,
-            }))?,
-        };
-        return Ok(match field(diagnosed, "reason")? {
-            Value::Null => None,
-            Value::String(reason) => Some(Saved {
-                row: None,
-                action: Value::String("allow".to_owned()),
-                validation_reason: Some(reason.clone()),
-            }),
-            _ => return invalid(),
-        });
-    }
-    let action = match &row {
-        Some(row) => row.get("action").cloned().unwrap_or(Value::Null),
-        None => Value::String("require-reapproval".to_owned()),
-    };
-    let allow = row
-        .as_ref()
-        .is_some_and(|row| row.get("action") == Some(&json!("allow")));
-    let validation_reason = if ignored {
-        Some("approval_reuse_integrity_failure".to_owned())
-    } else if let (true, Some(row)) = (allow, &row) {
-        let saved_token = row.get("artifact_hash").unwrap_or(&Value::Null);
-        crate::context_digest::validate_context_tokens(
-            saved_token,
-            &Value::String(subject.artifact_hash.clone()),
-        )
-    } else {
-        None
-    };
-    Ok(Some(Saved {
-        row,
-        action,
-        validation_reason,
-    }))
 }
 
 pub(crate) fn compose(

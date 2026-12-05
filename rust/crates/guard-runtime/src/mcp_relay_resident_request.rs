@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use guard_command::browser_mcp_intent::classify_operation;
+use guard_command::browser_relay_action::{RELAY_SERVER_NAME, RELAY_TOOL};
 use guard_command::mcp_decision::{build_configured_environment_hash, build_mcp_server_identity};
 use guard_contracts::{McpToolArgumentsV1, McpToolCallServerIdentityV1};
 use serde_json::{json, Map, Value};
@@ -244,17 +245,25 @@ pub(super) fn decide_request(
             .insert("resident_provider_catalog".to_owned(), Value::Bool(true));
     }
     // BP-T127: only a browser call names the session, so every other request still reads the same
-    // to a resident that predates it.
+    // to a resident that predates it. A relayed protocol command is a browser call too, and its
+    // session is the one its session-site grants name (BP-T065).
     if let Some(session) = facts
         .noise_session
         .as_ref()
-        .filter(|_| classify_operation(name, &facts.server_name).is_some())
+        .filter(|_| is_browser_call(name, &facts.server_name))
     {
         request
             .as_object_mut()?
             .insert("noise_session".to_owned(), Value::String(session.clone()));
     }
     Some((request, expected))
+}
+
+/// Whether `name` on `server` is a browser call: a browser MCP tool, or the protocol relay's one
+/// tool.
+fn is_browser_call(name: &str, server: &str) -> bool {
+    classify_operation(name, server).is_some()
+        || (server == RELAY_SERVER_NAME && name == RELAY_TOOL)
 }
 
 /// A random id for this relay's agent session: 128 bits as lowercase hex. The resident counts

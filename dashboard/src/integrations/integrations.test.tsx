@@ -76,7 +76,7 @@ assert.equal(safeHttpsUrl("http://publisher.example"), null);
 assert.equal(safeHttpsUrl("https://user:pw@publisher.example"), null);
 
 const list = renderToStaticMarkup(createElement(ProviderListView, { providers: normalizeProviderList({ providers: [summary] }) }));
-assert.match(list, /<h1[^>]*>Integrations<\/h1>/);
+assert.doesNotMatch(list, /<h1/, "the list is a section of Settings > Browser, not a page");
 assert.match(list, /href="\/extensions\/provider\.exampleshield"/);
 assert.match(list, /Site reputation/);
 assert.match(list, /Not connected/);

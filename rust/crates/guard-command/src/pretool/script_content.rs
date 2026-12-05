@@ -23,6 +23,11 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod pure_urllib;
+mod python_path_entries;
+mod workspace_imports;
+pub(in crate::pretool) use workspace_imports::clean_within;
+mod python_search_paths;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
 mod source_lines;
@@ -87,6 +92,8 @@ static PYTHON_ASYNC_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn python_network(code: &str) -> bool {
+    let code = pure_urllib::set_aside(code);
+    let code = code.as_ref();
     PYTHON_NETWORK.is_match(code)
         || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
         || PYTHON_ASYNC_NETWORK.is_match(code)
@@ -139,6 +146,9 @@ pub(super) struct Findings {
     /// workspace, itself or through a local module it imports
     /// (`host_reach`).
     pub(super) host_reach: bool,
+    /// Host reach by any means but code loaded under a computed name, or
+    /// through a local module the graph left unread.
+    pub(super) host_reach_beyond_dynamic_code: bool,
     /// The program's source and the local modules read with it.
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
@@ -825,11 +835,23 @@ fn assess_programs(
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
-        let Some((sources, complete)) = read_graph(language, entry) else {
+        // A local `PYTHONPATH` before the interpreter adds directories the
+        // program imports from, so the modules found there are read too.
+        let launch = imports_from();
+        let paths = match (language, launch.as_deref()) {
+            (Language::Python, Some(cwd)) => {
+                python_search_paths::search_paths(segment.text.trim(), cwd)
+            }
+            _ => python_search_paths::SearchPaths::default(),
+        };
+        let Some((sources, complete)) =
+            read_graph_within(language, entry, &paths.directories, launch.as_deref())
+        else {
             continue;
         };
         let mut found = Findings::default();
-        let graph = host_reach::Graph::of(&sources);
+        let workspace = super::workspace_contained::admitted_workspace(context);
+        let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         for source in &sources {
             let code = code_lines(language, source);
             found.network |= match language {
@@ -838,9 +860,15 @@ fn assess_programs(
             };
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
             found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
+            found.host_reach_beyond_dynamic_code |=
+                fed_python && host_reach::python_reaches_host_beyond_dynamic_code(source, &graph);
         }
-        // A local module the graph left unread could reach the host too.
-        found.host_reach |= fed_python && !complete;
+        // A local module the graph left unread could reach the host too, and
+        // so could one in an archive on the program's `PYTHONPATH`, inline
+        // or fed.
+        found.host_reach |= (fed_python && !complete) || paths.unread;
+        found.host_reach_beyond_dynamic_code |= (fed_python && !complete) || paths.unread;
+        let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
         }
@@ -1041,6 +1069,37 @@ enum Entry {
 /// Packages and the standard library are not read. The flag says whether
 /// every local import found was read.
 fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
+    read_graph_within(language, entry, &[], None)
+}
+
+/// `read_graph`, resolving a Python absolute import from each of `paths`
+/// (the program's `PYTHONPATH`) as well as from the launch directory.
+/// `launch` is the working directory the program starts in, which a relative
+/// `sys.path` entry names a directory under; without it the script's own
+/// directory stands in.
+fn read_graph_within(
+    language: Language,
+    entry: Entry,
+    paths: &[PathBuf],
+    launch: Option<&Path>,
+) -> Option<(Vec<String>, bool)> {
+    read_graph_files(language, entry, paths, launch)
+        .map(|(sources, _, complete)| (sources, complete))
+}
+
+/// `read_graph_within`, with the file each source after the first was read
+/// from. The first entry is the script itself, or `None` for inline text.
+fn read_graph_files(
+    language: Language,
+    entry: Entry,
+    paths: &[PathBuf],
+    launch: Option<&Path>,
+) -> Option<(Vec<String>, Vec<Option<PathBuf>>, bool)> {
+    let entry_file = match &entry {
+        Entry::File(path) => Some(path.clone()),
+        Entry::Text { .. } => None,
+    };
+    let mut files = vec![entry_file];
     let (root, mut seen, first) = match entry {
         Entry::File(path) => {
             let root = path.parent()?.to_path_buf();
@@ -1059,20 +1118,44 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
         }
     };
     let mut queue = VecDeque::new();
+    if language == Language::Python {
+        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
+    }
     let mut sources = Vec::new();
     let mut total = 0usize;
     let mut complete = true;
     let mut next = Some(first);
+    // Directories the program adds to `sys.path`, which every later import
+    // searches too.
+    let mut added: Vec<PathBuf> = Vec::new();
     while let Some((source, directory)) = next.take() {
         total += source.len();
         if let (Some(root), Some(directory)) = (root.as_deref(), directory.as_deref()) {
             let (imports, imports_complete) = match language {
                 Language::Node => node_imports(&source, directory),
                 // Statements after a `;` import too.
-                Language::Python => (
-                    python_imports(&code_lines(language, &source), root, directory),
-                    true,
-                ),
+                Language::Python => {
+                    let code = code_lines(language, &source);
+                    // Python resolves a relative `sys.path` entry from the
+                    // working directory, not from the script's own.
+                    let base = launch.unwrap_or(root);
+                    for entry in python_path_entries::entries(&code, base) {
+                        if !added.contains(&entry) {
+                            // A module read after the program's own text adds
+                            // a directory the imports already resolved never
+                            // searched, so what they load from it is unread.
+                            if !sources.is_empty() {
+                                complete = false;
+                            }
+                            added.push(entry);
+                        }
+                    }
+                    let mut imports = python_imports(&code, root, directory);
+                    for path in paths.iter().chain(&added) {
+                        imports.extend(python_imports(&code, path, directory));
+                    }
+                    (imports, true)
+                }
             };
             // A relative import that does not resolve is code this scan never
             // read. Leaving `complete` set would still grant that program the
@@ -1099,12 +1182,13 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
             let source = read_text(&path).filter(|source| total + source.len() <= MAX_TOTAL_BYTES);
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
+                files.push(Some(path));
                 break;
             }
             complete = false;
         }
     }
-    Some((sources, complete))
+    Some((sources, files, complete))
 }
 
 fn read_text(path: &Path) -> Option<String> {

@@ -8,7 +8,7 @@
 //! as an allowed command, so the list admits nothing its parts would not
 //! admit separately.
 use super::contained_publish::{allowed, clean_evidence};
-use crate::pretool::windows_workspace::{split_with_hosts, without_hosts, Action, Program};
+use crate::pretool::windows_workspace::{split_with_hosts, without_hosts, Action};
 use crate::pretool::workspace_contained::{mark_contained, REASON};
 use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
@@ -51,11 +51,7 @@ pub(crate) fn rejudge(
             _ => None,
         })
         .collect();
-    // The snapshot runner stages `node.exe` only, so a Bun run keeps its review.
-    let bun = chain.steps.iter().any(|step| {
-        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. }))
-    });
-    if hosts.is_empty() || bun {
+    if hosts.is_empty() {
         return raw;
     }
     let Some(sandboxed) = without_hosts(&command) else {

@@ -176,6 +176,54 @@ def published_binding_token(publisher: object, *, deadline: float | None = None)
 
 
 @contextmanager
+def _resident_review_fence(
+    *,
+    bound: bool,
+    event_name: str,
+    recording_only: bool,
+    guard_home: Path,
+    deadline: float | None,
+) -> Iterator[tuple[bool | None, bool]]:
+    """Exchange a review lease with the resident and report transport state.
+
+    The second tuple item distinguishes an unavailable resident from a live
+    resident that declined or could not acquire the lease. The compatibility
+    lock is only entered for the former, so a native refusal stays fail-closed.
+    """
+
+    remaining_ms = 0 if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
+    request_id = f"review-fence-{uuid.uuid4().hex}"
+    result = _fence_request(
+        guard_home,
+        action="review_enter",
+        request_id=request_id,
+        deadline=deadline,
+        bound=bound,
+        event_name=event_name,
+        recording_only=recording_only,
+        remaining_ms=remaining_ms,
+    )
+    if result is None:
+        yield None, False
+        return
+    fenced = result.get("fenced")
+    if fenced is not True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("native_review_fence_deadline")
+        yield None if fenced is None else False, True
+        return
+    try:
+        yield True, True
+    finally:
+        _ = _fence_request(
+            guard_home,
+            action="review_leave",
+            request_id=request_id,
+            deadline=None,
+        )
+
+
+@contextmanager
 def native_review_fence(
     *,
     policy_snapshot: Mapping[str, object] | None,
@@ -193,19 +241,16 @@ def native_review_fence(
     if not bound or event_name not in {"PreToolUse", "UserPromptSubmit"} or recording_only:
         yield False
         return
-    remaining_ms = 0 if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
-    request_id = f"review-fence-{uuid.uuid4().hex}"
-    result = _fence_request(
-        guard_home,
-        action="review_enter",
-        request_id=request_id,
-        deadline=deadline,
+    with _resident_review_fence(
         bound=bound,
         event_name=event_name,
         recording_only=recording_only,
-        remaining_ms=remaining_ms,
-    )
-    if result is None:
+        guard_home=guard_home,
+        deadline=deadline,
+    ) as (fenced, native):
+        if native:
+            yield fenced
+            return
         # Compatibility transport for an older installation without the new
         # resident operation. It carries no policy decision and is removed
         # once the minimum resident version includes review fencing.
@@ -226,18 +271,3 @@ def native_review_fence(
                 raise TimeoutError("native_review_fence_deadline")
             yield True
         return
-    fenced = result.get("fenced") if result is not None else None
-    if fenced is not True:
-        if deadline is not None and time.monotonic() >= deadline:
-            raise TimeoutError("native_review_fence_deadline")
-        yield None if fenced is None else False
-        return
-    try:
-        yield True
-    finally:
-        _ = _fence_request(
-            guard_home,
-            action="review_leave",
-            request_id=request_id,
-            deadline=None,
-        )

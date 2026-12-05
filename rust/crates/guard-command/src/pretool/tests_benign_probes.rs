@@ -93,6 +93,7 @@ fn chained_sleeps_past_the_bound_cover_no_segment() {
                     npm_config_inert: false,
                     pip_config_inert: false,
                     python_environment_inert: false,
+                    perl_environment_inert: false,
                     shell_home_matches: false,
                     ripgrep_config_absent: false,
                     gem_config_absent: false,
@@ -124,6 +125,7 @@ fn chained_sleeps_past_the_bound_cover_no_segment() {
                 npm_config_inert: false,
                 pip_config_inert: false,
                 python_environment_inert: false,
+                perl_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
@@ -286,6 +288,7 @@ fn a_stderr_merge_does_not_invent_an_ls_target() {
         npm_config_inert: false,
         pip_config_inert: false,
         python_environment_inert: false,
+        perl_environment_inert: false,
         shell_home_matches: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
@@ -325,5 +328,42 @@ fn a_trailing_stderr_merge_keeps_the_read_only_proof() {
         "cat \"2>&1\"",
     ] {
         assert!(!allowed(command), "{command}");
+    }
+}
+
+#[test]
+fn a_lone_npx_version_flag_needs_an_inert_node_environment() {
+    for (inert, expected) in [(true, vec![0]), (false, vec![])] {
+        let model = parse_command(&request("npx -v")).unwrap();
+        assert_eq!(
+            benign_command_segments(
+                &model,
+                PathContext {
+                    literal_words: &[],
+                    guard_home: None,
+                    home_dir: Some("/tmp"),
+                    cwd: Some("/tmp"),
+                    cdpath_unset: false,
+                    rustup_override_absent: false,
+                    go_toolchain_inert: false,
+                    cargo_config_inert: false,
+                    cargo_compiler_inert: false,
+                    npm_config_inert: inert,
+                    pip_config_inert: false,
+                    python_environment_inert: false,
+                    perl_environment_inert: false,
+                    shell_home_matches: false,
+                    ripgrep_config_absent: false,
+                    gem_config_absent: false,
+                    http_config_absent: false,
+                    openssl_config_absent: false,
+                    ffreport_absent: false,
+                    psql_environment: Default::default(),
+                    creates_nothing: false,
+                },
+            ),
+            expected,
+            "npm_config_inert = {inert}"
+        );
     }
 }

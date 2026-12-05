@@ -415,6 +415,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
                 npm_config_inert: context.npm_config_inert,
                 pip_config_inert: context.pip_config_inert,
                 python_environment_inert: context.python_environment_inert,
+                perl_environment_inert: context.perl_environment_inert,
                 shell_home_matches: context.shell_home_matches,
                 ripgrep_config_absent: context.ripgrep_config_absent,
                 gem_config_absent: context.gem_config_absent,
@@ -445,6 +446,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
                     npm_config_inert: context.npm_config_inert,
                     pip_config_inert: context.pip_config_inert,
                     python_environment_inert: context.python_environment_inert,
+                    perl_environment_inert: context.perl_environment_inert,
                     shell_home_matches: context.shell_home_matches,
                     ripgrep_config_absent: context.ripgrep_config_absent,
                     gem_config_absent: context.gem_config_absent,
@@ -676,7 +678,18 @@ fn mutation_directory_stays_in_workspace(cwd: &str, context: PathContext<'_>) ->
     else {
         return false;
     };
+    // Both sides in the same canonical spelling: on Windows the canonical
+    // workspace carries the `\\?\` prefix the `cd` target as written lacks,
+    // so a literal comparison would never find the target inside it.
     let target = std::path::Path::new(cwd);
+    let Some(target) = target
+        .is_absolute()
+        .then(|| std::fs::canonicalize(target).ok())
+        .flatten()
+    else {
+        return false;
+    };
+    let target = target.as_path();
     let home = context
         .home_dir
         .and_then(|home| std::fs::canonicalize(home).ok());

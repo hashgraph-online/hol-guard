@@ -78,7 +78,7 @@ fn other_work_in_the_new_worktree_stays_reviewed() {
         "cd ../app-flat && git -C ../service status",
         "cd ../app-flat && git log -- ../service",
         "cd ../app-flat && git diff --no-index tracked.txt other.txt",
-        "cd ../app-flat && ls",
+        "cd ../app-flat && ls ~/.ssh",
         "cd ../app-flat && git status || git push origin flat",
         "cd ../app-flat && git status & git status",
         "cd ../service && git status && git commit --allow-empty -m wip",

@@ -119,6 +119,7 @@ fn segment_proofs(
         npm_config_inert: context.npm_config_inert,
         pip_config_inert: context.pip_config_inert,
         python_environment_inert: context.python_environment_inert,
+        perl_environment_inert: context.perl_environment_inert,
         shell_home_matches: context.shell_home_matches,
         ripgrep_config_absent: context.ripgrep_config_absent,
         gem_config_absent: context.gem_config_absent,
@@ -190,7 +191,6 @@ fn segment_proofs(
                     | "whence"
                     | "whoami"
                     | "uname"
-                    | "date"
                     | "sleep"
                     | "uptime"
                     | "pgrep"
@@ -199,7 +199,10 @@ fn segment_proofs(
                     | "pg_isready"
                     | "psql"
             ) || segment.arguments.is_empty()
-                || stdin_filter;
+                || stdin_filter
+                // `date -r FILE` prints a file's modification time, so that
+                // form takes the path context a file read takes.
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             // Context-free public wrappers cannot prove that a file operand or
             // implicit cwd is not a sensitive target. Keep extension consent
             // from upgrading those lexical-only proofs; callers with verified
@@ -237,6 +240,7 @@ fn segment_proofs(
                         | "diff"
                         | "cmp"
                         | "file"
+                        | "date"
                         | "npm"
                         | "jq"
                         | "yq"
@@ -332,10 +336,10 @@ fn segment_proofs(
                         | "printf"
                         | "whoami"
                         | "uname"
-                        | "date"
                         | "sleep"
                         | "uptime"
-                );
+                )
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
                 && (!unproven_cd_transition || cwd_independent)
                 && (ls_has_explicit_target || (alone && path_context_verified()))
@@ -429,6 +433,21 @@ pub(super) fn exact_safe_segment_with_context(
 ) -> bool {
     let stripped = without_stderr_merge(segment);
     let segment = stripped.as_ref().unwrap_or(segment);
+    // Every reader learns which of its words the shell hands over as typed.
+    // A route file such as `"app/(group)/items/[slug]/page.tsx"` names one
+    // file when quoted, but the expansion matchers refuse the parentheses,
+    // so without this `sed`, `wc`, `stat` and the other readers sent the
+    // same path `cat` reads to review.
+    let segment_words;
+    let context = if context.literal_words.is_empty() {
+        segment_words = super::listing_reads::literal_words(&segment.text);
+        super::PathContext {
+            literal_words: &segment_words,
+            ..context
+        }
+    } else {
+        context
+    };
     // A native Windows program reads `\[slug\]` as separators, not escapes.
     if cfg!(windows)
         && !super::windows_escaped_paths::escapes_hold(&segment.text, context.cwd, || {
@@ -549,6 +568,9 @@ pub(super) fn exact_safe_segment_with_context(
         && (!matches!(basename, "expr" | "seq")
             || super::glob_words::printed_globs_listable(model, segment, context)))
         || super::version_probes::safe_version_probe(basename, &segment.arguments)
+        || (basename == "npx"
+            && super::version_probes::npx_version_probe(&segment.arguments)
+            && context.npm_config_inert)
         || super::network_facts::safe_network_fact(basename, &segment.arguments)
         || super::status_facts::safe_status_fact(basename, &segment.arguments)
         || super::shell_limits::safe_shell_limit(basename, &segment.arguments)
@@ -556,8 +578,11 @@ pub(super) fn exact_safe_segment_with_context(
         || super::liveness_probes::safe_liveness_probe(basename, &segment.arguments)
         // The profile check reads the disk, so it holds only while no other
         // step of the line can create or link the directory first.
-        || (super::headless_browser_reads::safe_headless_browser_read(basename, &segment.arguments)
-            && no_peer_creates(model, segment))
+        || (super::headless_browser_reads::safe_headless_browser_page_read(
+            basename,
+            &segment.arguments,
+            context,
+        ) && super::headless_browser_reads::no_peer_creates_page(model, segment))
         || super::property_list_reads::safe_property_list_read(
             basename,
             &segment.arguments,
@@ -602,7 +627,7 @@ pub(super) fn exact_safe_segment_with_context(
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
         "rustc" => super::rust_toolchain::safe_version_probe(&segment.arguments, context),
-        "date" => safe_reads::safe_date_arguments(&segment.arguments),
+        "date" => safe_reads::safe_date_arguments(&segment.arguments, context),
         "sleep" => safe_reads::safe_sleep_arguments(&segment.arguments),
         "uptime" => segment.arguments.is_empty(),
         "printenv" => super::safe_scalar::safe_printenv_arguments(&segment.arguments),
@@ -889,6 +914,7 @@ pub(super) fn exact_safe_segment_with_context(
             safe_reads::safe_sed_arguments(&segment.arguments, segment.pipeline_index > 0, context)
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
+        "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
         // A proof admits a file writer only as the whole command.
         "rustfmt" => {
             model.segments.len() == 1
@@ -928,3 +954,7 @@ fn committed_key_named_page(model: &CanonicalCommandV1, argument: &str, cwd: Opt
             || std::path::Path::new(argument).is_absolute())
         && super::search_scope_tracked::names::resolves_to_tracked_key_named_document(argument, cwd)
 }
+
+#[cfg(test)]
+#[path = "segment_proof_route_words_tests.rs"]
+mod route_words_tests;

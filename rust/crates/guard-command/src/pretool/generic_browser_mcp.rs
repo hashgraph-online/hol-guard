@@ -19,7 +19,7 @@ use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1};
 use serde_json::Value;
 
 #[cfg(not(guard_source_bootstrap))]
-const GUARD_ORIGIN_REASON_CODE: &str = "native_browser_guard_origin";
+const GUARD_ORIGIN_REASON_CODE: &str = crate::mcp_tool_policy::GUARD_ORIGIN;
 
 #[cfg(guard_source_bootstrap)]
 pub(super) fn evaluate(

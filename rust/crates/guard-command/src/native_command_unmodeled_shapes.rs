@@ -110,9 +110,15 @@ pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         let delimiter = after[..end].trim_matches(['\'', '"']);
         let mut rest = &after[end..];
         if quoted {
-            rest = rest.strip_prefix(['\'', '"'])?;
+            rest = rest.strip_prefix(after.chars().next()?)?;
         }
-        if delimiter.is_empty() || rest.contains("<<") {
+        // `<<'E'O` closes on `EO`, not `E`: a delimiter word that goes on
+        // past the part read here would end the body somewhere else.
+        let ends_word = rest
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || ";&|<>)".contains(c));
+        if delimiter.is_empty() || !ends_word || rest.contains("<<") {
             return None;
         }
         let mut body = Vec::new();

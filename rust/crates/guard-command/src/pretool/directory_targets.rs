@@ -27,12 +27,17 @@ pub(crate) fn safe_directory_target(target: &str) -> bool {
 /// [`safe_directory_target`], except that `[` and `]` pass when
 /// `literal_brackets` says the command quotes them (see [`quoted_brackets`]).
 fn safe_directory_target_with(target: &str, literal_brackets: bool) -> bool {
+    safe_directory_target_shape(target, literal_brackets) && !super::sensitive_command(target)
+}
+
+/// Every screen of [`safe_directory_target_with`] except the name screen.
+fn safe_directory_target_shape(target: &str, literal_brackets: bool) -> bool {
     // Windows spells an absolute directory with backslash separators. Check
     // a drive-absolute target in its forward-slash form; a backslash anywhere
     // else may be a shell escape and stays rejected.
     #[cfg(windows)]
     if let Some(target) = windows_drive_target(target) {
-        return safe_directory_target_with(&target, literal_brackets);
+        return safe_directory_target_shape(&target, literal_brackets);
     }
     let tilde_head = target
         .strip_prefix('~')
@@ -45,7 +50,6 @@ fn safe_directory_target_with(target: &str, literal_brackets: bool) -> bool {
         && !directory_history
         && !target.contains(['*', '?', '\\'])
         && (literal_brackets || !target.contains(['[', ']']))
-        && !super::sensitive_command(target)
         && !super::normalized_haystack(target)
             .split('/')
             .any(|component| matches!(component, ".ssh" | ".aws" | ".kube" | ".gnupg" | ".docker"))
@@ -77,9 +81,15 @@ fn verified_cwd_target_with(
         }
         None => value,
     };
+    // A checkout named for its service (`~/Code/token-service`) trips the
+    // name screen on its own folder; that screen is settled once the target
+    // resolves, against the path with the folder renamed. Windows keeps the
+    // name screen on every target.
+    let checkout_named = super::sensitive_command(value);
     if context.home_dir.is_none()
         || context.cwd.is_none()
-        || !safe_directory_target_with(value, literal_brackets)
+        || (cfg!(windows) && checkout_named)
+        || !safe_directory_target_shape(value, literal_brackets)
     {
         return None;
     }
@@ -115,12 +125,23 @@ fn verified_cwd_target_with(
     // Non-aliased targets avoid CDPATH and logical/physical cwd ambiguity.
     if !absolute_path_spelling_matches(supplied, &canonical, anchored)
         || !canonical.is_dir()
-        || !super::read_paths::resolved_path_allowed_in_scope(
+        || !(super::read_paths::resolved_path_allowed_in_scope(
             &canonical,
             context.home_dir,
             context.cwd,
             temporary,
-        )
+        ) || (!cfg!(windows)
+            && super::read_paths::feature_directories::checkout_named_directory_allowed(
+                &canonical,
+                context.home_dir,
+                context.cwd,
+                temporary,
+            )))
+    {
+        return None;
+    }
+    if checkout_named
+        && !super::read_paths::feature_directories::checkout_name_only(&canonical, context.home_dir)
     {
         return None;
     }
@@ -479,7 +500,7 @@ impl<'a> super::PathContext<'a> {
         let shell_home = match execution_environment {
             Some(environment) if environment.has_valid_shape() => environment.home.clone(),
             Some(_) => None,
-            None => std::env::var("HOME").ok(),
+            None => home_variable::runtime_shell_home(),
         };
         let canonical = |path: &str| {
             std::path::Path::new(path)
@@ -533,6 +554,7 @@ impl<'a> super::PathContext<'a> {
             npm_config_inert: fields.npm_config_inert,
             pip_config_inert: fields.pip_config_inert,
             python_environment_inert: fields.python_environment_inert,
+            perl_environment_inert: fields.perl_environment_inert,
             shell_home_matches: fields.shell_home_matches,
             ripgrep_config_absent: fields.ripgrep_config_absent,
             gem_config_absent: fields.gem_config_absent,
@@ -677,6 +699,8 @@ impl<'a> super::PathContext<'a> {
             super::pip_reads::environment_configuration_inert(execution_environment);
         let python_environment_inert =
             super::python_filter::environment_inert(execution_environment);
+        let perl_environment_inert =
+            super::sed_edits::perl::environment_inert(execution_environment);
         // ripgrep reads RIPGREP_CONFIG_PATH unless the command passes
         // `--no-config`, and ignores it only when it is empty. A stamped
         // environment carries names without values, so any name counts.
@@ -805,6 +829,7 @@ impl<'a> super::PathContext<'a> {
             npm_config_inert,
             pip_config_inert,
             python_environment_inert,
+            perl_environment_inert,
             shell_home_matches,
             ripgrep_config_absent,
             gem_config_absent,
@@ -827,6 +852,7 @@ pub(super) struct SessionFields {
     npm_config_inert: bool,
     pip_config_inert: bool,
     python_environment_inert: bool,
+    perl_environment_inert: bool,
     shell_home_matches: bool,
     ripgrep_config_absent: bool,
     gem_config_absent: bool,
@@ -933,7 +959,10 @@ fn cargo_selector(name: &str) -> bool {
 /// executable it runs for that answer. A `[target.<triple>]` linker or runner
 /// names one the same way, which is why the manifest proof reads the `build`
 /// and `target` configuration tables; the environment spells the same
-/// settings and has to be read with them.
+/// settings and has to be read with them. `RUST_TARGET_PATH` is where `rustc`
+/// looks for a target specification file when the configured target is not
+/// one it builds in, so a target name could otherwise reach a file the
+/// workspace wrote.
 ///
 /// Only the names that carry a program are read. `CARGO_TARGET_DIR`,
 /// `CARGO_BUILD_TARGET` and `CARGO_BUILD_JOBS` describe where output goes,
@@ -949,6 +978,7 @@ fn cargo_compiler_selector(name: &str) -> bool {
         "CARGO_BUILD_RUSTC",
         "CARGO_BUILD_RUSTC_WRAPPER",
         "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+        "RUST_TARGET_PATH",
     ]
     .contains(&name.as_str())
         || (name.starts_with("CARGO_TARGET_")
@@ -997,6 +1027,7 @@ mod tests {
             "CARGO_BUILD_RUSTC_WRAPPER",
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
             "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER",
+            "RUST_TARGET_PATH",
         ] {
             assert!(cargo_compiler_selector(name), "{name}");
         }

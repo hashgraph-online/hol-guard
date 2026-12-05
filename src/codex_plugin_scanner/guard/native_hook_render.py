@@ -115,6 +115,7 @@ def native_unavailable_event_response(
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
+    watch_continue: bool = False,
 ) -> dict[str, object] | None:
     """Ask Rust for the canonical event and its outage response.
 
@@ -134,6 +135,8 @@ def native_unavailable_event_response(
         params["reason"] = reason
     if prompt_reason is not None:
         params["prompt_reason"] = prompt_reason
+    if watch_continue:
+        params["watch_continue"] = True
     rendered = native_render_cli(
         "unavailable_event",
         harness,
@@ -148,11 +151,14 @@ def native_unavailable_event_response(
     response = document.get("response")
     if not isinstance(event_name, str) or not event_name or not isinstance(response, Mapping):
         return None
-    return {
+    result: dict[str, object] = {
         "event_name": event_name,
         "response": {str(key): value for key, value in response.items()},
         "activity_recorded": document.get("activity_recorded") is True,
     }
+    if document.get("watch_continue") is True:
+        result["watch_continue"] = True
+    return result
 
 
 def native_render_cli(
@@ -279,17 +285,19 @@ def native_saved_decision_response(
     native_result: Mapping[str, object],
     workspace: Path | None,
     deadline: float | None = None,
+    payload: Mapping[str, object] | None = None,
+    home_dir: Path | None = None,
 ) -> dict[str, object] | None:
     if token is None:
         return None
-    return _saved_approval_response(
-        store,
-        harness,
-        native_result,
-        workspace,
-        deadline,
-        {"check": "action", "artifact_id": artifact_id, "token": token},
-    )
+    selector: dict[str, object] = {"check": "action", "artifact_id": artifact_id, "token": token}
+    if payload is not None and native_result.get("reason_code") == "native_mcp_tool_review":
+        # The resident derives a site grant's selectors from the hook itself (BP-T065), reading
+        # the launch from the hook's home when no lane binds one.
+        selector.update(payload=dict(payload), review=dict(native_result))
+        if home_dir is not None:
+            selector["home_dir"] = str(home_dir)
+    return _saved_approval_response(store, harness, native_result, workspace, deadline, selector)
 
 
 def native_exact_command_block_response(

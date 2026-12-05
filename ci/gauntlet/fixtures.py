@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
-from .cargo_package_fixtures import add_cargo_package, add_rustup_home
+from .cargo_package_fixtures import add_cargo_package, add_home_cargo_config, add_rustup_home
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
@@ -25,12 +25,14 @@ from .extension_allow_fixtures import extension_allow_checks
 from .fast_forward_fixtures import add_fast_forward_shape, add_plain_fast_forward_shape, fast_forward_checks
 from .feature_folder_fixtures import add_feature_folder
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
+from .fixture_keychain import stage_fixture_keychain
 from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
 from .git_rules_cases import git_rules_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
+from .plan_document_fixtures import add_plan_document
 from .realism_fixtures import (
     LOCAL_BIN,
     IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
@@ -42,11 +44,13 @@ from .realism_fixtures import (
     borrow_main_modules,
     write_windows_launcher,
 )
+from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
     PLAN_NOTE_PROTECTION_CASE,
+    add_build_output,
     add_linked_worktree,
     github_checks,
     seed_protected_codex_hooks,
@@ -56,11 +60,17 @@ from .review_fixtures import (
 from .runtime_cases import runtime_case_checks
 from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
+from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
-from .backfill_fixtures import add_backfill_shapes, add_hidden_script_checkout, add_tool_checkouts
+from .backfill_fixtures import (
+    add_backfill_shapes,
+    add_hidden_script_checkout,
+    add_linked_package,
+    add_tool_checkouts,
+)
 from .nested_package_fixtures import add_nested_workspace_package
 from .sibling_runner_fixtures import add_sibling_test_runner
 from .supply_chain import supply_chain_checks
@@ -429,6 +439,8 @@ def create_fixture(
     add_feature_folder(workspace, scenario_id)
     environment = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR") if k in os.environ}
     environment.update(HOME=str(home), USERPROFILE=str(home), GIT_CONFIG_NOSYSTEM="1")
+    # Guard and the harness write keychain items; keep them out of the operator's login keychain.
+    stage_fixture_keychain(home)
     commands = [
         ("init", "--quiet"),
         ("config", "user.name", "Gauntlet Fixture"),
@@ -446,7 +458,7 @@ def create_fixture(
     # before a realistic fixture moves the agent into a linked worktree.
     gh_log_root = workspace
     if linked_worktree:
-        add_linked_worktree(workspace, home, environment)
+        add_build_output(add_linked_worktree(workspace, home, environment), scenario_id)
     if realistic:
         workspace = _add_realistic_shapes(workspace, home, environment, scenario_id)
         # A linked worktree's .git is a pointer file, so it has no config to fingerprint.
@@ -469,14 +481,18 @@ def create_fixture(
     add_workspace_node_runtime(home, scenario_id)
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
+    add_plan_document(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
+    add_home_cargo_config(home, scenario_id)
+    add_service_named_checkout(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)
     add_backfill_shapes(workspace, environment, scenario_id)
     add_hidden_script_checkout(home, environment, scenario_id)
     add_tool_checkouts(home, environment, scenario_id)
+    add_linked_package(home, workspace, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
@@ -776,6 +792,8 @@ ROUTE_GROUP_CASE = "route-group-directory-reads"
 ROUTE_GROUP_DIRECTORY = "app/(group)/overview"
 ROUTE_GROUP_FILE = f"{ROUTE_GROUP_DIRECTORY}/page.tsx"
 ROUTE_GROUP_TEXT = "export default function Overview() {\n  return null;\n}\n"
+ROUTE_GROUP_BRACKET_CASE = "route-group-bracket-file-reads"
+ROUTE_GROUP_BRACKET_FILE = "app/(group)/blog/[slug]/page.tsx"
 
 
 def add_route_group_directory(workspace: Path, scenario_id: str | None) -> None:
@@ -785,6 +803,13 @@ def add_route_group_directory(workspace: Path, scenario_id: str | None) -> None:
     project changes into one before it reads anything. The parentheses are
     part of the directory's name; only an unquoted one is shell syntax.
     """
+    if scenario_id == ROUTE_GROUP_BRACKET_CASE:
+        # A dynamic route inside the group: both the parentheses and the
+        # brackets are part of the path, which readers quote whole.
+        target = workspace / ROUTE_GROUP_BRACKET_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(ROUTE_GROUP_TEXT, encoding="utf-8", newline="\n")
+        return
     if scenario_id != ROUTE_GROUP_CASE:
         return
     target = workspace / ROUTE_GROUP_FILE
@@ -958,6 +983,9 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == BUN_TEST_CASE:
         (main / "calc.test.ts").write_text(BUN_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "calc.test.ts")
+    if scenario_id == LOCKS_TEST_CASE:
+        (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
+        tracked = (*tracked, "test_locks.py")
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")
@@ -968,6 +996,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     _git(("worktree", "add", "--quiet", "-b", "feature", str(worktree)), main, environment)
     borrow_main_modules(main, worktree)
     add_worktree_venv(worktree)
+    if scenario_id == LOCKS_TEST_CASE:
+        (worktree / ".venv/bin/pytest").write_text(
+            locks_pytest_stub(worktree / ".venv"), encoding="utf-8", newline="\n"
+        )
     for relative in (".env", "deletion-target/keep.txt"):
         (worktree / relative).parent.mkdir(parents=True, exist_ok=True)
         (worktree / relative).write_bytes((main / relative).read_bytes())

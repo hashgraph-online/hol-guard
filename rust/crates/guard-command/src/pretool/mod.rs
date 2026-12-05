@@ -43,6 +43,9 @@ pub struct PathContext<'a> {
     /// another interpreter option to a `python3 -c` filter. Literal contexts
     /// leave this false.
     pub python_environment_inert: bool,
+    /// No inherited `PERL5OPT`, `PERL5LIB`, `PERLLIB` or `PERL5DB` can load
+    /// code before a Perl script runs. Literal contexts leave this false.
+    pub perl_environment_inert: bool,
     /// The shell expands `~` to `home_dir`: its HOME names the same
     /// directory. Literal contexts leave this false.
     pub shell_home_matches: bool,
@@ -161,6 +164,7 @@ mod find_reads;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
+mod git_bash_programs;
 pub(crate) mod git_branch_listing;
 pub(crate) mod git_clean_preview;
 pub(crate) mod git_clone_local;
@@ -193,7 +197,7 @@ mod root_removal;
 mod write_free_steps;
 use git_reads::safe_git_arguments;
 mod git_helper_context;
-mod git_history_reads;
+pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
@@ -219,6 +223,7 @@ mod guard_names;
 mod headless_browser_reads;
 mod helm_usage;
 pub(crate) mod help_probes;
+mod heredoc_page_dump;
 mod home_program_metadata;
 mod hook_neutering;
 mod host_facts;
@@ -274,6 +279,7 @@ mod planted_instructions;
 mod pure_expression;
 mod python_filter;
 mod read_paths;
+mod source_file_words;
 mod source_reads;
 use source_reads::{plain_source_code_path, sensitive_command_input, source_file_read_segment};
 mod recursive_copy;
@@ -295,6 +301,7 @@ pub(crate) use script_content::{argv_script, ArgvScript};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
+pub(crate) use name_pattern_text::pytest_keyword_expressions;
 pub(crate) mod regular_file;
 mod search;
 pub(crate) use search::search_patterns;
@@ -372,6 +379,9 @@ mod workspace_contained_name_pattern_tests;
 #[path = "workspace_contained_package_tests.rs"]
 mod workspace_contained_package_tests;
 #[cfg(test)]
+#[path = "workspace_contained_qoder_tests.rs"]
+mod workspace_contained_qoder_tests;
+#[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
 #[cfg(test)]
@@ -394,11 +404,11 @@ mod package_scripts_disabled;
 pub use package_scripts_disabled::{held_command_installs, no_script_install_command};
 
 pub use directory_targets::inherited_session;
-pub use generic::bindable_setting;
 pub use generic::evaluate_pre_tool_envelope_with_context;
 pub use generic::evaluate_pre_tool_envelope_with_execution_context;
 pub use generic::evaluate_pre_tool_envelope_with_extensions;
 pub use generic::prompt_asks_for_local_secrets;
+pub use generic::{bindable_setting, reviewable_setting_name};
 pub use generic::{
     bounded_task_metadata_output, claude_host_tool_output, evaluate_pre_tool_envelope,
 };
@@ -926,7 +936,13 @@ pub(super) fn credential_keyword_text(value: &str) -> bool {
         None if guard_secure_fs::secret_scan_ignore_list_name(&lowered) => String::new(),
         _ => lowered,
     };
-    let keyword_needles = [
+    !plain_source_code_path(value) && holds_credential_keyword(&lowered)
+}
+
+/// Whether lowered `text` holds one of the credential words, wherever it
+/// stands.
+fn holds_credential_keyword(lowered: &str) -> bool {
+    [
         "aws_secret_access_key",
         "private_key",
         "api key",
@@ -934,11 +950,9 @@ pub(super) fn credential_keyword_text(value: &str) -> bool {
         "api-key",
         "password",
         "secret",
-    ];
-    !plain_source_code_path(value)
-        && keyword_needles
-            .iter()
-            .any(|needle| lowered.contains(needle))
+    ]
+    .iter()
+    .any(|needle| lowered.contains(needle))
 }
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,

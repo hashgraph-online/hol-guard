@@ -258,6 +258,12 @@ pub(super) fn inline_proposal(arguments: &[String]) -> Option<bool> {
             index += 1;
             continue;
         }
+        // A draft, or a pull request maintainers cannot push to, proposes the
+        // same change and takes no value.
+        if matches!(name, "--draft" | "-d" | "--no-maintainer-edit") && attached.is_none() {
+            index += 1;
+            continue;
+        }
         let value_option = matches!(
             name,
             "--title"
@@ -304,3 +310,7 @@ pub(super) fn inline_proposal(arguments: &[String]) -> Option<bool> {
     }
     Some(title && body && !derived)
 }
+
+#[cfg(test)]
+#[path = "github_options_tests.rs"]
+mod tests;

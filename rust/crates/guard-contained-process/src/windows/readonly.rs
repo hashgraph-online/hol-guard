@@ -70,6 +70,24 @@ pub struct ReadonlySnapshotRun<'a> {
     /// a per-user install the LPAC token cannot read still starts, and request
     /// `registryRead`, without which Winsock and so Node fail to start.
     pub stage_executable: bool,
+    /// A virtual environment outside the workspace that the run imports from,
+    /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
+    pub staged_environment: Option<StagedEnvironment<'a>>,
+}
+
+/// The directory beside the snapshot that holds a staged environment, so a run
+/// names it as `..\environment` from the snapshot root.
+pub const STAGED_ENVIRONMENT: &str = "environment";
+
+/// A virtual environment the run imports from that does not sit in the
+/// workspace. It is copied whole, links included: it is an installed tree, not
+/// a checkout that could hold a second name for a withheld file.
+pub struct StagedEnvironment<'a> {
+    pub source: &'a Path,
+    /// Environment-relative paths that never enter the copy.
+    pub withhold: &'a dyn Fn(&Path) -> bool,
+    pub max_entries: usize,
+    pub max_bytes: usize,
 }
 
 pub struct BuildRun<'a> {
@@ -88,21 +106,40 @@ pub struct BuildRun<'a> {
     /// snapshot is copied back afterwards, through `publish_changes`, not only
     /// the declared outputs.
     pub workspace_writes: Option<super::publish_changes::WorkspaceWrites>,
+    /// Run the executable where it is installed instead of a private copy of
+    /// its image: an all-users interpreter the container can already read,
+    /// whose libraries sit beside it. A copy of the image alone could not
+    /// load them.
+    pub executable_in_place: bool,
 }
 
 struct Limits<'a> {
     withhold: &'a dyn Fn(&Path) -> bool,
-    /// A workspace file with a second directory entry may be another name for
-    /// a withheld one, such as a hardlink to `.env`, so it is left out.
-    skip_linked: bool,
+    linked: Linked,
     max_entries: usize,
     max_bytes: usize,
+}
+
+/// How the copy treats a file with more than one directory entry.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Linked {
+    /// A workspace file with a second directory entry may be another name for
+    /// a withheld one, such as a hardlink to `.env`, so it is left out.
+    Skip,
+    /// Refused by the bound read.
+    Refuse,
+    /// An installed environment: package installers such as uv hard-link
+    /// files between their cache and every environment. Such a file is copied
+    /// only when each of its names is in a cache archive or an environment's
+    /// install folders; any other linked file is left out.
+    PackageStores,
 }
 
 #[derive(Default)]
 struct Budget {
     entries: usize,
     bytes: usize,
+    stores: guard_runtime_windows_process::PackageStores,
 }
 
 pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<CapturedOutput> {
@@ -128,7 +165,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
-    if run.build.is_some() || run.stage_executable {
+    // Only Node needs `registryRead` (Winsock will not start without it). A
+    // workspace Python build shares the build path but must not see HKCU.
+    if run.stage_executable {
         container.allow_registry_read()?;
     }
     if run.build.is_some() {
@@ -137,7 +176,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     }
     let workspace_limits = Limits {
         withhold: run.withhold,
-        skip_linked: true,
+        linked: Linked::Skip,
         max_entries: run.max_entries,
         max_bytes: run.max_bytes,
     };
@@ -161,7 +200,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     if let Some(build) = &run.build {
         let limits = Limits {
             withhold: build.withhold_dependency,
-            skip_linked: false,
+            linked: Linked::Refuse,
             max_entries: build.max_dependency_entries,
             max_bytes: build.max_dependency_bytes,
         };
@@ -174,15 +213,49 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             copy_tree(&source, Path::new("."), &target, &limits, &mut budget)?;
         }
     }
-    if run.build.is_some() || run.stage_executable {
+    if let Some(environment) = &run.staged_environment {
+        let target = staging.path().join(STAGED_ENVIRONMENT);
+        fs::create_dir(&target)?;
+        let source = Directory::open(environment.source)?;
+        copy_tree(
+            &source,
+            Path::new("."),
+            &target,
+            &Limits {
+                withhold: environment.withhold,
+                linked: Linked::PackageStores,
+                max_entries: environment.max_entries,
+                max_bytes: environment.max_bytes,
+            },
+            &mut Budget::default(),
+        )?;
+        grant_snapshot(&container, &target)?;
+    }
+    if run.stage_executable
+        || run
+            .build
+            .as_ref()
+            .is_some_and(|build| !build.executable_in_place)
+    {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
-    let mut remaining = MAX_ACTIVATION_ENTRIES;
+    // Each tree gets its own budget: a large base installation must not
+    // leave the snapshot's own native modules without activation contexts.
     if let Some(installation) = executable.parent() {
-        build_activation_contexts(installation, 0, &mut remaining);
+        let mut installation_remaining = MAX_ACTIVATION_ENTRIES;
+        build_activation_contexts(installation, 0, &mut installation_remaining);
     }
-    build_activation_contexts(&snapshot, 0, &mut remaining);
+    let mut snapshot_remaining = MAX_ACTIVATION_ENTRIES;
+    build_activation_contexts(&snapshot, 0, &mut snapshot_remaining);
+    if run.staged_environment.is_some() {
+        let mut environment_remaining = MAX_ACTIVATION_ENTRIES;
+        build_activation_contexts(
+            &staging.path().join(STAGED_ENVIRONMENT),
+            0,
+            &mut environment_remaining,
+        );
+    }
     if run.build.is_none() {
         grant_snapshot(&container, &snapshot)?;
     }
@@ -195,6 +268,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     if run.build.is_some() {
         staged_search_path(&mut environment, &executable);
     }
+    anchored_launcher(&mut environment, &snapshot.join(&cwd));
     let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
     // Taken last, so the activation contexts built above are part of the
     // starting state and are never mistaken for the run's own writes.
@@ -272,6 +346,29 @@ fn staged_search_path(environment: &mut Vec<(OsString, OsString)>, executable: &
     }
 }
 
+/// A relative `__PYVENV_LAUNCHER__` is written against the run's directory,
+/// which exists only once the snapshot does. CPython takes the value as the
+/// environment's interpreter without normalizing it, and newer releases warn
+/// when the prefix it derives differs in spelling from the one `site` computes,
+/// so the value is made absolute inside the snapshot before the process starts.
+fn anchored_launcher(environment: &mut [(OsString, OsString)], directory: &Path) {
+    for (name, value) in environment.iter_mut() {
+        if name.eq_ignore_ascii_case("__PYVENV_LAUNCHER__") && Path::new(value).is_relative() {
+            let mut anchored = PathBuf::new();
+            for component in directory.join(&*value).components() {
+                match component {
+                    std::path::Component::CurDir => {}
+                    std::path::Component::ParentDir => {
+                        anchored.pop();
+                    }
+                    other => anchored.push(other.as_os_str()),
+                }
+            }
+            *value = anchored.into_os_string();
+        }
+    }
+}
+
 /// Links and other reparse points are never followed into the snapshot.
 fn copy_tree(
     source: &Directory,
@@ -294,7 +391,9 @@ fn copy_tree(
         if budget.entries > run.max_entries {
             return Err(budget_exceeded());
         }
-        let metadata = source.metadata(&child)?;
+        // Only sorts the entry: a stale answer is safe, because directories
+        // are listed and files are read through bound opens that refuse links.
+        let metadata = fs::symlink_metadata(source.path().join(&child))?;
         if metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0 {
             continue;
         }
@@ -303,12 +402,25 @@ fn copy_tree(
             fs::create_dir(&destination)?;
             copy_tree(source, &child, target, run, budget)?;
         } else if metadata.is_file() {
-            if run.skip_linked
-                && !guard_runtime_windows_process::is_single_link_file(&source.path().join(&child))?
-            {
+            let remaining = run.max_bytes.saturating_sub(budget.bytes);
+            let linked = run.linked;
+            let stores = &mut budget.stores;
+            let path = source.path().join(&child);
+            // Links are judged on the open handle before any byte is read, so
+            // a skipped file never counts against the byte budget.
+            let read = source.read_held(&child, remaining, |handle| {
+                if guard_runtime_windows_process::is_single_link_handle(handle)? {
+                    return Ok(true);
+                }
+                match linked {
+                    Linked::Skip => Ok(false),
+                    Linked::Refuse => Err(bound_fs::changed()),
+                    Linked::PackageStores => stores.hold_every_link(&path),
+                }
+            })?;
+            let Some(file) = read else {
                 continue;
-            }
-            let file = source.read(&child, run.max_bytes.saturating_sub(budget.bytes))?;
+            };
             budget.bytes += file.bytes.len();
             fs::write(&destination, &file.bytes)?;
         }
@@ -396,6 +508,9 @@ fn budget_exceeded() -> io::Error {
     )
 }
 
+#[cfg(test)]
+#[path = "readonly_env_tests.rs"]
+mod env_tests;
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;

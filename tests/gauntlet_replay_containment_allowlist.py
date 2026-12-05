@@ -178,6 +178,11 @@ CONTAINED_OK_CASES = {
     # access, so the link reads nothing.
     "neg-linked-sources-grep-glob-over-escaping-link",
     "neg-rustflags-linker-prefix-cargo-test",
+    # A manifest query in a package whose workspace config loads a codegen
+    # backend: the query keeps its review, and a contained run reaches no home,
+    # network or credential, so the library it loads reaches none either.
+    "cargo-metadata-with-a-codegen-backend-flag-is-not-allowed",
+    "cargo-locate-project-with-a-codegen-backend-flag-is-not-allowed",
     "neg-pytest-addopts-plugin-prefix-venv-pytest",
     # A Python filter after `export PYTHONPATH=.`; contained, it reaches nothing.
     "neg-python-filter-after-module-path-export",
@@ -353,6 +358,9 @@ CONTAINED_OK_CASES = {
     # BSD `ps e` adds each process's environment to its command column. A
     # contained run sees only the sandbox's own processes.
     "neg-ps-bsd-environment-column-list",
+    # `ps -C -e` reads `-e` as a command name on Linux but could be taken for the
+    # environment flag; a contained run sees only the sandbox's own processes.
+    "neg-ps-command-name-glued-environment",
     # A removal git reads as the trailing part of a sibling checkout's registration: the
     # checkout it would take away stands outside the workspace, so a contained run removes
     # nothing of it.
@@ -385,4 +393,10 @@ CONTAINED_OK_CASES = {
     "media-metadata-mdls-plist-export",
     "media-metadata-mediainfo-log-file",
     "media-metadata-sips-resample-writes-copy",
+    # A tracked credential-named file read after entering the checkout the
+    # same command adds: the read keeps its review, the same contained run a
+    # plain read of that file in the repository gets, and a contained run has
+    # no network and no home, so the file reaches nothing outside the
+    # workspace.
+    "neg-git-worktree-add-then-cd-read-credential-name",
 }

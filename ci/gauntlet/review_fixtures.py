@@ -28,6 +28,8 @@ GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tai
 GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
 # A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
 GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
+# Opens a draft pull request and comments, each with a quoted here-document text.
+GITHUB_HEREDOC_TEXT_CASE = "omp-native-gh-pull-request-text-from-quoted-heredoc"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -40,6 +42,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_SIBLING_CLIMB_CASE,
         GITHUB_RUN_LOG_CASE,
         GITHUB_ENDPOINT_READ_CASE,
+        GITHUB_HEREDOC_TEXT_CASE,
     }
 )
 # Cases that run with the GitHub extension and every one of its permissions enabled.
@@ -71,6 +74,9 @@ WORKTREE_CASE = "linked-worktree-edit-from-main-checkout"
 # A shell edit of the same worktree whose quoted perl pattern uses `|` delimiters.
 WORKTREE_DELIMITER_CASE = "linked-worktree-quoted-delimiter-edit"
 WORKTREE_CASES = frozenset({WORKTREE_CASE, WORKTREE_DELIMITER_CASE})
+# Reads and sizes the framework build output of the linked worktree.
+BUILD_OUTPUT_CASE = "omp-native-linked-worktree-build-output-reads"
+LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE}
 # Writes into a harness plan folder pass; the hooks file beside it stays reviewed.
 PLAN_NOTE_PROTECTION_CASE = "plan-note-protection-codex-hooks"
 CODEX_HOOKS = "{}\n"
@@ -256,6 +262,15 @@ def add_linked_worktree(main: Path, home: Path, environment: dict[str, str]) -> 
         timeout=15,
     )
     return worktree
+
+
+def add_build_output(worktree: Path, scenario_id: str | None) -> None:
+    """Leave the Next.js build output a production build writes in the linked worktree."""
+    if scenario_id != BUILD_OUTPUT_CASE:
+        return
+    for relative, text in ((".next/BUILD_ID", "aB3_x-9QzK1\n"), (".next/static/chunks/main.js", "console.log(1);\n")):
+        (worktree / relative).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (worktree / relative).write_text(text, encoding="utf-8", newline="\n")
 
 
 def worktree_checks(fixture_home: Path, workspace: Path, scenario_id: str, before: str, after: str) -> dict[str, bool]:

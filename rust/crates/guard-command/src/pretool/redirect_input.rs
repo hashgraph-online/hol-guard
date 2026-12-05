@@ -109,21 +109,22 @@ fn escaped(chars: &[char], index: usize) -> bool {
 /// where the command it feeds starts.
 ///
 /// `<<`, `<<<`, `<&` and `<>` are other forms and keep the fail-closed path,
-/// as does a second redirect, a target the shell would expand, or a
-/// redirect [`InputSite`] cannot place. `0<` names standard input by number
-/// and is the same redirect; any other word glued to the operator is a
-/// descriptor or text this scan does not read.
+/// as does a second redirect on the same command, a target the shell would
+/// expand, or a redirect [`InputSite`] cannot place. Each command of a list
+/// may carry its own, so `wc -l < a; wc -l < b` reads both files. `0<` names
+/// standard input by number and is the same redirect; any other word glued to
+/// the operator is a descriptor or text this scan does not read.
 pub(super) fn remove(
     chars: &[char],
     start: usize,
     out: &mut String,
     site: (&InputSite, bool, bool),
-    input_source: &mut Option<(String, usize)>,
+    input_sources: &mut Vec<(String, usize)>,
 ) -> Option<usize> {
     let (site, separated, saw_stdin_data) = site;
     let at = site.start(separated, saw_stdin_data)?;
     let descriptor = trailing_word(out);
-    if input_source.is_some()
+    if input_sources.last().is_some_and(|(_, last)| *last >= at)
         || matches!(chars.get(start + 1), Some('&' | '>'))
         || !matches!(descriptor, "" | "0")
     {
@@ -137,6 +138,16 @@ pub(super) fn remove(
         index += 1;
     }
     let target_start = index;
+    if let Some(quote) = chars.get(index).filter(|value| matches!(value, '"' | '\'')) {
+        index += 1;
+        while chars.get(index).is_some_and(|value| value != quote) {
+            index += 1;
+        }
+        index += 1;
+        if index > chars.len() {
+            return None;
+        }
+    }
     while chars
         .get(index)
         .is_some_and(|value| !value.is_whitespace() && !matches!(value, ';' | '|' | '&' | ')'))
@@ -144,35 +155,36 @@ pub(super) fn remove(
         index += 1;
     }
     let target: String = chars[target_start..index].iter().collect();
-    if target.is_empty()
-        || target.len() > 4096
-        || target.starts_with('-')
-        || !target
-            .chars()
-            .all(|value| value.is_ascii_alphanumeric() || "._-/+@%,=:~".contains(value))
-    {
+    if !super::super::substituted_input::literal_target(&target) {
         return None;
     }
     // The guard above leaves `out` empty or ended by its own separator, so
     // the removed redirect needs none of its own.
-    *input_source = Some((target, at));
+    input_sources.push((target, at));
     Some(index)
 }
 
-/// `command` with the reader of `source` spliced in front of the command
-/// that starts at `at` in `out`.
+/// `command` with the reader of each source spliced in front of the command
+/// that starts at its offset in `out`.
 ///
-/// The first command keeps its trimmed text, where an empty command already
-/// stands for the no-op. A later command has to be there, or the splice would
-/// leave a dangling pipe.
-pub(super) fn splice(out: &str, command: String, source: &str, at: usize) -> Option<String> {
-    if at == 0 {
-        return Some(format!("cat {source} | {command}"));
+/// A lone first command keeps its trimmed text, where an empty command
+/// already stands for the no-op. Any other command has to be there, or the
+/// splice would leave a dangling pipe. Sources are spliced from the last one
+/// back, so each earlier offset still points where it did.
+pub(super) fn splice(out: &str, command: String, sources: &[(String, usize)]) -> Option<String> {
+    match sources {
+        [] => return Some(command),
+        [(source, 0)] => return Some(format!("cat {source} | {command}")),
+        _ => {}
     }
-    let before = out.get(..at)?;
-    let rest = out.get(at..)?.trim_start();
-    if rest.is_empty() || rest.starts_with([';', '&', '|']) {
-        return None;
+    let mut text = out.to_owned();
+    for (source, at) in sources.iter().rev() {
+        let before = text.get(..*at)?;
+        let rest = text.get(*at..)?.trim_start();
+        if rest.is_empty() || rest.starts_with([';', '&', '|']) {
+            return None;
+        }
+        text = format!("{before} cat {source} | {rest}");
     }
-    Some(format!("{before} cat {source} | {rest}").trim().to_owned())
+    Some(text.trim().to_owned())
 }

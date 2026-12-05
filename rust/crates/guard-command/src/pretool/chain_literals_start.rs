@@ -54,15 +54,18 @@ pub(super) fn home_value(rest: &[char], home: Option<&str>) -> Option<String> {
 /// is the declared home, a plain absolute literal, and nothing in the command
 /// names `HOME`, so no step could have changed it. `~user`, a quoted tilde
 /// and a tilde anywhere else keep the value unknown.
-pub(super) fn declared_home<'a>(
-    command: &str,
-    context: Option<PathContext<'a>>,
-) -> Option<&'a str> {
+///
+/// Windows declares its home as a drive path, `D:\home\dev`. The path is
+/// written in its forward-slash spelling, as `$HOME` is, because Windows
+/// reads both spellings as the same directory while the POSIX shell lexer
+/// would read each backslash as an escape.
+pub(super) fn declared_home(command: &str, context: Option<PathContext<'_>>) -> Option<String> {
     context
-        .filter(|context| context.shell_home_matches && !cfg!(windows))
+        .filter(|context| context.shell_home_matches)
         .and_then(|context| context.home_dir)
-        .filter(|home| home.starts_with('/') && literal(home))
         .filter(|_| !names_variable(command, |name| name == "HOME"))
+        .map(super::pwd::host_spelling)
+        .filter(|home| super::pwd::literal_path(home))
 }
 
 /// Text the shell passes through unchanged wherever it stands in a word.

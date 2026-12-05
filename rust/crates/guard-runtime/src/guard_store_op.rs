@@ -174,11 +174,18 @@ fn evaluate_mode(
     .contains(&method)
     .then(|| {
         let budget_ms = request.busy_timeout_ms;
-        native_review_queue::delegate(method, &request.args, owner, budget_ms, |ask| {
-            crate::hook_direct::saved_decision::review_queue::connector::queued_lookup(
-                &ask.request(request),
-            )
-        })
+        native_review_queue::delegate_with_request_id(
+            method,
+            &request.args,
+            owner,
+            budget_ms,
+            Some(&request.request_id),
+            |ask| {
+                crate::hook_direct::saved_decision::review_queue::connector::queued_lookup(
+                    &ask.request(request),
+                )
+            },
+        )
     })
     .transpose()?;
     // The caller's deadline covers the whole call, so the write waits for the
@@ -283,6 +290,16 @@ fn evaluate_mode(
     // A paused review's hook response is rendered once its row is stored.
     let payload = match &delegated {
         Some(delegated) => {
+            // A review queued for the user counts against its session's provider cap, whichever
+            // route queued it.
+            if *committed_write && payload.get("row").is_some() {
+                let (session, call, reason_code) = &delegated.shown;
+                crate::mcp_tool_policy_provider::hook::count_shown(
+                    session.as_deref(),
+                    call.as_deref(),
+                    reason_code.as_deref(),
+                );
+            }
             if let Some((request_id, name)) = delegated.connector_notice(&payload) {
                 crate::hook_direct_evidence::notice::raise_connector(
                     &request.guard_home,

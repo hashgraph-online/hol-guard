@@ -21,8 +21,8 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::pyjson::PyVal;
 use admission::{
     client_key, exec_workdir, expires_at, lane, missing_workdir, payload, payload_reference,
-    reply_event, runtime_event, take_hint, Directories, Rejection, MAX_PAYLOAD_REFERENCE_BYTES,
-    MISSING_WORKDIR_CODE,
+    reply_event, runtime_event, take_hint, uses_hinted_tool_budget, Directories, Rejection,
+    LATE_ANSWER_GRACE, MAX_PAYLOAD_REFERENCE_BYTES, MISSING_WORKDIR_CODE,
 };
 
 #[path = "daemon_edge_hook_admission.rs"]
@@ -74,8 +74,6 @@ const REFERENCE_CODE: &str = "invalid_hook_payload_reference";
 /// How long a readiness step may take: it prepares a workspace's policy
 /// under its own setup budget.
 const READINESS_WAIT: Duration = Duration::from_secs(60);
-/// How long past its deadline a hook still waits for a review to finish.
-const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
 
 /// What is left of a hook's deadline, plus the grace a late answer still
 /// counts within.
@@ -342,7 +340,7 @@ impl Hook<'_> {
             hint,
             missing,
             event == "UserPromptSubmit",
-            self.harness == "omp",
+            uses_hinted_tool_budget(self.harness),
         );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);
