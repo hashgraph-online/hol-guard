@@ -7,6 +7,9 @@ mod availability;
 #[path = "hook_render_review_reuse_tests.rs"]
 mod review_reuse;
 
+#[path = "hook_render_exact_command_tests.rs"]
+mod exact_command;
+
 fn request(kind: &str) -> HookRenderRequestV1 {
     HookRenderRequestV1 {
         schema: guard_contracts::HOOK_RENDER_REQUEST_SCHEMA.to_owned(),
@@ -108,35 +111,6 @@ fn accepted_allow_response_marks_reuse_in_the_native_renderer() {
     let response = &result.payload.expect("payload")["response"];
     assert_eq!(response["decision"], "allow");
     assert_eq!(response["approval_reuse_status"], "accepted");
-}
-
-#[test]
-fn exact_command_block_uses_the_resident_payload_command_grammar() {
-    let payload = json!({
-        "toolInput": {"command": "  npm publish  "},
-        "toolName": "Bash",
-    });
-    assert_eq!(
-        super::saved_approval::payload_command(&payload).expect("payload"),
-        Some("  npm publish  ".to_owned())
-    );
-}
-
-#[test]
-fn exact_command_block_reports_a_missing_command_without_python_facts() {
-    let mut req = request("exact_command_block");
-    req.cli = Some(json!({
-        "payload": {"tool_name": "Bash", "tool_input": {"description": "run"}},
-        "edge_hint": null,
-        "verdict": {"action": {"action_type": "command"}},
-    }));
-    let result = decode(evaluate_hook_render_request(&req).expect("encoded"));
-    assert_eq!(result.status, "ok");
-    let response = &result.payload.expect("payload")["response"];
-    assert_eq!(response["value"], Value::Null);
-    assert_eq!(response["needs_lookup"], false);
-    assert_eq!(response["facts_available"], true);
-    assert_eq!(response["command_available"], false);
 }
 
 #[test]

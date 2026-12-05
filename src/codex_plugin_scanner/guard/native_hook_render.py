@@ -10,13 +10,10 @@ returns ``None``; nothing is ever rendered in Python.
 
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
-from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -24,7 +21,13 @@ from uuid import uuid4
 from . import native_hook_availability as _native_hook_availability
 from .native_context import _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
-from .native_payload_facts import native_hook_facts_payload
+from .native_hook_exact_command import (
+    NativeExactCommandBlockResult,
+    native_allowed_exact_command_block_response,
+    native_exact_command_block_response,
+)
+from .native_hook_render_cli import native_cli_hook_emit
+from .native_hook_render_posture import native_evaluation_has_terminal_policy_action, native_recording_only_for_binding
 from .native_store_policy import _payload
 
 if TYPE_CHECKING:
@@ -51,15 +54,6 @@ availability_harness_response = _native_hook_availability.availability_harness_r
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
 hook_event_is_permission_request = _native_hook_availability.hook_event_is_permission_request
 hook_event_pauses_when_unavailable = _native_hook_availability.hook_event_pauses_when_unavailable
-
-
-@dataclass(frozen=True, slots=True)
-class NativeExactCommandBlockResult:
-    """Resident result for the allowed PreToolUse exact-command check."""
-
-    response: dict[str, object] | None
-    facts_available: bool
-    command_available: bool
 
 
 def _render_payload(
@@ -317,67 +311,6 @@ def native_saved_decision_response(
     return answer if isinstance(answer, dict) else None
 
 
-def native_exact_command_block_response(
-    store: object,
-    *,
-    harness: str,
-    command: str | None,
-    native_result: Mapping[str, object],
-    workspace: Path | None,
-    edge_hint: object = None,
-    deadline: float | None = None,
-) -> dict[str, object] | None:
-    if command is None or edge_hint is False:
-        return None
-    answer = _saved_approval_response(
-        store,
-        harness,
-        native_result,
-        workspace,
-        deadline,
-        {"check": "command", "command": command, "edge_hint": edge_hint},
-    )
-    return answer if isinstance(answer, dict) else None
-
-
-def native_allowed_exact_command_block_response(
-    store: object,
-    *,
-    harness: str,
-    payload: Mapping[str, object],
-    native_result: Mapping[str, object],
-    workspace: Path | None,
-    edge_hint: object = None,
-    deadline: float | None = None,
-) -> NativeExactCommandBlockResult:
-    """Ask Rust to derive and check an allowed hook's exact command.
-
-    The allowed path only needs a bounded payload projection. The resident
-    derives the command and performs the saved-block lookup, while this bridge
-    reports whether that proof was available so the worker can keep its
-    fail-closed outage responses.
-    """
-
-    selector = {
-        "check": "command",
-        "payload": native_hook_facts_payload(payload, harness=harness),
-        "edge_hint": edge_hint,
-    }
-    result = _saved_approval_response(
-        store,
-        harness,
-        native_result,
-        workspace,
-        deadline,
-        selector,
-        render_kind="exact_command_block",
-        include_exact_command_facts=True,
-    )
-    if isinstance(result, NativeExactCommandBlockResult):
-        return result
-    return NativeExactCommandBlockResult(None, False, False)
-
-
 def _saved_approval_response(
     store: object,
     harness: str,
@@ -410,6 +343,12 @@ def _saved_approval_response(
         return rendered[1] if rendered is not None else None
 
     answer = request()
+    preflight_facts_available = (
+        include_exact_command_facts and isinstance(answer, dict) and answer.get("facts_available") is True
+    )
+    preflight_command_available = (
+        include_exact_command_facts and isinstance(answer, dict) and answer.get("command_available") is True
+    )
     if answer is not None and answer.get("needs_lookup") is True:
         inputs["verdict"] = dict(native_result)
         try:
@@ -430,11 +369,13 @@ def _saved_approval_response(
         answer = request()
     if include_exact_command_facts:
         if answer is None:
-            return NativeExactCommandBlockResult(None, False, False)
+            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
+            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
         facts_available = answer.get("facts_available")
         command_available = answer.get("command_available")
         if not isinstance(facts_available, bool) or not isinstance(command_available, bool):
-            return NativeExactCommandBlockResult(None, False, False)
+            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
+            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
         value = answer.get("value")
         response = dict(value) if isinstance(value, dict) else None
         return NativeExactCommandBlockResult(response, facts_available, command_available)
@@ -442,95 +383,6 @@ def _saved_approval_response(
         return fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
     value = answer.get("value")
     return dict(value) if isinstance(value, dict) else None
-
-
-def native_cli_hook_emit(
-    harness: str,
-    response: Mapping[str, object],
-    *,
-    event_name: str,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-    bridge: bool = False,
-    document: bool = False,
-) -> dict[str, object] | None:
-    """Read a daemon answer the way ``hol-guard hook`` prints it.
-
-    ``harness`` is canonical. A bridge-rendered harness gets ``stdout``,
-    ``stderr`` and ``exit_code``; any other gets the ``policy_action`` its
-    exit status follows. ``bridge`` asks for the bounded bridge's output for
-    every harness, which is what that bridge prints. ``document`` also asks
-    a harness outside the bridges for the redacted document it prints, as
-    ``stdout``, and the ``exit_code`` it exits with; the resident shortens
-    this process's home directory in it. A resident that predates
-    ``document`` answers without ``stdout``. ``None`` when the resident
-    cannot answer, so the caller fails closed rather than reading the answer here. The answer
-    travels as compact JSON so the resident reads the exact text Python would
-    have printed, lone surrogates included. ``deadline`` is the hook's
-    absolute ``time.monotonic()`` budget; the render gets only what remains.
-    """
-
-    try:
-        response_json = json.dumps(dict(response), ensure_ascii=True, separators=(",", ":"))
-    except (TypeError, ValueError):
-        return None
-    params: dict[str, object] = {"event_name": event_name, "response_json": response_json}
-    if guard_home is not None:
-        # The store this command reads. An authority block's recovery line
-        # names it, so a person pasting the command repairs this install and
-        # not whichever one the bare command would find.
-        params["guard_home"] = str(guard_home)
-    if bridge:
-        params["bridge"] = True
-    if document:
-        params["document"] = True
-        with suppress(RuntimeError):
-            params["home_dir"] = str(Path.home())
-    rendered = native_render_cli("cli_hook_emit", harness, params, guard_home=guard_home, deadline=deadline)
-    return rendered[1] if rendered is not None else None
-
-
-def native_evaluation_has_terminal_policy_action(
-    harness: str,
-    evaluation: Mapping[str, object],
-    *,
-    guard_home: Path | None = None,
-) -> bool | None:
-    """Whether an approval could still change this evaluation; ``None`` when unavailable.
-
-    A ``block`` or ``sandbox-required`` policy action is terminal: no answer a
-    user gives can lift it, so the caller does not open an approval flow for
-    it. Ranking those actions is the resident's own verdict about the
-    evaluation it produced, so Python asks rather than re-reads it.
-    """
-
-    params: dict[str, object] = {"evaluation": {"artifacts": evaluation.get("artifacts")}}
-    rendered = native_render_cli("terminal_policy_action", harness, params, guard_home=guard_home)
-    if rendered is None or rendered[1] is None:
-        return None
-    value = rendered[1].get("value")
-    return value if isinstance(value, bool) else None
-
-
-def native_recording_only_for_binding(
-    binding: Mapping[str, object] | None,
-    harness: object,
-    *,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-) -> bool:
-    """Whether the resident reads this acknowledged binding as recording only.
-
-    The resident reads the snapshot mode and the per-harness posture map. A
-    resident that cannot answer reads as ``False``: the call is then treated as
-    enforcing, so an unanswered question stops a call rather than letting it
-    record.
-    """
-
-    params: dict[str, object] = {"binding": None if binding is None else dict(binding), "harness": harness}
-    rendered = native_render_cli("binding_recording_only", "codex", params, guard_home=guard_home, deadline=deadline)
-    value = rendered[1].get("value") if rendered is not None and rendered[1] is not None else None
-    return value is True
 
 
 def native_render_pre_tool(
@@ -617,6 +469,7 @@ __all__ = [
     "native_allowed_exact_command_block_response",
     "native_cli_hook_emit",
     "native_evaluation_has_terminal_policy_action",
+    "native_exact_command_block_response",
     "native_hook_availability",
     "native_recording_only_for_binding",
     "native_render_accepted_allow",

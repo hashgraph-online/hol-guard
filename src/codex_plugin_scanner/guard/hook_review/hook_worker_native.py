@@ -426,40 +426,29 @@ class HookWorkerNativeMixin:
                         edge_hint=edge_hint,
                         deadline=deadline,
                     )
+
+                    def unavailable(reason_code: str):
+                        submit_receipt_before_unavailable(
+                            self, accepted_receipt, edge, submit, defer_accepted_recording
+                        )
+                        return (
+                            _record_unavailable_native(
+                                self,
+                                payload,
+                                harness=native_harness,
+                                event_name="PreToolUse",
+                                reason_code=reason_code,
+                                reason="HOL Guard could not identify this command safely.",
+                                guard_home=guard_home,
+                                deadline=deadline,
+                            ),
+                            False,
+                        )
+
                     if not command_check.facts_available:
-                        submit_receipt_before_unavailable(
-                            self, accepted_receipt, edge, submit, defer_accepted_recording
-                        )
-                        return (
-                            _record_unavailable_native(
-                                self,
-                                payload,
-                                harness=native_harness,
-                                event_name="PreToolUse",
-                                reason_code="native_payload_facts_unavailable",
-                                reason="HOL Guard could not identify this command safely.",
-                                guard_home=guard_home,
-                                deadline=deadline,
-                            ),
-                            False,
-                        )
+                        return unavailable("native_payload_facts_unavailable")
                     if edge_hint is True and not command_check.command_available:
-                        submit_receipt_before_unavailable(
-                            self, accepted_receipt, edge, submit, defer_accepted_recording
-                        )
-                        return (
-                            _record_unavailable_native(
-                                self,
-                                payload,
-                                harness=native_harness,
-                                event_name="PreToolUse",
-                                reason_code="native_command_facts_unavailable",
-                                reason="HOL Guard could not identify this command safely.",
-                                guard_home=guard_home,
-                                deadline=deadline,
-                            ),
-                            False,
-                        )
+                        return unavailable("native_command_facts_unavailable")
                     if command_check.response is not None:
                         command_block = _attach_transition_observation(dict(command_check.response), edge)
                         return (
