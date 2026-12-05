@@ -286,6 +286,34 @@ class TestQoderInstallUninstall:
         hooks = json.loads(_settings_path(ctx).read_text(encoding="utf-8"))["hooks"]
         assert hooks["PreToolUse"][0]["hooks"][0]["timeout"] == 55
 
+    def test_hook_timeouts_honor_a_wait_longer_than_ten_minutes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        self._patch_shims(monkeypatch, ctx)
+        guard_config = ctx.guard_home / "config.toml"
+        guard_config.parent.mkdir(parents=True, exist_ok=True)
+        guard_config.write_text("approval_wait_timeout_seconds = 900\n", encoding="utf-8")
+        # Qoder's handler timeout is the only bound on the wait, so a configured
+        # wait above ten minutes is honored rather than shortened under it.
+        assert ask("hook_spec", ctx, harness="qoder")["timeout_seconds"] == 905
+        harness_support.install("qoder", ctx)
+        hooks = json.loads(_settings_path(ctx).read_text(encoding="utf-8"))["hooks"]
+        assert hooks["PreToolUse"][0]["hooks"][0]["timeout"] == 910
+
+    def test_hook_timeout_refuses_a_wait_it_cannot_time(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        self._patch_shims(monkeypatch, ctx)
+        guard_config = ctx.guard_home / "config.toml"
+        guard_config.parent.mkdir(parents=True, exist_ok=True)
+        guard_config.write_text(
+            "approval_wait_timeout_seconds = 9223372036854775807\n", encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match="too large to time"):
+            harness_support.install("qoder", ctx)
+
     def test_install_preserves_user_settings_and_hooks(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

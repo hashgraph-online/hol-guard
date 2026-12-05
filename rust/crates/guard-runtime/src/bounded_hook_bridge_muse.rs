@@ -112,9 +112,7 @@ fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> 
         return false;
     };
     let now_ms = crate::guard_store_native_review_consume::unix_millis();
-    let left_ms = remaining(deadline).as_millis();
-    let left = i64::try_from(left_ms).unwrap_or(i64::MAX);
-    let answer_by = now_ms.saturating_add(left);
+    let answer_by = claim_answer_by(now_ms, deadline);
     let mut args = Map::new();
     args.insert("request_id".to_owned(), json!(request_id));
     args.insert("now".to_owned(), json!(now));
@@ -136,6 +134,18 @@ fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> 
         .is_ok_and(|(payload, _)| payload == Value::Bool(true));
     crate::hook_direct::saved_decision::consume::repair_store_permissions(guard_home);
     spent
+}
+
+/// The claim's answer-by time: the hook deadline less the reserve the work
+/// after a committed spend still needs — the store permission repair, the
+/// render and the route's own deadline check. A claim that could only commit
+/// inside that reserve is refused, so the approval stays with the retry
+/// instead of being spent on an allow the hook can no longer deliver.
+pub(crate) fn claim_answer_by(now_ms: i64, deadline: Instant) -> i64 {
+    let left = remaining(deadline)
+        .as_millis()
+        .saturating_sub(u128::from(RENDER_RESERVE_SECONDS) * 1000);
+    now_ms.saturating_add(i64::try_from(left).unwrap_or(i64::MAX))
 }
 
 /// Serialize a resolved daemon answer for Muse without starting an approval wait.

@@ -24,7 +24,6 @@ const SETTINGS_FILE: &str = "settings.json";
 /// kills a hook before Guard's deny envelope lands.
 const MIN_HOOK_TIMEOUT_SECONDS: i64 = 30;
 const HOOK_GRACE_SECONDS: i64 = 5;
-const MAX_APPROVAL_WAIT_SECONDS: i64 = 600;
 const INSTALLED_NOTE: &str = "Guard hook entries added to ~/.qoder/settings.json";
 const REMOVED_NOTE: &str = "Guard hook entries removed from ~/.qoder/settings.json";
 
@@ -38,10 +37,15 @@ fn approval_wait(ctx: &Ctx) -> Step<i64> {
 }
 
 /// The host handler timeout: the approval wait plus the wait's two grace
-/// reserves, never below the fixed floor.
+/// reserves, never below the fixed floor. Qoder's own handler timeout is the
+/// only bound, so a wait longer than ten minutes is honored rather than
+/// silently shortened into a hook that gives up before the approval lands.
 fn hook_timeout(ctx: &Ctx) -> Step<i64> {
-    let wait = approval_wait(ctx)?.clamp(0, MAX_APPROVAL_WAIT_SECONDS);
-    Ok(MIN_HOOK_TIMEOUT_SECONDS.max(wait + 2 * HOOK_GRACE_SECONDS))
+    let wait = approval_wait(ctx)?.max(0);
+    let host = wait
+        .checked_add(2 * HOOK_GRACE_SECONDS)
+        .ok_or_else(|| Failure::Refusal("Qoder approval wait is too large to time".to_owned()))?;
+    Ok(MIN_HOOK_TIMEOUT_SECONDS.max(host))
 }
 
 /// `QODER_CONFIG_DIR`, expanded and resolved, or `~/.qoder`.

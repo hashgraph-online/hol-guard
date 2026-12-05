@@ -267,6 +267,19 @@ fn a_qoder_review_left_pending_keeps_its_deny() {
     assert_eq!(daemon.join().unwrap().len(), 2);
 }
 
+/// The claim's answer-by time leaves the work after a committed spend its
+/// reserve: a deadline inside that reserve gives the store no time to answer,
+/// so the claim is refused instead of spending an allow the hook cannot render.
+#[test]
+fn a_qoder_claim_leaves_the_post_spend_reserve() {
+    let now_ms = 1_000;
+    let inside = Instant::now() + Duration::from_millis(1_500);
+    assert_eq!(muse::claim_answer_by(now_ms, inside), now_ms);
+    let outside = Instant::now() + Duration::from_secs(5);
+    let left = muse::claim_answer_by(now_ms, outside) - now_ms;
+    assert!((2_900..=3_000).contains(&left), "{left}");
+}
+
 #[test]
 fn qoder_answers_that_do_not_wait_render_unchanged() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

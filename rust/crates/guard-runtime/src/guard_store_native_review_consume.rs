@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
-use crate::guard_store_db::{exec, query_all, StoreResult};
+use crate::guard_store_db::{exec, query_all, StoreError, StoreResult};
 
 /// How long an Allow once covers the next identical try. An hour, so an
 /// answer given after the agent stopped waiting still lets the user say "try
@@ -206,16 +206,38 @@ pub(crate) fn settled(connection: &Connection, args: &Args, spend: bool) -> Stor
 /// spent it, or when the caller's `spend_before_ms` answer-by time has passed:
 /// the resumed call keeps the deny the daemon gave it, leaving the approval
 /// for the retry instead of spending it on an answer the harness has stopped
-/// waiting for.
+/// waiting for. The answer-by time is read again after the write, so a spend
+/// that only finishes past it is rolled back rather than committed.
 pub(crate) fn live_resume(connection: &Connection, args: &Args) -> StoreResult<Value> {
-    if past_spend_deadline(args)? {
+    resume_with_clock(connection, args, unix_millis)
+}
+
+/// `live_resume` with the clock it reads given by the caller, so a spend whose
+/// store work outlasts the answer-by time can be tested without waiting for it.
+pub(crate) fn resume_with_clock(
+    connection: &Connection,
+    args: &Args,
+    clock: impl Fn() -> i64,
+) -> StoreResult<Value> {
+    let deadline = match args.raw("spend_before_ms") {
+        Some(_) => Some(args.int("spend_before_ms")?),
+        None => None,
+    };
+    if deadline.is_some_and(|by| clock() >= by) {
         return Ok(json!(false));
     }
-    Ok(json!(spend_for_live_resume(
-        connection,
-        args.str("request_id")?,
-        args.str("now")?,
-    )?))
+    let spent = spend_for_live_resume(connection, args.str("request_id")?, args.str("now")?)?;
+    // The op commits as soon as this returns, so the answer-by time is read
+    // again after the write: a store call that outlasted the hook deadline
+    // rolls its spend back instead of committing an approval the harness has
+    // stopped waiting for. The error is the refusal the bridge keeps its deny
+    // envelope for, and the approval stays unspent for the retry.
+    if spent && deadline.is_some_and(|by| clock() >= by) {
+        return Err(StoreError::Invalid(
+            "native_review_live_resume_deadline_passed",
+        ));
+    }
+    Ok(json!(spent))
 }
 
 /// Spends the retry authority of `request_id`'s Allow once on behalf of a
@@ -223,9 +245,11 @@ pub(crate) fn live_resume(connection: &Connection, args: &Args) -> StoreResult<V
 /// holds. The live hook and an identical retry are two ways of using the same
 /// approval: whichever comes first spends it, and the other is refused.
 ///
-/// `false` when an earlier retry already spent the approval; `true` when this
-/// call spent it, or when the request carries no retry authority (no
-/// resolved allow, or a binding outside the native-review grammar).
+/// `false` when an earlier retry already spent the approval, or when the store
+/// shows no resolved allow for the request at all: a claim that cannot prove
+/// what it spends refuses rather than resume on it. `true` when this call spent
+/// it, or when the request carries no retry authority (a durable Always allow,
+/// or a binding outside the native-review grammar).
 pub(crate) fn spend_for_live_resume(
     connection: &Connection,
     request_id: &str,
@@ -233,13 +257,20 @@ pub(crate) fn spend_for_live_resume(
 ) -> StoreResult<bool> {
     let rows = query_all(
         connection,
-        "select artifact_hash, resolved_at from approval_requests \
-         where request_id = ? and status = 'resolved' and resolution_action = 'allow' \
-           and resolution_scope in ('once', 'artifact')",
+        "select artifact_hash, resolved_at, resolution_scope from approval_requests \
+         where request_id = ? and status = 'resolved' and resolution_action = 'allow'",
         &[Value::from(request_id)],
     )?;
-    let Some(row) = rows.first() else {
-        return Ok(true);
+    let one_time = rows.iter().find(|row| {
+        matches!(
+            row.get("resolution_scope").and_then(Value::as_str),
+            Some("once" | "artifact")
+        )
+    });
+    let Some(row) = one_time else {
+        // A durable Always allow has no retry authority to spend. No resolved
+        // allow at all cannot show that, so the claim is refused.
+        return Ok(rows.is_empty());
     };
     let artifact_hash = row
         .get("artifact_hash")
