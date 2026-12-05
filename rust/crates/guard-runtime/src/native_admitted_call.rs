@@ -96,8 +96,16 @@ fn args_key(args: &Args) -> StoreResult<Option<(String, String)>> {
 }
 
 /// `record_native_admitted_call`: writes the witness for an approved call.
-/// `false` when the call has no witness key or already had one.
+/// When `approval_reuse_status` is present, only `accepted` may write. Its
+/// omission remains compatible with native direct callers. `false` when the
+/// call has no witness key, has a nonaccepted status, or already had one.
 pub(crate) fn record(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    if args
+        .opt_str("approval_reuse_status")?
+        .is_some_and(|status| status != "accepted")
+    {
+        return Ok(json!(false));
+    }
     let Some((key, now)) = args_key(args)? else {
         return Ok(json!(false));
     };

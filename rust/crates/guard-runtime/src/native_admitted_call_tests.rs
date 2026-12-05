@@ -40,7 +40,7 @@ fn seeded_home(tag: &str) -> std::path::PathBuf {
 }
 
 fn call(home: &std::path::Path, method: &str, payload: &Map<String, Value>, now: &str) -> Value {
-    call_as(home, "omp", method, payload, now)
+    call_with_status(home, method, payload, now, None)
 }
 
 fn call_as(
@@ -50,10 +50,34 @@ fn call_as(
     payload: &Map<String, Value>,
     now: &str,
 ) -> Value {
+    call_with_status_as(home, harness, method, payload, now, None)
+}
+
+fn call_with_status(
+    home: &std::path::Path,
+    method: &str,
+    payload: &Map<String, Value>,
+    now: &str,
+    approval_reuse_status: Option<&str>,
+) -> Value {
+    call_with_status_as(home, "omp", method, payload, now, approval_reuse_status)
+}
+
+fn call_with_status_as(
+    home: &std::path::Path,
+    harness: &str,
+    method: &str,
+    payload: &Map<String, Value>,
+    now: &str,
+    approval_reuse_status: Option<&str>,
+) -> Value {
     let mut args = Map::new();
     args.insert("harness".to_owned(), json!(harness));
     args.insert("payload".to_owned(), Value::Object(payload.clone()));
     args.insert("now".to_owned(), json!(now));
+    if let Some(status) = approval_reuse_status {
+        args.insert("approval_reuse_status".to_owned(), json!(status));
+    }
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "admitted-call".to_owned(),
@@ -169,6 +193,25 @@ fn post_tool_use_finds_only_the_admitted_call() {
     let mut other_tool = admitted.clone();
     other_tool.insert("tool_name".to_owned(), json!("write"));
     assert_eq!(call(&home, LOOKUP_METHOD, &other_tool, AT), json!(false));
+}
+
+#[test]
+fn nonaccepted_statuses_do_not_record_a_witness() {
+    let home = seeded_home("admitted-call-status");
+    let admitted = payload("call-1", "ls -la");
+    for status in ["blocked", "pending", "rejected", "not-applicable"] {
+        assert_eq!(
+            call_with_status(&home, RECORD_METHOD, &admitted, AT, Some(status)),
+            json!(false),
+            "status {status} must not record a witness"
+        );
+        assert_eq!(call(&home, LOOKUP_METHOD, &admitted, AT), json!(false));
+    }
+    assert_eq!(
+        call_with_status(&home, RECORD_METHOD, &admitted, AT, Some("accepted")),
+        json!(true)
+    );
+    assert_eq!(call(&home, LOOKUP_METHOD, &admitted, AT), json!(true));
 }
 
 #[test]

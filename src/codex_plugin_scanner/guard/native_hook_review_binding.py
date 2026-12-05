@@ -314,7 +314,12 @@ def admit_accepted_call(
     record = getattr(store, "record_native_admitted_call", None)
     if callable(record):
         with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-            record(harness=harness, payload=dict(payload), now=datetime.now(tz=timezone.utc).isoformat())
+            record(
+                harness=harness,
+                payload=dict(payload),
+                now=datetime.now(tz=timezone.utc).isoformat(),
+                approval_reuse_status="accepted",
+            )
     return response
 
 

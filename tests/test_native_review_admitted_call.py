@@ -28,12 +28,20 @@ def test_accepted_allow_records_the_exact_call() -> None:
     assert len(store.calls) == 1
     assert store.calls[0]["harness"] == "omp"
     assert store.calls[0]["payload"] == PAYLOAD
+    assert store.calls[0]["approval_reuse_status"] == "accepted"
     assert isinstance(store.calls[0]["now"], str)
 
 
 def test_anything_but_an_accepted_allow_records_nothing() -> None:
     store = _Store()
-    for response in (None, {"decision": "deny"}, {"decision": "allow", "approval_reuse_status": "pending"}):
+    for response in (
+        None,
+        {"decision": "deny"},
+        {"decision": "allow", "approval_reuse_status": "pending"},
+        {"decision": "allow", "approval_reuse_status": "blocked"},
+        {"decision": "allow", "approval_reuse_status": "rejected"},
+        {"decision": "allow", "approval_reuse_status": "not-applicable"},
+    ):
         assert admit_accepted_call(store, harness="omp", payload=PAYLOAD, response=response) is response
     assert store.calls == []
 

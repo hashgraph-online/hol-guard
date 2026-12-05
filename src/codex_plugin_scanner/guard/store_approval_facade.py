@@ -24,11 +24,19 @@ class StoreApprovalsMixin:
     def settle_native_review_reuse(self, **identity: object) -> object:
         return self._native_store_call("settle_native_review_reuse", identity)
 
-    def record_native_admitted_call(self, *, harness: str, payload: object, now: str) -> object:
+    def record_native_admitted_call(
+        self,
+        *,
+        harness: str,
+        payload: object,
+        now: str,
+        approval_reuse_status: str | None = None,
+    ) -> object:
         # The resident derives the call's witness key; see native_admitted_call.rs.
-        return self._native_store_call(
-            "record_native_admitted_call", {"harness": harness, "payload": payload, "now": now}
-        )
+        args: dict[str, object] = {"harness": harness, "payload": payload, "now": now}
+        if approval_reuse_status is not None:
+            args["approval_reuse_status"] = approval_reuse_status
+        return self._native_store_call("record_native_admitted_call", args)
 
     def consume_native_review_approval(
         self,
