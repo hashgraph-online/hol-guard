@@ -334,6 +334,24 @@ fn copy_relative(value: &str) -> Option<PathBuf> {
     plain.then_some(path)
 }
 
+/// A staged file, relative to the run directory, as the relative URL Node's
+/// `--import` resolves against it. Only plain names are spelled, so nothing in
+/// the path is read as URL syntax.
+fn relative_import(staged: &Path) -> Option<String> {
+    let text = staged.to_str()?.replace('\\', "/");
+    if !text
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"._-/@".contains(&byte))
+    {
+        return None;
+    }
+    Some(if text.starts_with("../") {
+        text
+    } else {
+        format!("./{text}")
+    })
+}
+
 fn invalid() -> RestrictedPytestError {
     error(INVALID, "Invalid protected evaluation launch.")
 }
@@ -491,12 +509,24 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     if runtime > 1 {
         return Err(invalid());
     }
-    let (entry, tail) = rest[runtime..].split_first().ok_or_else(invalid)?;
     let dependencies = crate::windows_node_build::dependencies(&workspace, &cwd)?;
     let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
-    let entry =
-        crate::windows_node_build::staged_entry(Path::new(entry), &dependencies, relative_cwd)
-            .ok_or_else(invalid)?;
+    let stage = |file: &Path| {
+        crate::windows_node_build::staged_entry(file, &dependencies, relative_cwd)
+            .ok_or_else(invalid)
+    };
+    // A tsx test run names no entry: Node imports tsx's installed loader from
+    // the staged copy, then runs the paths that follow as its own test runner.
+    let tsx_test = profile == Some(crate::windows_node_test::PROFILE);
+    let (lead, tail): (Vec<OsString>, &[String]) = match &rest[runtime..] {
+        [flag, loader, tail @ ..] if tsx_test && flag == "--import" => {
+            let loader = crate::windows_node_test::tsx_loader_import(loader).ok_or_else(invalid)?;
+            let import = relative_import(&stage(&loader)?).ok_or_else(invalid)?;
+            (vec!["--import".into(), import.into()], tail)
+        }
+        [entry, tail @ ..] => (vec![stage(Path::new(entry))?.into_os_string()], tail),
+        [] => return Err(invalid()),
+    };
     let outputs = outputs
         .iter()
         .map(|output| crate::windows_node_build::output_location(output, &workspace))
@@ -510,7 +540,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         .chain(rest[..runtime].iter().map(String::as_str))
         .map(OsString::from)
         .collect();
-    arguments.push(entry.into_os_string());
+    arguments.extend(lead);
     arguments.extend(tail.iter().map(OsString::from));
     Ok(Launch {
         workspace,

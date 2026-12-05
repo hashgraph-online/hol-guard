@@ -542,3 +542,147 @@ fn only_a_workspace_python_run_takes_an_import_path() {
     arguments[node] = "node.exe".to_owned();
     assert!(parse(&arguments).is_err());
 }
+
+fn tsx_workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = canonical(directory.path()).unwrap();
+    for file in [
+        "package.json",
+        "a.test.ts",
+        "node_modules/tsx/package.json",
+        "node_modules/tsx/dist/cli.mjs",
+        "node_modules/tsx/dist/loader.mjs",
+        "node_modules/other/dist/loader.mjs",
+    ] {
+        let path = workspace.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{}").unwrap();
+    }
+    let bin = directory.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let node = bin.join("node.exe");
+    std::fs::write(&node, b"MZ fixture").unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&node)
+        .unwrap()
+        .set_len(crate::windows_node_build::MINIMUM_RUNTIME_BYTES)
+        .unwrap();
+    (directory, workspace, bin)
+}
+
+fn test_launch(workspace: &Path, profile: &str, command: &[String]) -> Vec<String> {
+    let workspace = workspace.to_string_lossy();
+    [
+        COMMAND,
+        "--profile",
+        profile,
+        "--workspace",
+        &workspace,
+        "--cwd",
+        &workspace,
+        "--timeout-seconds",
+        "5",
+        "--",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain(command.iter().cloned())
+    .collect()
+}
+
+#[test]
+fn a_planned_tsx_test_run_imports_the_staged_loader() {
+    // The Windows plan for `npx tsx --test` names tsx's loader as a `file:`
+    // URL; the runner hands Node the staged copy's loader instead, so the run
+    // never reads the live workspace or starts tsx's launcher.
+    let (_directory, workspace, bin) = tsx_workspace();
+    let response = crate::windows_node_test::prepare_vitest(&json!({
+        "command": ["npx", "tsx", "--test", "a.test.ts"],
+        "workspace": workspace,
+        "cwd": workspace,
+        "search_path": bin,
+    }));
+    let command: Vec<String> =
+        serde_json::from_value(response["value"]["command"].clone()).expect("plan");
+    let launch = parse(&test_launch(
+        &workspace,
+        crate::windows_node_test::PROFILE,
+        &command,
+    ))
+    .unwrap();
+    let arguments: Vec<String> = launch
+        .arguments
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        arguments[..3],
+        [
+            "--preserve-symlinks",
+            "--preserve-symlinks-main",
+            "--import"
+        ]
+    );
+    assert!(
+        arguments[3].starts_with("./") && arguments[3].ends_with("/tsx/dist/loader.mjs"),
+        "{arguments:?}"
+    );
+    assert_eq!(arguments[4..], ["--test", "a.test.ts"], "{arguments:?}");
+    assert!(launch.build.is_some_and(|build| build.outputs.is_empty()));
+}
+
+#[test]
+fn only_the_tsx_loader_is_imported_and_only_by_a_test_run() {
+    let (_directory, workspace, bin) = tsx_workspace();
+    let node = bin.join("node.exe").to_string_lossy().into_owned();
+    let url = |file: &str| {
+        url::Url::from_file_path(workspace.join(file))
+            .unwrap()
+            .to_string()
+    };
+    let call = |import: String| {
+        vec![
+            node.clone(),
+            "--import".to_owned(),
+            import,
+            "--test".to_owned(),
+            "a.test.ts".to_owned(),
+        ]
+    };
+    let loader = url("node_modules/tsx/dist/loader.mjs");
+    assert!(parse(&test_launch(
+        &workspace,
+        crate::windows_node_test::PROFILE,
+        &call(loader.clone())
+    ))
+    .is_ok());
+    for refused in [
+        url("node_modules/other/dist/loader.mjs"),
+        url("a.test.ts"),
+        workspace
+            .join("node_modules/tsx/dist/loader.mjs")
+            .to_string_lossy()
+            .into_owned(),
+        "./node_modules/tsx/dist/loader.mjs".to_owned(),
+    ] {
+        assert!(
+            parse(&test_launch(
+                &workspace,
+                crate::windows_node_test::PROFILE,
+                &call(refused.clone())
+            ))
+            .is_err(),
+            "{refused}"
+        );
+    }
+    for profile in [
+        crate::windows_node_build::TOOL_PROFILE,
+        crate::windows_node_test::NODE_TEST_PROFILE,
+    ] {
+        assert!(
+            parse(&test_launch(&workspace, profile, &call(loader.clone()))).is_err(),
+            "{profile}"
+        );
+    }
+}
