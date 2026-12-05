@@ -67,6 +67,7 @@ from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
 from .backfill_fixtures import (
     add_backfill_shapes,
+    add_built_checkout,
     add_hidden_script_checkout,
     add_linked_package,
     add_tool_checkouts,
@@ -493,6 +494,7 @@ def create_fixture(
     add_hidden_script_checkout(home, environment, scenario_id)
     add_tool_checkouts(home, environment, scenario_id)
     add_linked_package(home, workspace, scenario_id)
+    add_built_checkout(home, environment, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
