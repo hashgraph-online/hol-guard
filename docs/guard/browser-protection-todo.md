@@ -790,6 +790,13 @@ transcript in the pull request (after BP-T052).
     - A hook the direct lane leaves to the daemon gets the same answer: the daemon's
       saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
       itself and honors only the approval gate's allow for one of them.
+  - Landed: a hook-routed read that names no page (snapshot, console, screenshot) is left to the
+    relay when the relay is on its path (`hook_direct_site_grant_relay.rs`). The hook cannot tell
+    which site such a call acts on, so no site grant covers it there. When every launch the harness
+    declares for the server is this runtime's own `mcp-relay`, the call is a routine inspection
+    with no shared-profile risk, and the approval gate saved a site grant for the driver, the hook
+    passes the call on. The relay then confirms the open page and applies its full policy, so a
+    page no grant covers, or a blocked site, is still reviewed or blocked there.
   - Still open:
     - The filed intent does not carry `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).

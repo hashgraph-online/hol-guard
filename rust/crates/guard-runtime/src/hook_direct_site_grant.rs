@@ -35,6 +35,9 @@ const GRANT_REASON: &str = "A site approval you gave covers this routine browser
 pub(crate) struct SiteSelectors {
     pub(crate) deny: Vec<String>,
     pub(crate) grant: Vec<String>,
+    /// The call names no page, and Guard's own relay decides it with the page it confirms
+    /// ([`relay::relay_decides`]).
+    pub(crate) relay: bool,
 }
 
 impl std::ops::Deref for SiteSelectors {
@@ -105,7 +108,9 @@ pub(crate) fn site_selectors(
     } else {
         call_deny_selectors(text("target_origin"), text("target_url"))
     };
-    SiteSelectors { deny, grant }
+    let relay = grant.is_empty()
+        && relay::relay_decides(harness, payload, guard_home, launch, &intent, &risks);
+    SiteSelectors { deny, grant, relay }
 }
 
 /// Whether a provider answer raised or upheld the review this call holds (BP-T064 overlays).
@@ -134,6 +139,11 @@ pub(super) fn answer(
     result: &Object,
     selectors: &SiteSelectors,
 ) -> Result<Option<Value>, HookDirectDefer> {
+    if selectors.relay {
+        return render(context.harness, &relay::deferred(result), "accepted")
+            .map(Some)
+            .ok_or(HookDirectDefer::SavedDecision);
+    }
     if denied(context, connection, &selectors.deny)? {
         return Ok(None);
     }
@@ -204,6 +214,9 @@ fn saved_by_gate(lookup: &Value, selector: &str, action: &str) -> bool {
         && text("action") == Some(action)
         && text("source") == Some("approval-gate")
 }
+
+#[path = "hook_direct_site_grant_relay.rs"]
+pub(crate) mod relay;
 
 #[cfg(test)]
 #[path = "hook_direct_site_grant_tests.rs"]

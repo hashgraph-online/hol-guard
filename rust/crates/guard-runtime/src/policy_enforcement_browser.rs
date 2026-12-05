@@ -14,7 +14,7 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
-use super::browser_launch::server_launches;
+use super::browser_launch::{server_launches, server_relayed};
 use guard_command::hook_adapter_browser::{hook_browser_launch_args, hook_browser_routine};
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
@@ -73,6 +73,26 @@ pub(crate) fn hook_launch_args(
         .flatten()
     })
     .flatten()
+}
+
+/// Whether a hook browser call's server reads as [`hook_launch_args`] reads it and every launch
+/// the harness declares for it is wrapped in this runtime's own relay (BP-T065).
+pub(crate) fn hook_launch_relayed(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut relayed = false;
+        let args = hook_browser_launch_args(request, |server| {
+            relayed = server_relayed(harness, server, cwd, home_dir);
+            server_launches(harness, server, cwd, home_dir)
+        });
+        relayed && matches!(args, Ok(Some(_)))
+    })
+    .unwrap_or(false)
 }
 
 /// Run `read` with the hook adapter's view of `payload` and the session directory the launch
