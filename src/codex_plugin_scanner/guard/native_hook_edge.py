@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict, TypeGuard, cast
 
 from .native_approval_errors import resident_refusal_code
 from .native_resident_client import (
@@ -102,19 +102,19 @@ class ReviewPayloadFacts(TypedDict):
     package_review_reason: str | None
 
 
+def _is_review_payload_facts(facts: object) -> TypeGuard[ReviewPayloadFacts]:
+    return (
+        isinstance(facts, dict)
+        and set(facts) == ReviewPayloadFacts.__required_keys__
+        and all(isinstance(facts[key], bool) for key in ("is_command", "connector_candidate", "receipt_only"))
+        and all(isinstance(facts[key], str) and facts[key] for key in ("tool_name", "launch_target", "artifact_id"))
+        and isinstance(facts["package_review_reason"], str | None)
+    )
+
+
 def review_payload_facts(evidence: Mapping[str, object] | None) -> ReviewPayloadFacts | None:
     facts = evidence.get("payload_facts") if evidence is not None else None
-    if (
-        not isinstance(facts, dict)
-        or set(facts) != ReviewPayloadFacts.__required_keys__
-        or not isinstance(facts["is_command"], bool)
-        or not all(isinstance(facts[key], str) and facts[key] for key in ("tool_name", "launch_target", "artifact_id"))
-        or not isinstance(facts["connector_candidate"], bool)
-        or not isinstance(facts["receipt_only"], bool)
-        or not isinstance(facts["package_review_reason"], str | None)
-    ):
-        return None
-    return cast(ReviewPayloadFacts, facts)
+    return facts if _is_review_payload_facts(facts) else None
 
 
 def review_evidence_parts(
@@ -389,6 +389,7 @@ def review_raw_hook_native(
                 required_features.add(_LOCAL_CLI_RULE_STAMP_FEATURE)
                 if local_cli_rules.get("exact_action_control_digest") is not None:
                     required_features.add(_REVIEW_EVIDENCE_FEATURE)
+                    required_features.add(_REVIEW_PAYLOAD_FACTS_FEATURE)
     tool_call = "git-execution-context-v1" in required_features
     if _LOCAL_CLI_RULE_FEATURE not in required_features:
         # Only a tool call has a custom extension rule to settle.
@@ -401,11 +402,7 @@ def review_raw_hook_native(
         or not required_features <= set(status.capabilities.features)
     ):
         return record_native_hook_result("native_fail_safe", None)
-    if (
-        local_cli_rules is not None
-        and _REVIEW_EVIDENCE_FEATURE in required_features
-        and _REVIEW_PAYLOAD_FACTS_FEATURE in status.capabilities.features
-    ):
+    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features:
         local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":

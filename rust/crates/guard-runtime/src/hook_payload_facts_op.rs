@@ -197,10 +197,10 @@ fn raw_text(value: Option<&Value>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-pub(crate) fn tool_input(payload: &Map<String, Value>) -> Option<&Map<String, Value>> {
+pub(crate) fn tool_input(payload: &Map<String, Value>) -> Option<Map<String, Value>> {
     ["tool_input", "toolInput"]
         .iter()
-        .find_map(|key| payload.get(*key).and_then(Value::as_object))
+        .find_map(|key| payload.get(*key).and_then(Value::as_object).cloned())
 }
 
 pub(crate) fn command(
@@ -257,9 +257,9 @@ pub(crate) fn review_facts(
     result: Option<&Map<String, Value>>,
 ) -> GuardHookReviewPayloadFactsV1 {
     let input = tool_input(payload);
-    let command = command(payload, input);
+    let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);
-    let launch_target = launch_target(input, command.as_deref(), &tool_name);
+    let launch_target = launch_target(input.as_ref(), command.as_deref(), &tool_name);
     let reason_code = result
         .and_then(|result| result.get("reason_code"))
         .and_then(Value::as_str);
@@ -294,9 +294,9 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
         .ok_or_else(|| "hook_payload_facts_payload_invalid".to_owned())?;
     let harness = payload.get("_guard_hook_harness").and_then(Value::as_str);
     let input = tool_input(payload);
-    let command = command(payload, input);
+    let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);
-    let command_only = input.is_some_and(|value| {
+    let command_only = input.as_ref().is_some_and(|value| {
         value
             .keys()
             .all(|key| COMMAND_ONLY_KEYS.contains(&key.as_str()))
@@ -309,7 +309,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
             "command_only": command_only,
             "command": command,
             "tool_name": tool_name.clone(),
-            "launch_target": launch_target(input, command.as_deref(), &tool_name),
+            "launch_target": launch_target(input.as_ref(), command.as_deref(), &tool_name),
             "artifact_id": harness.map(|harness| format!("{harness}:native-pretool:{tool_name}")),
         },
     });

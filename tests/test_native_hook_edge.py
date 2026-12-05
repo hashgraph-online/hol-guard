@@ -627,12 +627,12 @@ def test_a_review_evidence_request_needs_a_resident_that_proves_it(
             "exact_action_control_digest": "d" * 64,
         },
     )
-    if not advertised:
+    if not (advertised and facts):
         assert captured == {}
         return
     rules = json.loads(captured["payload"])["local_cli_rules"]
     assert rules["exact_action_control_digest"] == "d" * 64
-    assert rules.get("review_payload_facts", False) is facts
+    assert rules["review_payload_facts"] is True
 
 
 def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) -> dict[str, object]:

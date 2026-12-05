@@ -111,7 +111,7 @@ impl LookupAsk {
         user_home: &str,
         mut env: BTreeMap<String, String>,
     ) -> Option<Self> {
-        let command = command(payload, tool_input(payload))?;
+        let command = command(payload, tool_input(payload).as_ref())?;
         let cwd = launch_cwd(payload, workspace)?;
         if user_home.is_empty()
             || user_home.contains('\0')

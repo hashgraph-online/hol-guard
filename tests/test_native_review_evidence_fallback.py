@@ -141,7 +141,15 @@ def test_policy_binding_failure_prefers_rust_fail_closed_renderer(
     assert verdict["reason_code"] == "native_review_policy_binding_invalid"
 
 
-@pytest.mark.parametrize("evidence", [None, _evidence(policy_binding_valid=False)])
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        None,
+        _evidence(policy_binding_valid=False),
+        {key: value for key, value in _evidence().items() if key != "payload_facts"},
+        _evidence(payload_facts={"artifact_id": "codex:native-pretool:Bash"}),
+    ],
+)
 def test_missing_or_rejected_evidence_is_denied_before_any_saved_decision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: Mapping[str, object] | None
 ) -> None:
