@@ -225,13 +225,22 @@ fn assignment(
     {
         return None;
     }
-    let body = if expands(raw) {
+    // `$PWD` reads the directory the substitution runs in. A `cd` between the
+    // assignment and its last use is refused already, and one ahead of it, or
+    // a `PWD=` anywhere before it, refuses here, so a body whose only
+    // expansion is the working directory is judged as written.
+    let prefix: String = chars[..span.start].iter().collect();
+    let body = if expands(raw)
+        && !expands(&without_working_directory(raw))
+        && !moves_working_directory(&prefix)
+    {
+        raw.to_owned()
+    } else if expands(raw) {
         // Only a literal an earlier assignment bound, as in
         // `repo=example-org/widgets; t=$(gh pr view 7 --repo "$repo")`.
         if spans.iter().any(|other| other.start < span.start) {
             return None;
         }
-        let prefix: String = chars[..span.start].iter().collect();
         let prefix = &prefix[..prefix.rfind([';', '&', '\n'])? + 1];
         resolved(prefix, raw)?
     } else {
@@ -417,6 +426,33 @@ fn list_begins(masked: &[char], spans: &[ShellCommandSubstitution]) -> Vec<usize
         }
     }
     begins
+}
+
+/// `body` with each `$PWD` and `${PWD}` taken out, so [`expands`] can tell
+/// whether it expands anything else.
+fn without_working_directory(body: &str) -> String {
+    let body = body.replace("${PWD}", "");
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body.as_str();
+    while let Some(at) = rest.find("$PWD") {
+        let after = &rest[at + 4..];
+        out.push_str(&rest[..at]);
+        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            out.push_str("$PWD");
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether text ahead of a substitution could leave `$PWD` naming another
+/// directory: a `cd`, `pushd` or `popd` word, or a `PWD=` setting.
+fn moves_working_directory(prefix: &str) -> bool {
+    prefix.contains("PWD=")
+        || prefix
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | '{'))
+            .any(|word| matches!(word, "cd" | "pushd" | "popd"))
 }
 
 #[cfg(test)]

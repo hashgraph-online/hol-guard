@@ -41510,6 +41510,23 @@
       "expect": "allow"
     },
     {
+      "id": "browser-headless-dump-title-assigned",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "index_title=$(chromium --headless --dump-dom \"file://$PWD/site/index.html\" 2>/dev/null | sed -n 's:.*<title>\\(.*\\)</title>.*:\\1:p'); echo \"$index_title\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "browser-headless-heredoc-page-then-dump",
       "fix_area": "browser",
       "harnesses": [

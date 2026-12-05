@@ -299,3 +299,25 @@ fn a_quoted_tilde_keeps_its_quotes_after_any_separator() {
         "git log HEAD"
     );
 }
+
+#[test]
+fn a_body_that_expands_only_the_working_directory_is_judged_as_written() {
+    let body = "chromium --headless --dump-dom \"file://$PWD/public/index.html\" 2>/dev/null | sed -n 's:.*<title>\\(.*\\)</title>.*:\\1:p'";
+    let command = format!("t=$({body}); echo \"$t\"");
+    let (_, judged) = inlined(&command).expect("read");
+    assert_eq!(judged, body);
+    for command in [
+        // A step ahead could leave `$PWD` naming another directory.
+        "cd /etc; t=$(cat $PWD/hosts); echo $t",
+        "PWD=/etc; t=$(cat $PWD/hosts); echo $t",
+        "pushd /etc && t=$(cat $PWD/hosts); echo $t",
+        // A longer name is not the working directory.
+        "t=$(cat $PWDX/hosts); echo $t",
+        "t=$(cat $PWD/$f); echo $t",
+    ] {
+        assert!(
+            inlined(command).is_none_or(|(_, judged)| !judged.contains("$PWD")),
+            "{command:?}"
+        );
+    }
+}
