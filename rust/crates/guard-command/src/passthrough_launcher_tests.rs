@@ -65,16 +65,16 @@ fn any_other_script_or_spelling_is_not_a_launcher() {
         let _ = std::fs::remove_dir_all(home);
     }
     // No shift line: `--` would be the program the script runs.
-    let home = home("noshift", "#!/bin/sh\nexec \"$@\"\n");
+    let noshift = home("noshift", "#!/bin/sh\nexec \"$@\"\n");
     assert_eq!(
         wrapped(
             &words("~/.local/bin/run-queued -- node a.js"),
-            home.to_str()
+            noshift.to_str()
         ),
         None
     );
-    let _ = std::fs::remove_dir_all(home);
-    let home = home("spelling", PASSTHROUGH);
+    let _ = std::fs::remove_dir_all(noshift);
+    let spelling = home("spelling", PASSTHROUGH);
     for command in [
         "~/.local/bin/../bin/run-queued -- node a.js",
         "./run-queued -- node a.js",
@@ -83,11 +83,15 @@ fn any_other_script_or_spelling_is_not_a_launcher() {
         "~/.local/bin/run-queued --",
         "~/.local/bin/run-queued -- --inspect a.js",
     ] {
-        assert_eq!(wrapped(&words(command), home.to_str()), None, "{command}");
+        assert_eq!(
+            wrapped(&words(command), spelling.to_str()),
+            None,
+            "{command}"
+        );
     }
     assert_eq!(
         wrapped(&words("~/.local/bin/run-queued -- node a.js"), None),
         None
     );
-    let _ = std::fs::remove_dir_all(home);
+    let _ = std::fs::remove_dir_all(spelling);
 }
