@@ -102,10 +102,10 @@ pub(crate) fn qoder_waited(
 /// outlasts it leaves the approval for the retry instead of spending it on an
 /// answer the harness has stopped waiting for.
 fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> bool {
-    let Ok(_gate) = crate::hook_direct_saved_consume::storage_gate(guard_home) else {
+    let Ok(_gate) = crate::hook_direct::saved_decision::consume::storage_gate(guard_home) else {
         return false;
     };
-    let Ok(now) = crate::lifecycle::utc_now_isoformat() else {
+    let Some(now) = crate::hook_direct::lifecycle::utc_now_isoformat() else {
         return false;
     };
     let now_ms = crate::guard_store_native_review_consume::unix_millis();
@@ -131,7 +131,7 @@ fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> 
     };
     let spent = crate::guard_store_op::evaluate(&request)
         .is_ok_and(|(payload, _)| payload == Value::Bool(true));
-    crate::hook_direct_saved_consume::repair_store_permissions(guard_home);
+    crate::hook_direct::saved_decision::consume::repair_store_permissions(guard_home);
     spent
 }
 

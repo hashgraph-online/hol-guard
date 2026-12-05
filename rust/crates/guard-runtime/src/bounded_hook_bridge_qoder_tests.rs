@@ -69,7 +69,7 @@ fn qoder_store(home: &GuardHome, spent: bool) {
             .execute_batch(statement.as_str().unwrap())
             .unwrap();
     }
-    let now = crate::lifecycle::utc_now_isoformat().unwrap();
+    let now = crate::hook_direct::lifecycle::utc_now_isoformat().unwrap();
     let mut rows = scenario["rows"].clone();
     let mut artifact_hash = String::new();
     for row in rows.as_array_mut().unwrap() {
@@ -199,7 +199,7 @@ fn a_qoder_live_resume_spends_the_allow_once() {
     daemon.join().unwrap();
     let claim = json!({
         "request_id": "req 1",
-        "now": crate::lifecycle::utc_now_isoformat().unwrap(),
+        "now": crate::hook_direct::lifecycle::utc_now_isoformat().unwrap(),
     });
     let reply = store_call(&home, &claim, "spend_native_review_live_resume");
     assert_eq!(reply["status"], "ok", "{reply}");
