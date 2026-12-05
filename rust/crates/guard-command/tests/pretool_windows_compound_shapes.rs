@@ -335,3 +335,42 @@ fn a_relative_climb_the_absolute_proof_refuses_keeps_its_review() {
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
+
+/// The planner must redeem the same directory the classifier proved, even
+/// below a sibling repository root. Windows canonicalize adds a verbatim
+/// prefix that is absent from the reported drive path.
+#[test]
+fn a_reported_relative_sibling_subdirectory_keeps_its_absolute_wrapper_plan() {
+    let (home, workspace, sibling) = layout(true);
+    let sub = sibling.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let (home, workspace, sub) = (reported(&home), reported(&workspace), reported(&sub));
+    let plan = |command: &str| {
+        guard_command::pretool::contained_wrapper_plan(
+            command,
+            workspace.to_str().unwrap(),
+            None,
+            home.to_str(),
+            None,
+        )
+    };
+    let core = "node node_modules/jest/bin/jest.js --ci";
+    let absolute = plan(&format!("cd {} && {core}", spelled(&sub)));
+    assert_eq!(absolute.refusal, None);
+    let expected = absolute.plan.expect("absolute wrapper plan");
+    assert_eq!(expected.directory, sub);
+    assert_eq!(expected.core, core);
+
+    let relative = plan(&format!("cd ../other-project/sub && {core}"));
+    assert_eq!(relative.refusal, None);
+    assert_eq!(relative.plan, Some(expected));
+
+    // A differently cased name or an interior parent step must not acquire
+    // the sibling-subdirectory peel merely by resolving to the same place.
+    for target in ["../other-project/Sub", "../other-project/sub/../sub"] {
+        let refused = plan(&format!("cd {target} && {core}"));
+        assert!(refused.refusal.is_some(), "{target}: {refused:?}");
+        assert!(refused.plan.is_none(), "{target}: {refused:?}");
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
