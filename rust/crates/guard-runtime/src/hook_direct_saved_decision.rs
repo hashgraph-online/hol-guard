@@ -344,11 +344,7 @@ pub(crate) fn saved_verdict(
 /// user's answer, so its `PostToolUse` honors the same approval
 /// (`native_admitted_call`).
 fn admit_if_accepted(context: &Context<'_>, response: &Value) {
-    if response
-        .get("approval_reuse_status")
-        .and_then(Value::as_str)
-        == Some("accepted")
-    {
+    if crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
         crate::native_admitted_call::record_for_hook(
             context.guard_home,
             context.harness,

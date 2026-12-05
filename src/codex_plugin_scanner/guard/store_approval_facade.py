@@ -30,6 +30,9 @@ class StoreApprovalsMixin:
             "record_native_admitted_call", {"harness": harness, "payload": payload, "now": now}
         )
 
+    def record_native_review_admission(self, **evidence: object) -> object:
+        return self._native_store_call("record_native_review_admission", evidence)
+
     def consume_native_review_approval(
         self,
         *,

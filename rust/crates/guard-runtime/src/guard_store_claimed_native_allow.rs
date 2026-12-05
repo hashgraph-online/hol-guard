@@ -239,6 +239,23 @@ pub(crate) fn settle_review(
     })
 }
 
+/// A reviewed response only needs a final spend if the caller can claim and
+/// the resident actually granted an approval. A distinct method prevents an
+/// older store from treating missing review evidence as an authorized spend.
+pub(crate) fn finish_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let status = args
+        .raw("final_review")
+        .and_then(|review| review.get("approval_reuse_status"));
+    if !args.flag("claim_saved_approval")? || !crate::native_admitted_call::accepted(status) {
+        return Ok(json!("unchanged"));
+    }
+    settle_review(connection, guard_home, args)
+}
+
 /// Normalize the raw hook payload used by the daemon retry adapter into the
 /// same identity fields the established claimed-review owner consumes.
 fn normalized_args(args: &Args<'_>) -> StoreResult<Map<String, Value>> {

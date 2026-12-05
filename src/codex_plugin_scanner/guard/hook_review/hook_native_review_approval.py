@@ -20,7 +20,7 @@ from ..native_hook_render import (
     native_render_fail_closed_verdict,
     native_saved_decision_response,
 )
-from ..native_hook_review_binding import admit_accepted_call, native_review_policy_binding, native_review_settle
+from ..native_hook_review_binding import native_review_policy_binding, native_review_settle
 from ..native_hook_review_input import native_review_input
 from ..native_package_review_plan import native_package_review_response
 from ..native_payload_facts import native_connector_lookup, native_hook_facts
@@ -142,9 +142,9 @@ def pause_native_pre_tool_for_approval(
         home_dir=home_dir,
     )
     if saved is not None:
-        return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
+        return saved
     if custom is not None:
-        return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
+        return custom
     # The Keep blocked check, a claimed once-approval and the approve-once
     # spend run in one resident call. A retry already past its hook deadline
     # cannot deliver an allow before the harness gives up on it, so it only
@@ -187,12 +187,7 @@ def pause_native_pre_tool_for_approval(
             deadline=deadline,
         )
         response = rendered[1] if rendered is not None and rendered[0] == "document" else None
-        return admit_accepted_call(
-            store,
-            harness=harness,
-            payload=payload,
-            response=response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
-        )
+        return response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
     if payload.get("guard_containment_receipt_only") is True:
         # The contained sink asks only for the receipt its run must carry. It
         # never prompts, and a review answer is either re-asked as the issued
@@ -215,7 +210,7 @@ def pause_native_pre_tool_for_approval(
         deadline=deadline,
     )
     if package_review.response is not None:
-        return admit_accepted_call(store, harness=harness, payload=payload, response=package_review.response)
+        return package_review.response
     # An Always allow on the queued review is saved under the install's package
     # key too, so the identical install in a linked worktree reuses it.
     package_approval = package_review.package_approval
