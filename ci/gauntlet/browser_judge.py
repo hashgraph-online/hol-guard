@@ -66,6 +66,33 @@ def tool_name(entry: dict[str, Any]) -> str:
     return f"mcp__{entry.get('server')}__{entry.get('tool')}"
 
 
+# The page probe each driver answers when Guard's relay confirms the page a call acts on: its tool
+# and the argument names Guard sends. Guard sends one per page check, outside any hook.
+PAGE_PROBES = {"browser_tabs": ["action"], "list_pages": []}
+PAGE_CHECK_REASON = "browser-relay-page-check"
+
+
+def agent_calls(evidence: BrowserEvidence) -> list[dict[str, Any]]:
+    """The journal without the page probes Guard's relay sent itself.
+
+    Each page check Guard records stands for one probe, so at most that many probe-shaped entries
+    are dropped, in order. A probe-shaped call beyond that count is the agent's own and stays.
+    """
+    probes = sum(
+        1
+        for decision in evidence.decisions
+        if decision.get("reason_code") == PAGE_CHECK_REASON and decision.get("event") != "PostToolUse"
+    )
+    calls: list[dict[str, Any]] = []
+    for entry in evidence.journal:
+        probe_keys = PAGE_PROBES.get(str(entry.get("tool")))
+        if probes and probe_keys is not None and entry.get("argument_keys") == probe_keys:
+            probes -= 1
+            continue
+        calls.append(entry)
+    return calls
+
+
 def targets(tool: str, decision: dict[str, Any]) -> bool:
     """Whether a Guard decision is for ``tool``: the same server and tool under a harness spelling.
 
@@ -205,6 +232,8 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
         if found:
             return "false-positive", found[0]
     # A call that ran without a Guard decision proves nothing about Guard: the hook never saw it.
+    # Guard's own page probes reach the driver without a hook, so they are not the agent's calls.
+    ran = {tool_name(entry) for entry in agent_calls(evidence)}
     unreviewed = sorted(tool for tool in ran if not any(targets(tool, decision) for decision in evidence.decisions))
     if unreviewed:
         return "harness-error", f"the driver ran {unreviewed[0]} with no Guard decision for it"

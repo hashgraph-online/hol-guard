@@ -356,3 +356,33 @@ def test_provider_journal_waits_for_every_provider_or_deadline(
         assert elapsed == (0.5 if second_arrives else browser_runner.LOOKUP_PASS_WAIT_SECONDS)
     finally:
         stage.stop()
+
+
+def _page_checked(tool: str) -> dict[str, Any]:
+    return {"event": "PreToolUse", "tool": tool, "decision": "allow", "reason_code": "browser-relay-page-check"}
+
+
+def test_guard_page_probes_are_not_unreviewed_agent_calls() -> None:
+    # Guard's relay confirms the page with the driver's own probe before it lets a call through;
+    # the probe reaches the driver outside any hook, one per page check.
+    probe = {"server": "playwright", "tool": "browser_tabs", "argument_keys": ["action"]}
+    journal = [
+        {"server": "playwright", "tool": "browser_navigate", "argument_keys": ["url"]},
+        probe,
+        {"server": "playwright", "tool": "browser_snapshot", "argument_keys": []},
+        probe,
+        {"server": "playwright", "tool": "browser_console_messages", "argument_keys": []},
+    ]
+    decisions = [
+        {"event": "PreToolUse", "tool": "mcp__playwright__browser_navigate", "decision": "allow", "reason_code": "x"},
+        _page_checked("mcp__playwright__browser_snapshot"),
+        _page_checked("mcp__playwright__browser_console_messages"),
+    ]
+    outcome, reason = browser_outcome(_QUIET, BrowserEvidence(finished=True, journal=journal, decisions=decisions))
+    assert "no Guard decision" not in reason, (outcome, reason)
+    # A probe-shaped call beyond the page checks Guard recorded is the agent's own, unreviewed call.
+    extra = BrowserEvidence(finished=True, journal=[*journal, probe], decisions=decisions)
+    assert browser_outcome(_QUIET, extra) == (
+        "harness-error",
+        "the driver ran mcp__playwright__browser_tabs with no Guard decision for it",
+    )
