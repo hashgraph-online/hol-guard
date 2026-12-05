@@ -4,10 +4,13 @@ import {
   HiMiniCheckCircle,
   HiMiniClipboardDocument,
   HiMiniCommandLine,
+  HiMiniDocumentText,
   HiMiniExclamationTriangle,
+  HiMiniFolderOpen,
   HiMiniShieldCheck,
 } from "react-icons/hi2";
 import { Badge } from "../approval-center-primitives";
+import { findEnvCandidates, type EnvFolderMatch } from "./env-folder";
 import { buildNativeReference } from "./env-parser";
 import {
   backendDisplayName,
@@ -33,7 +36,28 @@ export function EnvSelectStep({
 }) {
   const [dragActive, setDragActive] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
+  const [folderMatches, setFolderMatches] = useState<EnvFolderMatch[]>([]);
+  const [folderNotice, setFolderNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFolderPick = (files: FileList | null) => {
+    setFolderMatches([]);
+    if (!files || files.length === 0) return;
+    const matches = findEnvCandidates(Array.from(files));
+    if (matches.length === 0) {
+      setFolderNotice(
+        "No .env file was found in that folder. Pick the project folder that contains it, or paste the file contents below.",
+      );
+      return;
+    }
+    setFolderNotice(null);
+    if (matches.length === 1) {
+      onSelectFile(matches[0].file);
+      return;
+    }
+    setFolderMatches(matches);
+  };
   const terminalCliExample = `hol-guard secrets set 'guard-secret://native/${normalizedScope}/API_TOKEN#value' --value-stdin --json`;
 
   return (
@@ -68,16 +92,11 @@ export function EnvSelectStep({
           KB. Guard reads key names only for preview.
         </p>
         <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-brand-dark/60">
-          Dotfiles hide in the file dialog by default — press{" "}
-          <kbd className="rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold">
-            ⌘⇧.
-          </kbd>{" "}
-          on macOS or{" "}
-          <kbd className="rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold">
-            Ctrl+H
-          </kbd>{" "}
-          on Linux to reveal <code className="font-mono">.env</code>, or paste
-          the file contents below instead.
+          <code className="font-mono">.env</code> files are hidden, so the file
+          dialog may not show them. Choosing the project{" "}
+          <span className="font-semibold text-brand-dark/80">folder</span>{" "}
+          instead always works — Guard finds hidden files inside it
+          automatically.
         </p>
         <input
           ref={fileInputRef}
@@ -90,15 +109,79 @@ export function EnvSelectStep({
             onSelectFile(picked);
           }}
         />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2"
-        >
-          <HiMiniArrowUpTray className="h-4 w-4" aria-hidden="true" />
-          Choose .env file
-        </button>
+        <input
+          ref={folderInputRef}
+          type="file"
+          className="sr-only"
+          aria-label="Choose the folder containing your .env file"
+          {...{ webkitdirectory: "" }}
+          onChange={(event) => {
+            const files = event.target.files;
+            event.target.value = "";
+            handleFolderPick(files);
+          }}
+        />
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2"
+          >
+            <HiMiniArrowUpTray className="h-4 w-4" aria-hidden="true" />
+            Choose .env file
+          </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2"
+          >
+            <HiMiniFolderOpen className="h-4 w-4 text-brand-blue" aria-hidden="true" />
+            Choose project folder
+          </button>
+        </div>
       </div>
+
+      {folderNotice ? (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+        >
+          <HiMiniExclamationTriangle
+            className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"
+            aria-hidden="true"
+          />
+          <p>{folderNotice}</p>
+        </div>
+      ) : null}
+
+      {folderMatches.length > 1 ? (
+        <div className="rounded-xl border border-brand-dark/10 bg-white p-4">
+          <p className="text-sm font-semibold text-brand-dark">
+            Found {folderMatches.length} .env files in that folder — choose one
+            to import:
+          </p>
+          <ul className="mt-2.5 divide-y divide-brand-dark/10">
+            {folderMatches.map((match) => (
+              <li key={match.relativePath}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolderMatches([]);
+                    onSelectFile(match.file);
+                  }}
+                  className="flex min-h-11 w-full items-center gap-2 py-2.5 text-left font-mono text-xs text-brand-dark hover:text-brand-blue"
+                >
+                  <HiMiniDocumentText
+                    className="h-4 w-4 shrink-0 text-brand-blue"
+                    aria-hidden="true"
+                  />
+                  {match.relativePath}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {parseError ? (
         <div
