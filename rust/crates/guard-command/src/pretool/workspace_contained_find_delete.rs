@@ -25,7 +25,8 @@ pub(super) fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<Str
     }
     let arguments = &segment.arguments;
     let (walk, name) = match crate::find_regenerated_removal(arguments) {
-        Some(removal) => (removal.walk, Some(removal.name)),
+        // A cache root is itself the target, not a parent of the name.
+        Some(removal) => (removal.walk, (!removal.cache_roots).then_some(removal.name)),
         None => {
             crate::find_exec_sed(arguments)?;
             let at = arguments.iter().position(|word| word == "-exec")?;

@@ -203,6 +203,10 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
         "rm -rf .pytest_cache",
         "rm -rf .pytest_cache && npm run build",
         "rm -rf .pytest_cache; npm run build",
+        // A walk rooted at the cache removes what `rm -r` of it would.
+        "find .pytest_cache -type f -delete",
+        "find .pytest_cache -type f -delete; true",
+        "find ./.pytest_cache/ -delete",
     ] {
         let got = reason(command);
         if host() {
@@ -215,6 +219,7 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
     std::fs::write(cache.join(".gitignore"), "*\n!notes.md\n").unwrap();
     std::fs::write(cache.join("notes.md"), "draft").unwrap();
     assert_ne!(reason("rm -rf .pytest_cache"), CONTAINED);
+    assert_ne!(reason("find .pytest_cache -type f -delete"), CONTAINED);
     std::fs::write(cache.join(".gitignore"), "*\n").unwrap();
     assert!(std::process::Command::new("git")
         .current_dir(&repo)
@@ -223,6 +228,10 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
         .unwrap()
         .success());
     assert_ne!(reason("rm -rf .pytest_cache && npm run build"), CONTAINED);
+    assert_ne!(
+        reason("find .pytest_cache -type f -delete; true"),
+        CONTAINED
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
