@@ -223,7 +223,7 @@ fn output_past_the_limit_fails_instead_of_being_cut() {
         base,
         base,
         // A small downstream result cannot mask a clipped intermediate buffer.
-        &[&["cat", "big.log"], &["wc", "-c"]],
+        &[&["cat", "big.log"], &["tail", "-c", "1"]],
     ));
     assert_eq!(status, 1);
     assert!(err.contains("larger than Guard reads"), "{err}");
@@ -380,4 +380,15 @@ fn aggregate_input_budget_accepts_exact_fit_and_refuses_extra_bytes() {
         "the reader retained bytes beyond its aggregate input limit"
     );
     assert_ne!(output.status, 0, "the extra input must not succeed");
+    assert!(output.overflow, "the next stage must not hide the input failure");
+    assert!(String::from_utf8_lossy(&output.stderr).contains(super::INPUT_TOO_LARGE));
+    drop(excess);
+
+    let (_, err, status) = printed(&run(
+        base,
+        base,
+        &[&["wc", "-c", "a.log", "b.log", "c.log"], &["tail", "-c", "1"]],
+    ));
+    assert_ne!(status, 0);
+    assert!(err.contains(super::INPUT_TOO_LARGE), "{err}");
 }
