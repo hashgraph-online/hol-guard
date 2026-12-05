@@ -770,6 +770,48 @@ pub(super) fn convert(
     mark_contained(result);
 }
 
+/// Whether the chain runs a file under Bun and every package-manager
+/// program the command names is that Bun run. Only the planner's own
+/// `Program::Bun` step qualifies: it starts a file installed below the root.
+fn runs_planned_bun_entry(
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+) -> bool {
+    let bun_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(run.program, super::windows_workspace::Program::Bun { .. })
+            )
+        })
+        .count();
+    let bun_segments = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| {
+                    matches!(name, "bun" | "bunx" | "npm" | "npx" | "pnpm" | "yarn")
+                })
+        })
+        .collect::<Vec<_>>();
+    bun_runs > 0
+        && bun_segments.len() == bun_runs
+        && bun_segments.iter().all(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                == Some("bun")
+        })
+}
+
 /// Whether Windows runs the workspace sandbox for this harness hook: the
 /// harnesses whose rewritten command reaches the sink on a Windows shell.
 pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
@@ -817,7 +859,12 @@ fn windows_chain(
     {
         return;
     }
-    if !extensions_contain(result, controls, model, package)
+    // `bun <file>` starts a file the workspace installed, as `node <file>`
+    // does; the package extension still marks Bun as a package manager. The
+    // planner read every step, so no Bun install, registry or one-shot verb
+    // is in the list, and the sandbox has no network to fetch one.
+    let bun_entry = !package && runs_planned_bun_entry(model, &chain);
+    if !extensions_contain(result, controls, model, package || bun_entry)
         || credential_names::names_credential_path(model, &chain.root)
     {
         return;

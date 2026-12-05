@@ -231,6 +231,11 @@ fn other_shapes_and_harnesses_keep_their_review() {
         // A program the sandbox does not run, or one that leaves the root.
         "rm -rf node_modules".to_owned(),
         "node scripts/build.js".to_owned(),
+        // Bun's own verbs, and a Bun run of a file nothing installed.
+        "bun scripts/build.js".to_owned(),
+        "bun run test".to_owned(),
+        "bun x jest".to_owned(),
+        "bun install && bun node_modules/jest/bin/jest.js".to_owned(),
         "cd .. && node node_modules/jest/bin/jest.js".to_owned(),
         // Redirects and background runs the sink cannot reproduce.
         "node node_modules/jest/bin/jest.js >> out.txt".to_owned(),
