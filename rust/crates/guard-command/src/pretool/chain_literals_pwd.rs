@@ -202,7 +202,7 @@ fn project_found(
     if !literal_directory(value)
         || !command.is_ascii()
         || command.len() > MAX_COMMAND_CHARS
-        || command.bytes().any(|b| b.is_ascii_control() && b != b'\t')
+        || command.bytes().any(|b| b.is_ascii_control() && !matches!(b, b'\t' | b'\n'))
         // A changed `IFS` splits an unquoted use where the literal is whole,
         // and any other mention of the variable might set it.
         || names_variable(command, |named| named == "IFS" || named == name)

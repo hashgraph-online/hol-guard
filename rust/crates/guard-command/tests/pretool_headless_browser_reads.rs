@@ -226,3 +226,31 @@ fn a_page_written_from_a_quoted_heredoc_is_dumped_on_the_next_line() {
         assert_ne!(shell(&home, command), "allow", "{command}");
     }
 }
+
+#[test]
+fn a_page_folder_named_once_is_dumped_over_lines_and_a_plain_for_loop() {
+    let home = home();
+    for command in [
+        "P=$PWD/public\nchromium --headless --dump-dom file://$P/index.html",
+        "P=$PWD/public; for f in index about; do chromium --headless --dump-dom file://$P/$f.html; done",
+        "P=$PWD/public && for f in index about; do chromium --headless --dump-dom file://$P/$f.html | grep -o '<title>[^<]*</title>'; done",
+        "P=$PWD/public\nfor f in index about; do\n  chromium --headless --dump-dom file://$P/$f.html | grep -o '<title>[^<]*</title>'\ndone\n",
+        "cat > public/about.html <<'E'\n<title>About</title>\nE\nP=$PWD/public\nfor f in index about; do chromium --headless --dump-dom file://$P/$f.html | grep -o '<title>[^<]*</title>'; done",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command:?}");
+    }
+    for command in [
+        // The folder is named inside the loop, or the loop sets the name.
+        "for f in index about; do P=$PWD/public; chromium --headless --dump-dom file://$P/$f.html; done",
+        "P=$PWD/public; for P in /etc; do chromium --headless --dump-dom file://$P/hosts; done",
+        // A word list the pass cannot read, or a loop the text never closes.
+        "P=$PWD/public; for f in $(ls); do chromium --headless --dump-dom file://$P/$f.html; done",
+        "P=$PWD/public; for f in index about; do chromium --headless --dump-dom file://$P/$f.html",
+        // A line continuation, or a step that leaves the folder.
+        "P=$PWD/public \\\nX=1\nchromium --headless --dump-dom file://$P/index.html",
+        "P=$HOME/.ssh\nchromium --headless --dump-dom file://$P/page.html",
+        "P=$PWD/public\ncd ~/.ssh\nchromium --headless --dump-dom file://$PWD/page.html",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command:?}");
+    }
+}
