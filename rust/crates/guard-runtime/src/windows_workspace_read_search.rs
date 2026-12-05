@@ -189,12 +189,16 @@ impl Matcher {
         })
     }
 
-    /// The matches in `line`, in order.
-    fn matches(&self, line: &[u8]) -> Vec<(usize, usize)> {
+    /// The matches in `line`, in order; with `first`, at most the first one,
+    /// for modes that only select lines. A zero-length whole-word match still
+    /// selects its line (`grep -w '^$'` matches an empty line).
+    fn matches(&self, line: &[u8], first: bool) -> Vec<(usize, usize)> {
+        let limit = if first { 1 } else { usize::MAX };
         if !self.word {
             return self
                 .regex
                 .find_iter(line)
+                .take(limit)
                 .map(|found| (found.start(), found.end()))
                 .collect();
         }
@@ -202,19 +206,19 @@ impl Matcher {
         // resumes where the word itself ended.
         let mut found = Vec::new();
         let mut at = 0;
-        while at <= line.len() {
+        while at <= line.len() && found.len() < limit {
             let Some(captures) = self.regex.captures_at(line, at) else {
                 break;
             };
             let Some(word) = captures.get(1) else {
                 break;
             };
-            if word.start() < word.end() {
-                found.push((word.start(), word.end()));
-                at = word.end();
+            found.push((word.start(), word.end()));
+            at = if word.start() < word.end() {
+                word.end()
             } else {
-                at = word.end() + 1;
-            }
+                word.end() + 1
+            };
         }
         found
     }
@@ -295,7 +299,8 @@ impl Print {
             if self.max.is_some_and(|max| selected >= max) {
                 break;
             }
-            let found = matcher.matches(line);
+            // Only `-o` prints each match; every other mode selects lines.
+            let found = matcher.matches(line, !(self.only && !self.count));
             if found.is_empty() != self.invert {
                 continue;
             }

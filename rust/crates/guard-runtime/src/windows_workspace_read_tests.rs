@@ -380,15 +380,98 @@ fn aggregate_input_budget_accepts_exact_fit_and_refuses_extra_bytes() {
         "the reader retained bytes beyond its aggregate input limit"
     );
     assert_ne!(output.status, 0, "the extra input must not succeed");
-    assert!(output.overflow, "the next stage must not hide the input failure");
+    assert!(
+        output.overflow,
+        "the next stage must not hide the input failure"
+    );
     assert!(String::from_utf8_lossy(&output.stderr).contains(super::INPUT_TOO_LARGE));
     drop(excess);
 
     let (_, err, status) = printed(&run(
         base,
         base,
-        &[&["wc", "-c", "a.log", "b.log", "c.log"], &["tail", "-c", "1"]],
+        &[
+            &["wc", "-c", "a.log", "b.log", "c.log"],
+            &["tail", "-c", "1"],
+        ],
     ));
     assert_ne!(status, 0);
     assert!(err.contains(super::INPUT_TOO_LARGE), "{err}");
+}
+
+#[test]
+fn find_empty_on_a_folder_it_cannot_list_fails_instead_of_reading_as_full() {
+    let root = tree();
+    let base = root.path();
+    fs::create_dir_all(base.join("locked/inner")).unwrap();
+    fs::create_dir_all(base.join("bare")).unwrap();
+    // Deny listing to everyone; the guard below restores it so the temp folder
+    // can be removed.
+    let locked = base.join("locked");
+    let icacls = |args: &[&str]| {
+        let status = std::process::Command::new("icacls")
+            .arg(&locked)
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    icacls(&["/deny", "*S-1-1-0:(RD)"]);
+    struct Restore<F: Fn(&[&str])>(F);
+    impl<F: Fn(&[&str])> Drop for Restore<F> {
+        fn drop(&mut self) {
+            (self.0)(&["/remove:d", "*S-1-1-0"]);
+        }
+    }
+    let _restore = Restore(icacls);
+    let (out, err, status) = printed(&run(
+        base,
+        base,
+        &[&["find", "locked", "-maxdepth", "0", "-empty"]],
+    ));
+    assert_eq!((out.as_str(), status), ("", 1), "{err}");
+    assert!(err.starts_with("find: 'locked': "), "{err}");
+    // A folder it can list still answers plainly.
+    let (out, _, status) = printed(&run(
+        base,
+        base,
+        &[&["find", "bare", "src", "-maxdepth", "0", "-empty"]],
+    ));
+    assert_eq!((out.as_str(), status), ("bare\n", 0));
+}
+
+#[test]
+fn an_ignore_whitelist_outranks_a_deeper_gitignore() {
+    let root = tree();
+    let base = root.path();
+    fs::create_dir_all(base.join(".git")).unwrap();
+    fs::create_dir_all(base.join("sub")).unwrap();
+    fs::write(base.join("sub/report.txt"), "marker\n").unwrap();
+    fs::write(base.join("sub/.gitignore"), "report.txt\n").unwrap();
+    let listed = || printed(&run(base, base, &[&["rg", "-l", "marker", "sub"]])).0;
+    // The nested `.gitignore` alone hides it.
+    assert_eq!(listed(), "");
+    // A root `.ignore` whitelist is a higher kind of ignore file, so it wins
+    // over the closer `.gitignore`, as in ripgrep.
+    fs::write(base.join(".ignore"), "!report.txt\n").unwrap();
+    assert_eq!(listed(), "sub/report.txt\n");
+    // Within one kind the closest folder still decides.
+    fs::write(base.join("sub/.ignore"), "report.txt\n").unwrap();
+    assert_eq!(listed(), "");
+}
+
+#[test]
+fn whole_word_searches_select_empty_lines_and_count_each_line_once() {
+    let root = tree();
+    let base = root.path();
+    fs::write(base.join("gaps.txt"), "a\n\nx x x x\n").unwrap();
+    let out = |words: &[&str]| printed(&run(base, base, &[words])).0;
+    assert_eq!(out(&["grep", "-wc", "^$", "gaps.txt"]), "1\n");
+    assert_eq!(out(&["grep", "-wn", "^$", "gaps.txt"]), "2:\n");
+    // `-o` still prints no empty match.
+    assert_eq!(out(&["grep", "-wo", "^$", "gaps.txt"]), "");
+    assert_eq!(out(&["grep", "-wc", "x", "gaps.txt"]), "1\n");
+    assert_eq!(out(&["grep", "-wo", "x", "gaps.txt"]), "x\nx\nx\nx\n");
+    assert_eq!(out(&["grep", "-wc", "^b$", "gaps.txt"]), "0\n");
 }

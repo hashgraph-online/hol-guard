@@ -127,6 +127,9 @@ impl Parser<'_> {
 struct Finder<'a> {
     ctx: &'a Ctx<'a>,
     output: Output,
+    /// A test could not be answered, such as `-empty` on a folder that cannot
+    /// be listed; the run then fails as `find` does.
+    failed: bool,
     batches: Vec<(Vec<String>, Vec<String>)>,
 }
 
@@ -145,11 +148,14 @@ impl Finder<'_> {
             Expr::Type(want) => *want == kind,
             Expr::Empty => match kind {
                 Kind::File => std::fs::symlink_metadata(path).is_ok_and(|meta| meta.len() == 0),
-                Kind::Dir => self
-                    .ctx
-                    .fs
-                    .list(path)
-                    .is_ok_and(|entries| entries.is_empty()),
+                Kind::Dir => match self.ctx.fs.list(path) {
+                    Ok(entries) => entries.is_empty(),
+                    Err(reason) => {
+                        self.output.error(&format!("find: '{shown}': {reason}"));
+                        self.failed = true;
+                        false
+                    }
+                },
             },
             Expr::Print => {
                 self.output.line(shown);
@@ -223,6 +229,7 @@ pub(crate) fn find(words: &[String], ctx: &Ctx<'_>) -> Output {
     let mut finder = Finder {
         ctx,
         output: Output::default(),
+        failed: false,
         batches: Vec::new(),
     };
     let mut failed = false;
@@ -266,6 +273,7 @@ pub(crate) fn find(words: &[String], ctx: &Ctx<'_>) -> Output {
         finder.output.stderr.extend_from_slice(&run.stderr);
         failed |= run.status != 0;
     }
+    failed |= finder.failed;
     let mut output = finder.output;
     output.status = i32::from(failed);
     output

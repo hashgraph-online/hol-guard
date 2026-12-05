@@ -53,10 +53,12 @@ fn judge(rules: &[Rule], relative: &str, kind: Kind) -> Option<bool> {
     verdict
 }
 
-/// A folder's ignore rules, kept while the walk is below it.
+/// A folder's ignore rules, kept while the walk is below it, one set per
+/// ignore file kind from the highest precedence down: `.rgignore`, `.ignore`,
+/// `.gitignore`.
 struct Level {
     dir: PathBuf,
-    rules: Vec<Rule>,
+    rules: [Vec<Rule>; 3],
 }
 
 struct Walker<'a> {
@@ -74,21 +76,20 @@ impl Walker<'_> {
         if !self.ignore {
             return;
         }
-        let mut text = String::new();
-        let names: &[&str] = if self.git {
-            &[".gitignore", ".ignore", ".rgignore"]
-        } else {
-            &[".ignore", ".rgignore"]
-        };
-        for name in names {
+        // Highest precedence first, as ripgrep reads them.
+        let names = [".rgignore", ".ignore", ".gitignore"];
+        let mut sets: [Vec<Rule>; 3] = Default::default();
+        for (set, name) in sets.iter_mut().zip(names) {
+            if name == ".gitignore" && !self.git {
+                continue;
+            }
             if let Ok(bytes) = self.ctx.fs.read(&dir.join(name)) {
-                text.push_str(&String::from_utf8_lossy(&bytes));
-                text.push('\n');
+                *set = rules(&String::from_utf8_lossy(&bytes));
             }
         }
         self.levels.push(Level {
             dir: dir.to_path_buf(),
-            rules: rules(&text),
+            rules: sets,
         });
     }
 
@@ -125,17 +126,21 @@ impl Walker<'_> {
         if self.whitelists && kind == Kind::File {
             return false;
         }
-        for level in self.levels.iter().rev() {
-            let Ok(inner) = path.strip_prefix(&level.dir) else {
-                continue;
-            };
-            let inner = inner
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
-            if let Some(keep) = judge(&level.rules, &inner, kind) {
-                return keep;
+        // A kind of ignore file outranks every lower kind at any depth; within
+        // one kind the closest folder decides.
+        for kind_rules in 0..3 {
+            for level in self.levels.iter().rev() {
+                let Ok(inner) = path.strip_prefix(&level.dir) else {
+                    continue;
+                };
+                let inner = inner
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if let Some(keep) = judge(&level.rules[kind_rules], &inner, kind) {
+                    return keep;
+                }
             }
         }
         self.hidden || !base(relative).starts_with('.')
