@@ -227,10 +227,12 @@ fn kept_or_nested(
             base => format!("{base}/"),
         };
         // `find` tests the roots too, so a root named like a cache is
-        // removed whole.
+        // removed whole: whatever is under it, and the root itself when it
+        // is a file that only carries a cache name.
         let last = base.rsplit('/').next().unwrap_or(base);
         if is_cache_name(last) {
             kept.push(format!(":(glob,icase){prefix}**"));
+            kept.push(format!(":(literal){base}"));
         }
         for name in crate::parser_find_removal::CACHE_DIRECTORIES {
             kept.push(format!(":(glob,icase){prefix}**/{name}"));

@@ -232,6 +232,17 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
         reason("find .pytest_cache -type f -delete; true"),
         CONTAINED
     );
+    // A regular file that only carries a cache name is work, whether Git
+    // tracks it or merely sees it.
+    std::fs::write(repo.join("__pycache__"), "notes").unwrap();
+    assert_ne!(reason("find __pycache__ -delete"), CONTAINED);
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", "__pycache__"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("find __pycache__ -delete"), CONTAINED);
     let _ = std::fs::remove_dir_all(&root);
 }
 
