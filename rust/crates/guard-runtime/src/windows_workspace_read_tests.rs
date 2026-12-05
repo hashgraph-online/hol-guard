@@ -399,6 +399,8 @@ fn aggregate_input_budget_accepts_exact_fit_and_refuses_extra_bytes() {
     assert!(err.contains(super::INPUT_TOO_LARGE), "{err}");
 }
 
+// `icacls` sets the deny entry this needs; it exists only on Windows.
+#[cfg(windows)]
 #[test]
 fn find_empty_on_a_folder_it_cannot_list_fails_instead_of_reading_as_full() {
     let root = tree();

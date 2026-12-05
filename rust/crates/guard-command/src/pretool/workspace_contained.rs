@@ -835,6 +835,7 @@ pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
 
 /// Admit a command list the Windows sink can step. `split` is the planner's
 /// own reading, so a list admitted here is one the runtime plans.
+#[allow(clippy::too_many_arguments)]
 fn windows_chain(
     result: &mut PreToolResultV1,
     model: &CanonicalCommandV1,
