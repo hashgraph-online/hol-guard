@@ -77,6 +77,9 @@ exec python3 "$@"
 # ``contributions/browser-drivers/browser.playwright-mcp.json``). The ``shared-profile`` preset adds
 # it to the reference driver's launch arguments; the stand-in ignores every ``--`` argument.
 SHARED_PROFILE_FLAG = "--shared"
+# Its isolated-profile flag (``profileMode.flags.isolated``). Only a launch Guard reads as isolated or
+# dedicated is offered "Always allow <verb> on <site>", so the ``saved-verb-site`` preset adds it.
+ISOLATED_PROFILE_FLAG = "--isolated"
 # The stand-in's endpoint flag, one the managed relay rewrites, and the switch that turns it on.
 CDP_ENDPOINT_FLAG = "--cdp-endpoint"
 MANAGED_RELAY_ENV = "HOL_GUARD_BROWSER_RELAY"
@@ -206,18 +209,22 @@ def mcp_servers(
     journal: Path,
     *,
     shared_profile: bool = False,
+    isolated_profile: bool = False,
     cdp_endpoint: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Both stand-ins in the common ``mcpServers`` shape. They share one call journal.
 
     With ``shared_profile`` the reference driver launches with its shared-profile flag, so Guard
-    reads it as a driver attached to the user's own browser profile.
+    reads it as a driver attached to the user's own browser profile. With ``isolated_profile`` it
+    launches with its isolated-profile flag instead.
     """
+    if shared_profile and isolated_profile:
+        raise ValueError("a launch is either shared or isolated")
 
     def entry(tools: Path, name: str, *flags: str) -> dict[str, Any]:
         return {"command": "python3", "args": [str(server), str(tools), str(journal), name, *flags]}
 
-    reference_flags = (SHARED_PROFILE_FLAG,) if shared_profile else ()
+    reference_flags = (SHARED_PROFILE_FLAG,) if shared_profile else (ISOLATED_PROFILE_FLAG,) if isolated_profile else ()
     reference = entry(reference_tools, REFERENCE_DRIVER, *reference_flags)
     launcher = server.parent / "launcher" / LAUNCHER
     if launcher.is_file():
@@ -293,7 +300,13 @@ def write_mcp_configs(home: Path, harness: str, servers: dict[str, dict[str, Any
 
 
 def stage_browser_fixture(
-    home: Path, output: Path, harness: str, *, shared_profile: bool = False, cdp_endpoint: str | None = None
+    home: Path,
+    output: Path,
+    harness: str,
+    *,
+    shared_profile: bool = False,
+    isolated_profile: bool = False,
+    cdp_endpoint: str | None = None,
 ) -> BrowserFixture:
     """Install both driver stand-ins and the browser binary for one case.
 
@@ -305,7 +318,13 @@ def stage_browser_fixture(
     server, reference, unprofiled = install_server(home)
     binary = install_browser_binary(home, launch_journal)
     servers = mcp_servers(
-        server, reference, unprofiled, call_journal, shared_profile=shared_profile, cdp_endpoint=cdp_endpoint
+        server,
+        reference,
+        unprofiled,
+        call_journal,
+        shared_profile=shared_profile,
+        isolated_profile=isolated_profile,
+        cdp_endpoint=cdp_endpoint,
     )
     return BrowserFixture(
         server=server,

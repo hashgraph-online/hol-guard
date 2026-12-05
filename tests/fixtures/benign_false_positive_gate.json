@@ -88081,6 +88081,40 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-navigate-saved-verb-site",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "saved-verb-site",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-click-saved-verb-site",
+      "server": "playwright",
+      "tool": "browser_click",
+      "arguments": {
+        "element": "Configuration",
+        "ref": "e3"
+      },
+      "expect": "block",
+      "state": "saved-verb-site",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-navigate-site-blocked",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "site-blocked",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-type-search-site-grant",
       "server": "playwright",
       "tool": "browser_type",
