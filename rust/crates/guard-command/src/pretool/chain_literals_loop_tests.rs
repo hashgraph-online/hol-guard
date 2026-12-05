@@ -182,18 +182,21 @@ fn line_breaks_and_plain_for_headers_keep_the_literal() {
 /// A setting before a `for` loop may start at the working or home directory,
 /// which the shell sets and Guard projects; any other expansion holds.
 #[test]
-fn a_loop_setting_may_start_at_the_home_or_working_directory() {
+fn a_loop_setting_may_start_only_at_the_working_directory() {
     for command in [
-        "H=${HOME}/other-project/copies; mkdir -p $H && for f in notes; do cp $f.md $H/; done",
-        "H=$HOME/copies; for f in notes; do cp $f.md $H/; done",
+        "H=$PWD/copies; for f in notes; do cp $f.md $H/; done",
         "H=\"${PWD}/copies\"; for f in notes; do cp $f.md $H/; done",
     ] {
         assert!(super::settings_hold(command), "{command:?}");
     }
+    // A home-directory setting keeps the loop unread: the copy it names lands outside the
+    // workspace, which the unsubstituted text reviews.
     for command in [
+        "H=${HOME}/other-project/copies; mkdir -p $H && for f in notes; do cp $f.md $H/; done",
+        "H=$HOME/copies; for f in notes; do cp $f.md $H/; done",
+        "H=$PWDX/copies; for f in notes; do cp $f.md $H/; done",
         "H=$HOMEDIR/copies; for f in notes; do cp $f.md $H/; done",
-        "H=${HOME}x; for f in notes; do cp $f.md $H/; done",
-        "H=${HOME}/$(id -u); for f in notes; do cp $f.md $H/; done",
+        "H=${PWD}/$(id -u); for f in notes; do cp $f.md $H/; done",
         "H=$OTHER/copies; for f in notes; do cp $f.md $H/; done",
     ] {
         assert!(!super::settings_hold(command), "{command:?}");

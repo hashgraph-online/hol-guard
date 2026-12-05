@@ -187,15 +187,16 @@ fn project(
         .cwd
         .and_then(|cwd| pwd::project(unopened, cwd, produces));
     let base = directory.as_deref().unwrap_or(unopened);
+    // Whether a `for` loop's settings may be written in is decided before `$HOME` is
+    // projected: a setting under the home directory keeps the loop unrolled-unread.
+    let loop_settings_hold = loops::settings_hold(base);
     // `$HOME` names the declared home only while the shell's HOME does.
     let homed = context
         .home_dir
         .filter(|_| context.shell_home_matches)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
-    // The text before substitution decides whether a `for` loop's settings may be
-    // written in. `$HOME` and `$PWD` are already projected there; nothing is dropped.
-    let Some(substituted) = loops::settings_hold(base)
+    let Some(substituted) = loop_settings_hold
         .then(|| substitute_in(base, Some(context)))
         .flatten()
         .or(homed)
