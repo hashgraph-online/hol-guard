@@ -193,6 +193,11 @@ def pause_native_pre_tool_for_approval(
             payload=payload,
             response=response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
         )
+    if payload.get("guard_containment_receipt_only") is True:
+        # The contained sink asks only for the receipt its run must carry. It
+        # never prompts, and a review answer is either re-asked as the issued
+        # call or refused, so a row queued here is one nobody can act on.
+        return render_pre_tool(harness, native_result, guard_home=guard_home, deadline=deadline)
     package_review = native_package_review_response(
         store,
         harness=harness,

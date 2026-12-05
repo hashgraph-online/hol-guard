@@ -181,3 +181,49 @@ def test_unavailable_retry_rendering_does_not_accept_or_requeue_the_review(
 
     assert response["policy_action"] == "block"
     assert "approval_reuse_status" not in response
+
+
+@pytest.mark.parametrize("receipt_only", [True, False])
+def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+
+    queued: list[object] = []
+    facts = SimpleNamespace(command="make build", launch_target="make build", tool_name="Bash")
+    monkeypatch.setattr(review, "native_hook_facts", lambda *_a, **_k: facts)
+    monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        review,
+        "native_package_review_response",
+        lambda *_a, **_k: SimpleNamespace(response=None, package_approval=None),
+    )
+    monkeypatch.setattr(review, "native_review_approval_center_url", lambda _store: None)
+    monkeypatch.setattr(review, "native_connector_lookup", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        review,
+        "queue_native_pre_tool_review",
+        lambda *_a, **_k: queued.append(1) or {"hook_response": {"policy_action": "review", "queued": True}},
+    )
+    monkeypatch.setattr(review, "render_pre_tool", lambda _harness, verdict, **_k: dict(verdict))
+    payload: dict[str, object] = {"tool_name": "Bash", "tool_input": {"command": "make build"}, "cwd": str(tmp_path)}
+    if receipt_only:
+        payload["guard_containment_receipt_only"] = True
+
+    response = review.pause_native_pre_tool_for_approval(
+        object(),
+        harness="omp",
+        payload=payload,
+        native_result=_REVIEW,
+        native_receipt=None,
+        workspace=tmp_path,
+        guard_home=tmp_path / "guard-home",
+        review_evidence=_evidence(),
+    )
+
+    # The sink still reads a review, which it re-asks as the issued call or refuses.
+    assert response["policy_action"] == "review"
+    assert queued == ([] if receipt_only else [1])
+    assert response.get("queued") is (None if receipt_only else True)
