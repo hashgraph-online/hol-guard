@@ -108,6 +108,83 @@ fn header(words: &[String]) -> Option<String> {
     (plain_name && keyword == "in" && plain_words).then(|| name.clone())
 }
 
+/// Whether the settings around a plain `for` loop in the raw `command` keep
+/// what the loop reads in the text. The substitution writes values in and
+/// drops the settings, so it must not hide what the unrolled reading would
+/// judge: a value that expands a parameter other than the working
+/// directory, a setting that rides as a prefix into a program's environment,
+/// a name a shell or a program reads, or a command word built from a
+/// variable, which would name a program the text never spells. A list
+/// without a `for` header holds.
+pub(super) fn settings_hold(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let Some(list) = super::tokenize(&chars).and_then(|tokens| super::items(&tokens)) else {
+        return false;
+    };
+    let text = |&(start, end): &(usize, usize)| -> String { chars[start..end].iter().collect() };
+    if !list
+        .iter()
+        .any(|(stages, _)| stages[0].first().is_some_and(|word| text(word) == "for"))
+    {
+        return true;
+    }
+    let mut constructs = Constructs::default();
+    for (stages, _) in &list {
+        let words: Vec<String> = stages[0].iter().map(text).collect();
+        let assigns = stages.iter().flatten().any(|word| text(word).contains('='));
+        let skip = match constructs.item(&words, stages.len() > 1, assigns) {
+            Some(Keyed::Command { skip }) => skip,
+            Some(Keyed::Close | Keyed::Header { .. }) => continue,
+            None => return false,
+        };
+        for (index, stage) in stages.iter().enumerate() {
+            let stage: Vec<String> = stage[if index == 0 { skip } else { 0 }..]
+                .iter()
+                .map(text)
+                .collect();
+            let leading = stage.iter().take_while(|word| setting(word)).count();
+            let standalone = leading == stage.len();
+            if !standalone && leading > 0 {
+                return false;
+            }
+            if !stage[..leading].iter().all(|word| plain_setting(word)) {
+                return false;
+            }
+            if let Some(word) = stage.get(leading) {
+                let declares = matches!(
+                    word.as_str(),
+                    "export" | "declare" | "typeset" | "local" | "readonly"
+                );
+                if declares || word.contains(['$', '`']) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// `NAME=...` with a plain name.
+fn setting(word: &str) -> bool {
+    word.split_once('=')
+        .is_some_and(|(name, _)| super::identifier(name))
+}
+
+/// A setting whose name no shell or program reads and whose value expands at
+/// most a leading working directory.
+fn plain_setting(word: &str) -> bool {
+    let Some((name, value)) = word.split_once('=') else {
+        return false;
+    };
+    let unquoted = value.trim_start_matches('"');
+    let rest = ["${PWD}", "$PWD"]
+        .iter()
+        .find_map(|root| unquoted.strip_prefix(root))
+        .filter(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(value);
+    super::ordinary_shell_variable(name) && !rest.contains(['$', '`'])
+}
+
 #[cfg(test)]
 #[path = "chain_literals_loop_tests.rs"]
 mod tests;

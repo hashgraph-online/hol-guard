@@ -193,7 +193,10 @@ fn project(
         .filter(|_| context.shell_home_matches)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
-    let Some(substituted) = substitute_in(base, Some(context))
+    // The raw text decides whether a `for` loop's settings may be written in.
+    let Some(substituted) = loops::settings_hold(&command)
+        .then(|| substitute_in(base, Some(context)))
+        .flatten()
         .or(homed)
         .or(directory)
         .or(opened)
