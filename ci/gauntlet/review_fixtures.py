@@ -30,6 +30,8 @@ GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
 GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 # Opens a draft pull request and comments, each with a quoted here-document text.
 GITHUB_HEREDOC_TEXT_CASE = "omp-native-gh-pull-request-text-from-quoted-heredoc"
+# Polls a CI run and a pull request in loops that stop on the first answer.
+GITHUB_POLL_LOOP_CASE = "omp-native-shell-ci-status-poll-loops"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -43,6 +45,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_RUN_LOG_CASE,
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
+        GITHUB_POLL_LOOP_CASE,
     }
 )
 # Cases that run with the GitHub extension and every one of its permissions enabled.

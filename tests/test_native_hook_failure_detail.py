@@ -62,17 +62,11 @@ def test_outage_table_matches_the_fail_closed_envelope_contract():
 
     import json
 
-    from codex_plugin_scanner.guard.hook_failure_bridge import (
-        _DECIDING_EVENT_PREFIXES,
-        _DECIDING_EVENTS,
-    )
+    from codex_plugin_scanner.guard.hook_failure_bridge import outage_stderr_failure
     from codex_plugin_scanner.guard.hook_review.hook_fail_closed import ENVELOPES_CONTRACT_PATH
 
     contract = json.loads(ENVELOPES_CONTRACT_PATH.read_text(encoding="utf-8"))
     deciding = {"pre_tool", "permission", "prompt"}
-    assert _DECIDING_EVENTS == {
-        event for event, kind in contract["events"].items() if kind in deciding
-    }
-    assert set(_DECIDING_EVENT_PREFIXES) == {
-        prefix for prefix, kind in contract["event_prefixes"].items() if kind in deciding
-    }
+    events = {**contract["events"], **{k + "Example": v for k, v in contract["event_prefixes"].items()}}
+    for event, kind in events.items():
+        assert outage_stderr_failure(event)[2] == (2 if kind in deciding else 0)

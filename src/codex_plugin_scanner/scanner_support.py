@@ -61,6 +61,8 @@ def build_skill_integration_results(
     metadata = {"policy": summary.policy_name}
     if summary.analyzers_used:
         metadata["analyzers"] = ",".join(summary.analyzers_used)
+    if summary.analyzer_gaps:
+        metadata["analyzer_gaps"] = ",".join(summary.analyzer_gaps)
     return (
         IntegrationResult(
             name=integration_name,
@@ -106,6 +108,8 @@ def build_mcp_integration_results(
     }
     if summary.analyzers_used:
         metadata["analyzers"] = ",".join(summary.analyzers_used)
+    if summary.analyzer_gaps:
+        metadata["analyzer_gaps"] = ",".join(summary.analyzer_gaps)
     return (
         IntegrationResult(
             name=integration_name,

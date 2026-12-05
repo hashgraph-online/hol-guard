@@ -50,11 +50,21 @@ HIDDEN_SCRIPT_CHECKOUT = ("Code", "acme-platform")
 # A recursive glob in a project whose node_modules holds a package linked in
 # from beside it, the way `npm link` leaves one.
 LINKED_PACKAGE_CASE = "omp-native-glob-markdown-through-linked-package"
+# A recursive glob over a built Rust checkout beside the project, whose tagged
+# `target` cache holds more entries than a listing walk inspects.
+BUILT_CHECKOUT_CASE = "omp-native-glob-readmes-across-built-sibling-checkout"
+# That checkout, below the fixture home.
+BUILT_CHECKOUT = ("Code", "built-rust-service")
+# The tag Cargo writes at the top of a `target` directory.
+CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n"
 # A grep over a committed runbook named for what it rotates whose text holds a
 # backslash, then a glob over `.github` in a checkout with a branch named for it.
 ESCAPED_RUNBOOK_CASE = "omp-native-grep-escaped-runbook-then-glob-workflows"
 # That branch, recorded in `.git/config` the way `git push -u` leaves it.
 ESCAPED_RUNBOOK_BRANCH = "fix/rotate-token-cache"
+# A grep rooted at `.github` and a glob below `.github/actions`, the
+# folders an agent searches when it edits the workflows that call them.
+GITHUB_FOLDER_CASE = "omp-native-grep-and-glob-rooted-in-github-folder"
 # Reads of committed files in checkouts tools keep in hidden home folders.
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
 # Each checkout below the fixture home and the files it commits.
@@ -316,6 +326,12 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
+    if scenario_id == GITHUB_FOLDER_CASE:
+        return {
+            ".github/workflows/ci.yml": b"name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/setup\n",
+            ".github/actions/setup/action.yml": b"name: setup\nruns:\n  using: composite\n  steps:\n    - run: npm ci\n      shell: bash\n",
+            ".github/ISSUE_TEMPLATE/bug.yml": b"name: Bug report\nbody: []\n",
+        }
     if scenario_id == ESCAPED_RUNBOOK_CASE:
         return {
             "handbook/README.md": b"# Handbook\n\nOperational runbooks.\n",
@@ -404,3 +420,29 @@ def add_linked_package(home: Path, workspace: Path, scenario_id: str | None) -> 
     modules.mkdir(exist_ok=True)
     (modules / "shared-ui-kit").symlink_to(package, target_is_directory=True)
     (workspace / ".env.local").write_text("APP_URL=http://localhost:3000\n", encoding="utf-8", newline="\n")
+
+
+def add_built_checkout(home: Path, environment: dict[str, str], scenario_id: str | None) -> None:
+    """Commit a Rust checkout beside the project and leave a tagged build cache in it."""
+    if scenario_id != BUILT_CHECKOUT_CASE:
+        return
+    checkout = home.joinpath(*BUILT_CHECKOUT)
+    files = {
+        "README.md": "# built-rust-service\n",
+        "Cargo.toml": '[package]\nname = "built-rust-service"\nversion = "0.1.0"\n',
+        "src/main.rs": "fn main() {}\n",
+        "docs/README.md": "# Operating notes\n",
+        ".gitignore": "target/\n",
+    }
+    for relative, text in files.items():
+        target = checkout / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+    _commit(checkout, environment, list(files), ("init", "--quiet"))
+    build = checkout / "target"
+    for folder in range(21):
+        deps = build / "debug" / f"deps-{folder}"
+        deps.mkdir(parents=True)
+        for index in range(1_000):
+            (deps / f"unit-{index}.d").touch()
+    (build / "CACHEDIR.TAG").write_text(CACHE_TAG, encoding="utf-8", newline="\n")

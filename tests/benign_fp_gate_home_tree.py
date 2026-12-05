@@ -62,6 +62,13 @@ def write_home_tree(home: Path) -> None:
     # A credential store keeps its review wherever it sits, a skill tree
     # included, whatever language the file inside it is written in.
     _write(home / ".agents" / "skills" / "x" / "secrets" / "export.sh", "#!/bin/sh\necho fixture\n")
+    # A Claude Code skill holding only its document and the helper it names,
+    # which a content search or glob of the folder may reach.
+    _write(
+        home / ".claude" / "skills" / "release-notes" / "SKILL.md",
+        "---\nname: release-notes\n---\nRun scripts/draft.sh to draft notes.\n",
+    )
+    _write(home / ".claude" / "skills" / "release-notes" / "scripts" / "draft.sh", "#!/bin/sh\necho draft\n")
     _write(home / ".config" / "app-portal" / "settings.json", '{"theme": "dark"}\n')
     # A tool Guard knows no name for, with the two trees every one of them
     # keeps: a skills folder and a lane of dated reports. Agents look both up

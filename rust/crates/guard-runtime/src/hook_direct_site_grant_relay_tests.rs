@@ -1,4 +1,6 @@
-use super::super::super::tests::{binding, local_store, sign_decision, workspace, SIGNED_AT};
+#[cfg(unix)]
+use super::super::super::tests::workspace;
+use super::super::super::tests::{binding, local_store, sign_decision, SIGNED_AT};
 use super::super::{answer, selectors, Context, SiteSelectors, BROWSER_REVIEW_CODE};
 use super::*;
 use rusqlite::Connection;
@@ -169,6 +171,71 @@ fn a_read_that_names_no_page_is_left_to_the_relay_once_its_driver_has_a_site_gra
     // A launch the relay does not wrap keeps the review, whatever the grant.
     declare(Path::new(&home), "npx", &["@playwright/mcp"]);
     assert!(!snapshot.selectors().relay);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_site_grant_on_a_relayed_launch_hands_the_session_to_the_relay() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    use crate::relay_session_handoff::{call_digest, handed_session};
+    let (path, connection) = local_store("relay-site-handoff");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-site-handoff");
+    declare_relayed(Path::new(&home), &home);
+    let input = json!({"url": "https://docs.example.test/guide"});
+    let navigate = Call {
+        payload: call("browser_navigate", input.clone()),
+        home: home.clone(),
+        workspace,
+    };
+    let selectors = navigate.selectors();
+    let handoff = selectors
+        .handoff
+        .clone()
+        .expect("a relayed launch hands over");
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    let arguments = input.as_object().unwrap();
+    assert_eq!(
+        Some(handoff.call_digest.clone()),
+        call_digest(HARNESS, &server, "browser_navigate", arguments),
+        "the relay names the same call"
+    );
+    let now = i64::MAX / 2;
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, 0));
+    let bound = binding();
+    // No grant answers the call: nothing is handed over.
+    assert!(answer(
+        &navigate.context(&bound),
+        &connection,
+        &review(),
+        &selectors
+    )
+    .unwrap()
+    .is_none());
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, 0));
+    save_grant(&connection, &selectors.grant[0], "approval-gate");
+    let answered = answer(
+        &navigate.context(&bound),
+        &connection,
+        &review(),
+        &selectors,
+    )
+    .unwrap()
+    .expect("the grant allows the navigation");
+    assert_eq!(answered["approval_reuse_status"], json!("accepted"));
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert_eq!(
+        Some(handoff.session_ref_digest.clone()),
+        handed_session(&connection, &handoff.call_digest, started)
+    );
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, now));
+
+    // A launch the relay does not wrap hands nothing over.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert_eq!(None, navigate.selectors().handoff);
 }
 
 #[test]

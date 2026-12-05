@@ -92,7 +92,12 @@ pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
 }
 
 pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
-    let event_name = availability_event(payload);
+    let worker_event_name = runtime_event(payload);
+    let event_name = if worker_event_name == "copilotPermissionRequest" {
+        "PermissionRequest"
+    } else {
+        &worker_event_name
+    };
     let compact: String = event_name
         .to_lowercase()
         .chars()
@@ -125,17 +130,10 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     );
     json!({
         "event_name": event_name,
+        "worker_event_name": worker_event_name,
         "pauses": pauses,
         "permission_request": permission_request,
     })
-}
-
-fn availability_event(payload: &Map<String, Value>) -> String {
-    let mut event = runtime_event(payload);
-    if event == "copilotPermissionRequest" {
-        event = "PermissionRequest".to_owned();
-    }
-    event
 }
 
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {

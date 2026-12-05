@@ -255,3 +255,176 @@ fn a_selector_naming_a_directory_outside_the_root_is_not_read() {
     assert!(plan(&root, "", "pnpm --filter ../sibling exec vitest run").is_none());
     assert!(plan(&root, "", "pnpm --filter ../../x exec vitest run").is_none());
 }
+
+#[test]
+fn npm_run_with_no_manifest_at_its_prefix_is_planned_as_npm_s_failure() {
+    let (_temp, root) = root();
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    write(
+        &root.join("dashboard/package.json"),
+        r#"{"name": "dashboard"}"#,
+    );
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    let actions = plan(&root, "", "npm run build").unwrap();
+    match actions.as_slice() {
+        [Action::Fail { text, status }] => {
+            assert_eq!(*status, 254);
+            assert!(text.contains("no package.json"), "{text}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // From a folder below, npm's prefix lies above the chain's root, which
+    // the planner does not read.
+    fs::create_dir_all(root.join("src")).unwrap();
+    assert!(plan(&root, "src", "npm run build").is_none());
+    let actions = plan(&root, "", "{ npm run build; .venv/bin/pytest -q; }").unwrap();
+    match actions.as_slice() {
+        [Action::Fail { .. }, Action::Run(run)] => {
+            assert_eq!(
+                run.program,
+                Program::Pytest {
+                    launcher: ".venv/bin/pytest".to_owned()
+                }
+            );
+            assert_eq!(run.arguments, vec!["-q".to_owned()]);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Whether a folder above `root` holds what npm takes as its prefix. Hosts
+/// normally have none above their temporary directory.
+fn prefix_above(root: &Path) -> bool {
+    root.ancestors().skip(1).any(|directory| {
+        directory.join("package.json").exists() || directory.join("node_modules").exists()
+    })
+}
+
+#[test]
+fn npm_run_with_no_prefix_anywhere_fails_in_the_run_s_directory() {
+    // A linked worktree whose dependencies sit in a project below it: npm
+    // finds neither `package.json` nor `node_modules` from the root up, uses
+    // the root as its prefix, and fails there with no script run.
+    let (_temp, root) = root();
+    write(
+        &root.join("dashboard/package.json"),
+        r#"{"name": "dashboard"}"#,
+    );
+    fs::create_dir_all(root.join("dashboard/node_modules")).unwrap();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    if prefix_above(&root) {
+        // A host whose temporary directory sits below an npm prefix: npm
+        // would read that manifest, so the run keeps its review instead.
+        assert!(!matches!(
+            plan(&root, "", "npm run build").as_deref(),
+            Some([Action::Fail { .. }])
+        ));
+        return;
+    }
+    let actions = plan(&root, "", "{ npm run build; .venv/bin/pytest -q; }").unwrap();
+    match actions.as_slice() {
+        [Action::Fail { text, status }, Action::Run(run)] => {
+            assert_eq!(*status, 254);
+            assert!(text.contains("no package.json"), "{text}");
+            assert!(matches!(run.program, Program::Pytest { .. }));
+        }
+        other => panic!("{other:?}"),
+    }
+    // An `.npmrc` in the run's directory may move the prefix.
+    write(&root.join(".npmrc"), "prefix=elsewhere\n");
+    assert!(plan(&root, "", "npm run build").is_none());
+}
+
+#[test]
+fn npm_run_after_a_step_that_can_change_the_root_is_not_planned_as_a_failure() {
+    let (_temp, root) = root();
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    write(&root.join("test_generate.py"), "print('generate')\n");
+    write(&root.join("stale.txt"), "stale");
+    // An earlier step could write the manifest npm reads, so npm's failure
+    // is not decided before it runs.
+    for (earlier, command) in [
+        (
+            "python3 test_generate.py > generate.log",
+            "python3 test_generate.py > generate.log; npm run build",
+        ),
+        ("rm -f stale.txt", "rm -f stale.txt; npm run build"),
+    ] {
+        assert!(plan(&root, "", earlier).is_some(), "{earlier}");
+        assert!(
+            !plan(&root, "", command)
+                .unwrap_or_default()
+                .iter()
+                .any(|action| matches!(action, Action::Fail { .. })),
+            "{command}"
+        );
+    }
+    // A print before it changes nothing, so the failure is still planned.
+    assert!(matches!(
+        plan(&root, "", "echo building; npm run build").as_deref(),
+        Some([Action::Print { .. }, Action::Fail { .. }])
+    ));
+}
+
+#[test]
+fn npm_run_npm_could_read_a_script_for_is_not_planned() {
+    let (_temp, root) = root();
+    // A prefix above the root: npm would read the manifest there.
+    fs::create_dir_all(root.parent().unwrap().join("node_modules")).unwrap();
+    assert!(plan(&root, "", "npm run build").is_none());
+    write(
+        &root.parent().unwrap().join("package.json"),
+        r#"{"name": "home"}"#,
+    );
+    assert!(plan(&root, "", "npm run build").is_none());
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    // A project below holds the prefix for a run started there.
+    write(
+        &root.join("dashboard/package.json"),
+        r#"{"name": "dashboard"}"#,
+    );
+    assert!(plan(&root, "dashboard", "npm run build").is_none());
+    // Other verbs, options and spellings are not this failure.
+    for command in [
+        "npm run",
+        "npm run build --if-present",
+        "npm run -s build",
+        "npm test",
+        "npm install",
+        "npx run build",
+    ] {
+        assert!(
+            !matches!(
+                plan(&root, "", command).as_deref(),
+                Some([Action::Fail { .. }])
+            ),
+            "{command}"
+        );
+    }
+    // An `.npmrc` may move the prefix, and a manifest has scripts to run.
+    write(&root.join(".npmrc"), "prefix=elsewhere\n");
+    assert!(plan(&root, "", "npm run build").is_none());
+    fs::remove_file(root.join(".npmrc")).unwrap();
+    write(&root.join("package.json"), r#"{"name": "root"}"#);
+    assert!(plan(&root, "", "npm run build").is_none());
+}
+
+#[test]
+fn a_pytest_launcher_outside_a_virtual_environment_is_not_planned() {
+    let (_temp, root) = root();
+    write(&root.join("tools/pytest"), "launcher");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    // No `pyvenv.cfg` beside either folder.
+    for command in [
+        "tools/pytest -q",
+        ".venv/bin/pytest -q",
+        "./.venv/bin/pytest -q",
+    ] {
+        assert!(
+            !matches!(plan(&root, "", command).as_deref(), Some([Action::Run(run)]) if matches!(run.program, Program::Pytest { .. })),
+            "{command}"
+        );
+    }
+}

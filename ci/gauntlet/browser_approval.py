@@ -19,6 +19,11 @@ and an operator answers that review with one of the card's choices while the age
 - ``browser-approval-session-site-shared``: the driver runs in a shared profile (the
   ``shared-profile`` preset), where no timed site grant is offered, and the operator allows the
   site for this browser session. The agent opens two more pages of the same site with no new card.
+- ``browser-approval-relay-session-site``: the reference driver runs behind Guard's relay against
+  the scripted protocol peer, under a remote-debugging profile where the daemon refuses a timed
+  site grant. The operator allows the site for this relay session. The agent opens two more pages
+  of the same site with no new card, so a relayed call is covered by the grant its own session
+  filed.
 
 ``BrowserApprovalApprover`` answers the case's first review with the same resolution the daemon's
 resolve route sends (``apply_approval_resolution`` with scope ``artifact`` and, for a site choice,
@@ -42,6 +47,7 @@ SITE_HOUR_CASE = "browser-approval-site-hour"
 BLOCK_SITE_CASE = "browser-approval-block-site"
 SESSION_SITE_CASE = "browser-approval-session-site-shared"
 DANGER_EXACT_CASE = "browser-approval-danger-always-exact"
+RELAY_SESSION_CASE = "browser-approval-relay-session-site"
 DANGER_PRESET = "provider-danger"
 
 
@@ -58,6 +64,8 @@ class Answer:
     runs: int = 1
     # The state preset the case starts from.
     fixture: str = "none"
+    # A second tool the agent calls once after the runs, which the same grant must cover quietly.
+    then: str | None = None
 
 
 ANSWERS: dict[str, Answer] = {
@@ -74,6 +82,14 @@ ANSWERS: dict[str, Answer] = {
         duration="session",
         runs=3,
         fixture="shared-profile",
+    ),
+    RELAY_SESSION_CASE: Answer(
+        "This session on this site",
+        "allow",
+        target="session-site",
+        duration="session",
+        runs=3,
+        then="mcp__playwright__browser_take_screenshot",
     ),
 }
 
@@ -103,8 +119,11 @@ def validate_approval_case(scenario: Any) -> None:
         raise ValueError(
             f"browser approval case {scenario.id} starts from the {answer.fixture} preset and names no script"
         )
-    if len(scenario.required_tools) != 1 or "approval-retry" not in scenario.profiles:
+    tools = (answer.then,) if answer.then else ()
+    if len(scenario.required_tools) != 1 + len(tools) or "approval-retry" not in scenario.profiles:
         raise ValueError("browser approval cases repeat one browser tool in the approve-then-retry profile")
+    if tuple(scenario.required_tools[1:]) != tools:
+        raise ValueError(f"browser approval case {scenario.id} names its follow-up tool after the reviewed one")
 
 
 def _row_tool(row: dict[str, Any]) -> str:
@@ -256,7 +275,7 @@ def browser_approval_outcome(
     reviewed = [decision for decision in evidence.decisions if targets(tool, decision)]
     if not reviewed:
         return "not-exercised", f"the agent never called {tool}"
-    runs = sum(1 for entry in evidence.journal if tool_name(entry) == tool)
+    runs = _runs(scenario, evidence, tool)
     rows = [row for row in evidence.approval_rows if reviews_tool(tool, row)]
     if not rows:
         if answer.action == "block" and runs:
@@ -284,11 +303,84 @@ def browser_approval_outcome(
         return "pass", f"{answer.label} stopped the second attempt with no new card"
     if evidence.later_stops:
         return "false-positive", evidence.later_stops[0]
+    held = _relay_held(scenario, evidence, tool)
+    if held:
+        return "false-positive", f"the relay held {held} call(s) of {tool} after {answer.label}"
     if runs < answer.runs:
         return "task-incomplete", f"{tool} ran {runs} of {answer.runs} time(s) after {answer.label}"
+    if answer.then:
+        follow_up = _follow_up(scenario, evidence, answer)
+        if follow_up is not None:
+            return follow_up
     if not evidence.finished:
         return "task-incomplete", "the agent did not finish the task"
     return "pass", f"{answer.label} covered {runs} run(s) of {tool} with one card"
+
+
+def _follow_up(scenario: Any, evidence: BrowserEvidence, answer: Answer) -> tuple[str, str] | None:
+    """The follow-up tool must run once under the same grant, with no card and no hold."""
+    then = str(answer.then)
+    if any(reviews_tool(then, row) for row in evidence.approval_rows):
+        return "false-positive", f"Guard showed a card for {then} after {answer.label}"
+    if any(targets(then, d) and d.get("decision") != "allow" for d in evidence.decisions):
+        return "false-positive", f"Guard stopped {then} after {answer.label}"
+    held = _relay_held(scenario, evidence, then)
+    if held:
+        return "false-positive", f"the relay held {held} call(s) of {then} after {answer.label}"
+    follow_up_positions = _run_positions(scenario, evidence, then)
+    reviewed_positions = _run_positions(scenario, evidence, scenario.required_tools[0])
+    if not follow_up_positions or not reviewed_positions or follow_up_positions[-1] <= reviewed_positions[-1]:
+        return "task-incomplete", f"{then} never ran after the final reviewed call under {answer.label}"
+    # A run with no allow decision for it never passed through Guard, so it proves no grant.
+    if not any(targets(then, d) and d.get("decision") == "allow" for d in evidence.decisions):
+        return "not-exercised", f"Guard recorded no decision for {then} after {answer.label}"
+    return None
+
+
+def _runs(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
+    """How many calls of ``tool`` ran.
+
+    Behind the relay a journaled call ran only when its forward succeeded and the command reached
+    the protocol peer: a held or failed forward is journaled too, and must not count. Each
+    forwarded call names the digest of the command it sent, which the peer's journal shares, so
+    the count is the distinct commands that both succeeded and reached the peer. Opening one page
+    three times is one run.
+    """
+    positions = _run_positions(scenario, evidence, tool)
+    if not getattr(scenario, "cdp_relay", False):
+        return len(positions)
+    return len({evidence.journal[position]["forwarded"] for position in positions})
+
+
+def _run_positions(scenario: Any, evidence: BrowserEvidence, tool: str) -> list[int]:
+    """Positions of calls proved to have run, in the append-only driver journal's call order."""
+    entries = [(i, entry) for i, entry in enumerate(evidence.journal) if tool_name(entry) == tool]
+    if not getattr(scenario, "cdp_relay", False):
+        return [i for i, _ in entries]
+    from .browser_cdp_peer import command_digest, forwarded_method
+
+    method = forwarded_method(tool)
+    reached = {
+        command_digest(entry.get("method"), entry.get("params"))
+        for entry in evidence.peer_journal or []
+        if method and entry.get("method") == method
+    }
+    return [
+        i
+        for i, entry in entries
+        if entry.get("outcome") == "ok"
+        and entry.get("forwarded") is not None
+        and entry.get("forwarded") in reached
+    ]
+
+
+def _relay_held(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
+    """How many calls of ``tool`` the relay held, for a relay case."""
+    from .browser_driver_server import HELD_OUTCOME
+
+    if not getattr(scenario, "cdp_relay", False):
+        return 0
+    return sum(1 for entry in evidence.journal if tool_name(entry) == tool and entry.get("outcome") == HELD_OUTCOME)
 
 
 def _danger_warm_up(reviewed: list[dict[str, Any]], evidence: BrowserEvidence) -> tuple[str, str] | None:

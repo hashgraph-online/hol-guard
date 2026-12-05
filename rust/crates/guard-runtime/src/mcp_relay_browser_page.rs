@@ -66,6 +66,9 @@ pub(crate) struct BrowserPage {
     /// The page probe answered (or went unanswered) since the last decide, so the decide that
     /// asked for it may not ask again (BP-T057).
     probe_answered: bool,
+    /// This relay started the protocol relay in its own process (managed mode), so an allowed
+    /// call's destination covers the driver's command to it (`browser_relay_cover.rs`).
+    covering: bool,
 }
 
 impl BrowserPage {
@@ -96,6 +99,41 @@ impl BrowserPage {
     pub(crate) fn may_probe(&mut self) -> bool {
         let answered = std::mem::take(&mut self.probe_answered);
         !answered && self.in_flight == 0 && self.url.is_none()
+    }
+
+    /// The protocol relay runs in this process, so allowed calls open covers.
+    pub(crate) fn cover_protocol_commands(&mut self) {
+        self.covering = true;
+    }
+
+    /// The allowed call `message` will be written: it opens a cover for its destination, or a
+    /// page cover for the known page's origin when it names none, armed only when the call is
+    /// written (`browser_relay_cover.rs`).
+    pub(crate) fn cover(&self, message: &Value) {
+        let (true, Some(call)) = (self.covering, crate::browser_relay_cover::call_key(message))
+        else {
+            return;
+        };
+        let destination = message
+            .get("params")
+            .and_then(Value::as_object)
+            .and_then(crate::browser_relay_cover::call_destination);
+        if let Some(url) = destination {
+            crate::browser_relay_cover::open(&call, url);
+        } else if let Some(origin) = self
+            .current()
+            .and_then(guard_browser_relay::targets::origin)
+        {
+            crate::browser_relay_cover::open_page(&call, &origin);
+        }
+    }
+
+    /// The call `message` was answered or not written, so its own cover closes.
+    pub(crate) fn uncover(&self, message: &Value) {
+        if let Some(call) = crate::browser_relay_cover::call_key(message).filter(|_| self.covering)
+        {
+            crate::browser_relay_cover::close(&call);
+        }
     }
 
     /// A decided call is about to be written to the child.

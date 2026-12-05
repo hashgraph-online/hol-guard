@@ -1,5 +1,17 @@
 {
   "schema": "hol-guard.hook-fail-closed-envelopes.v1",
+  "cli_bridge_outage": {
+    "cline": "render_failure",
+    "copilot": "render_failure",
+    "devin": "render_failure",
+    "grok": "render_failure",
+    "hermes": "block_document",
+    "kimi": "render_failure",
+    "muse": "block_stderr",
+    "openclaw": "render_failure",
+    "qoder": "render_failure",
+    "zcode": "render_failure"
+  },
   "defaults": {
     "reason": "HOL Guard could not complete native review safely.",
     "reason_code": "native_hook_render_unavailable",

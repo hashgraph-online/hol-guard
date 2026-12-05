@@ -56,11 +56,58 @@ def _incomplete_integrations(result: ScanResult) -> list[str]:
     ]
 
 
-def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[str, int]:
+def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
+    """Expose unavailable analyzer coverage without treating it as a pass."""
+
+    complete_statuses = {"enabled", "completed", "passed", "ok"}
+    gaps: list[dict[str, object]] = []
+    for integration in result.integrations:
+        status = integration.status.strip().lower()
+        failed_analyzers = tuple(
+            item.strip() for item in integration.metadata.get("analyzer_gaps", "").split(",") if item.strip()
+        )
+        not_applicable = integration.metadata.get("applicability") == "not_applicable"
+        if (status in complete_statuses and not failed_analyzers) or not_applicable:
+            continue
+        kind = {
+            "unavailable": "analyzer_unavailable",
+            "timed_out": "analyzer_timeout",
+            "timeout": "analyzer_timeout",
+            "failed": "analyzer_failed",
+            "error": "analyzer_failed",
+            "skipped": "analyzer_skipped",
+        }.get(status, "analyzer_incomplete")
+        analyzers = tuple(item.strip() for item in integration.metadata.get("analyzers", "").split(",") if item.strip())
+        if failed_analyzers:
+            for analyzer in failed_analyzers:
+                gaps.append(
+                    {
+                        "id": f"analyzer_failed:{integration.name}:{analyzer}",
+                        "kind": "analyzer_failed",
+                        "name": integration.name,
+                        "status": "partial" if status in complete_statuses else status or "unknown",
+                        "analyzer": analyzer,
+                    }
+                )
+            continue
+        gap: dict[str, object] = {
+            "id": f"{kind}:{integration.name}",
+            "kind": kind,
+            "name": integration.name,
+            "status": status or "unknown",
+        }
+        if analyzers:
+            gap["analyzers"] = list(analyzers)
+        gaps.append(gap)
+    return gaps
+
+
+def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[str, Any]:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
     completed_checks = [check for check in checks if check.max_points > 0]
     total_points = sum(check.max_points for check in checks)
     covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
+    analyzer_gaps = _analyzer_gaps(result)
     return {
         "applicableCheckCount": len(checks),
         "completedCheckCount": len(completed_checks),
@@ -69,6 +116,8 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[st
         "pointsCovered": covered_points,
         "pointsAvailable": total_points,
         "coveragePercent": round(100 * covered_points / total_points) if total_points else 0,
+        "analyzerGapCount": len(analyzer_gaps),
+        "analyzerGaps": analyzer_gaps,
     }
 
 
@@ -205,7 +254,7 @@ def build_universal_result(
     runtime_verified = has_behavior_evidence and verify_pass
     confidence = (
         "high"
-        if has_identity and runtime_verified and not incomplete_integrations
+        if has_identity and runtime_verified and not incomplete_integrations and coverage["analyzerGapCount"] == 0
         else "medium"
         if has_identity
         else "low"

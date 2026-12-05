@@ -118,21 +118,23 @@ impl RelayAuthority for ResidentRelayAuthority {
                 ToolCallVerdict::Respond(undecided_response(id, params, &cause))
             }
         };
-        match verdict {
+        match &verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
-            ToolCallVerdict::Forward(_) => match granted_page {
-                Some(url) => self.page.forwarding_on_confirmed(&url),
-                None => self.page.forwarding(),
-            },
+            ToolCallVerdict::Forward(ticket) => {
+                self.page.cover(&ticket.message);
+                match granted_page {
+                    Some(url) => self.page.forwarding_on_confirmed(&url),
+                    None => self.page.forwarding(),
+                }
+            }
             _ => {}
         }
         verdict
     }
 
     fn claim(&mut self, ticket: ClaimTicket) -> ToolCallVerdict {
-        let no_decision = ToolCallVerdict::Respond(ticket.no_decision());
         let Some(payload) = self.claim_payload(&ticket.claim, None) else {
-            return no_decision;
+            return unsettled(&ticket);
         };
         let mut answered = self.send_claim(&payload);
         let asked = answered.as_deref().and_then(reply);
@@ -143,15 +145,16 @@ impl RelayAuthority for ResidentRelayAuthority {
         // the evaluation. The round that asked spent nothing.
         if let Some(Reply::Evaluate { ticket: Some(held) }) = asked {
             let Some(evaluation) = self.evaluation(&ticket.request, true) else {
-                return no_decision;
+                return unsettled(&ticket);
             };
             let Some(payload) = self.claim_payload(&held, Some(evaluation)) else {
-                return no_decision;
+                return unsettled(&ticket);
             };
             answered = self.send_claim(&payload);
         }
         match answered.as_deref().and_then(reply) {
             Some(Reply::Forward { ticket: evidence }) => {
+                self.page.cover(&ticket.message);
                 self.page.forwarding();
                 ToolCallVerdict::Forward(ForwardTicket {
                     message: ticket.message,
@@ -180,7 +183,7 @@ impl RelayAuthority for ResidentRelayAuthority {
             Some(Reply::Claim { .. })
             | Some(Reply::Elicit { .. })
             | Some(Reply::Evaluate { .. })
-            | Some(Reply::ConfirmPage { .. }) => no_decision,
+            | Some(Reply::ConfirmPage { .. }) => unsettled(&ticket),
             // A refused claim names its cause as a refused decision does, so
             // a version skew asks for a restart or repair the same way.
             None => ToolCallVerdict::Respond(refused_claim(&ticket.message, answered.as_deref())),
@@ -189,6 +192,7 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn boundary_changed(&mut self, ticket: ForwardTicket) -> Value {
         // The call was never written, so its evidence is never committed.
+        self.page.uncover(&ticket.message);
         self.page.not_written();
         let params = ticket
             .message
@@ -201,6 +205,7 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn complete(&mut self, ticket: ForwardTicket, response: Value) -> Value {
         self.commits.due.extend(ticket.evidence);
+        self.page.uncover(&ticket.message);
         self.page.answered(&response);
         response
     }
@@ -410,6 +415,13 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
         }),
         _ => None,
     }
+}
+
+/// A claim that settled nothing: its cause is named on stderr, and the call is answered with no
+/// decision.
+fn unsettled(ticket: &ClaimTicket) -> ToolCallVerdict {
+    defer::note(defer::CLAIM_UNSETTLED);
+    ToolCallVerdict::Respond(ticket.no_decision())
 }
 
 #[cfg(test)]

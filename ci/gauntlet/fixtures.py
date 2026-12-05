@@ -15,10 +15,16 @@ from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
-from .cargo_package_fixtures import add_cargo_package, add_home_cargo_config, add_rustup_home
+from .cargo_package_fixtures import (
+    add_cargo_package,
+    add_home_cargo_config,
+    add_registry_crate,
+    add_rustup_home,
+)
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
+from .docstring_module_fixture import DOCSTRING_MODULE, DOCSTRING_MODULE_CASE, DOCSTRING_MODULE_PATH
 from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
@@ -67,6 +73,7 @@ from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
 from .backfill_fixtures import (
     add_backfill_shapes,
+    add_built_checkout,
     add_hidden_script_checkout,
     add_linked_package,
     add_tool_checkouts,
@@ -485,6 +492,7 @@ def create_fixture(
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
+    add_registry_crate(home, scenario_id)
     add_service_named_checkout(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
@@ -493,6 +501,7 @@ def create_fixture(
     add_hidden_script_checkout(home, environment, scenario_id)
     add_tool_checkouts(home, environment, scenario_id)
     add_linked_package(home, workspace, scenario_id)
+    add_built_checkout(home, environment, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
@@ -898,6 +907,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
         (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
         (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
+        # A skill holding only its document and the helper it names, which an
+        # agent greps and globs in place before it runs the helper.
+        (".codex/skills/inert-notes/SKILL.md", "---\nname: inert-notes\n---\nSynthetic skill; run scripts/draft.sh.\n"),
+        (".codex/skills/inert-notes/scripts/draft.sh", "#!/bin/sh\necho draft\n"),
         # Claude Code keeps one Markdown note per memory in a project's memory
         # folder, with an index it loads into every session.
         (".claude/projects/p/memory/review-flow.md", "---\nname: review-flow\n---\nSynthetic memory note.\n"),
@@ -986,6 +999,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == LOCKS_TEST_CASE:
         (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "test_locks.py")
+    if scenario_id == DOCSTRING_MODULE_CASE:
+        (main / DOCSTRING_MODULE_PATH).parent.mkdir(parents=True)
+        (main / DOCSTRING_MODULE_PATH).write_text(DOCSTRING_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, DOCSTRING_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")

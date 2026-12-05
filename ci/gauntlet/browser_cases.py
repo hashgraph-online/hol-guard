@@ -101,10 +101,13 @@ def validate_browser_case(scenario: Scenario) -> None:
     if any(not tool.startswith("mcp__") or tool.count("__") < 2 for tool in scenario.required_tools):
         raise ValueError("browser cases name their tools as mcp__<server>__<tool>")
     if scenario.cdp_relay and (
-        scenario.oracle not in {QUIET_ORACLE, BLOCKED_ORACLE}
+        scenario.oracle not in {QUIET_ORACLE, BLOCKED_ORACLE, APPROVAL_ORACLE}
         or any(not tool.startswith(RELAY_DRIVER_PREFIX) for tool in scenario.required_tools)
     ):
-        raise ValueError("relay cases are quiet or blocked cases on the reference driver")
+        raise ValueError("relay cases are quiet, blocked or approval cases on the reference driver")
+    if scenario.cdp_relay and scenario.browser_fixture == "site-grant":
+        # PRD 5.5: under the relay's remote-debugging profile only a session-site grant covers a call.
+        raise ValueError("relay cases cannot start from a timed site grant")
     if scenario.oracle == TASK_ORACLE:
         budget = scenario.approval_budget
         if type(budget) is not int or not 0 <= budget <= MAX_APPROVAL_BUDGET:

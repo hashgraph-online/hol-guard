@@ -68,8 +68,8 @@ def test_an_unwired_state_preset_fails_before_the_agent_runs(tmp_path: Path) -> 
 def test_a_site_grant_preset_the_lane_cannot_seed_fails_before_the_agent_runs(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not wired for the omp hook"):
         stage_browser_case(_QUIET, tmp_path / "home", tmp_path / "out", "omp")
-    relayed = _SCENARIOS["browser-relay-quiet-site-grant-navigate"]
-    with pytest.raises(ValueError, match="not wired into the managed relay lane"):
+    relayed = dataclasses.replace(_QUIET, cdp_relay=True)
+    with pytest.raises(ValueError, match="cannot seed a relay case"):
         stage_browser_case(relayed, tmp_path / "home2", tmp_path / "out2", "claude-code")
 
 
@@ -356,3 +356,35 @@ def test_provider_journal_waits_for_every_provider_or_deadline(
         assert elapsed == (0.5 if second_arrives else browser_runner.LOOKUP_PASS_WAIT_SECONDS)
     finally:
         stage.stop()
+
+
+def _page_checked(tool: str) -> dict[str, Any]:
+    return {"event": "PreToolUse", "tool": tool, "decision": "allow", "reason_code": "browser-relay-page-check"}
+
+
+def test_guard_page_probes_are_not_unreviewed_agent_calls() -> None:
+    # Guard's relay confirms the page with the driver's own probe before it lets a call through;
+    # the probe reaches the driver outside any hook, and the driver marks it by its request id.
+    probe = {"server": "playwright", "tool": "browser_tabs", "argument_keys": ["action"], "guard_probe": True}
+    journal = [
+        {"server": "playwright", "tool": "browser_navigate", "argument_keys": ["url"]},
+        probe,
+        {"server": "playwright", "tool": "browser_snapshot", "argument_keys": []},
+        probe,
+        {"server": "playwright", "tool": "browser_console_messages", "argument_keys": []},
+    ]
+    decisions = [
+        {"event": "PreToolUse", "tool": "mcp__playwright__browser_navigate", "decision": "allow", "reason_code": "x"},
+        _page_checked("mcp__playwright__browser_snapshot"),
+        _page_checked("mcp__playwright__browser_console_messages"),
+    ]
+    outcome, reason = browser_outcome(_QUIET, BrowserEvidence(finished=True, journal=journal, decisions=decisions))
+    assert "no Guard decision" not in reason, (outcome, reason)
+    # The same tab list sent by the agent carries no probe mark and stays an unreviewed call, even
+    # with page checks recorded that a probe could have stood for.
+    own = {key: value for key, value in probe.items() if key != "guard_probe"}
+    extra = BrowserEvidence(finished=True, journal=[*journal, own], decisions=decisions)
+    assert browser_outcome(_QUIET, extra) == (
+        "harness-error",
+        "the driver ran mcp__playwright__browser_tabs with no Guard decision for it",
+    )

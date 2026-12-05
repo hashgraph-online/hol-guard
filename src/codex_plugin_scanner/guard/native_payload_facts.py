@@ -134,14 +134,6 @@ def native_hook_facts(
     return NativePayloadFacts(event, command_only, command, tool_name, launch_target, artifact_id)
 
 
-def native_hook_event(payload: Mapping[str, object], guard_home: Path, *, deadline: float | None = None) -> str | None:
-    # Event identity does not depend on tool input. Keep this request small so
-    # a large action payload cannot turn event lookup into an outage.
-    event_payload = {key: payload[key] for key in _HOOK_EVENT_KEYS if key in payload}
-    facts = native_hook_facts(event_payload, guard_home, deadline=deadline)
-    return facts.event_name if facts is not None else None
-
-
 def native_cli_hook_admission(payload: Mapping[str, object], *, started_at: float) -> tuple[str | None, float]:
     """Read CLI admission facts before a resident is necessarily available."""
     wire: dict[str, object] = {key: value for key in _HOOK_EVENT_KEYS if isinstance(value := payload.get(key), str)}
@@ -184,6 +176,7 @@ __all__ = [
     "NativePayloadFacts",
     "native_cli_hook_admission",
     "native_hook_event",
+    "native_connector_lookup",
     "native_hook_facts",
     "native_hook_facts_payload",
 ]

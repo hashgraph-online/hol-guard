@@ -344,3 +344,19 @@ def test_select_option_needs_a_select_control_with_that_option(tmp_path: Path) -
     assert error
     _, error = state.call("browser_select_option", {"element": "Search the docs", "ref": "e2", "values": ["guides"]})
     assert error
+
+
+def test_the_driver_marks_only_guards_page_probes_in_its_journal(tmp_path: Path) -> None:
+    state = _state(tmp_path)
+    for request_id in ("guard-page-probe-1", 7, "agent-guard-page-probe-2"):
+        server.handle(
+            state,
+            {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "tools/call",
+                "params": {"name": "browser_tabs", "arguments": {"action": "list"}},
+            },
+        )
+    entries = [json.loads(line) for line in (tmp_path / "calls.jsonl").read_text().splitlines()]
+    assert [entry.get("guard_probe", False) for entry in entries] == [True, False, False]

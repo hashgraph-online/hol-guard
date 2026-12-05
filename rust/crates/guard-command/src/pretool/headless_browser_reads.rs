@@ -54,7 +54,7 @@
 //! that one spelling.
 
 /// The Chromium-family executables this screen reads.
-const BROWSERS: &[&str] = &[
+pub(super) const BROWSERS: &[&str] = &[
     "chromium",
     "chromium-browser",
     "google-chrome",
@@ -99,7 +99,21 @@ pub(super) fn no_peer_creates_page(
         .segments
         .iter()
         .filter(|other| other.span != segment.span)
-        .all(|other| super::search::grep::creates_nothing(other) || profileless_file_dump(other))
+        .all(|other| {
+            super::search::grep::creates_nothing(other)
+                || profileless_file_dump(other)
+                || (names_no_profile(segment)
+                    && super::headless_browser_peers::plain_directory_make(other))
+        })
+}
+
+/// Whether the dump names no profile directory, so a directory another step
+/// makes cannot become the profile it runs on.
+fn names_no_profile(segment: &crate::CommandSegmentV1) -> bool {
+    !segment
+        .arguments
+        .iter()
+        .any(|argument| argument.starts_with("--user-data-dir"))
 }
 
 /// Another step of the line that is itself a headless dump of one file page
@@ -117,12 +131,36 @@ fn profileless_file_dump(segment: &crate::CommandSegmentV1) -> bool {
     };
     segment.wrapper_chain.is_empty()
         && !segment.path_overridden
-        && !segment.text.contains(['<', '>'])
-        && !segment
-            .arguments
-            .iter()
-            .any(|argument| argument.starts_with("--user-data-dir"))
-        && headless_dump(basename, &segment.arguments, |_| true)
+        && quiet_redirects_only(&segment.text)
+        && names_no_profile(segment)
+        && headless_dump(
+            basename,
+            &without_quiet_redirects(&segment.arguments),
+            |_| true,
+        )
+}
+
+/// The arguments with the `2>&1` the parser keeps as a word dropped, after
+/// [`quiet_redirects_only`] has read every redirect of the step.
+fn without_quiet_redirects(arguments: &[String]) -> Vec<String> {
+    arguments
+        .iter()
+        .filter(|argument| !QUIET_REDIRECTS.contains(&argument.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Whether every redirect in a step only discards or merges its output:
+/// `2>/dev/null`, `>/dev/null` or `2>&1`, each written as one word. A dump
+/// that hides the browser's startup noise creates no file, so it stays a
+/// peer that cannot plant the page beside it. Any other `<` or `>` word, a
+/// redirect into a file or one split over two words, refuses.
+/// The redirects that only discard or merge a step's output.
+const QUIET_REDIRECTS: [&str; 3] = ["2>/dev/null", ">/dev/null", "2>&1"];
+
+pub(super) fn quiet_redirects_only(text: &str) -> bool {
+    text.split_whitespace()
+        .all(|word| !word.contains(['<', '>']) || QUIET_REDIRECTS.contains(&word))
 }
 
 fn headless_dump(basename: &str, arguments: &[String], page: impl Fn(&str) -> bool) -> bool {
