@@ -19,6 +19,17 @@ fn an_unavailable_resident_asks_for_one_retry_of_the_same_action() {
             "{harness}: {rendered}"
         );
         assert_eq!(rendered["policy_action"], "block", "{harness}: {rendered}");
+        let reason = output["permissionDecisionReason"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            reason.contains("Retry the same action once."),
+            "{harness}: {reason}"
+        );
+        assert!(
+            !reason.contains("could not identify this hook event safely"),
+            "{harness}: {reason}"
+        );
     }
 }
 
