@@ -327,6 +327,13 @@ fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
             3,
         ),
         (
+            // An option value's `~` is no assignment, so Bash keeps it.
+            "python -m pytest --junit-prefix=~ pkg/a*.py | tail -3",
+            "python -m pytest '--junit-prefix=~' pkg/a.py",
+            Some("tail"),
+            3,
+        ),
+        (
             "python -m pytest -q --doctest-modules pkg/a*.py 2>&1 | tail -5",
             "python -m pytest -q --doctest-modules pkg/a.py",
             Some("tail"),
@@ -363,7 +370,7 @@ fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
 fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
     let root = fixture("globs-refused");
     std::fs::create_dir_all(root.join("pkg")).unwrap();
-    for name in ["pkg/a.py", "pkg/ab.py", "pkg/B.py"] {
+    for name in ["pkg/a.py", "pkg/ab.py", "pkg/B.py", "pkg/\u{e9}.md"] {
         std::fs::write(root.join(name), "").unwrap();
     }
     for command in [
@@ -374,8 +381,13 @@ fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
         "python -m pytest pkg/a*.py | tail -3",
         "python -m pytest pkg/?.py | tail -3",
         "python -m pytest pkg/*.py | tail -3",
+        // Outside ASCII the locale decides what `?` matches.
+        "python -m pytest pkg/?.md | tail -3",
+        "python -m pytest pkg/\u{e9}*.md | tail -3",
         // Bash expands the `~` after `=`, which the core would pass as is.
         "PYTHONPYCACHEPREFIX=~/cache python -m pytest pkg/B*.py | tail -3",
+        "python -m pytest PREFIX=~ pkg/B*.py | tail -3",
+        "python -m pytest PATHS=a:~ pkg/B*.py | tail -3",
         "python -m pytest pkg/\\a*.py | tail -3",
         "python -m pytest $ARGS pkg/*.py | tail -3",
         "cd pkg && python -m pytest *.py | tail -3",

@@ -130,12 +130,10 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
             } else if (character as u32) < 32
                 || UNQUOTED_EXPANSION.contains(character)
                 || (word.is_none() && (character == '~' || character == '#'))
-                // Bash expands `~` after the `=` or a `:` of a word that
-                // reads as an assignment, so `X=~/cache` is not literal.
-                || (character == '~'
-                    && word
-                        .as_deref()
-                        .is_some_and(|word| word.ends_with('=') || word.ends_with(':')))
+                // Bash expands `~` after the first `=` or a later `:` of a
+                // word that reads as an assignment, so `X=~/cache` is not
+                // literal while an option value like `--prefix=~` is.
+                || (character == '~' && word.as_deref().is_some_and(assignment_tilde))
             {
                 exact = false;
                 beyond = true;
@@ -155,6 +153,21 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
         globs,
         inexact_beyond_globs: beyond,
     })
+}
+
+/// Whether a `~` following `word` sits where Bash expands it in an
+/// assignment: right after the first `=` of `NAME=`, or after a `:` in the
+/// value of one.
+fn assignment_tilde(word: &str) -> bool {
+    let Some((name, value)) = word.split_once('=') else {
+        return false;
+    };
+    let mut name_characters = name.chars();
+    let identifier = name_characters
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && name_characters.all(|next| next == '_' || next.is_ascii_alphanumeric());
+    identifier && (value.is_empty() || value.ends_with(':'))
 }
 
 /// `2>` as its own operator: a stderr redirect spelled the way the shell

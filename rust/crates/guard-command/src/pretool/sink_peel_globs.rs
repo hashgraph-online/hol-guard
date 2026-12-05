@@ -14,7 +14,8 @@ use crate::pretool::workspace_contained::links::glob::shell_words;
 /// known: any other expansion, a glob word with a quoted part, a pattern in
 /// an assignment, in command or in redirect position, a directory change,
 /// after which the shell expands the words somewhere else, more than one
-/// matching name, since the shell's locale decides their order (glibc's
+/// matching name or a non-ASCII pattern or name, since the shell's locale
+/// decides their order and what a pattern character matches (glibc's
 /// UTF-8 collation ignores case and punctuation, and some locales read `aa`
 /// or `ch` as one letter), or a glob in an output filter after the core's
 /// first `|`, which the filter check reads as written. Windows shells hand
@@ -60,7 +61,9 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
             return None;
         }
         let words = shell_words(value, base)?;
-        if words.len() != 1 {
+        // Outside ASCII the shell's locale decides what `?` or a bracket
+        // matches (one byte in the C locale, one character in UTF-8).
+        if words.len() != 1 || !value.is_ascii() || !words[0].is_ascii() {
             return None;
         }
         expanded.extend(&characters[at..from]);
