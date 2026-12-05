@@ -96,7 +96,7 @@ place to put its cases.
   closed lists, with the presets from PRD 8.2, and the extra assertions for `allow` (no row, no
   rendered text) and `review` (both choices, exact-action token, eligible grant). Evidence: the gate
   runner rejects an unknown preset; rows green on main.
-- [ ] **BP-T163** Replay lane: record the browser hook payload each harness sends (`claude-code`,
+- [x] **BP-T163** Replay lane: record the browser hook payload each harness sends (`claude-code`,
   `codex`, `cursor`, `zcode`, `omp`, `pi`) and add anonymized rows to
   `tests/fixtures/gauntlet_replay_cases.json` with `quiet`, `always` and `block` expectations.
   Evidence: `tests/test_guard_gauntlet_replay_gate.py` green; one row per harness per class.
@@ -144,6 +144,16 @@ place to put its cases.
     the resident. The output of a lifted call is no longer held by the post-tool unreviewed-tool
     reapproval, and the harness lane's `browser-quiet-provider-ok` case now runs quiet on
     `claude-code`.
+  - Landed: the click row expects `always`. PRD 5.1 maps `Click` to the interact intent, which the
+    shipped browser policy reviews (risk `browser_interaction`) and a site grant covers, on the relay
+    as on the hook. A quiet click contradicted that table, so the row now asks for the review card
+    with Always allow, and its known gap is gone. The quiet class keeps the snapshot and both
+    navigation rows.
+  - Closed by design: Pi has no MCP configuration of its own (`mcp_config_discovery.rs` lists no
+    server for it), so no launch can be tied to a driver profile and its quiet rows keep the
+    ordinary MCP review. They stay `known_gaps` with `native_policy_reapproval_required`, which
+    is the fail-closed answer for a server Guard cannot see. Every other harness has one row per
+    class that passes.
 - [x] **BP-T164** `browser` Gauntlet profile (PRD 8.4). `ci/gauntlet/lane_coverage.py`: add `"browser"`
   to `PROFILES` and `_HARNESS_ONLY_PROFILES`. `ci/gauntlet/catalog.py`: add oracles `browser-quiet`,
   `browser-task`, `browser-blocked`, fields `browser_fixture`, `provider_script`, `approval_budget`
