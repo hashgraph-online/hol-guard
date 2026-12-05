@@ -14,8 +14,9 @@ use crate::pretool::workspace_contained::links::glob::shell_words;
 /// known: any other expansion, a glob word with a quoted part, a pattern in
 /// an assignment, in command or in redirect position, a directory change,
 /// after which the shell expands the words somewhere else, more than one
-/// matching name or a non-ASCII pattern or name, since the shell's locale
-/// decides their order and what a pattern character matches (glibc's
+/// matching name, a glob in a directory component, or a non-ASCII pattern or
+/// name in the directory it reads, since the shell's locale decides their
+/// order and what a pattern character matches (glibc's
 /// UTF-8 collation ignores case and punctuation, and some locales read `aa`
 /// or `ch` as one letter), or a glob in an output filter after the core's
 /// first `|`, which the filter check reads as written. Windows shells hand
@@ -60,10 +61,15 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
         if before_arguments || piped {
             return None;
         }
-        let words = shell_words(value, base)?;
         // Outside ASCII the shell's locale decides what `?` or a bracket
-        // matches (one byte in the C locale, one character in UTF-8).
-        if words.len() != 1 || !value.is_ascii() || !words[0].is_ascii() {
+        // matches (one byte in the C locale, one character in UTF-8), so the
+        // pattern, and every name in the one directory it is read from, must
+        // be ASCII for the scan to agree with the shell.
+        if !value.is_ascii() || !ascii_directory(value, base) {
+            return None;
+        }
+        let words = shell_words(value, base)?;
+        if words.len() != 1 {
             return None;
         }
         expanded.extend(&characters[at..from]);
@@ -72,4 +78,19 @@ pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<S
     }
     expanded.extend(&characters[at..]);
     Some(expanded)
+}
+
+/// Whether `pattern` keeps its glob characters in its last component and the
+/// directory that component is read from lists only ASCII names.
+fn ascii_directory(pattern: &str, base: &Path) -> bool {
+    let (directory, _) = pattern.rsplit_once('/').unwrap_or(("", pattern));
+    if directory.contains(['*', '?', '[']) {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(base.join(directory)) else {
+        return false;
+    };
+    entries
+        .map(|entry| entry.map(|entry| entry.file_name().to_str().is_some_and(str::is_ascii)))
+        .all(|ascii| ascii.unwrap_or(false))
 }

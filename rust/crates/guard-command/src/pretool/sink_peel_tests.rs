@@ -370,7 +370,15 @@ fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
 fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
     let root = fixture("globs-refused");
     std::fs::create_dir_all(root.join("pkg")).unwrap();
-    for name in ["pkg/a.py", "pkg/ab.py", "pkg/B.py", "pkg/\u{e9}.md"] {
+    std::fs::create_dir_all(root.join("uni")).unwrap();
+    for name in [
+        "pkg/a.py",
+        "pkg/ab.py",
+        "pkg/B.py",
+        "uni/a.py",
+        "uni/ab.py",
+        "uni/\u{e9}.md",
+    ] {
         std::fs::write(root.join(name), "").unwrap();
     }
     for command in [
@@ -381,9 +389,12 @@ fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
         "python -m pytest pkg/a*.py | tail -3",
         "python -m pytest pkg/?.py | tail -3",
         "python -m pytest pkg/*.py | tail -3",
-        // Outside ASCII the locale decides what `?` matches.
-        "python -m pytest pkg/?.md | tail -3",
-        "python -m pytest pkg/\u{e9}*.md | tail -3",
+        // Outside ASCII the locale decides what `?` matches, even for an
+        // ASCII pattern that matches nothing or one ASCII name here.
+        "python -m pytest uni/?.md | tail -3",
+        "python -m pytest uni/??.md | tail -3",
+        "python -m pytest uni/a?.py | tail -3",
+        "python -m pytest uni/\u{e9}*.md | tail -3",
         // Bash expands the `~` after `=`, which the core would pass as is.
         "PYTHONPYCACHEPREFIX=~/cache python -m pytest pkg/B*.py | tail -3",
         "python -m pytest PREFIX=~ pkg/B*.py | tail -3",
