@@ -3,34 +3,62 @@ import {
   HiMiniCheckCircle,
   HiMiniClipboardDocument,
   HiMiniCommandLine,
-  HiMiniInformationCircle,
-  HiMiniXMark,
+  HiMiniExclamationTriangle,
+  HiMiniLockClosed,
 } from "react-icons/hi2";
-import { registerVaultReference, VaultApiError } from "./api";
-import { buildNativeReference, isValidVaultSegment } from "./env-parser";
-import type { VaultReferenceRecord } from "./types";
+import {
+  importVaultEnvEntries,
+  registerVaultReference,
+  VaultApiError,
+} from "./api";
+import {
+  buildNativeReference,
+  hasControlChars,
+  isValidVaultSegment,
+  MAX_SECRET_VALUE_BYTES,
+  utf8ByteLength,
+} from "./env-parser";
+import {
+  backendDisplayName,
+  type VaultBackendId,
+  type VaultReferenceRecord,
+  type VaultVerifyState,
+} from "./types";
+import { VaultDialogShell } from "./vault-dialog-shell";
 
 type ManualReferenceDialogProps = {
   open: boolean;
+  backend: VaultBackendId;
+  existingReferences: ReadonlyArray<VaultReferenceRecord>;
   onClose: () => void;
   onRegistered: (references: VaultReferenceRecord[]) => void;
 };
 
+type Mode = "direct" | "terminal";
+
 export function ManualReferenceDialog({
   open,
+  backend,
+  existingReferences,
   onClose,
   onRegistered,
 }: ManualReferenceDialogProps) {
+  const [mode, setMode] = useState<Mode>("direct");
   const [scope, setScope] = useState("default");
   const [name, setName] = useState("");
   const [field, setField] = useState("value");
+  const [overwrite, setOverwrite] = useState(false);
+  const [hasValue, setHasValue] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [savedState, setSavedState] = useState<VaultVerifyState | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  const valueInputRef = useRef<HTMLInputElement | null>(null);
   const doneButtonRef = useRef<HTMLButtonElement | null>(null);
+  const storeName = backendDisplayName(backend);
 
   const draft = useMemo(
     () => ({
@@ -45,18 +73,37 @@ export function ManualReferenceDialog({
     isValidVaultSegment(draft.name, false) &&
     isValidVaultSegment(draft.field, false);
   const reference = buildNativeReference(draft.scope, draft.name, draft.field);
+  const existsAlready = useMemo(
+    () => existingReferences.some((item) => item.reference === reference),
+    [existingReferences, reference],
+  );
   const command = `hol-guard secrets set '${reference}' --value-stdin --json`;
 
+  const clearValueInput = () => {
+    if (valueInputRef.current) valueInputRef.current.value = "";
+    setHasValue(false);
+  };
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      clearValueInput();
+      return;
+    }
+    setMode("direct");
     setName("");
     setScope("default");
     setField("value");
+    setOverwrite(false);
+    setHasValue(false);
     setCopied(false);
     setCopyError(false);
     setSaved(false);
+    setSavedState(null);
     setSaving(false);
     setSaveError(null);
+    return () => {
+      clearValueInput();
+    };
   }, [open]);
 
   useEffect(() => {
@@ -64,45 +111,79 @@ export function ManualReferenceDialog({
     setCopyError(false);
   }, [command]);
 
-  useEffect(() => {
-    if (!open) return;
-    if (saved) {
-      doneButtonRef.current?.focus();
-    } else {
-      dialogRef.current
-        ?.querySelector<HTMLElement>("input[autofocus], input:not([disabled])")
-        ?.focus();
+  const handleClose = () => {
+    if (saving) return;
+    clearValueInput();
+    onClose();
+  };
+
+  const handleDirectSeal = async () => {
+    if (!validDraft || saving) return;
+    const rawValue = valueInputRef.current?.value ?? "";
+    if (!rawValue) {
+      setSaveError("Enter or paste the secret value to seal.");
+      return;
     }
-    const focusable = () =>
-      Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), input:not([disabled])",
-        ) ?? [],
+    if (hasControlChars(rawValue)) {
+      setSaveError(
+        "Multiline values and control characters are not supported by the native keychain format. Base64-encode multiline keys first.",
       );
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
+      return;
+    }
+    if (utf8ByteLength(rawValue) > MAX_SECRET_VALUE_BYTES) {
+      setSaveError(
+        `This value exceeds the ${Math.round(MAX_SECRET_VALUE_BYTES / 1024)} KB per-secret limit.`,
+      );
+      return;
+    }
+    if (existsAlready && !overwrite) {
+      setSaveError(
+        "This reference already exists in Vault. Check Overwrite existing secret to replace it.",
+      );
+      return;
+    }
+
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const answer = await importVaultEnvEntries({
+        scope: draft.scope,
+        overwrite,
+        entries: [{ name: draft.name, field: draft.field, value: rawValue }],
+      });
+      clearValueInput();
+      if (answer.failed_count > 0) {
+        const code = answer.results[0]?.error_code;
+        setSaveError(
+          `Guard could not seal this secret${code ? ` (${code})` : ""}. Check keychain access and try again.`,
+        );
         return;
       }
-      if (event.key !== "Tab") return;
-      const elements = focusable();
-      if (!elements.length) return;
-      const first = elements[0];
-      const last = elements[elements.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
+      if (
+        answer.imported_count === 0 &&
+        answer.overwritten_count === 0 &&
+        answer.skipped_count > 0
+      ) {
+        setSaveError(
+          "This secret already exists in your OS keychain. Check Overwrite existing secret to replace it.",
+        );
+        return;
       }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, saved, onClose]);
+      onRegistered(answer.references);
+      setSavedState("available");
+      setSaved(true);
+    } catch (error) {
+      setSaveError(
+        error instanceof VaultApiError
+          ? error.message
+          : "Guard could not seal this secret into your OS keychain.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  const handleConfirm = async () => {
+  const handleTerminalRegister = async () => {
     if (!validDraft || saving) return;
     setSaving(true);
     setSaveError(null);
@@ -114,6 +195,7 @@ export function ManualReferenceDialog({
         source: "cli",
       });
       onRegistered(response.references);
+      setSavedState(response.state ?? null);
       setSaved(true);
     } catch (error) {
       setSaveError(
@@ -126,139 +208,195 @@ export function ManualReferenceDialog({
     }
   };
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-brand-dark/60 p-3 backdrop-blur-sm sm:items-center sm:p-6"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="vault-dialog-title"
-        className="max-h-[min(760px,calc(100vh-24px))] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
-      >
-        <div className="border-b border-brand-dark/10 px-5 py-5 sm:px-7">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2
-                id="vault-dialog-title"
-                className="text-2xl font-semibold tracking-tight text-brand-dark"
-              >
-                Add a secret via terminal
-              </h2>
-              <p className="mt-1.5 text-sm leading-6 text-brand-dark/75">
-                Create the label here, then let Guard prompt for the value in
-                your terminal with hidden input.
-              </p>
-            </div>
+    <VaultDialogShell
+      open={open}
+      busy={saving}
+      titleId="vault-dialog-title"
+      title="Add a single secret"
+      subtitle={`Seal one key directly into ${storeName} over loopback, or save it from your terminal with hidden stdin.`}
+      closeLabel="Close dialog"
+      initialFocusRef={saved ? doneButtonRef : undefined}
+      initialFocusKey={saved}
+      onClose={handleClose}
+      headerFooter={
+        !saved ? (
+          <div
+            className="mt-4 inline-flex rounded-lg border border-brand-dark/15 bg-surface-1 p-1 text-xs font-semibold"
+            role="tablist"
+            aria-label="Secret entry method"
+          >
             <button
               type="button"
-              onClick={onClose}
-              className="min-h-11 min-w-11 rounded-lg p-2.5 text-brand-dark/50 hover:bg-surface-1 hover:text-brand-dark"
-              aria-label="Close dialog"
+              role="tab"
+              aria-selected={mode === "direct"}
+              onClick={() => {
+                setMode("direct");
+                setSaveError(null);
+              }}
+              className={`min-h-9 rounded-md px-3 transition-colors ${
+                mode === "direct"
+                  ? "bg-white text-brand-dark shadow-sm"
+                  : "text-brand-dark/65 hover:text-brand-dark"
+              }`}
             >
-              <HiMiniXMark className="h-5 w-5" aria-hidden="true" />
+              Enter in dashboard
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "terminal"}
+              onClick={() => {
+                clearValueInput();
+                setMode("terminal");
+                setSaveError(null);
+              }}
+              className={`min-h-9 rounded-md px-3 transition-colors ${
+                mode === "terminal"
+                  ? "bg-white text-brand-dark shadow-sm"
+                  : "text-brand-dark/65 hover:text-brand-dark"
+              }`}
+            >
+              Save via terminal
             </button>
           </div>
-          <ol
-            className="mt-5 grid grid-cols-3 gap-2 text-xs font-semibold text-brand-dark/50"
-            aria-label="Setup steps"
+        ) : null
+      }
+    >
+      {saved ? (
+        <div className="space-y-4 px-5 py-7 sm:px-7">
+          <div
+            className={`flex items-start gap-3 rounded-xl border p-4 ${
+              savedState === "missing"
+                ? "border-amber-200 bg-amber-50"
+                : "border-emerald-200 bg-emerald-50"
+            }`}
+            role="status"
           >
-            {["Name reference", "Save value", "Confirm"].map((step, index) => (
-              <li
-                key={step}
-                className={`border-t-2 pt-2 ${
-                  index === 0
-                    ? "border-brand-blue text-brand-dark"
-                    : saved && index === 2
-                      ? "border-emerald-600 text-emerald-700"
-                      : "border-brand-dark/15"
-                }`}
-              >
-                <span className="font-mono">0{index + 1}</span>{" "}
-                <span className="ml-1 hidden sm:inline">{step}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        {saved ? (
-          <div className="space-y-4 px-5 py-7 sm:px-7">
-            <div
-              className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"
-              role="status"
-            >
+            {savedState === "missing" ? (
+              <HiMiniExclamationTriangle
+                className="mt-0.5 h-6 w-6 shrink-0 text-amber-700"
+                aria-hidden="true"
+              />
+            ) : (
               <HiMiniCheckCircle
                 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700"
                 aria-hidden="true"
               />
-              <div>
-                <p className="font-semibold text-emerald-950">
-                  Reference saved
-                </p>
-                <p className="mt-1 text-sm leading-6 text-emerald-900">
-                  Guard will use <code className="font-mono">{reference}</code>{" "}
-                  as the reviewed handle. The value stays in the native store.
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <button
-                ref={doneButtonRef}
-                type="button"
-                onClick={onClose}
-                className="min-h-11 rounded-lg bg-brand-dark px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-blue"
+            )}
+            <div>
+              <p
+                className={`font-semibold ${
+                  savedState === "missing"
+                    ? "text-amber-950"
+                    : "text-emerald-950"
+                }`}
               >
-                Done
-              </button>
+                {savedState === "missing"
+                  ? "Reference registered — value not found in keychain yet"
+                  : `Secret sealed in ${storeName}`}
+              </p>
+              <p
+                className={`mt-1 text-sm leading-6 ${
+                  savedState === "missing"
+                    ? "text-amber-900"
+                    : "text-emerald-900"
+                }`}
+              >
+                Handle: <code className="font-mono">{reference}</code>.{" "}
+                {savedState === "missing"
+                  ? "Run the terminal command, then click Verify on the Vault list to confirm it is stored."
+                  : "The value stays encrypted in your OS keychain and is never shown back here."}
+              </p>
             </div>
           </div>
-        ) : (
-          <div className="space-y-6 px-5 py-6 sm:px-7">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-semibold text-brand-dark">
-                Reference name
+          <div className="flex justify-end">
+            <button
+              ref={doneButtonRef}
+              type="button"
+              onClick={handleClose}
+              className="min-h-11 rounded-lg bg-brand-dark px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-blue"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (mode === "direct") void handleDirectSeal();
+            else void handleTerminalRegister();
+          }}
+          className="space-y-5 px-5 py-6 sm:px-7"
+        >
+          <div className="grid gap-4 sm:grid-cols-3">
+            {[
+              { label: "Secret name", val: name, set: setName, ph: "OPENAI_API_KEY", auto: true },
+              { label: "Scope (project)", val: scope, set: setScope, ph: "default", auto: false },
+              { label: "Field", val: field, set: setField, ph: "value", auto: false },
+            ].map((item) => (
+              <label key={item.label} className="text-sm font-semibold text-brand-dark">
+                {item.label}
                 <input
-                  autoFocus
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="github-token"
-                  className="mt-2 min-h-11 w-full rounded-lg border border-brand-dark/15 px-3 text-sm font-normal outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
+                  autoFocus={item.auto}
+                  value={item.val}
+                  disabled={saving}
+                  onChange={(event) => item.set(event.target.value)}
+                  placeholder={item.ph}
+                  className="mt-1.5 min-h-11 w-full rounded-lg border border-brand-dark/15 px-3 font-mono text-sm font-normal outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
                 />
               </label>
-              <label className="text-sm font-semibold text-brand-dark">
-                Scope
-                <input
-                  value={scope}
-                  onChange={(event) => setScope(event.target.value)}
-                  placeholder="my-project"
-                  className="mt-2 min-h-11 w-full rounded-lg border border-brand-dark/15 px-3 text-sm font-normal outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
-                />
-              </label>
-            </div>
-            <label className="block text-sm font-semibold text-brand-dark">
-              Field
-              <input
-                value={field}
-                onChange={(event) => setField(event.target.value)}
-                placeholder="value"
-                className="mt-2 min-h-11 w-full rounded-lg border border-brand-dark/15 px-3 text-sm font-normal outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
-              />
-            </label>
-            {draft.name && !validDraft ? (
-              <p className="-mt-3 text-xs leading-5 text-red-700" role="alert">
-                Use letters, numbers, periods, underscores, or hyphens. Each
-                segment must be 63 bytes or fewer. Name and field cannot be
-                “latest”.
-              </p>
-            ) : null}
+            ))}
+          </div>
 
+          {draft.name && !validDraft ? (
+            <p className="-mt-2 text-xs leading-5 text-red-700" role="alert">
+              Use letters, numbers, periods, underscores, or hyphens. Each
+              segment must be 63 bytes or fewer. Name and field cannot be
+              “latest”.
+            </p>
+          ) : null}
+
+          {mode === "direct" ? (
+            <div className="space-y-3">
+              <label className="block text-sm font-semibold text-brand-dark">
+                Secret value (write-only, never shown)
+                <input
+                  ref={valueInputRef}
+                  type="password"
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  disabled={saving}
+                  onChange={(event) => setHasValue(event.target.value.length > 0)}
+                  placeholder="Paste or type the secret value"
+                  className="mt-1.5 min-h-11 w-full rounded-lg border border-brand-dark/15 px-3 text-sm font-normal outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
+                />
+              </label>
+              {validDraft ? (
+                <p className="truncate font-mono text-xs text-brand-dark/65">
+                  Handle: {reference}
+                </p>
+              ) : null}
+              {existsAlready ? (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+                  <input
+                    type="checkbox"
+                    checked={overwrite}
+                    disabled={saving}
+                    onChange={(event) => setOverwrite(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-amber-400 text-brand-blue focus:ring-brand-blue"
+                  />
+                  <span>
+                    <strong className="font-semibold">
+                      Overwrite existing secret
+                    </strong>{" "}
+                    — this reference already exists in {storeName}.
+                  </span>
+                </label>
+              ) : null}
+            </div>
+          ) : (
             <div className="rounded-xl border border-brand-dark/10 bg-surface-1 p-4 sm:p-5">
               <div className="flex items-start gap-3">
                 <HiMiniCommandLine
@@ -271,7 +409,7 @@ export function ManualReferenceDialog({
                   </p>
                   <p className="mt-1 text-xs leading-5 text-brand-dark/75">
                     Guard prompts for the value without echoing it. Nothing
-                    secret is copied into this page.
+                    secret touches this browser tab.
                   </p>
                 </div>
               </div>
@@ -307,42 +445,53 @@ export function ManualReferenceDialog({
                 ) : null}
               </div>
             </div>
+          )}
 
-            {saveError ? (
-              <p className="text-sm text-red-700" role="alert">
-                {saveError}
-              </p>
-            ) : null}
+          {saveError ? (
+            <p
+              className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-5 text-red-800"
+              role="alert"
+            >
+              {saveError}
+            </p>
+          ) : null}
 
-            <div className="flex flex-col-reverse gap-3 border-t border-brand-dark/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-brand-dark/65">
-                <HiMiniInformationCircle
-                  className="mr-1 inline h-4 w-4"
-                  aria-hidden="true"
-                />
-                Save the value in your terminal, then confirm here.
-              </p>
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-11 rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-dark/70 hover:bg-surface-1"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleConfirm()}
-                  disabled={!validDraft || saving}
-                  className="min-h-11 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
-                >
-                  {saving ? "Registering…" : "I saved the value"}
-                </button>
-              </div>
+          <div className="flex flex-col-reverse gap-3 border-t border-brand-dark/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-brand-dark/65">
+              {mode === "direct"
+                ? "Sent only over 127.0.0.1, sealed with AES-256-GCM, and cleared immediately."
+                : "Run the command in your terminal, then register & verify it here."}
+            </p>
+            <div className="flex shrink-0 justify-end gap-3">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleClose}
+                className="min-h-11 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-dark/70 hover:bg-surface-1 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  !validDraft ||
+                  saving ||
+                  (mode === "direct" &&
+                    (!hasValue || (existsAlready && !overwrite)))
+                }
+                className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45"
+              >
+                <HiMiniLockClosed className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {saving
+                  ? "Sealing…"
+                  : mode === "direct"
+                    ? `Seal in ${storeName}`
+                    : "Register & verify"}
+              </button>
             </div>
           </div>
-        )}
-      </div>
-    </div>
+        </form>
+      )}
+    </VaultDialogShell>
   );
 }

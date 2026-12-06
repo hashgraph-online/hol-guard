@@ -1,20 +1,19 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   HiMiniArrowUpTray,
   HiMiniCheckCircle,
   HiMiniClipboardDocument,
   HiMiniCommandLine,
-  HiMiniDocumentText,
   HiMiniExclamationTriangle,
-  HiMiniFolderOpen,
   HiMiniShieldCheck,
 } from "react-icons/hi2";
 import { Badge } from "../approval-center-primitives";
-import { findEnvCandidates, type EnvFolderMatch } from "./env-folder";
 import { buildNativeReference } from "./env-parser";
+import { EnvPathBrowser } from "./env-path-browser";
 import {
   backendDisplayName,
   type ParsedEnvRow,
+  type VaultBrowseEnvFile,
   type VaultImportResponse,
 } from "./types";
 
@@ -26,229 +25,103 @@ export function formatBytes(bytes: number): string {
 export function EnvSelectStep({
   normalizedScope,
   parseError,
+  previewing,
+  conflictCandidates,
+  onPreviewPath,
   onSelectFile,
   onPasteContent,
 }: {
   normalizedScope: string;
   parseError: string | null;
+  previewing: boolean;
+  conflictCandidates: ReadonlyArray<VaultBrowseEnvFile>;
+  onPreviewPath: (path: string) => void;
   onSelectFile: (file: File | null | undefined) => void;
   onPasteContent: (content: string) => void;
 }) {
   const [dragActive, setDragActive] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
-  const [folderMatches, setFolderMatches] = useState<EnvFolderMatch[]>([]);
-  const [folderNotice, setFolderNotice] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const folderInputRef = useRef<HTMLInputElement | null>(null);
-
-  const clearFolderState = () => {
-    setFolderMatches([]);
-    setFolderNotice(null);
-  };
-
-  const handleFolderPick = (files: File[]) => {
-    setFolderMatches([]);
-    if (files.length === 0) return;
-    const matches = findEnvCandidates(files);
-    if (matches.length === 0) {
-      setFolderNotice(
-        "No .env file was found in that folder. Pick the project folder that contains it, or paste the file contents below.",
-      );
-      return;
-    }
-    setFolderNotice(null);
-    if (matches.length === 1) {
-      onSelectFile(matches[0].file);
-      return;
-    }
-    setFolderMatches(matches);
-  };
   const terminalCliExample = `hol-guard secrets set 'guard-secret://native/${normalizedScope}/API_TOKEN#value' --value-stdin --json`;
 
   return (
-    <div className="space-y-5 px-5 py-6 sm:px-7">
-      <div
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragActive(true);
-        }}
-        onDragLeave={() => setDragActive(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragActive(false);
-          clearFolderState();
-          onSelectFile(event.dataTransfer.files?.[0]);
-        }}
-        className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors sm:p-8 ${
-          dragActive
-            ? "border-brand-blue bg-brand-blue/[0.06]"
-            : "border-brand-dark/20 bg-surface-1/70"
-        }`}
-      >
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-white text-brand-blue ring-1 ring-brand-dark/10">
-          <HiMiniArrowUpTray className="h-6 w-6" aria-hidden="true" />
-        </span>
-        <p className="mt-4 text-base font-semibold text-brand-dark">
-          Drop a .env file here, or choose one from disk
+    <div
+      className="space-y-4 px-5 py-5 sm:px-7"
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragActive(false);
+        onSelectFile(event.dataTransfer.files?.[0]);
+      }}
+    >
+      <div>
+        <p className="text-sm font-semibold text-brand-dark">
+          Choose a project folder or .env file
         </p>
-        <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-brand-dark/70">
-          Supports <code className="font-mono">.env</code>,{" "}
-          <code className="font-mono">.env.local</code>, and standard{" "}
-          <code className="font-mono">export KEY=VALUE</code> lines up to 512
-          KB. Guard reads key names only for preview.
+        <p className="mt-1 text-xs leading-5 text-brand-dark/70">
+          Your local Guard daemon reads the file directly — secret values never
+          enter this browser, and hidden{" "}
+          <code className="font-mono">.env</code> files are always visible.
         </p>
-        <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-brand-dark/60">
-          <code className="font-mono">.env</code> files are hidden, so the file
-          dialog may not show them. Choosing the project{" "}
-          <span className="font-semibold text-brand-dark/80">folder</span>{" "}
-          instead always works — Guard finds hidden files inside it
-          automatically.
-        </p>
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="sr-only"
-          aria-label="Choose .env file"
-          onChange={(event) => {
-            const picked = event.target.files?.[0];
-            event.target.value = "";
-            clearFolderState();
-            onSelectFile(picked);
-          }}
-        />
-        <input
-          ref={folderInputRef}
-          type="file"
-          className="sr-only"
-          aria-label="Choose the folder containing your .env file"
-          {...{ webkitdirectory: "" }}
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = "";
-            handleFolderPick(files);
-          }}
-        />
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2"
-          >
-            <HiMiniArrowUpTray className="h-4 w-4" aria-hidden="true" />
-            Choose .env file
-          </button>
-          <button
-            type="button"
-            onClick={() => folderInputRef.current?.click()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2"
-          >
-            <HiMiniFolderOpen className="h-4 w-4 text-brand-blue" aria-hidden="true" />
-            Choose project folder
-          </button>
-        </div>
       </div>
 
-      {folderNotice ? (
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-        >
-          <HiMiniExclamationTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"
-            aria-hidden="true"
-          />
-          <p>{folderNotice}</p>
-        </div>
-      ) : null}
-
-      {folderMatches.length > 1 ? (
-        <div className="rounded-xl border border-brand-dark/10 bg-white p-4">
-          <p className="text-sm font-semibold text-brand-dark">
-            Found {folderMatches.length} .env files in that folder — choose one
-            to import:
-          </p>
-          <ul className="mt-2.5 divide-y divide-brand-dark/10">
-            {folderMatches.map((match) => (
-              <li key={match.relativePath}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFolderMatches([]);
-                    onSelectFile(match.file);
-                  }}
-                  className="flex min-h-11 w-full items-center gap-2 py-2.5 text-left font-mono text-xs text-brand-dark hover:text-brand-blue"
-                >
-                  <HiMiniDocumentText
-                    className="h-4 w-4 shrink-0 text-brand-blue"
-                    aria-hidden="true"
-                  />
-                  {match.relativePath}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <EnvPathBrowser
+        busy={previewing}
+        conflictCandidates={conflictCandidates}
+        onPreviewPath={onPreviewPath}
+      />
 
       {parseError ? (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+          className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs leading-5 text-red-800"
         >
           <HiMiniExclamationTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-red-700"
+            className="mt-0.5 h-4 w-4 shrink-0 text-red-700"
             aria-hidden="true"
           />
           <p>{parseError}</p>
         </div>
       ) : null}
 
-      <div className="divide-y divide-brand-dark/10 rounded-xl border border-brand-dark/10 bg-white px-4">
-        {[
-          [
-            "Never displayed",
-            "Even during preview, every value stays masked — Guard shows only key names and byte sizes.",
-          ],
-          [
-            "Never leaves 127.0.0.1",
-            "Sent directly to your local Rust resident over loopback and sealed with AES-256-GCM inside your OS keychain.",
-          ],
-          [
-            "Wiped from memory",
-            "Temporary browser memory clears automatically on completion, cancel, or closing this tab.",
-          ],
-        ].map(([title, detail]) => (
-          <div
-            key={title}
-            className="flex items-start gap-3 py-3 text-xs leading-5"
-          >
-            <HiMiniShieldCheck
-              className="mt-0.5 h-4 w-4 shrink-0 text-brand-blue"
-              aria-hidden="true"
-            />
-            <p className="text-brand-dark/75">
-              <span className="font-semibold text-brand-dark">{title}:</span>{" "}
-              {detail}
-            </p>
-          </div>
-        ))}
+      <div className="flex items-start gap-2.5 rounded-xl border border-brand-dark/10 bg-surface-1/60 px-3.5 py-3 text-xs leading-5 text-brand-dark/75">
+        <HiMiniShieldCheck
+          className="mt-0.5 h-4 w-4 shrink-0 text-brand-blue"
+          aria-hidden="true"
+        />
+        <p>
+          <span className="font-semibold text-brand-dark">
+            Daemon-only custody:
+          </span>{" "}
+          Only key names and byte sizes return to this page for review. Values
+          seal over loopback with AES-256-GCM and zeroize in Rust RAM.
+        </p>
       </div>
 
-      <details className="rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75">
+      <details
+        className={`rounded-xl border px-4 py-3 text-xs text-brand-dark/75 ${
+          dragActive
+            ? "border-brand-blue bg-brand-blue/[0.06]"
+            : "border-brand-dark/10 bg-surface-1/60"
+        }`}
+      >
         <summary className="cursor-pointer list-none font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
           <span className="inline-flex items-center gap-2">
-            <HiMiniClipboardDocument
+            <HiMiniArrowUpTray
               className="h-4 w-4 text-brand-blue"
               aria-hidden="true"
             />
-            Can&apos;t pick a hidden file? Paste the file contents instead
+            Or drag a .env file here / paste contents blind
           </span>
         </summary>
         <p className="mt-2 leading-5">
-          Open the <code className="font-mono">.env</code> file in your editor,
-          copy everything, click the box below, and paste. Nothing appears on
-          screen — the text is captured before it can display, parsed locally
-          in memory, and cleared immediately.
+          Drag a <code className="font-mono">.env</code> file anywhere onto this
+          dialog, or copy its contents from your editor, click the box below,
+          and paste. Pasted text is captured before display so nothing secret
+          appears on screen.
         </p>
         <textarea
           value=""
@@ -261,7 +134,6 @@ export function EnvSelectStep({
             event.preventDefault();
             const content = event.clipboardData.getData("text/plain");
             if (content.trim()) {
-              clearFolderState();
               onPasteContent(content);
             }
           }}
@@ -277,13 +149,12 @@ export function EnvSelectStep({
               className="h-4 w-4 text-brand-blue"
               aria-hidden="true"
             />
-            Prefer not to open a .env file in your browser? Use the terminal
-            instead
+            Prefer the terminal?
           </span>
         </summary>
         <p className="mt-2 leading-5">
-          Pipe or enter any single secret directly into the OS keychain from
-          your terminal without echoing it:
+          Save any single secret directly into your OS keychain without echoing
+          it:
         </p>
         <code className="mt-2 block overflow-x-auto rounded-lg border border-brand-dark/10 bg-white p-2.5 font-mono text-[11px] text-brand-dark">
           {terminalCliExample}
@@ -411,8 +282,7 @@ export function EnvDoneStep({
         />
         <div>
           <p className="text-sm font-semibold text-emerald-950">
-            Sealed into {backendDisplayName(result.backend)} — browser memory
-            cleared
+            Sealed into {backendDisplayName(result.backend)}
           </p>
           <p className="mt-1 text-xs leading-5 text-emerald-900">
             <strong className="font-mono tabular-nums">
@@ -437,7 +307,7 @@ export function EnvDoneStep({
 
       <div className="space-y-3 rounded-xl border border-brand-dark/10 bg-surface-1/60 p-4 sm:p-5">
         <h3 className="text-sm font-semibold text-brand-dark">
-          Recommended next steps to protect your project
+          Next steps to keep your project clean
         </h3>
         <ol className="divide-y divide-brand-dark/10 text-xs leading-5 text-brand-dark/80">
           <li className="py-3">
@@ -447,7 +317,7 @@ export function EnvDoneStep({
             <p className="mt-1">
               Keep key names and{" "}
               <code className="font-mono">guard-secret://</code> handles in your
-              project without any plaintext credentials.
+              project without plaintext credentials.
             </p>
             {templateText ? (
               <div className="mt-2.5">
@@ -479,14 +349,14 @@ export function EnvDoneStep({
           </li>
           <li className="py-3">
             <p className="font-semibold text-brand-dark">
-              2. Scrub or remove the plaintext .env file
+              2. Remove plaintext values from .env
             </p>
             <p className="mt-1">
-              Once you confirm your apps work with Vault references, remove
-              plaintext secrets from <code className="font-mono">.env</code>{" "}
-              (and ensure <code className="font-mono">.env*</code> stays in{" "}
-              <code className="font-mono">.gitignore</code>) so agents cannot
-              read an old copy on disk.
+              Once your project uses Vault references, scrub plaintext keys from{" "}
+              <code className="font-mono">.env</code> (and keep{" "}
+              <code className="font-mono">.env*</code> in{" "}
+              <code className="font-mono">.gitignore</code>) so coding agents
+              cannot read an old copy on disk.
             </p>
           </li>
         </ol>

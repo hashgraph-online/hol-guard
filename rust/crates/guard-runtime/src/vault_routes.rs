@@ -18,6 +18,11 @@ use index::{
     build_native_reference, has_capacity_for, index_lock, load_index, save_index, upsert_record,
     utc_now_isoformat,
 };
+pub(crate) use index::{
+    build_native_reference as index_build_native_reference, has_capacity_for as index_has_capacity,
+    index_lock as vault_index_lock, load_index as vault_load_index, save_index as vault_save_index,
+    upsert_record as vault_upsert_record, utc_now_isoformat as vault_utc_now,
+};
 pub(crate) use index::{PlatformVaultBackend, VaultSecretBackend};
 
 use crate::secret_reference::SecretReference;
@@ -39,6 +44,9 @@ pub(crate) fn owns(method: &str, path: &str) -> bool {
             | ("POST", PATH_REGISTER)
             | ("POST", PATH_DELETE)
             | ("POST", PATH_VERIFY)
+            | ("POST", crate::vault_path_browse::PATH_BROWSE)
+            | ("POST", crate::vault_path_import::PATH_PREVIEW)
+            | ("POST", crate::vault_path_import::PATH_COMMIT)
     )
 }
 
@@ -103,6 +111,11 @@ pub(crate) fn serve(
     match (method, path) {
         ("GET", PATH_REFERENCES) => list_references(guard_home, backend),
         ("POST", PATH_IMPORT_ENV) => import_env(guard_home, backend, body),
+        ("POST", crate::vault_path_browse::PATH_BROWSE) => crate::vault_path_browse::browse(body),
+        ("POST", crate::vault_path_import::PATH_PREVIEW) => crate::vault_path_import::preview(body),
+        ("POST", crate::vault_path_import::PATH_COMMIT) => {
+            crate::vault_path_import::commit(guard_home, backend, body)
+        }
         ("POST", PATH_REGISTER) => register_reference(guard_home, backend, body),
         ("POST", PATH_DELETE) => delete_reference(guard_home, backend, body),
         ("POST", PATH_VERIFY) => verify_reference(backend, body),
@@ -406,11 +419,17 @@ fn register_reference(
     if let Err(error) = save_index(guard_home, &store) {
         return (500, json!({"ok": false, "error": error}));
     }
+    let state = match backend.exists(&digest) {
+        Ok(true) => "available",
+        Ok(false) => "missing",
+        Err(_) => "unavailable",
+    };
     (
         200,
         json!({
             "ok": true,
             "backend": backend.backend_id(),
+            "state": state,
             "record": record,
             "references": store.references,
         }),
