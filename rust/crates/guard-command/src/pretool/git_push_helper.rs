@@ -43,7 +43,12 @@ fn github_login_helper(value: &str) -> bool {
     };
     // The helper shell ends a command at a newline, so a control character
     // would let a second command ride behind a shape that otherwise matches.
-    if body.chars().any(char::is_control) {
+    // The shell splits words on ASCII blanks only, so a non-ASCII space would
+    // join two words the tokens below keep apart: only plain ASCII is read.
+    if body
+        .chars()
+        .any(|character| character.is_control() || !character.is_ascii())
+    {
         return false;
     }
     // Double quotes inside the helper only group words; whatever they wrapped
@@ -180,6 +185,9 @@ mod tests {
             "credential.helper=!f() { echo password=$(gh auth token);\tid; }; f",
             "credential.helper=!gh() { echo password=$(gh auth token); }; gh",
             "credential.helper=!echo() { echo password=$(gh auth token); }; echo",
+            "credential.helper=!f() { echo\u{a0}password=$(gh auth token); }; f",
+            "credential.helper=!f() { echo password=$(gh\u{3000}auth token); }; f",
+            "credential.helper=!gh\u{a0}auth git-credential",
         ] {
             assert!(!inline_setting(value), "{value}");
         }
