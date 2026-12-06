@@ -446,10 +446,10 @@ function fetchVaultReferences(signal) {
     signal
   );
 }
-function browseVaultEnvDir(path = "", signal) {
+function browseVaultEnvDir(path = "", query = "", signal) {
   return vaultRequest(
     "/v1/vault/browse-env",
-    { path },
+    query ? { path, query } : { path },
     signal
   );
 }
@@ -603,17 +603,17 @@ function EnvPathBrowser({
   const requestIdRef = reactExports.useRef(0);
   const onPreviewPathRef = reactExports.useRef(onPreviewPath);
   onPreviewPathRef.current = onPreviewPath;
-  const loadDirectory = reactExports.useCallback(async (targetPath) => {
+  const loadDirectory = reactExports.useCallback(async (targetPath, query = "") => {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     setLoadingDir(true);
     setBrowseError(null);
-    setDirFilter("");
+    if (!query) setDirFilter("");
     try {
-      const response = await browseVaultEnvDir(targetPath);
+      const response = await browseVaultEnvDir(targetPath, query);
       if (requestIdRef.current !== requestId) return;
       setListing(response);
-      setPathInput(response.current_path);
+      if (!query) setPathInput(response.current_path);
     } catch (error) {
       if (requestIdRef.current !== requestId) return;
       if (error instanceof VaultApiError && error.code === "env_path_not_a_directory") {
@@ -768,7 +768,7 @@ function EnvPathBrowser({
             }
           )
         ] }),
-        (listing?.directories.length ?? 0) > 8 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "relative min-w-0 flex-1 sm:max-w-[200px]", children: [
+        (listing?.directories.length ?? 0) > 8 || listing?.directories_truncated || dirFilter.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "relative min-w-0 flex-1 sm:max-w-[200px]", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             HiMiniMagnifyingGlass,
             {
@@ -781,13 +781,29 @@ function EnvPathBrowser({
             "input",
             {
               value: dirFilter,
-              onChange: (event) => setDirFilter(event.target.value),
+              onChange: (event) => {
+                const next = event.target.value;
+                setDirFilter(next);
+                if (listing?.current_path && (listing.directories_truncated || (listing.total_directories ?? 0) > 200)) {
+                  void loadDirectory(listing.current_path, next);
+                }
+              },
               placeholder: "Filter folders",
               className: "min-h-9 w-full rounded-lg border border-brand-dark/15 bg-white pl-8 pr-2.5 text-xs text-brand-dark outline-none placeholder:text-brand-dark/45 focus:border-brand-blue"
             }
           )
         ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-medium text-brand-dark/60", children: "Hidden .env files always shown · never scans node_modules" })
       ] }),
+      listing?.directories_truncated ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-b border-brand-dark/10 bg-amber-50/70 px-3.5 py-2 text-[11px] text-amber-950", children: [
+        "Showing the first ",
+        listing.directories.length,
+        " of",
+        " ",
+        listing.total_directories ?? listing.directories.length,
+        " folders — type in ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold", children: "Filter folders" }),
+        " or paste the path above to jump directly."
+      ] }) : null,
       loadingDir && !listing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "px-4 py-8 text-center text-xs text-brand-dark/60", children: "Loading folders from local daemon…" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-h-64 divide-y divide-brand-dark/10 overflow-y-auto", children: [
         envFiles.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-brand-blue/[0.04] px-3 py-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-1.5 text-[11px] font-semibold text-brand-blue", children: ".env files in this folder" }),
@@ -1447,32 +1463,42 @@ function VaultDialogShell({
   children
 }) {
   const dialogRef = reactExports.useRef(null);
+  const onCloseRef = reactExports.useRef(onClose);
+  onCloseRef.current = onClose;
+  const busyRef = reactExports.useRef(busy);
+  busyRef.current = busy;
+  const getFocusables = () => Array.from(
+    dialogRef.current?.querySelectorAll(
+      "button:not([disabled]), input:not([disabled]), summary"
+    ) ?? []
+  ).filter((el) => {
+    const closedDetails = el.closest("details:not([open])");
+    return !closedDetails || el.tagName === "SUMMARY";
+  });
   reactExports.useEffect(() => {
     if (!open) return;
-    const focusables = () => Array.from(
-      dialogRef.current?.querySelectorAll(
-        "button:not([disabled]), input:not([disabled]), summary"
-      ) ?? []
-    ).filter((el) => {
-      const closedDetails = el.closest("details:not([open])");
-      return !closedDetails || el.tagName === "SUMMARY";
-    });
     if (initialFocusRef?.current) {
       initialFocusRef.current.focus();
-    } else {
-      const preferred = dialogRef.current?.querySelector(
-        "input[autofocus]:not([disabled])"
-      );
-      (preferred ?? focusables()[0] ?? dialogRef.current)?.focus();
+      return;
     }
+    if (dialogRef.current?.contains(document.activeElement)) {
+      return;
+    }
+    const preferred = dialogRef.current?.querySelector(
+      "input:not([disabled])"
+    );
+    (preferred ?? getFocusables()[0] ?? dialogRef.current)?.focus();
+  }, [open, initialFocusKey, initialFocusRef]);
+  reactExports.useEffect(() => {
+    if (!open) return;
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (!busy) onClose();
+        if (!busyRef.current) onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
-      const items = focusables();
+      const items = getFocusables();
       if (!items.length) {
         event.preventDefault();
         dialogRef.current?.focus();
@@ -1490,7 +1516,7 @@ function VaultDialogShell({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, busy, initialFocusKey, initialFocusRef, onClose]);
+  }, [open]);
   if (!open) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "div",
@@ -2054,6 +2080,9 @@ function ManualReferenceDialog({
         return;
       }
       if (answer.imported_count === 0 && answer.overwritten_count === 0 && answer.skipped_count > 0) {
+        if (answer.references.length > 0) {
+          onRegistered(answer.references);
+        }
         setSaveError(
           "This secret already exists in your OS keychain. Check Overwrite existing secret to replace it."
         );
@@ -2092,6 +2121,24 @@ function ManualReferenceDialog({
       setSaving(false);
     }
   };
+  const confirmedAvailable = savedState === "available";
+  let savedTitle = `Secret sealed in ${storeName}`;
+  let savedDetail = "The value stays encrypted in your OS keychain and is never shown back here.";
+  if (savedState === "missing") {
+    savedTitle = "Reference registered — value not found in keychain yet";
+    savedDetail = "Run the terminal command, then click Verify on the Vault list to confirm it is stored.";
+  } else if (!confirmedAvailable) {
+    savedTitle = `Reference registered — could not verify ${storeName}`;
+    savedDetail = "Guard could not confirm the value in your OS keychain yet. Check keychain access and click Verify on the Vault list before discarding your original copy.";
+  }
+  let submitLabel = "Register & verify";
+  if (saving) submitLabel = mode === "direct" ? "Sealing…" : "Registering…";
+  else if (mode === "direct") submitLabel = `Seal in ${storeName}`;
+  const switchMode = (next) => {
+    if (next === "terminal") clearValueInput();
+    setMode(next);
+    setSaveError(null);
+  };
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     VaultDialogShell,
     {
@@ -2104,62 +2151,46 @@ function ManualReferenceDialog({
       initialFocusRef: saved ? doneButtonRef : void 0,
       initialFocusKey: saved,
       onClose: handleClose,
-      headerFooter: !saved ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      headerFooter: !saved ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         "div",
         {
           className: "mt-4 inline-flex rounded-lg border border-brand-dark/15 bg-surface-1 p-1 text-xs font-semibold",
           role: "tablist",
           "aria-label": "Secret entry method",
           children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                role: "tab",
-                "aria-selected": mode === "direct",
-                onClick: () => {
-                  setMode("direct");
-                  setSaveError(null);
-                },
-                className: `min-h-9 rounded-md px-3 transition-colors ${mode === "direct" ? "bg-white text-brand-dark shadow-sm" : "text-brand-dark/65 hover:text-brand-dark"}`,
-                children: "Enter in dashboard"
-              }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                role: "tab",
-                "aria-selected": mode === "terminal",
-                onClick: () => {
-                  clearValueInput();
-                  setMode("terminal");
-                  setSaveError(null);
-                },
-                className: `min-h-9 rounded-md px-3 transition-colors ${mode === "terminal" ? "bg-white text-brand-dark shadow-sm" : "text-brand-dark/65 hover:text-brand-dark"}`,
-                children: "Save via terminal"
-              }
-            )
-          ]
+            { id: "direct", label: "Enter in dashboard" },
+            { id: "terminal", label: "Save via terminal" }
+          ].map((tab) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              role: "tab",
+              "aria-selected": mode === tab.id,
+              onClick: () => switchMode(tab.id),
+              className: `min-h-9 rounded-md px-3 transition-colors ${mode === tab.id ? "bg-white text-brand-dark shadow-sm" : "text-brand-dark/65 hover:text-brand-dark"}`,
+              children: tab.label
+            },
+            tab.id
+          ))
         }
       ) : null,
       children: saved ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-4 px-5 py-7 sm:px-7", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "div",
           {
-            className: `flex items-start gap-3 rounded-xl border p-4 ${savedState === "missing" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`,
+            className: `flex items-start gap-3 rounded-xl border p-4 ${confirmedAvailable ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`,
             role: "status",
             children: [
-              savedState === "missing" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-                HiMiniExclamationTriangle,
-                {
-                  className: "mt-0.5 h-6 w-6 shrink-0 text-amber-700",
-                  "aria-hidden": "true"
-                }
-              ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+              confirmedAvailable ? /* @__PURE__ */ jsxRuntimeExports.jsx(
                 HiMiniCheckCircle,
                 {
                   className: "mt-0.5 h-6 w-6 shrink-0 text-emerald-700",
+                  "aria-hidden": "true"
+                }
+              ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+                HiMiniExclamationTriangle,
+                {
+                  className: "mt-0.5 h-6 w-6 shrink-0 text-amber-700",
                   "aria-hidden": "true"
                 }
               ),
@@ -2167,20 +2198,20 @@ function ManualReferenceDialog({
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "p",
                   {
-                    className: `font-semibold ${savedState === "missing" ? "text-amber-950" : "text-emerald-950"}`,
-                    children: savedState === "missing" ? "Reference registered — value not found in keychain yet" : `Secret sealed in ${storeName}`
+                    className: `font-semibold ${confirmedAvailable ? "text-emerald-950" : "text-amber-950"}`,
+                    children: savedTitle
                   }
                 ),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs(
                   "p",
                   {
-                    className: `mt-1 text-sm leading-6 ${savedState === "missing" ? "text-amber-900" : "text-emerald-900"}`,
+                    className: `mt-1 text-sm leading-6 ${confirmedAvailable ? "text-emerald-900" : "text-amber-900"}`,
                     children: [
                       "Handle: ",
                       /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: reference }),
                       ".",
                       " ",
-                      savedState === "missing" ? "Run the terminal command, then click Verify on the Vault list to confirm it is stored." : "The value stays encrypted in your OS keychain and is never shown back here."
+                      savedDetail
                     ]
                   }
                 )
@@ -2343,7 +2374,7 @@ function ManualReferenceDialog({
                     className: "inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45",
                     children: [
                       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { className: "h-4 w-4 shrink-0", "aria-hidden": "true" }),
-                      saving ? "Sealing…" : mode === "direct" ? `Seal in ${storeName}` : "Register & verify"
+                      submitLabel
                     ]
                   }
                 )

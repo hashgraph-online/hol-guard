@@ -61,14 +61,11 @@ fn scan_quoted_value(raw_right: &str, lines: &[&str], start_next_line: usize) ->
     let quote_char = trimmed_start.chars().next().unwrap_or('"');
     let mut out = Zeroizing::new(String::new());
     let mut escaped = false;
-    let mut line_text: String = trimmed_start.chars().skip(1).collect();
+    let mut line_text = &trimmed_start[quote_char.len_utf8()..];
     let mut next_line_index = start_next_line;
 
     loop {
-        let chars: Vec<char> = line_text.chars().collect();
-        let mut i = 0;
-        while i < chars.len() {
-            let ch = chars[i];
+        for (byte_idx, ch) in line_text.char_indices() {
             if quote_char == '"' && escaped {
                 match ch {
                     'n' => out.push('\n'),
@@ -81,17 +78,14 @@ fn scan_quoted_value(raw_right: &str, lines: &[&str], start_next_line: usize) ->
                     }
                 }
                 escaped = false;
-                i += 1;
                 continue;
             }
             if quote_char == '"' && ch == '\\' {
                 escaped = true;
-                i += 1;
                 continue;
             }
             if ch == quote_char {
-                let trailing: String = chars[i + 1..].iter().collect();
-                let trailing = trailing.trim_start();
+                let trailing = line_text[byte_idx + ch.len_utf8()..].trim_start();
                 let invalid_trailing = !trailing.is_empty() && !trailing.starts_with('#');
                 return QuotedScan {
                     value: out,
@@ -101,7 +95,6 @@ fn scan_quoted_value(raw_right: &str, lines: &[&str], start_next_line: usize) ->
                 };
             }
             out.push(ch);
-            i += 1;
         }
         if quote_char == '"' && escaped {
             out.push('\\');
@@ -116,19 +109,20 @@ fn scan_quoted_value(raw_right: &str, lines: &[&str], start_next_line: usize) ->
             };
         }
         out.push('\n');
-        line_text = lines[next_line_index].to_string();
+        line_text = lines[next_line_index];
         next_line_index += 1;
     }
 }
 
-fn strip_inline_comment(value: &str) -> String {
-    let chars: Vec<char> = value.chars().collect();
-    for i in 0..chars.len() {
-        if chars[i] == '#' && (i == 0 || chars[i - 1].is_whitespace()) {
-            return chars[..i].iter().collect::<String>().trim_end().to_string();
+fn strip_inline_comment(value: &str) -> &str {
+    let mut prev: Option<char> = None;
+    for (byte_idx, ch) in value.char_indices() {
+        if ch == '#' && prev.is_none_or(char::is_whitespace) {
+            return value[..byte_idx].trim_end();
         }
+        prev = Some(ch);
     }
-    value.trim_end().to_string()
+    value.trim_end()
 }
 
 fn parse_raw_value(raw_right: &str, lines: &[&str], next_line_index: usize) -> QuotedScan {
@@ -145,8 +139,10 @@ fn parse_raw_value(raw_right: &str, lines: &[&str], next_line_index: usize) -> Q
     if first == '"' || first == '\'' {
         return scan_quoted_value(trimmed_start, lines, next_line_index);
     }
+    let mut out = Zeroizing::new(String::new());
+    out.push_str(strip_inline_comment(trimmed_start));
     QuotedScan {
-        value: Zeroizing::new(strip_inline_comment(trimmed_start)),
+        value: out,
         unclosed_quote: false,
         invalid_trailing: false,
         next_line_index,

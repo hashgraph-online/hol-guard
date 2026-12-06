@@ -214,3 +214,59 @@ fn commit_seals_selected_keys_enforces_digest_and_respects_overwrite() {
     assert_eq!(status, 503);
     assert_eq!(err["error"], "native_secret_store_unavailable");
 }
+
+#[cfg(unix)]
+#[test]
+fn symlink_env_to_dot_env_suffix_round_trips_preview_and_commit() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let target = project.path().join("shared.env");
+    fs::write(&target, "LINKED_KEY=linked-value-7\n").unwrap();
+    let link = project.path().join(".env");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let preview_body = serde_json::to_vec(&json!({"path": link.to_string_lossy()})).unwrap();
+    let (status, prev) = preview(&preview_body);
+    assert_eq!(status, 200);
+    let returned_path = prev["file_path"].as_str().unwrap();
+
+    let backend = MemoryBackend::new();
+    let commit_body = serde_json::to_vec(&json!({
+        "path": returned_path,
+        "content_digest": prev["file_digest"],
+        "scope": "linked-app",
+        "keys": ["LINKED_KEY"],
+        "overwrite": false,
+    }))
+    .unwrap();
+    let (status, answer) = commit(guard_home.path(), &backend, &commit_body);
+    assert_eq!(status, 200);
+    assert_eq!(answer["imported_count"], 1);
+}
+
+#[test]
+fn browse_supports_server_side_query_and_reports_truncation() {
+    let dir = tempfile::tempdir().unwrap();
+    for idx in 0..205 {
+        fs::create_dir(dir.path().join(format!("dir-{idx:03}"))).unwrap();
+    }
+    fs::create_dir(dir.path().join("zzz-target-project")).unwrap();
+
+    let full_req = serde_json::to_vec(&json!({"path": dir.path().to_string_lossy()})).unwrap();
+    let (status, full) = browse(&full_req);
+    assert_eq!(status, 200);
+    assert_eq!(full["directories_truncated"], true);
+    assert_eq!(full["total_directories"], 206);
+
+    let filtered_req = serde_json::to_vec(&json!({
+        "path": dir.path().to_string_lossy(),
+        "query": "zzz-target",
+    }))
+    .unwrap();
+    let (status, filtered) = browse(&filtered_req);
+    assert_eq!(status, 200);
+    assert_eq!(filtered["directories_truncated"], false);
+    let dirs = filtered["directories"].as_array().unwrap();
+    assert_eq!(dirs.len(), 1);
+    assert_eq!(dirs[0]["name"], "zzz-target-project");
+}

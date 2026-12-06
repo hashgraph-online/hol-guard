@@ -90,7 +90,10 @@ export type VaultBrowseResponse = {
   home_path: string | null;
   suggested_scope: string;
   env_files: VaultBrowseEnvFile[];
+  env_files_truncated?: boolean;
   directories: VaultBrowseDirectory[];
+  total_directories?: number;
+  directories_truncated?: boolean;
 };
 
 export type VaultPathPreviewRow = {

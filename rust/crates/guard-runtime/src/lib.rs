@@ -920,6 +920,7 @@ mod vault_env_parse;
 mod vault_path_browse;
 mod vault_path_import;
 mod vault_routes;
+mod vault_seal;
 // The seams the evidence writer runs on. Each is reached through
 // hook_evidence_writer_op; the readers also have their own tests.
 mod cloud_bundle_command;

@@ -296,11 +296,12 @@ export function fetchVaultReferences(
 
 export function browseVaultEnvDir(
   path = "",
+  query = "",
   signal?: AbortSignal,
 ): Promise<VaultBrowseResponse> {
   return vaultRequest<VaultBrowseResponse>(
     "/v1/vault/browse-env",
-    { path },
+    query ? { path, query } : { path },
     signal,
   );
 }

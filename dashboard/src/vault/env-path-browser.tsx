@@ -37,17 +37,17 @@ export function EnvPathBrowser({
   const onPreviewPathRef = useRef(onPreviewPath);
   onPreviewPathRef.current = onPreviewPath;
 
-  const loadDirectory = useCallback(async (targetPath: string) => {
+  const loadDirectory = useCallback(async (targetPath: string, query = "") => {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     setLoadingDir(true);
     setBrowseError(null);
-    setDirFilter("");
+    if (!query) setDirFilter("");
     try {
-      const response = await browseVaultEnvDir(targetPath);
+      const response = await browseVaultEnvDir(targetPath, query);
       if (requestIdRef.current !== requestId) return;
       setListing(response);
-      setPathInput(response.current_path);
+      if (!query) setPathInput(response.current_path);
     } catch (error) {
       if (requestIdRef.current !== requestId) return;
       if (
@@ -208,7 +208,9 @@ export function EnvPathBrowser({
               Up
             </button>
           </div>
-          {(listing?.directories.length ?? 0) > 8 ? (
+          {(listing?.directories.length ?? 0) > 8 ||
+          listing?.directories_truncated ||
+          dirFilter.length > 0 ? (
             <label className="relative min-w-0 flex-1 sm:max-w-[200px]">
               <HiMiniMagnifyingGlass
                 className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-dark/45"
@@ -217,7 +219,17 @@ export function EnvPathBrowser({
               <span className="sr-only">Filter folders</span>
               <input
                 value={dirFilter}
-                onChange={(event) => setDirFilter(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setDirFilter(next);
+                  if (
+                    listing?.current_path &&
+                    (listing.directories_truncated ||
+                      (listing.total_directories ?? 0) > 200)
+                  ) {
+                    void loadDirectory(listing.current_path, next);
+                  }
+                }}
                 placeholder="Filter folders"
                 className="min-h-9 w-full rounded-lg border border-brand-dark/15 bg-white pl-8 pr-2.5 text-xs text-brand-dark outline-none placeholder:text-brand-dark/45 focus:border-brand-blue"
               />
@@ -228,6 +240,15 @@ export function EnvPathBrowser({
             </span>
           )}
         </div>
+
+        {listing?.directories_truncated ? (
+          <div className="border-b border-brand-dark/10 bg-amber-50/70 px-3.5 py-2 text-[11px] text-amber-950">
+            Showing the first {listing.directories.length} of{" "}
+            {listing.total_directories ?? listing.directories.length} folders —
+            type in <strong className="font-semibold">Filter folders</strong> or
+            paste the path above to jump directly.
+          </div>
+        ) : null}
 
         {loadingDir && !listing ? (
           <p className="px-4 py-8 text-center text-xs text-brand-dark/60">

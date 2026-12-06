@@ -19,13 +19,11 @@ use crate::vault_env_parse::{
     parse_dotenv, ParsedDotEnv, RowStatus, MAX_ENV_FILE_BYTES, MAX_ENV_ROWS,
 };
 use crate::vault_path_browse::{
-    canonical_env_target_allowed, env_basename, expand_home, list_direct_env_files,
+    canonical_env_target_allowed, expand_home, is_env_filename, list_direct_env_files,
     suggest_scope_for_dir,
 };
-use crate::vault_routes::{
-    index_build_native_reference, index_has_capacity, vault_index_lock, vault_load_index,
-    vault_save_index, vault_upsert_record, vault_utc_now, VaultSecretBackend,
-};
+use crate::vault_routes::{index_build_native_reference, VaultSecretBackend};
+use crate::vault_seal::{seal_validated_entries, SealCandidate};
 
 pub(crate) const PATH_PREVIEW: &str = "/v1/vault/import-env-preview";
 pub(crate) const PATH_COMMIT: &str = "/v1/vault/import-env-commit";
@@ -61,7 +59,7 @@ fn resolve_import_file(input: &str) -> Result<PathBuf, (u16, Value)> {
         }
     };
     if meta.is_dir() {
-        let candidates = list_direct_env_files(&path);
+        let (candidates, _) = list_direct_env_files(&path);
         if candidates.is_empty() {
             return Err((
                 404,
@@ -69,10 +67,12 @@ fn resolve_import_file(input: &str) -> Result<PathBuf, (u16, Value)> {
             ));
         }
         if let Some(exact) = candidates.iter().find(|(name, _, _)| name == ".env") {
-            return Ok(exact.1.clone());
+            return Ok(fs::canonicalize(&exact.1).unwrap_or_else(|_| exact.1.clone()));
         }
         if candidates.len() == 1 {
-            return Ok(candidates[0].1.clone());
+            return Ok(
+                fs::canonicalize(&candidates[0].1).unwrap_or_else(|_| candidates[0].1.clone())
+            );
         }
         let choices: Vec<Value> = candidates
             .into_iter()
@@ -101,10 +101,10 @@ fn resolve_import_file(input: &str) -> Result<PathBuf, (u16, Value)> {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    if !env_basename(base) || !canonical_env_target_allowed(&path) {
+    if !is_env_filename(base) || !canonical_env_target_allowed(&path) {
         return Err((
             400,
-            json!({"ok": false, "error": "env_file_name_invalid", "detail": "Vault imports .env files only — the file name must be .env or start with .env."}),
+            json!({"ok": false, "error": "env_file_name_invalid", "detail": "Vault imports .env files only — the file name must be .env, start with .env., or end with .env."}),
         ));
     }
     Ok(fs::canonicalize(&path).unwrap_or(path))
@@ -138,27 +138,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hex::encode(hasher.finalize())
-}
-
-fn item_result(
-    key: &str,
-    field: &str,
-    parsed_ref: &crate::secret_reference::SecretReference,
-    reference_digest: &str,
-    status: &str,
-    error_code: Option<&str>,
-) -> Value {
-    let mut item = json!({
-        "name": key,
-        "field": field,
-        "reference": parsed_ref.to_string(),
-        "reference_digest": reference_digest,
-        "status": status,
-    });
-    if let Some(code) = error_code {
-        item["error_code"] = Value::String(code.to_owned());
-    }
-    item
 }
 
 fn status_label(status: &RowStatus) -> &'static str {
@@ -299,227 +278,48 @@ pub(crate) fn commit(
     }
 
     let wanted: HashSet<&str> = request.keys.iter().map(String::as_str).collect();
-    let mut entries: Vec<(String, Zeroizing<String>)> = Vec::new();
+    let mut staged: Vec<(
+        crate::secret_reference::SecretReference,
+        String,
+        Zeroizing<String>,
+    )> = Vec::new();
     for row in &parsed.rows {
         if row.status == RowStatus::Valid && wanted.contains(row.key.as_str()) {
-            entries.push((row.key.clone(), row.value.clone()));
+            let parsed_ref = match index_build_native_reference(&request.scope, &row.key, "value") {
+                Ok(parsed_ref) => parsed_ref,
+                Err(_) => {
+                    return (
+                        400,
+                        json!({"ok": false, "error": "secret_reference_invalid"}),
+                    );
+                }
+            };
+            let reference_digest = parsed_ref.canonical_digest();
+            staged.push((parsed_ref, reference_digest, row.value.clone()));
         }
     }
     drop(parsed);
-    if entries.is_empty() {
+    if staged.is_empty() {
         return (
             400,
             json!({"ok": false, "error": "vault_import_no_keys_selected"}),
         );
     }
 
-    let mut validated = Vec::with_capacity(entries.len());
-    for (key, _) in &entries {
-        let parsed_ref = match index_build_native_reference(&request.scope, key, "value") {
-            Ok(parsed_ref) => parsed_ref,
-            Err(_) => {
-                return (
-                    400,
-                    json!({"ok": false, "error": "secret_reference_invalid"}),
-                );
-            }
-        };
-        let reference_digest = parsed_ref.canonical_digest();
-        validated.push((parsed_ref, reference_digest));
-    }
-
-    let now = vault_utc_now();
-    let _guard = vault_index_lock();
-    let mut store = match vault_load_index(guard_home) {
-        Ok(store) => store,
-        Err(error) => return (500, json!({"ok": false, "error": error})),
-    };
-    let (mut imported, mut overwritten, mut skipped, mut failed) = (0usize, 0usize, 0usize, 0usize);
-    let mut results = Vec::with_capacity(entries.len());
-    let mut dirty = false;
-
-    for ((key, value), (parsed_ref, reference_digest)) in entries.iter().zip(validated) {
-        let indexed_before = store
-            .references
-            .iter()
-            .any(|item| item.reference_digest == reference_digest);
-        let field = parsed_ref.field.as_deref().unwrap_or("value");
-        let native_exists = match backend.exists(&reference_digest) {
-            Ok(exists) => exists,
-            Err(error) if error == "native_secret_store_unavailable" => {
-                if dirty {
-                    let _ = vault_save_index(guard_home, &store);
-                }
-                return (
-                    503,
-                    json!({
-                        "ok": false,
-                        "error": error,
-                        "backend": backend.backend_id(),
-                        "scope": request.scope,
-                        "imported_count": imported,
-                        "overwritten_count": overwritten,
-                        "skipped_count": skipped,
-                        "failed_count": failed + 1,
-                        "results": results,
-                        "references": store.references,
-                    }),
-                );
-            }
-            Err(error) => {
-                failed += 1;
-                results.push(item_result(
-                    key,
-                    field,
-                    &parsed_ref,
-                    &reference_digest,
-                    "error",
-                    Some(&error),
-                ));
-                continue;
-            }
-        };
-        if native_exists && !request.overwrite {
-            if !indexed_before
-                && vault_upsert_record(
-                    &mut store,
-                    &parsed_ref,
-                    &reference_digest,
-                    "env-import",
-                    &now,
-                )
-                .is_ok()
-            {
-                dirty = true;
-            }
-            skipped += 1;
-            results.push(item_result(
-                key,
-                field,
-                &parsed_ref,
-                &reference_digest,
-                "skipped_existing",
-                None,
-            ));
-            continue;
-        }
-        if !index_has_capacity(&store, &reference_digest) {
-            failed += 1;
-            results.push(item_result(
-                key,
-                field,
-                &parsed_ref,
-                &reference_digest,
-                "error",
-                Some("vault_index_full"),
-            ));
-            continue;
-        }
-        match backend.write(&reference_digest, value.as_str()) {
-            Ok(()) => match vault_upsert_record(
-                &mut store,
-                &parsed_ref,
-                &reference_digest,
-                "env-import",
-                &now,
-            ) {
-                Ok(_) => {
-                    dirty = true;
-                    let status = if native_exists {
-                        overwritten += 1;
-                        "overwritten"
-                    } else {
-                        imported += 1;
-                        "imported"
-                    };
-                    results.push(item_result(
-                        key,
-                        field,
-                        &parsed_ref,
-                        &reference_digest,
-                        status,
-                        None,
-                    ));
-                }
-                Err(error) => {
-                    let _ = backend.delete(&reference_digest);
-                    failed += 1;
-                    results.push(item_result(
-                        key,
-                        field,
-                        &parsed_ref,
-                        &reference_digest,
-                        "error",
-                        Some(&error),
-                    ));
-                }
-            },
-            Err(error) => {
-                if error == "native_secret_store_unavailable" {
-                    if dirty {
-                        let _ = vault_save_index(guard_home, &store);
-                    }
-                    return (
-                        503,
-                        json!({
-                            "ok": false,
-                            "error": error,
-                            "backend": backend.backend_id(),
-                            "scope": request.scope,
-                            "imported_count": imported,
-                            "overwritten_count": overwritten,
-                            "skipped_count": skipped,
-                            "failed_count": failed + 1,
-                            "results": results,
-                            "references": store.references,
-                        }),
-                    );
-                }
-                failed += 1;
-                results.push(item_result(
-                    key,
-                    field,
-                    &parsed_ref,
-                    &reference_digest,
-                    "error",
-                    Some(&error),
-                ));
-            }
-        }
-    }
-
-    if dirty {
-        if let Err(error) = vault_save_index(guard_home, &store) {
-            return (
-                500,
-                json!({
-                    "ok": false,
-                    "error": error,
-                    "index_save_failed": true,
-                    "backend": backend.backend_id(),
-                    "scope": request.scope,
-                    "imported_count": imported,
-                    "overwritten_count": overwritten,
-                    "skipped_count": skipped,
-                    "failed_count": failed,
-                    "results": results,
-                }),
-            );
-        }
-    }
-    (
-        200,
-        json!({
-            "ok": true,
-            "backend": backend.backend_id(),
-            "scope": request.scope,
-            "imported_count": imported,
-            "overwritten_count": overwritten,
-            "skipped_count": skipped,
-            "failed_count": failed,
-            "results": results,
-            "references": store.references,
-        }),
+    let candidates: Vec<SealCandidate<'_>> = staged
+        .iter()
+        .map(|(reference, reference_digest, value)| SealCandidate {
+            reference: reference.clone(),
+            digest: reference_digest.clone(),
+            value: value.as_str(),
+        })
+        .collect();
+    seal_validated_entries(
+        guard_home,
+        backend,
+        &request.scope,
+        request.overwrite,
+        &candidates,
     )
 }
 

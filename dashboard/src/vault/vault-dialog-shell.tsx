@@ -29,34 +29,46 @@ export function VaultDialogShell({
   children,
 }: VaultDialogShellProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  const getFocusables = () =>
+    Array.from(
+      dialogRef.current?.querySelectorAll<HTMLElement>(
+        "button:not([disabled]), input:not([disabled]), summary",
+      ) ?? [],
+    ).filter((el) => {
+      const closedDetails = el.closest("details:not([open])");
+      return !closedDetails || el.tagName === "SUMMARY";
+    });
 
   useEffect(() => {
     if (!open) return;
-    const focusables = () =>
-      Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), input:not([disabled]), summary",
-        ) ?? [],
-      ).filter((el) => {
-        const closedDetails = el.closest("details:not([open])");
-        return !closedDetails || el.tagName === "SUMMARY";
-      });
     if (initialFocusRef?.current) {
       initialFocusRef.current.focus();
-    } else {
-      const preferred = dialogRef.current?.querySelector<HTMLElement>(
-        "input[autofocus]:not([disabled])",
-      );
-      (preferred ?? focusables()[0] ?? dialogRef.current)?.focus();
+      return;
     }
+    if (dialogRef.current?.contains(document.activeElement)) {
+      return;
+    }
+    const preferred = dialogRef.current?.querySelector<HTMLElement>(
+      "input:not([disabled])",
+    );
+    (preferred ?? getFocusables()[0] ?? dialogRef.current)?.focus();
+  }, [open, initialFocusKey, initialFocusRef]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (!busy) onClose();
+        if (!busyRef.current) onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
-      const items = focusables();
+      const items = getFocusables();
       if (!items.length) {
         event.preventDefault();
         dialogRef.current?.focus();
@@ -74,7 +86,7 @@ export function VaultDialogShell({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, busy, initialFocusKey, initialFocusRef, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

@@ -30,10 +30,16 @@ const SKIP_BROWSE_DIRS: &[&str] = &[
 struct BrowseRequest {
     #[serde(default)]
     path: String,
+    #[serde(default)]
+    query: String,
 }
 
 pub(crate) fn env_basename(name: &str) -> bool {
     name == ".env" || name.starts_with(".env.")
+}
+
+pub(crate) fn is_env_filename(name: &str) -> bool {
+    env_basename(name) || name.ends_with(".env")
 }
 
 pub(crate) fn canonical_env_target_allowed(path: &Path) -> bool {
@@ -49,7 +55,7 @@ pub(crate) fn canonical_env_target_allowed(path: &Path) -> bool {
     let Some(name) = canonical.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    env_basename(name) || name.ends_with(".env")
+    is_env_filename(name)
 }
 
 pub(crate) fn user_home_dir() -> Option<PathBuf> {
@@ -98,10 +104,10 @@ pub(crate) fn suggest_scope_for_dir(dir: &Path) -> String {
     }
 }
 
-pub(crate) fn list_direct_env_files(dir: &Path) -> Vec<(String, PathBuf, u64)> {
+pub(crate) fn list_direct_env_files(dir: &Path) -> (Vec<(String, PathBuf, u64)>, bool) {
     let mut files = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
-        return files;
+        return (files, false);
     };
     for entry in entries.flatten() {
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
@@ -116,16 +122,15 @@ pub(crate) fn list_direct_env_files(dir: &Path) -> Vec<(String, PathBuf, u64)> {
         }
         let byte_len = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
         files.push((name, path, byte_len));
-        if files.len() >= MAX_BROWSE_ENV_FILES {
-            break;
-        }
     }
     files.sort_by(|a, b| {
         let a_exact = a.0 == ".env";
         let b_exact = b.0 == ".env";
         b_exact.cmp(&a_exact).then_with(|| a.0.cmp(&b.0))
     });
-    files
+    let truncated = files.len() > MAX_BROWSE_ENV_FILES;
+    files.truncate(MAX_BROWSE_ENV_FILES);
+    (files, truncated)
 }
 
 fn dir_directly_has_env(dir: &Path) -> bool {
@@ -149,6 +154,7 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
     let request: BrowseRequest = if body.is_empty() {
         BrowseRequest {
             path: String::new(),
+            query: String::new(),
         }
     } else {
         match serde_json::from_slice(body) {
@@ -196,7 +202,9 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
 
     let current = fs::canonicalize(&target).unwrap_or(target);
     let parent_path = current.parent().map(|p| p.to_string_lossy().into_owned());
-    let env_files: Vec<Value> = list_direct_env_files(&current)
+    let needle = request.query.trim().to_ascii_lowercase();
+    let (raw_env_files, env_files_truncated) = list_direct_env_files(&current);
+    let env_files: Vec<Value> = raw_env_files
         .into_iter()
         .map(|(name, path, byte_len)| {
             json!({
@@ -208,6 +216,7 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
         .collect();
 
     let mut dirs: Vec<(String, PathBuf, bool)> = Vec::new();
+    let mut total_directories = 0usize;
     if let Ok(entries) = fs::read_dir(&current) {
         for entry in entries.flatten() {
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
@@ -217,8 +226,11 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
                 continue;
             }
             let path = entry.path();
-            let is_dir = fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false);
-            if !is_dir {
+            if !fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            total_directories += 1;
+            if !needle.is_empty() && !name.to_ascii_lowercase().contains(&needle) {
                 continue;
             }
             dirs.push((name, path, false));
@@ -231,6 +243,7 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
             .cmp(&b_dot)
             .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
     });
+    let directories_truncated = dirs.len() > MAX_BROWSE_DIRS;
     dirs.truncate(MAX_BROWSE_DIRS);
     for entry in &mut dirs {
         entry.2 = dir_directly_has_env(&entry.1);
@@ -256,7 +269,10 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
             "home_path": home.map(|p| p.to_string_lossy().into_owned()),
             "suggested_scope": suggest_scope_for_dir(&current),
             "env_files": env_files,
+            "env_files_truncated": env_files_truncated,
             "directories": directories,
+            "total_directories": total_directories,
+            "directories_truncated": directories_truncated,
         }),
     )
 }

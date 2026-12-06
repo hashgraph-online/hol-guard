@@ -164,6 +164,9 @@ export function ManualReferenceDialog({
         answer.overwritten_count === 0 &&
         answer.skipped_count > 0
       ) {
+        if (answer.references.length > 0) {
+          onRegistered(answer.references);
+        }
         setSaveError(
           "This secret already exists in your OS keychain. Check Overwrite existing secret to replace it.",
         );
@@ -208,6 +211,26 @@ export function ManualReferenceDialog({
     }
   };
 
+  const confirmedAvailable = savedState === "available";
+  let savedTitle = `Secret sealed in ${storeName}`;
+  let savedDetail = "The value stays encrypted in your OS keychain and is never shown back here.";
+  if (savedState === "missing") {
+    savedTitle = "Reference registered — value not found in keychain yet";
+    savedDetail = "Run the terminal command, then click Verify on the Vault list to confirm it is stored.";
+  } else if (!confirmedAvailable) {
+    savedTitle = `Reference registered — could not verify ${storeName}`;
+    savedDetail = "Guard could not confirm the value in your OS keychain yet. Check keychain access and click Verify on the Vault list before discarding your original copy.";
+  }
+  let submitLabel = "Register & verify";
+  if (saving) submitLabel = mode === "direct" ? "Sealing…" : "Registering…";
+  else if (mode === "direct") submitLabel = `Seal in ${storeName}`;
+
+  const switchMode = (next: Mode) => {
+    if (next === "terminal") clearValueInput();
+    setMode(next);
+    setSaveError(null);
+  };
+
   return (
     <VaultDialogShell
       open={open}
@@ -226,39 +249,25 @@ export function ManualReferenceDialog({
             role="tablist"
             aria-label="Secret entry method"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "direct"}
-              onClick={() => {
-                setMode("direct");
-                setSaveError(null);
-              }}
-              className={`min-h-9 rounded-md px-3 transition-colors ${
-                mode === "direct"
-                  ? "bg-white text-brand-dark shadow-sm"
-                  : "text-brand-dark/65 hover:text-brand-dark"
-              }`}
-            >
-              Enter in dashboard
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "terminal"}
-              onClick={() => {
-                clearValueInput();
-                setMode("terminal");
-                setSaveError(null);
-              }}
-              className={`min-h-9 rounded-md px-3 transition-colors ${
-                mode === "terminal"
-                  ? "bg-white text-brand-dark shadow-sm"
-                  : "text-brand-dark/65 hover:text-brand-dark"
-              }`}
-            >
-              Save via terminal
-            </button>
+            {([
+              { id: "direct" as const, label: "Enter in dashboard" },
+              { id: "terminal" as const, label: "Save via terminal" },
+            ]).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={mode === tab.id}
+                onClick={() => switchMode(tab.id)}
+                className={`min-h-9 rounded-md px-3 transition-colors ${
+                  mode === tab.id
+                    ? "bg-white text-brand-dark shadow-sm"
+                    : "text-brand-dark/65 hover:text-brand-dark"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         ) : null
       }
@@ -267,46 +276,38 @@ export function ManualReferenceDialog({
         <div className="space-y-4 px-5 py-7 sm:px-7">
           <div
             className={`flex items-start gap-3 rounded-xl border p-4 ${
-              savedState === "missing"
-                ? "border-amber-200 bg-amber-50"
-                : "border-emerald-200 bg-emerald-50"
+              confirmedAvailable
+                ? "border-emerald-200 bg-emerald-50"
+                : "border-amber-200 bg-amber-50"
             }`}
             role="status"
           >
-            {savedState === "missing" ? (
-              <HiMiniExclamationTriangle
-                className="mt-0.5 h-6 w-6 shrink-0 text-amber-700"
+            {confirmedAvailable ? (
+              <HiMiniCheckCircle
+                className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700"
                 aria-hidden="true"
               />
             ) : (
-              <HiMiniCheckCircle
-                className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700"
+              <HiMiniExclamationTriangle
+                className="mt-0.5 h-6 w-6 shrink-0 text-amber-700"
                 aria-hidden="true"
               />
             )}
             <div>
               <p
                 className={`font-semibold ${
-                  savedState === "missing"
-                    ? "text-amber-950"
-                    : "text-emerald-950"
+                  confirmedAvailable ? "text-emerald-950" : "text-amber-950"
                 }`}
               >
-                {savedState === "missing"
-                  ? "Reference registered — value not found in keychain yet"
-                  : `Secret sealed in ${storeName}`}
+                {savedTitle}
               </p>
               <p
                 className={`mt-1 text-sm leading-6 ${
-                  savedState === "missing"
-                    ? "text-amber-900"
-                    : "text-emerald-900"
+                  confirmedAvailable ? "text-emerald-900" : "text-amber-900"
                 }`}
               >
                 Handle: <code className="font-mono">{reference}</code>.{" "}
-                {savedState === "missing"
-                  ? "Run the terminal command, then click Verify on the Vault list to confirm it is stored."
-                  : "The value stays encrypted in your OS keychain and is never shown back here."}
+                {savedDetail}
               </p>
             </div>
           </div>
@@ -482,11 +483,7 @@ export function ManualReferenceDialog({
                 className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45"
               >
                 <HiMiniLockClosed className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {saving
-                  ? "Sealing…"
-                  : mode === "direct"
-                    ? `Seal in ${storeName}`
-                    : "Register & verify"}
+                {submitLabel}
               </button>
             </div>
           </div>
