@@ -241,10 +241,7 @@ def test_watch_unavailable_pretool_records_command_activity(
         "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
-    # This outage path still exercises the split pre-tool operation. Restrict
-    # the mock so its dynamic attributes do not masquerade as the combined
-    # resident edge handoff.
-    writer = MagicMock(spec=["submit_pre_tool_activity"])
+    writer = MagicMock()
     worker = HookWorker(store=GuardStore(guard_home), activity_writer=writer)
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
     # The resident reads a Watch snapshot as recording only; no resident runs here.
@@ -261,7 +258,10 @@ def test_watch_unavailable_pretool_records_command_activity(
         workspace=tmp_path / "workspace",
     )
     assert result["decision"] == "deny"
-    writer.submit_pre_tool_activity.assert_called_once()
-    recorded = writer.submit_pre_tool_activity.call_args.kwargs
-    assert recorded["response"]["policy_action"] == "block"
+    writer.submit_hook_edge_evidence.assert_called_once()
+    recorded = writer.submit_hook_edge_evidence.call_args.kwargs["activity"]
+    assert isinstance(recorded, dict)
+    response = recorded.get("response")
+    assert isinstance(response, dict)
+    assert response["policy_action"] == "block"
     assert recorded["settled"] is False
