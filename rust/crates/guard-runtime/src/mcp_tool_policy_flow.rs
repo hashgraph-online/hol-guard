@@ -302,6 +302,10 @@ pub(crate) fn compose(
     )
 }
 
+/// The source of a relayed call the hook allowed on the user's approval.
+pub(crate) const HOOK_APPROVED_SOURCE: &str = "hook-approved-call";
+const HOOK_APPROVED_SUMMARY: &str = "You approved this exact call on Guard's review card.";
+
 /// One full pass. With `claim` false a claimable approval stays pending.
 pub(crate) fn evaluate_pass(
     ctx: &Ctx,
@@ -331,7 +335,24 @@ pub(crate) fn evaluate_pass(
             )));
         }
     }
-    let Some(saved) = saved_evidence(ctx, phase, subject, intent.as_ref())? else {
+    let saved = saved_evidence(ctx, phase, subject, intent.as_ref())?;
+    // The harness's hook already settled this exact call with the user's approval, saved under
+    // the hook's own identity for it (`relay_approved_call.rs`). Only a review it settled is
+    // lifted: a block, a floor or a row the relay saved itself still decides.
+    if matches!(
+        current.action,
+        GuardAction::Review | GuardAction::RequireReapproval
+    ) && saved::holds_no_row(saved.as_ref())
+        && crate::browser_grant_scope::hook_approved_call(ctx, subject, intent.as_ref())?
+    {
+        return finish(Decision::plain(replaced(
+            current,
+            GuardAction::Allow,
+            HOOK_APPROVED_SOURCE,
+            HOOK_APPROVED_SUMMARY,
+        )));
+    }
+    let Some(saved) = saved else {
         return finish(Decision::plain(current));
     };
     let allow = saved

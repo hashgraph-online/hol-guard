@@ -1202,6 +1202,7 @@ mod pi_glob;
 mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
+mod relay_approved_call;
 mod relay_session_handoff;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;

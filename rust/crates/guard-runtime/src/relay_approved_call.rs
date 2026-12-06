@@ -1,0 +1,199 @@
+//! A browser MCP call the user approved on the hook's card, handed to Guard's relay for the same
+//! call.
+//!
+//! Codex and Cursor run a browser server inside Guard's relay, so one call meets two gates: the
+//! harness hook first, then the relay. An Allow once or an exact Always allow is saved under the
+//! hook's own identity for the call (`{harness}:native-pretool:{tool}` and the exact-action token
+//! the hook derives from its payload). The relay sees only the MCP stream and looks its saved
+//! decisions up under the server's identity, so it never found the approval the hook had just
+//! honored, reviewed the call again, and its queue route could not ask. The agent got an MCP
+//! error for a call the user had approved, which broke the approval invariant
+//! (`docs/guard/approval-invariant.md`).
+//!
+//! When the hook allows a call on a relayed launch because of the user's saved exact allow or a
+//! spent Allow once, it records a short-lived row: the digest of the exact call (harness, the
+//! hook's server identity, tool and arguments, as `relay_session_handoff::call_digest` computes
+//! it). The relay asks for the row when it would otherwise review the same call, and a live row
+//! lets that one call through.
+//!
+//! The row is bound tightly:
+//!
+//! - it names one exact call, so changed arguments, another tool or another server never match;
+//! - it lives for [`HANDOFF_SECONDS`], since the relay decides the call right after the hook;
+//! - the first relay that asks claims it, and no other relay can read it after that;
+//! - the relay never lifts a block, a site deny, a saved block or a provider floor with it, only a
+//!   review the hook already settled with the user's approval.
+//!
+//! Only the resident writes and claims rows, under the Guard home store the hook and the relay
+//! already trust for saved decisions.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use serde_json::{json, Value};
+
+use crate::local_store_read::STORE_FILE_NAME;
+
+/// How long an approved-call row stays live.
+pub(crate) const HANDOFF_SECONDS: i64 = 60;
+/// The need a relay decision asks for a call's approval with.
+pub(crate) const NEED_KIND: &str = "relay_approved_call";
+const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
+const TABLE: &str = "guard_relay_approved_calls";
+const CREATE: &str = "create table if not exists guard_relay_approved_calls (
+    call_digest text not null,
+    server_identity_hash text not null,
+    expires_unix integer not null,
+    claimed_by text,
+    primary key (call_digest, server_identity_hash)
+)";
+
+/// The need for `call_digest`'s approval, asked by the relay whose session is `relay_session`.
+pub(crate) fn need(
+    call_digest: &str,
+    relay_session: &str,
+    hook_server_identity_hash: &str,
+) -> Value {
+    json!({
+        "kind": NEED_KIND,
+        "call_digest": call_digest,
+        "relay_session": relay_session,
+        "server_identity_hash": hook_server_identity_hash,
+    })
+}
+
+/// Whether `need` is an approved-call need, which only the resident answers.
+pub(crate) fn is_need(need: &Value) -> bool {
+    need.get("kind").and_then(Value::as_str) == Some(NEED_KIND)
+}
+
+/// An approved call the hook records once the user's approval allowed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Approved {
+    pub(crate) guard_home: PathBuf,
+    pub(crate) call_digest: String,
+    pub(crate) server_identity_hash: String,
+}
+
+impl Approved {
+    /// Records the row. A store that cannot be opened or written records nothing, and the relay
+    /// then reviews the call as before.
+    pub(crate) fn record(&self) {
+        let Ok(connection) = Connection::open(self.guard_home.join(STORE_FILE_NAME)) else {
+            return;
+        };
+        let _ = record_in(&connection, self, now_unix());
+    }
+}
+
+/// Writes the row in `connection`, dropping expired rows first so the table stays bounded. A new
+/// approval of the same call replaces the old row and is unclaimed.
+pub(crate) fn record_in(
+    connection: &Connection,
+    approved: &Approved,
+    now_unix: i64,
+) -> rusqlite::Result<()> {
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.execute_batch(CREATE)?;
+    connection.execute(
+        "delete from guard_relay_approved_calls where expires_unix <= ?1",
+        params![now_unix],
+    )?;
+    connection.execute(
+        "insert or replace into guard_relay_approved_calls \
+         (call_digest, server_identity_hash, expires_unix, claimed_by) values (?1, ?2, ?3, null)",
+        params![
+            approved.call_digest,
+            approved.server_identity_hash,
+            now_unix + HANDOFF_SECONDS
+        ],
+    )?;
+    Ok(())
+}
+
+/// Claims the live row for `call` and `server` for `relay`. A row already claimed by `relay`
+/// answers again without a write, so every round of one decision reads the same answer. A row
+/// another relay claimed, an expired row or no row claims nothing.
+pub(crate) fn claim_in(
+    connection: &Connection,
+    call: &str,
+    relay: &str,
+    server: &str,
+    now_unix: i64,
+) -> rusqlite::Result<bool> {
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    let owner: Option<Option<String>> = connection
+        .query_row(
+            "select claimed_by from guard_relay_approved_calls \
+             where call_digest = ?1 and server_identity_hash = ?2 and expires_unix > ?3",
+            params![call, server, now_unix],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match owner {
+        None => Ok(false),
+        Some(Some(owner)) => Ok(owner == relay),
+        Some(None) => Ok(connection.execute(
+            "update guard_relay_approved_calls set claimed_by = ?3 where call_digest = ?1 \
+             and server_identity_hash = ?2 and claimed_by is null and expires_unix > ?4",
+            params![call, server, relay, now_unix],
+        )? == 1),
+    }
+}
+
+/// The resident's answer to an approved-call need, or `None` for any other need. It claims the row
+/// in the store under `guard_home`, which it never creates; with no store, no table, or a need that
+/// names no call, relay or server, the call was not approved.
+pub(crate) fn answer(guard_home: Option<&Path>, need: &Value) -> Option<Value> {
+    if !is_need(need) {
+        return None;
+    }
+    let text = |key| {
+        need.get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
+    let approved = match (
+        guard_home,
+        text("call_digest"),
+        text("relay_session"),
+        text("server_identity_hash"),
+    ) {
+        (Some(home), Some(call), Some(relay), Some(server)) => Connection::open_with_flags(
+            home.join(STORE_FILE_NAME),
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .ok()
+        .is_some_and(|connection| {
+            has_table(&connection)
+                && claim_in(&connection, call, relay, server, now_unix()).unwrap_or(false)
+        }),
+        _ => false,
+    };
+    Some(json!({ "approved": approved }))
+}
+
+fn has_table(connection: &Connection) -> bool {
+    connection
+        .query_row(
+            "select 1 from sqlite_master where type = 'table' and name = ?1",
+            params![TABLE],
+            |_| Ok(()),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+#[path = "relay_approved_call_tests.rs"]
+mod tests;
