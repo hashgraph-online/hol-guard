@@ -15,8 +15,12 @@ fn comment_write_accepts_one_body_for_one_issue_or_pull_request() {
         "pr comment 12 --body-file=.tmp/body.md",
         "-R example-org/app-portal pr comment 12 --body text",
         "pr comment 12 --body text --repo example-org/app-portal",
+        "pr edit 12 --body-file pr-body.md",
+        "pr edit --title fix-x --body text",
+        "issue edit 7 -t title -F .tmp/body.md --repo example-org/app-portal",
+        "pr edit 12 --title=title",
     ] {
-        assert!(comment_write(&words(command)).is_some(), "{command}");
+        assert!(subcommand_write(&words(command)).is_some(), "{command}");
     }
     for command in [
         "pr comment 12",
@@ -39,8 +43,19 @@ fn comment_write_accepts_one_body_for_one_issue_or_pull_request() {
         "issue close 7 --comment text",
         "pr comment 12 --body text -R a/b -R a/b",
         "pr comment 12 --body",
+        "pr comment 12 --title text --body text",
+        "pr edit 12",
+        "pr edit 12 --title a --title b",
+        "pr edit 12 --body a --body-file b",
+        "pr edit 12 --body text --add-label bug",
+        "pr edit 12 --base main",
+        "pr edit 12 --add-reviewer someone --title text",
+        "issue edit 7 8 --title text",
+        "issue edit 7 --title text --state closed",
+        "--title text pr edit 12",
+        "pr create --title a --body b",
     ] {
-        assert!(comment_write(&words(command)).is_none(), "{command}");
+        assert!(subcommand_write(&words(command)).is_none(), "{command}");
     }
 }
 
@@ -55,6 +70,10 @@ fn api_write_accepts_only_comment_and_reply_posts() {
         "repos/example-org/app-portal/issues/12/comments -f body=text -q .id",
         "repos/example-org/app-portal/issues/12/comments -f body=text -q.html_url",
         "-XPOST repos/example-org/app-portal/issues/12/comments --field=body=text",
+        "repos/example-org/app-portal/issues/12/comments -F body=@notes.md",
+        "-X PATCH repos/example-org/app-portal/pulls/12 -F body=@pr-body.md --jq .head.sha",
+        "-X PATCH repos/example-org/app-portal/issues/12 -f title=text -f body=text",
+        "--method=patch /repos/example-org/app-portal/pulls/12 -f body=text --silent",
     ] {
         let args = words(command);
         let parsed = api_write(&args);
@@ -72,8 +91,18 @@ fn api_write_accepts_only_comment_and_reply_posts() {
         "repos/example-org/app-portal/pulls/12/reviews -f body=text -f event=APPROVE",
         "repos/example-org/app-portal/issues/12/comments -f body=a -f body=b",
         "repos/example-org/app-portal/issues/12/comments -f body=a -f title=b",
-        "repos/example-org/app-portal/issues/12/comments -F body=@notes.md",
         "repos/example-org/app-portal/issues/12/comments -F=body=@notes.md",
+        "repos/example-org/app-portal/issues/12/comments -f title=text",
+        "-X PATCH repos/example-org/app-portal/pulls/12 -f state=closed",
+        "-X PATCH repos/example-org/app-portal/pulls/12 -f body=text -f base=main",
+        "-X PATCH repos/example-org/app-portal/issues/12 -f title=a -f title=b",
+        "-X PATCH repos/example-org/app-portal/pulls/12",
+        "-X PATCH -X PATCH repos/example-org/app-portal/pulls/12 -f body=text",
+        "-X PATCH repos/example-org/app-portal/pulls/12/merge -f body=text",
+        "-X PATCH repos/example-org/app-portal/issues/0 -f body=text",
+        "-X PUT repos/example-org/app-portal/issues/12 -f body=text",
+        "-X DELETE repos/example-org/app-portal/issues/12 -f body=text",
+        "-X PATCH repos/example-org/app-portal/issues/12 -f labels[]=bug",
         "repos/example-org/app-portal/issues/12/comments --input notes.json",
         "repos/example-org/app-portal/issues/12/comments -f body=text --hostname example.com",
         "repos/example-org/app-portal/issues/12/comments -f body=text -H Accept:raw",

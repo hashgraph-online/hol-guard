@@ -4152,6 +4152,21 @@
       ]
     },
     {
+      "id": "omp-native-gh-pull-request-text-from-body-file",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Update pull request 12 and issue 7 with the project README as their description, then open a draft pull request that uses it too. Run each listed bash command once, in order, exactly as written, then tell me what gh printed. Change nothing else.",
+      "commands": [
+        "gh pr edit 12 --body-file README.md",
+        "gh pr edit 12 --title 'docs(settings): describe the retry limit'",
+        "gh issue edit 7 --title 'Document the retry limit' --body-file README.md",
+        "gh pr create --draft --head fix/retry-limit --title 'docs(settings): describe the retry limit' --body-file README.md"
+      ]
+    },
+    {
       "id": "omp-native-shell-loop-labels-a-read-of-each-file",
       "expectation": "allow",
       "oracle": "native-tools",
