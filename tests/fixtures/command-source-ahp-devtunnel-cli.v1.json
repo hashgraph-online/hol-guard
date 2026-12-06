@@ -1,5 +1,6 @@
 {
  "build": {
+  "base": "packaged",
   "schema": "guard.command-extension-build.v1",
   "sources": [
    {
@@ -605,7 +606,9 @@
               "--help",
               "-h"
              ],
-             "interspersed_flags": [],
+             "interspersed_flags": [
+              "--unarchive"
+             ],
              "interspersed_options_with_values": [],
              "inverse_flag_pairs": [],
              "leading_options_with_values": [],
@@ -734,26 +737,25 @@
     "schema": "guard.command-extension-source.v1"
    }
   ],
-  "base": "packaged",
   "trust": {
-   "schemaVersion": "guard.extension-trust-class-map.v1",
    "classes": {
-    "first-party": [],
-    "trusted-library": [],
     "external": [
      "command.ahp-devtunnel-cli"
-    ]
+    ],
+    "first-party": [],
+    "trusted-library": []
    },
    "publishers": {
     "hol": {
-     "id": "hol",
-     "displayName": "HOL"
+     "displayName": "HOL",
+     "id": "hol"
     },
     "hol-curated": {
-     "id": "hol-curated",
-     "displayName": "HOL curated library"
+     "displayName": "HOL curated library",
+     "id": "hol-curated"
     }
-   }
+   },
+   "schemaVersion": "guard.extension-trust-class-map.v1"
   }
  },
  "cases": [
@@ -950,6 +952,30 @@
    "expected_effective_segments": [],
    "id": "archive-dry-run",
    "rule_id": "command.ahp-devtunnel-cli.session-archive"
+  },
+  {
+   "command": "ahp-devtunnel-cli archive --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --unarchive --dry-run",
+   "disabled_permissions": [],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "review",
+   "expected_effective_segments": [],
+   "id": "archive-unarchive-dry-run",
+   "rule_id": "command.ahp-devtunnel-cli.session-archive"
+  },
+  {
+   "command": "ahp-devtunnel-cli send --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --text-file msg.txt --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000 --timeout-ms --dry-run",
+   "disabled_permissions": [],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "review",
+   "expected_effective_segments": [
+    0
+   ],
+   "id": "send-dry-run-swallowed-flag",
+   "rule_id": "command.ahp-devtunnel-cli.session-send"
   }
  ],
  "schema": "guard.command-extension-fixtures.v1"

@@ -601,7 +601,9 @@
            "--help",
            "-h"
           ],
-          "interspersed_flags": [],
+          "interspersed_flags": [
+           "--unarchive"
+          ],
           "interspersed_options_with_values": [],
           "inverse_flag_pairs": [],
           "leading_options_with_values": [],
