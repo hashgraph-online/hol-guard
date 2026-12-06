@@ -117,6 +117,9 @@ fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> 
     args.insert("request_id".to_owned(), json!(request_id));
     args.insert("now".to_owned(), json!(now));
     args.insert("spend_before_ms".to_owned(), json!(answer_by));
+    // The bridge waited on a resolved allow, so a row the store can no longer
+    // show was removed: the claim must refuse rather than resume on it.
+    args.insert("one_time_observed".to_owned(), json!(true));
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "qoder-hook-live-resume".to_owned(),

@@ -421,6 +421,7 @@ fn a_live_resume_and_a_retry_share_one_spend() {
                 &Connection::open(&db).unwrap(),
                 request_id,
                 now,
+                true,
             )
         };
         if resume_first {
@@ -677,21 +678,34 @@ fn a_live_resume_whose_write_outlasts_the_deadline_rolls_back() {
         true,
         "the retry still gets the allow"
     );
+    drop(connection);
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// A claim the store cannot show a resolved allow for refuses: a missing
-/// request row is not evidence of a durable approval. A durable Always allow
-/// still resumes, with no retry authority to spend.
+/// A claim refuses a missing row only when the bridge signals it observed a
+/// one-time allow that clear-history removed. A live completion that never had
+/// a resolved row (the codex hook, signal absent) proceeds, and a durable
+/// Always allow resumes with no retry authority to spend.
 #[test]
 fn a_live_resume_without_a_resolved_allow_refuses_and_a_durable_one_resumes() {
     let (home, args, allow) = live_resume_home("live-resume-missing-row");
     let db = home.join("guard.db");
     let now = args["now"].as_str().unwrap();
-    let missing = serde_json::json!({ "request_id": "req-absent", "now": now });
-    let reply = call(&home, &missing, "spend_native_review_live_resume");
+    // The bridge observed a one-time allow, but the row is gone: refuse.
+    let removed = serde_json::json!({
+        "request_id": "req-absent", "now": now, "one_time_observed": true
+    });
+    let reply = call(&home, &removed, "spend_native_review_live_resume");
     assert_eq!(reply["status"], "ok", "{reply}");
-    assert_eq!(reply["payload"], false, "a claim with no row refuses");
+    assert_eq!(reply["payload"], false, "a removed one-time allow refuses");
+    // No signal: a live completion that never had a resolved row proceeds.
+    let live = serde_json::json!({ "request_id": "req-absent", "now": now });
+    let reply = call(&home, &live, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(
+        reply["payload"], true,
+        "a live completion with no prior row proceeds"
+    );
     let mut durable = allow.clone();
     durable["request_id"] = serde_json::json!("req-durable");
     durable["resolution_scope"] = serde_json::json!("always");
@@ -700,7 +714,9 @@ fn a_live_resume_without_a_resolved_allow_refuses_and_a_durable_one_resumes() {
         "approval_requests",
         &serde_json::json!([durable]),
     );
-    let durable_claim = serde_json::json!({ "request_id": "req-durable", "now": now });
+    let durable_claim = serde_json::json!({
+        "request_id": "req-durable", "now": now, "one_time_observed": true
+    });
     let reply = call(&home, &durable_claim, "spend_native_review_live_resume");
     assert_eq!(reply["status"], "ok", "{reply}");
     assert_eq!(

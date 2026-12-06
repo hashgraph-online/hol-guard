@@ -226,7 +226,13 @@ pub(crate) fn resume_with_clock(
     if deadline.is_some_and(|by| clock() >= by) {
         return Ok(json!(false));
     }
-    let spent = spend_for_live_resume(connection, args.str("request_id")?, args.str("now")?)?;
+    let one_time_observed = args.flag("one_time_observed")?;
+    let spent = spend_for_live_resume(
+        connection,
+        args.str("request_id")?,
+        args.str("now")?,
+        one_time_observed,
+    )?;
     // The op commits as soon as this returns, so the answer-by time is read
     // again after the write: a store call that outlasted the hook deadline
     // rolls its spend back instead of committing an approval the harness has
@@ -245,15 +251,19 @@ pub(crate) fn resume_with_clock(
 /// holds. The live hook and an identical retry are two ways of using the same
 /// approval: whichever comes first spends it, and the other is refused.
 ///
-/// `false` when an earlier retry already spent the approval, or when the store
-/// shows no resolved allow for the request at all: a claim that cannot prove
-/// what it spends refuses rather than resume on it. `true` when this call spent
-/// it, or when the request carries no retry authority (a durable Always allow,
-/// or a binding outside the native-review grammar).
+/// `false` when an earlier retry already spent the approval, or when the
+/// bridge signals it observed a one-time allow (`one_time_observed`) that the
+/// store can no longer show: a removed approval ends under the approval
+/// invariant, so the claim refuses rather than resume on it. `true` when this
+/// call spent it, or when the request carries no retry authority — a durable
+/// Always allow, a binding outside the native-review grammar, or a live
+/// completion that never had a resolved row to spend (`one_time_observed`
+/// false, as the codex hook completion holds).
 pub(crate) fn spend_for_live_resume(
     connection: &Connection,
     request_id: &str,
     now: &str,
+    one_time_observed: bool,
 ) -> StoreResult<bool> {
     let rows = query_all(
         connection,
@@ -268,10 +278,11 @@ pub(crate) fn spend_for_live_resume(
         )
     });
     let Some(row) = one_time else {
-        // A durable Always allow has no retry authority to spend, so it resumes
-        // with nothing to claim. No resolved allow at all cannot prove that, so
-        // the claim is refused rather than resumed on unverified authority.
-        return Ok(!rows.is_empty());
+        // A durable Always allow (rows present, no one-time row) has no retry
+        // authority to spend and resumes. A missing row refuses only when the
+        // bridge observed a one-time allow that clear-history removed; a live
+        // completion that never had a resolved row proceeds.
+        return Ok(!rows.is_empty() || !one_time_observed);
     };
     let artifact_hash = row
         .get("artifact_hash")

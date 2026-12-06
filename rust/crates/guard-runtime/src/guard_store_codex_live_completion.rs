@@ -337,6 +337,7 @@ fn finalize(
             connection,
             request_id,
             finalizing.now,
+            false,
         )?
     {
         return Ok(false);
