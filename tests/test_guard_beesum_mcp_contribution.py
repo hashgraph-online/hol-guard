@@ -49,7 +49,7 @@ def test_inventory_policy_and_trust_binding():
     defaults = {row["name"]: row["state"] for row in payload["tools"]}
     assert len(defaults) == len(payload["tools"])
     assert defaults == {
-        "get_transcript": "inherit",
+        "get_transcript": "review",
         "summarize_url": "review",
         "summarize_transcript": "review",
         "other": "review",
@@ -81,8 +81,10 @@ def test_enabled_summarize_strengthens_allow_to_review():
     assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
-def test_enabled_transcript_read_inherits():
-    assert apply_contributed_mcp_decision(enabled_store(), artifact("get_transcript"), "allow") is None
+def test_enabled_transcript_read_strengthens_allow_to_review():
+    decision = apply_contributed_mcp_decision(enabled_store(), artifact("get_transcript"), "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
 def test_unlisted_tool_takes_the_other_row():
