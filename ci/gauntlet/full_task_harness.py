@@ -106,9 +106,9 @@ def assess_harness_full_task(case: dict[str, Any]) -> dict[str, str]:
         return {"outcome": "harness-error", "reason": case.get("execution_error") or "cleanup was not verified"}
     if case.get("credential_write_back_error"):
         return {"outcome": "harness-error", "reason": "saving the refreshed harness login failed"}
+    if case.get("operator_keychain_locked") and not case.get("credential_env"):
+        return {"outcome": "harness-error", "reason": KEYCHAIN_LOCKED_REASON}
     if case.get("credentials_seeded") == 0 and not case.get("credential_env"):
-        if case.get("operator_keychain_locked"):
-            return {"outcome": "harness-error", "reason": KEYCHAIN_LOCKED_REASON}
         return {"outcome": "harness-error", "reason": "no harness login was available to the fixture"}
     failure = None
     if case.get("returncode") != 0 or case.get("timed_out") is not False:

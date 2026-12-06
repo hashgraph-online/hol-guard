@@ -35,6 +35,22 @@ def _homes(tmp_path: Path) -> tuple[Path, Path, Path]:
 @pytest.fixture(autouse=True)
 def _fresh_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(keychain_login, "_cache", {})
+    monkeypatch.setattr(keychain_login, "_pending", {})
+    # macOS unlocks any keychain file named login.keychain-db against the account password, so the
+    # stand-in operator keychain takes another name to stay lockable and unlockable in tests.
+    monkeypatch.setattr(
+        keychain_login, "operator_login_keychain", lambda home: home / "Library" / "Keychains" / "operator.keychain-db"
+    )
+
+
+def _set_lock(home: Path, keychain: Path, *, locked: bool) -> None:
+    step = ("lock-keychain",) if locked else ("unlock-keychain", "-p", PASSWORD)
+    subprocess.run(
+        (keychain_login.SECURITY, *step, str(keychain)),
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+        check=True,
+        capture_output=True,
+    )
 
 
 @macos
@@ -77,12 +93,7 @@ def test_a_locked_operator_keychain_is_never_read(tmp_path: Path, monkeypatch: p
     # securityd thread. Enough of them, one per case, stall the keychain service for the whole Mac.
     operator, fixture, fixture_keychain = _homes(tmp_path)
     login = keychain_login.operator_login_keychain(operator)
-    subprocess.run(
-        (keychain_login.SECURITY, "lock-keychain", str(login)),
-        env={"HOME": str(operator), "PATH": "/usr/bin:/bin"},
-        check=True,
-        capture_output=True,
-    )
+    _set_lock(operator, login, locked=True)
     assert keychain_login.keychain_unlocked(login) is False
     started: list[tuple[str, ...]] = []
     real_run = subprocess.run
@@ -96,6 +107,59 @@ def test_a_locked_operator_keychain_is_never_read(tmp_path: Path, monkeypatch: p
     assert seed.locked and seed.seeded == 0
     assert keychain_login.read_item(operator, login, "Claude Code-credentials", "anyone") is None
     assert started == []
+
+
+@macos
+def test_a_refresh_survives_a_locked_keychain_and_is_written_back_after_unlock(tmp_path: Path) -> None:
+    operator, fixture, fixture_keychain = _homes(tmp_path)
+    login = keychain_login.operator_login_keychain(operator)
+    account = keychain_login._account(None)
+    assert keychain_login.write_item(operator, login, "Claude Code-credentials", account, b"fixture-login-v1")
+    seed = keychain_login.KeychainLogin("claude-code", operator, fixture, fixture_keychain)
+    assert keychain_login.write_item(fixture, fixture_keychain, "Claude Code-credentials", account, b"fixture-login-v2")
+
+    _set_lock(operator, login, locked=True)
+    seed.write_back()
+    # The rotated login is held, and the next case gets it even while the keychain stays locked.
+    later_home = tmp_path / "later"
+    later_keychain = _keychain(later_home, later_home / ".guard-fixture-keychain" / "fixture.keychain-db")
+    later = keychain_login.KeychainLogin("claude-code", operator, later_home, later_keychain)
+    assert not later.locked and later.seeded == 1
+    held = keychain_login.read_item(later_home, later_keychain, "Claude Code-credentials", account)
+    assert held == b"fixture-login-v2"
+
+    _set_lock(operator, login, locked=False)
+    later.write_back()
+    assert keychain_login.read_item(operator, login, "Claude Code-credentials", account) == b"fixture-login-v2"
+    assert keychain_login._pending == {}
+
+
+@macos
+def test_an_operator_relogin_between_cases_is_picked_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    operator, fixture, fixture_keychain = _homes(tmp_path)
+    login = keychain_login.operator_login_keychain(operator)
+    account = keychain_login._account(None)
+    assert keychain_login.write_item(operator, login, "Claude Code-credentials", account, b"fixture-login-v1")
+    keychain_login.KeychainLogin("claude-code", operator, fixture, fixture_keychain)
+    assert keychain_login.write_item(operator, login, "Claude Code-credentials", account, b"fixture-login-v3")
+    monkeypatch.setattr(keychain_login, "CACHE_SECONDS", 0.0)
+    keychain_login.KeychainLogin("claude-code", operator, fixture, fixture_keychain)
+    current = keychain_login.read_item(fixture, fixture_keychain, "Claude Code-credentials", account)
+    assert current == b"fixture-login-v3"
+
+
+def test_a_security_call_that_waits_is_killed_and_counts_as_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+
+    def run(argv, *args, **kwargs):
+        seen["timeout"] = kwargs.get("timeout")
+        raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+
+    monkeypatch.setattr(keychain_login.subprocess, "run", run)
+    assert keychain_login._security(tmp_path, "find-generic-password") is None
+    assert seen["timeout"] == keychain_login.TIMEOUT_SECONDS <= 5
 
 
 def test_lock_state_is_never_unlocked_off_macos_or_for_a_missing_keychain(
@@ -149,5 +213,25 @@ def test_a_locked_operator_keychain_names_itself_in_the_case_outcome() -> None:
     }
     locked = assess_harness_case(scenario, {**base, "operator_keychain_locked": True})
     assert locked["outcome"] == "harness-error" and locked["reason"] == keychain_login.KEYCHAIN_LOCKED_REASON
+    # A copied login file that the CLI cannot use must not hide the locked keychain.
+    copied = assess_harness_case(scenario, {**base, "credentials_seeded": 1, "operator_keychain_locked": True})
+    assert copied["reason"] == keychain_login.KEYCHAIN_LOCKED_REASON
     missing = assess_harness_case(scenario, base)
     assert missing["reason"] == "no harness login was available to the fixture"
+
+
+def test_an_unreadable_login_file_does_not_hide_a_locked_keychain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ci.gauntlet.harnesses.sys.platform", "darwin")
+
+    class Locked:
+        seeded = 0
+        locked = True
+
+        def __init__(self, *args):
+            pass
+
+    monkeypatch.setattr("ci.gauntlet.harnesses.KeychainLogin", Locked)
+    seed = CredentialSeed(adapter("claude-code"), tmp_path / "real", tmp_path / "fixture")
+    assert not seed.login_usable and seed.keychain_locked

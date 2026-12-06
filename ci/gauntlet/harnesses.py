@@ -327,8 +327,12 @@ class CredentialSeed:
 
     @property
     def keychain_locked(self) -> bool:
-        """Whether the operator's keychain was locked, so the Keychain login was not copied."""
-        return bool(self.keychain and self.keychain.locked)
+        """Whether the case has no usable login because the operator's keychain was locked.
+
+        A copied login file the CLI cannot read does not count as a login, so it never hides the
+        locked keychain behind a nonzero seed count.
+        """
+        return bool(self.keychain and self.keychain.locked and not self.keychain.seeded and not self._readable)
 
     @property
     def login_usable(self) -> bool:

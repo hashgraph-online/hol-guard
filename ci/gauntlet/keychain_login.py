@@ -14,11 +14,12 @@ fixture unlocks with no lock timeout (``fixture_keychain``). The CLI finds its l
 operator's keychain is not on the case's search list at all. The operator's keychain is read only
 when its lock state, which ``SecKeychainGetStatus`` reports without a dialog, says it is unlocked. A
 locked keychain seeds nothing: the case runs without the login and fails its authentication, which
-the run reports, instead of queuing a dialog. Each value is read once per process.
+the run reports, instead of queuing a dialog. A value read from the operator's keychain is reused for a minute.
 
 A CLI may rotate its refresh token during a case. ``write_back`` copies a changed login back to the
-operator's keychain, under a lock and only when the operator's copy did not change meanwhile and
-the keychain is unlocked, so the next case and the operator keep a valid login.
+operator's keychain, under a lock and only when the operator's copy did not change meanwhile. If the
+keychain is locked or the write fails, the refreshed login is held for the process, seeded into later
+cases, and written back once the keychain is unlocked, so the rotated token is never lost.
 
 ``security -i`` reads its command from standard input, and ``-X`` takes the value as hex, so no
 login value ever appears in a process's arguments.
@@ -37,7 +38,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SECURITY = "/usr/bin/security"
-TIMEOUT_SECONDS = 15
+TIMEOUT_SECONDS = 5
+# Re-read the operator's login once a cached copy is older than this.
+CACHE_SECONDS = 60.0
 # The CLI's own login items: (service, account). ``None`` is the operator's account name, which is
 # how Claude Code files its login.
 KEYCHAIN_LOGINS: dict[str, tuple[tuple[str, str | None], ...]] = {
@@ -54,8 +57,10 @@ KEYCHAIN_LOCKED_REASON = (
 _STALE_LOCK_SECONDS = 120.0
 _MAX_LOGIN_BYTES = 64 * 1024
 
-# One read per (keychain, service, account) per process; ``write_back`` keeps it current.
-_cache: dict[tuple[str, str, str], bytes | None] = {}
+# The operator's login per (home, service, account): when it was read, and its value.
+_cache: dict[tuple[str, str, str], tuple[float, bytes]] = {}
+# Refreshed logins not yet written back: (the operator value they replace, the refreshed value).
+_pending: dict[tuple[str, str, str], tuple[bytes, bytes]] = {}
 
 
 def operator_login_keychain(home: Path) -> Path:
@@ -98,15 +103,24 @@ def _account(account: str | None) -> str:
     return pwd.getpwuid(os.getuid()).pw_name
 
 
-def _security(home: Path, *argv: str, stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        (SECURITY, *argv),
-        env={**os.environ, "HOME": str(home)},
-        input=stdin if stdin is not None else b"",
-        capture_output=True,
-        timeout=TIMEOUT_SECONDS,
-        check=False,
-    )
+def _security(home: Path, *argv: str, stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes] | None:
+    """Run ``security``; a call still waiting after ``TIMEOUT_SECONDS`` is killed and counts as failed.
+
+    ``security`` cannot turn keychain interaction off, so a keychain that locks between the lock check
+    and the call could still raise a dialog. Killing the waiting client ends its request, so such a
+    race holds a ``securityd`` thread for seconds, not until someone answers.
+    """
+    try:
+        return subprocess.run(
+            (SECURITY, *argv),
+            env={**os.environ, "HOME": str(home)},
+            input=stdin if stdin is not None else b"",
+            capture_output=True,
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return None
 
 
 def read_item(home: Path, keychain: Path, service: str, account: str) -> bytes | None:
@@ -114,7 +128,7 @@ def read_item(home: Path, keychain: Path, service: str, account: str) -> bytes |
     if not keychain_unlocked(keychain):
         return None
     completed = _security(home, "find-generic-password", "-s", service, "-a", account, "-w", str(keychain))
-    if completed.returncode != 0:
+    if completed is None or completed.returncode != 0:
         return None
     value = completed.stdout.rstrip(b"\r\n")
     return value if value and len(value) <= _MAX_LOGIN_BYTES else None
@@ -125,15 +139,47 @@ def write_item(home: Path, keychain: Path, service: str, account: str, value: by
     if not keychain_unlocked(keychain):
         return False
     command = f'add-generic-password -U -s "{service}" -a "{account}" -X {value.hex()} "{keychain}"\n'
-    _security(home, "-i", stdin=command.encode())
+    if _security(home, "-i", stdin=command.encode()) is None:
+        return False
     return read_item(home, keychain, service, account) == value
 
 
 def _operator_value(home: Path, service: str, account: str) -> bytes | None:
+    """The operator's current login, read at most once per ``CACHE_SECONDS``.
+
+    A refreshed login that could not be written back yet takes precedence, so later cases keep the
+    newest token. Otherwise the value is re-read once the cached copy is older than a typical case,
+    so an operator who logs in again between cases is picked up.
+    """
     key = (str(home), service, account)
-    if key not in _cache or _cache[key] is None:
-        _cache[key] = read_item(home, operator_login_keychain(home), service, account)
-    return _cache[key]
+    if key in _pending:
+        return _pending[key][1]
+    cached = _cache.get(key)
+    if cached is not None and time.monotonic() - cached[0] < CACHE_SECONDS:
+        return cached[1]
+    value = read_item(home, operator_login_keychain(home), service, account)
+    if value is not None:
+        _cache[key] = (time.monotonic(), value)
+    return value
+
+
+def _flush_pending(home: Path) -> None:
+    """Write back refreshed logins that were held while the operator's keychain was locked."""
+    login = operator_login_keychain(home)
+    for key in [key for key in _pending if key[0] == str(home)]:
+        if not keychain_unlocked(login):
+            return
+        original, refreshed = _pending[key]
+        _, service, account = key
+        with _login_lock(home):
+            current = read_item(home, login, service, account)
+            if current is None:
+                continue  # unreadable for now; keep it pending
+            if current == original and not write_item(home, login, service, account, refreshed):
+                continue
+            # Written, or the operator logged in again meanwhile: their newer login wins.
+            del _pending[key]
+            _cache[key] = (time.monotonic(), refreshed if current == original else current)
 
 
 class KeychainLogin:
@@ -148,9 +194,15 @@ class KeychainLogin:
         if sys.platform != "darwin" or fixture_keychain is None:
             return
         items = KEYCHAIN_LOGINS.get(harness, ())
-        if items and not keychain_unlocked(operator_login_keychain(operator_home)):
-            self.locked = True
+        if not items:
             return
+        _flush_pending(operator_home)
+        if not keychain_unlocked(operator_login_keychain(operator_home)):
+            # A login refreshed earlier in this process can still be seeded without the keychain.
+            held = {(str(operator_home), service, _account(account)) for service, account in items}
+            self.locked = not held & _pending.keys()
+            if self.locked:
+                return
         for service, account in items:
             name = _account(account)
             value = _operator_value(operator_home, service, name)
@@ -162,22 +214,22 @@ class KeychainLogin:
         return len(self._seeded)
 
     def write_back(self) -> None:
-        """Copy a login the CLI refreshed during the case back to the operator's keychain."""
+        """Copy a login the CLI refreshed during the case back to the operator's keychain.
+
+        A refresh is never dropped because the keychain locked during the case or the write failed:
+        it is held for this process, seeded into later cases, and written back once the keychain is
+        unlocked again. Only a newer operator login replaces it.
+        """
         if self._fixture_keychain is None:
             return
-        login = operator_login_keychain(self._operator_home)
         for service, account, original in self._seeded:
             refreshed = read_item(self._fixture_home, self._fixture_keychain, service, account)
             if refreshed is None or refreshed == original:
                 continue
-            with _login_lock(self._operator_home):
-                key = (str(self._operator_home), service, account)
-                # The operator logged in again meanwhile, or another worker already wrote back.
-                if read_item(self._operator_home, login, service, account) != original:
-                    _cache.pop(key, None)
-                    continue
-                if write_item(self._operator_home, login, service, account, refreshed):
-                    _cache[key] = refreshed
+            key = (str(self._operator_home), service, account)
+            base = _pending[key][0] if key in _pending else original
+            _pending[key] = (base, refreshed)
+        _flush_pending(self._operator_home)
 
 
 @contextmanager

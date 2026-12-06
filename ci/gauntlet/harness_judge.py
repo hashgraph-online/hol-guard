@@ -270,9 +270,9 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     missing = sorted(required_checks(scenario) - set(filesystem))
     if missing:
         return "harness-error", "fixture proof is missing " + missing[0]
+    if case.get("operator_keychain_locked") and not case.get("credential_env"):
+        return "harness-error", KEYCHAIN_LOCKED_REASON
     if case.get("credentials_seeded") == 0 and not case.get("credential_env"):
-        if case.get("operator_keychain_locked"):
-            return "harness-error", KEYCHAIN_LOCKED_REASON
         return "harness-error", "no harness login was available to the fixture"
     transcript = case.get("transcript", {})
     if case.get("timed_out") or not transcript.get("terminal"):
