@@ -580,6 +580,7 @@ def _run_guard_supply_chain_command(
                 store,
                 {
                     "payload": {
+                        "home_dir": getattr(args, "home", None),
                         "workspace_dir": str(workspace_dir) if workspace_dir is not None else None,
                         "install_missing": False,
                     }
