@@ -205,7 +205,8 @@ fn a_git_step_started_without_a_shell_writes_its_output_in_the_profile_temporary
                 "{}/AppData/Local/Temp",
                 fixture.home.to_string_lossy().replace('\\', "/")
             );
-            let command = "git log -p -2 --output=/tmp/hg-fixture-log.txt; tail -3 /tmp/hg-fixture-log.txt";
+            let command =
+                "git log -p -2 --output=/tmp/hg-fixture-log.txt; tail -3 /tmp/hg-fixture-log.txt";
             let planned = planned_git_words(fixture, command).expect("planned");
             assert_eq!(
                 planned,
@@ -217,9 +218,7 @@ fn a_git_step_started_without_a_shell_writes_its_output_in_the_profile_temporary
                 ]],
                 "{command}"
             );
-            let host = format!(
-                "git log -p -2 --output={temporary}/hg-fixture-log.txt"
-            );
+            let host = format!("git log -p -2 --output={temporary}/hg-fixture-log.txt");
             let result = decide(fixture, &host);
             assert_eq!(result.decision, "allow", "{host}: {}", result.reason_code);
             for command in [
@@ -246,7 +245,9 @@ fn a_git_step_with_a_temporary_folder_away_from_the_profile_is_not_started_witho
     let fixture = fixture("host-elsewhere");
     let command = "git log -p -2 --output=/tmp/hg-fixture-log.txt; tail -3 /tmp/hg-fixture-log.txt";
     assert!(
-        planned_git_words(&fixture, command).unwrap_or_default().is_empty(),
+        planned_git_words(&fixture, command)
+            .unwrap_or_default()
+            .is_empty(),
         "{command}"
     );
 }
