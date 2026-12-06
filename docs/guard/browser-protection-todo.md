@@ -654,6 +654,11 @@ transcript in the pull request (after BP-T052).
     the review card and the browser report matched that name only against profile server names,
     so the call found no driver identity and no site target. A call named by server now also
     tries that name as a profile package. Open: the full `browser` profile run on Codex and Cursor.
+  - Landed: Cursor allowed `browser-blocked-debug-port`. Its MCP hook carries the server's launch
+    line as the call's command, and the debug-port screen held a call to a conventional debugger
+    port only when the call named no command. A Cursor MCP call is now read by its tool arguments
+    alone. Rust test `a_cursor_mcp_call_is_read_by_its_arguments_not_its_servers_launch_line` and
+    replay row `browser-mcp-navigate-debug-port` on every harness.
   - Landed: the Codex and Cursor approval cases failed because both run the browser server inside
     Guard's relay, so one call meets the hook and then the relay. The hook found the user's Allow
     once or exact Always allow under its own identity for the call and let it through, but the
