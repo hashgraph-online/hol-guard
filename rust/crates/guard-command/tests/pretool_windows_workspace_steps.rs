@@ -59,7 +59,11 @@ fn a_git_read_after_a_contained_step_runs_outside_the_sandbox_beside_it() {
     }
     // A Git step Guard does not allow on its own still keeps the list in
     // review, wherever it sits.
-    for step in ["git push", "git -c core.pager=x log", "git -c diff.external=x diff"] {
+    for step in [
+        "git push",
+        "git -c core.pager=x log",
+        "git -c diff.external=x diff",
+    ] {
         for command in [
             format!("cd '{other}' && {run} && {step}"),
             format!("node node_modules/jest/bin/jest.js; {step}"),

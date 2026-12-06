@@ -6,7 +6,6 @@ use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-
 pub const WORKSPACE: &str = "native_workspace_containment_required";
 
 /// The controls an installed hook evaluates with; without them no command is
