@@ -58,6 +58,8 @@ mod literals;
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
+#[path = "host_reach_unc.rs"]
+mod unc;
 
 pub(in crate::pretool) use computed::python_reaches_host_beyond_dynamic_code;
 #[path = "host_reach_workspace.rs"]
@@ -175,33 +177,17 @@ fn word_reaches(word: &str, alone: bool) -> bool {
 /// A Windows drive or network path (`C:/x`, `C:\x`, `\\host\share`,
 /// `//host/share`): it names the host as an absolute path does. A run of
 /// backslashes and nothing else names no host; as a path prefix it is
-/// screened where the string is built ([`bare_unc_prefix`]).
+/// screened where the string is used (`unc`).
 fn windows_host_path(path: &str) -> bool {
     let mut chars = path.chars();
     let (first, second, third) = (chars.next(), chars.next(), chars.next());
     (first.is_some_and(|c| c.is_ascii_alphabetic())
         && second == Some(':')
         && matches!(third, Some('/' | '\\')))
-        || (path.starts_with("\\\\") && !bare_unc_prefix(path))
+        || (path.starts_with("\\\\") && !unc::bare_unc_prefix(path))
         || path.strip_prefix("//").is_some_and(|rest| {
             rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.contains('/')
         })
-}
-
-/// A string of two or more backslashes and nothing else: the start of a
-/// Windows network path (`\\`), and also what escaping code writes for one
-/// backslash (`s.replace("\\", "\\\\")`, an escape table's key). It names a
-/// host only once a name is added to it, so it counts where a path is built
-/// from it ([`builds_path`]).
-fn bare_unc_prefix(value: &str) -> bool {
-    value.len() >= 2 && value.bytes().all(|byte| byte == b'\\')
-}
-
-/// Whether a string literal between `before` and `after` is part of a path
-/// being built: added to something (`+` on either side) or passed to a call
-/// that reads, walks or joins a path (`os.path.join("\\\\", host)`).
-fn builds_path(before: &str, after: &str) -> bool {
-    before.ends_with('+') || after.starts_with('+') || path_call_before(before)
 }
 
 fn path_reaches(path: &str, alone: bool) -> bool {
@@ -461,7 +447,9 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
             return true;
         }
         let after = code[chain[chain.len() - 1].end..].trim_start();
-        if values.iter().any(|value| bare_unc_prefix(value)) && builds_path(before, after) {
+        if values.iter().any(|value| unc::bare_unc_prefix(value))
+            && !unc::escapes_text(before, after)
+        {
             return true;
         }
         if chain.len() > 1 {
