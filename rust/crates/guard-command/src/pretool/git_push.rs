@@ -320,14 +320,18 @@ fn proven_push(
     };
     // The helper runs `gh` from the same PATH in the repository, where a
     // relative entry resolves: it must be a binary the agent cannot have
-    // planted. `GH_HOST` would point `gh auth token` at another host's login.
+    // planted under the repository or the session directory. A host
+    // variable would point `gh auth token` at another host's login.
     if spec.github_cli
         && (super::git_config::trusted_command("gh", &home, &repository, execution_environment)
             .is_none()
-            || environment
-                .environment_names
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case("GH_HOST")))
+            || super::git_config::trusted_command("gh", &home, &cwd, execution_environment)
+                .is_none()
+            || environment.environment_names.iter().any(|name| {
+                super::github_conversation::HOST_VARIABLES
+                    .iter()
+                    .any(|variable| name.eq_ignore_ascii_case(variable))
+            }))
     {
         return false;
     }

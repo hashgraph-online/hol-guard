@@ -152,18 +152,41 @@ fn other_helpers_and_an_untrusted_gh_keep_the_review() {
         classify(&fixture, &fixture.without_gh, "ready", "omp", &command),
         "allow native_exact_safe_git_push",
     );
-    // `GH_HOST` would point `gh auth token` at another host's login.
-    assert_ne!(
-        classify_with(
-            &fixture,
-            &fixture.with_gh,
-            "ready",
-            "omp",
-            &command,
-            &["GH_HOST"]
-        ),
-        "allow native_exact_safe_git_push",
-    );
+    // Each of these would point `gh auth token` at another host's login.
+    for variable in [
+        "GH_HOST",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        "GH_CONFIG_DIR",
+    ] {
+        assert_ne!(
+            classify_with(
+                &fixture,
+                &fixture.with_gh,
+                "ready",
+                "omp",
+                &command,
+                &[variable]
+            ),
+            "allow native_exact_safe_git_push",
+            "{variable}"
+        );
+    }
+    // A `gh` planted in the session directory, outside the pushed checkout.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let planted = fixture.home.join("other/bin");
+        std::fs::create_dir_all(&planted).unwrap();
+        let script = planted.join("gh");
+        std::fs::write(&script, "#!/bin/sh\necho planted\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", planted.display(), fixture.without_gh);
+        let command = format!("git -C ~/ready -c credential.helper= {HELPER} push origin topic");
+        assert_ne!(
+            classify(&fixture, &path, "other", "omp", &command),
+            "allow native_exact_safe_git_push",
+        );
+    }
     // The verdict refuses this checkout.
     assert!(
         !classify(&fixture, &fixture.with_gh, "other", "omp", &command).starts_with("allow"),
