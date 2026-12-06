@@ -142,6 +142,8 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // so another step could run before the shell opens the file.
     let mut separated = false;
     let mut late_write = false;
+    // Whether anything follows a file write, so a later step could read it.
+    let mut followed_write = false;
     // Set once the text is not one pipeline whose last command alone writes.
     let mut beyond_pipeline = false;
     let mut index = 0usize;
@@ -170,6 +172,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                 }
                 let opens = substitution(&chars, index);
                 separated |= opens;
+                followed_write |= opens && !targets.is_empty();
                 if opens {
                     input_site.opaque();
                 }
@@ -189,6 +192,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                 || (current == '&' && chars.get(index + 1) != Some(&'>'))
                 || substitution(&chars, index));
         separated |= separates;
+        followed_write |= separates && !targets.is_empty();
         if separates {
             input_site.separator(&chars, index, &out);
         }
@@ -210,6 +214,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                 // further on is no longer the leading write of the chain.
                 if chars[index..].iter().any(|value| !value.is_whitespace()) {
                     separated = true;
+                    followed_write |= !targets.is_empty();
                     stdin_separated = true;
                     beyond_pipeline = true;
                 }
@@ -295,7 +300,15 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // Plain peers cannot change directory, rename a file or create a link,
     // so a write that follows one still opens the file the target check
     // proved: `cp /tmp/a.ts /tmp/b.ts && cat /tmp/a.ts > src/c.ts`.
-    let peer_write = chain && bounded_writes && super::super::chain_temporary::peers_only(&model);
+    // A plain `mkdir` and a headless dump on no named profile make no link
+    // either: `mkdir -p docs && t=$(chromium --headless --dump-dom ...) &&
+    // printf '%s\n' "$t" > docs/pages.md`. The write must end the line, so no
+    // dump reads a page the line itself wrote.
+    let peer_write = chain
+        && bounded_writes
+        && (super::super::chain_temporary::peers_only(&model)
+            || (!followed_write
+                && super::super::headless_browser_peers::dump_beside_directory_makes(&model)));
     // `gh api ... | base64 -d > /tmp/a.json` saves a pipeline's output the
     // way the same redirect on one command does. See `final_pipeline_write`.
     let pipe_write = chain

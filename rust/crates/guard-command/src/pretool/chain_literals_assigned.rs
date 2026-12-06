@@ -76,8 +76,12 @@ pub(crate) fn plain_name(name: &str) -> bool {
                 .any(|marker| upper.contains(marker)))
 }
 
-/// The longest substitution read as an assigned value.
-const MAX_BODY_CHARS: usize = 256;
+/// The longest substitution read as an assigned value. The body is still
+/// judged as a command of its own, so this only bounds the scan: a body that
+/// names a launcher and a page by absolute path, as
+/// `$(~/.local/bin/chromium --headless --dump-dom "file:///home/dev/site/public/index.html" | awk ...)`
+/// does once `$PWD` is projected, easily passes 256 characters.
+const MAX_BODY_CHARS: usize = 1024;
 
 /// One assignment read out of a chain.
 pub(super) struct Inlined {

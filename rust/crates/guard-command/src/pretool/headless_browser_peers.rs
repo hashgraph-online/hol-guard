@@ -3,10 +3,13 @@
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
-/// A chain of plain directory makes and headless browser steps. Each step is
-/// still proven on its own: the dump by its page and profile checks, which
-/// accept a peer `mkdir` only when it is a [`plain_directory_make`], and each
-/// `mkdir` by the workspace write proof.
+/// A chain of plain directory makes, headless browser steps and the plain
+/// peers a print-only chain may hold (`| awk` on the dump, `&& printf` of the
+/// titles it read). Each step is still proven on its own: the dump by its
+/// page and profile checks, which accept a peer `mkdir` only when it is a
+/// [`plain_directory_make`] and any other peer only when it creates nothing,
+/// each `mkdir` by the workspace write proof, and `awk` or `sed` by their own
+/// print-only or inert-edit proofs.
 ///
 /// A browser named by its path (`~/.local/bin/chromium`) is a peer by its
 /// basename; the segment proof still admits that spelling only for an
@@ -20,6 +23,7 @@ pub(super) fn dump_beside_directory_makes(model: &CanonicalCommandV1) -> bool {
         .collect();
     let mut peers = vec!["mkdir"];
     peers.extend(browsers.iter().copied());
+    peers.extend(super::chain_temporary::EDIT_PEERS);
     model.segments.len() > 1
         && !browsers.is_empty()
         && super::chain_temporary::plain_chain(model, &peers)

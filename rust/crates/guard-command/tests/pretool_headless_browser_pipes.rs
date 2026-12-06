@@ -65,3 +65,58 @@ fn a_filter_that_runs_or_writes_and_a_workspace_browser_keep_review() {
         assert_ne!(shell(&home, &command), "allow", "{command}");
     }
 }
+
+/// A dump of each page into a title variable, the titles printed into a
+/// notes file beside the directory the line makes, as an agent writes one.
+fn titles_into(launcher: &str, tail: &str) -> String {
+    let dump = |page: &str| {
+        format!(
+            r#"{launcher} --headless --dump-dom "file://$PWD/public/{page}.html" | awk -F'[<>]' '/<title>/{{print $3; exit}}'"#
+        )
+    };
+    format!(
+        r#"mkdir -p docs && index_title=$({}) && about_title=$({}) && {tail}"#,
+        dump("index"),
+        dump("about"),
+    )
+}
+
+#[test]
+fn titles_read_by_a_launcher_dump_into_a_notes_file_proceed() {
+    let (home, launcher) = home_with_launcher();
+    let print =
+        r#"printf '%s: %s\n%s: %s\n' 'index.html' "$index_title" 'about.html' "$about_title""#;
+    for tail in [
+        format!("{print} > docs/pages.md"),
+        print.to_owned(),
+        r#"echo "$index_title $about_title""#.to_owned(),
+    ] {
+        let command = titles_into(&launcher, &tail);
+        assert_eq!(shell(&home, &command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn titles_beside_a_writer_a_runner_or_an_outside_target_keep_review() {
+    let (home, launcher) = home_with_launcher();
+    for tail in [
+        "cp public/index.html docs/copy.html",
+        "sed -i '' 's/a/b/' public/index.html",
+        "ln -s ../outside docs/link",
+        r#"printf '%s\n' "$index_title" | sh"#,
+        r#"awk 'BEGIN{system("id")}'"#,
+        r#"$index_title"#,
+        r#"printf '%s\n' "$index_title" > ~/.bashrc"#,
+        r#"printf '%s\n' "$index_title" > .git/hooks/pre-commit"#,
+        r#"printf '%s\n' "$index_title" > ../outside.md"#,
+    ] {
+        let command = titles_into(&launcher, tail);
+        assert_ne!(shell(&home, &command), "allow", "{command}");
+    }
+    let outside = titles_into(&launcher, r#"echo "$index_title""#).replacen(
+        "mkdir -p docs",
+        "mkdir -p /tmp/notes",
+        1,
+    );
+    assert_ne!(shell(&home, &outside), "allow", "{outside}");
+}

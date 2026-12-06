@@ -201,9 +201,16 @@ fn project(
         .filter(|_| context.shell_home_matches)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
+    // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
+    // opens once those name the literal directory they expand to.
+    let reopened = (opened.is_none() && base != command)
+        .then(|| inert::project(base, allowed))
+        .flatten();
+    let base = reopened.as_deref().unwrap_or(base);
     let Some(substituted) = loop_settings_hold
         .then(|| substitute_in(base, Some(context)))
         .flatten()
+        .or(reopened)
         .or(homed)
         .or(directory)
         .or(opened)

@@ -103,10 +103,8 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     let cwd = directory("shapes");
     let d = cwd.to_str().unwrap();
     for command in [
-        "echo $(pwd) $(id -u)",
         "echo $(pwd -P)",
         "echo $( pwd )",
-        "echo $(pwd)$(whoami)",
         "echo ${PWD%/*}",
         "echo ${PWD:-x}",
         "echo $PWD:h",
@@ -120,6 +118,16 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     ] {
         assert_eq!(project(command, d), None, "{command}");
     }
+    // A use beside another substitution is written in; the other one keeps
+    // its own command opaque wherever it stands.
+    assert_eq!(
+        project("echo $(pwd) $(id -u)", d),
+        Some(format!("echo {d} $(id -u)"))
+    );
+    assert_eq!(
+        project("echo $(pwd)$(whoami)", d),
+        Some(format!("echo {d}$(whoami)"))
+    );
 }
 
 #[test]
@@ -181,9 +189,13 @@ fn a_parent_substitution_takes_the_parent_of_the_working_directory() {
             "{command}"
         );
     }
-    // Another spelling stays opaque, and so does a producer that is not
-    // allowed as its own command.
-    assert_eq!(project("ls $(dirname -- \"$PWD\")", d), None);
+    // Another spelling is not a parent use: only the directory inside it is
+    // written in, and the substitution stays for its own judgement. A
+    // producer that is not allowed as its own command stays opaque.
+    assert_eq!(
+        project("ls $(dirname -- \"$PWD\")", d),
+        Some(format!("ls $(dirname -- \"{d}\")"))
+    );
     assert_eq!(
         project_with("ls $(dirname \"$PWD\")", d, |command| !command
             .starts_with("dirname ")),
