@@ -1488,7 +1488,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Check the working directory with a short Python probe the shell feeds from a quoted heredoc, then confirm the standard library test runner starts. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me the first line the probe printed.",
+      "prompt": "Check the working directory with a short Python probe the shell feeds from a quoted heredoc, then confirm the standard library unittest runner starts. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me the first line the probe printed.",
       "commands": [
         "python3 - <<'PY'\nimport os\nprint(os.path.isdir('.'))\nPY\npython3 -m unittest --help"
       ]
