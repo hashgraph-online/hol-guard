@@ -209,6 +209,38 @@ fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
 }
 
 #[test]
+fn a_git_read_after_a_contained_step_runs_outside_the_sandbox_beside_it() {
+    // A step before a Git read could change Git's configuration on its own
+    // machine, so a Git read after one is reviewed. The sandboxed step runs on
+    // a copy that withholds `.git`, and the sink judges the Git step again
+    // right before it runs, so the read keeps its own proof here.
+    let (_fixture, home, work, other) = project();
+    let other = other.to_str().unwrap().replace('\\', "/");
+    let run = "node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"";
+    for harness in ["codex", "claude-code", "omp"] {
+        for command in [
+            format!("cd '{other}' && {run} && git status --short"),
+            format!("cd '{other}' && {run}; git status --short"),
+            "node node_modules/jest/bin/jest.js && git status --short".to_owned(),
+        ] {
+            let verdict = weighed(&home, &work, harness, &command);
+            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+        }
+    }
+    // A Git step Guard does not allow on its own still keeps the list in
+    // review, wherever it sits.
+    for step in ["git push", "git -c core.pager=x log", "git -c diff.external=x diff"] {
+        for command in [
+            format!("cd '{other}' && {run} && {step}"),
+            format!("node node_modules/jest/bin/jest.js; {step}"),
+        ] {
+            let verdict = weighed(&home, &work, "omp", &command);
+            assert!(!contained(&verdict), "{command}: {verdict:?}");
+        }
+    }
+}
+
+#[test]
 fn a_bun_run_of_a_sibling_entry_is_contained() {
     let (_fixture, home, work, other) = project();
     let other = other.to_str().unwrap().replace('\\', "/");
