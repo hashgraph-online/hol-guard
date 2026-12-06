@@ -108,11 +108,13 @@ pub(crate) fn republishing(code: &str) -> bool {
     code == "mcp_relay_saved_policy_republishing"
 }
 
-/// A defer the daemon's republish clears: a store signed ahead of it, or
-/// the lane's ACK, which the daemon withdraws while it republishes. Either
-/// is waited on for the whole republish rather than one retry budget.
+/// A defer the daemon's republish clears: a store signed ahead of it, the
+/// lane's ACK, which the daemon withdraws while it republishes, or a lane
+/// binding the newly admitted snapshot has moved past until the daemon
+/// pushes the next one. Each is waited on for the whole republish rather
+/// than one retry budget.
 pub(crate) fn within_republish(code: &str) -> bool {
-    republishing(code) || code == "direct_lane_ack_missing"
+    republishing(code) || matches!(code, "direct_lane_ack_missing" | "direct_lane_unbound")
 }
 
 /// How the session starts.

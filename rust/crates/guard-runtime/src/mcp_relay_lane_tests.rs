@@ -269,9 +269,12 @@ fn a_kick_records_the_daemon_answer_for_the_interval() {
 fn only_what_a_republish_clears_waits_for_the_whole_republish() {
     assert!(within_republish("mcp_relay_saved_policy_republishing"));
     assert!(within_republish("direct_lane_ack_missing"));
+    // The admitted snapshot moves ahead of the lane binding until the daemon
+    // pushes the next one.
+    assert!(within_republish("direct_lane_unbound"));
     for code in [
         "mcp_relay_saved_policy_unverifiable",
-        "direct_lane_unbound",
+        "direct_lane_ack_mismatch",
         "mcp_relay_route_unsupported",
     ] {
         assert!(!within_republish(code), "{code}");
