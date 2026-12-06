@@ -168,11 +168,12 @@ def pause_native_pre_tool_for_approval(
         peek=True,
         spend_before_ms=None,
     )
-    package_candidate = (
-        workspace is not None
-        and native_result.get("minimum_action") == "review"
-        and native_result.get("reason_code") in {"native_package_review", "native_command_review_required"}
-    )
+    # Once the deadline is gone, a pending peek is the only safe answer. The
+    # plan transport cannot start a new resident call after the hook expired,
+    # and the approval must remain unused for the retry.
+    if peek and reuse_hint == "pending":
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+    package_candidate = facts["package_review_reason"] is not None
     try:
         disposition = native_hook_review_pause(
             {
@@ -208,6 +209,12 @@ def pause_native_pre_tool_for_approval(
     if disposition == "custom_response" and custom is not None:
         return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
     if disposition == "custom_response":
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition not in {"reuse", "containment", "package_response", "queue"}:
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition == "containment" and not facts["receipt_only"]:
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if facts["receipt_only"] and disposition not in {"reuse", "containment"}:
         return _policy_binding_failed(harness, native_result, guard_home)
     if disposition == "reuse":
         reuse = native_review_settle(
@@ -260,6 +267,12 @@ def pause_native_pre_tool_for_approval(
                 return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
             if disposition == "custom_response":
                 return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition not in {"reuse", "containment", "package_response", "queue"}:
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition == "containment" and not facts["receipt_only"]:
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if facts["receipt_only"] and disposition not in {"reuse", "containment"}:
+                return _policy_binding_failed(harness, native_result, guard_home)
     else:
         reuse = None
     if reuse == "pending":
@@ -279,7 +292,7 @@ def pause_native_pre_tool_for_approval(
             payload=payload,
             response=response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
         )
-    if facts["receipt_only"]:
+    if disposition == "containment":
         # The contained sink asks only for the receipt its run must carry. It
         # never prompts, and a review answer is either re-asked as the issued
         # call or refused, so a row queued here is one nobody can act on.
