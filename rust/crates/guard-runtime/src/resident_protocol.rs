@@ -196,7 +196,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         trust_digest,
     }
 }
-
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", content = "request", rename_all = "snake_case")]
 pub(crate) enum ResidentOperationV1 {
@@ -407,7 +406,6 @@ pub(crate) enum ResidentOperationV1 {
     Health(Value),
     Shutdown(Value),
 }
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct McpStdioCancelRequest {
