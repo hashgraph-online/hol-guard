@@ -124,8 +124,12 @@ pub struct Run {
     /// The one file inside the root that `> file` sends the run's standard
     /// output to (with its standard error too after a `2>&1`). The sink writes
     /// it in the workspace once the run has ended, so later steps read it
-    /// there. Never set together with `output`.
+    /// there. Set together with `output` only for a report's labels.
     pub redirect: Option<PathBuf>,
+    /// Whether `redirect` is a scratch log in the profile's temporary folder
+    /// rather than a file inside the root: the sink writes it there after the
+    /// run, and the planner and the sink each check it again.
+    pub scratch_log: bool,
 }
 
 /// A Git step that runs outside the sandbox, on the user's own repository.
@@ -407,6 +411,12 @@ fn split_in(
     if let Some(body) = control::branch(command, workspace) {
         return split_in(&body, workspace, home, hosts, need_run);
     }
+    // `<run> > /tmp/<log> && echo <ok> || echo <failed>`: the report is the
+    // sink's own line after the run, so it hangs on the run whose scratch log
+    // the sink writes. Any other report keeps the shape the list had.
+    if let Some(chain) = scratch_report_chain(command, workspace, home, hosts, need_run) {
+        return Some(chain);
+    }
     if let Some(head) = saved_status(command) {
         return saved_status_chain(&head, workspace, home, hosts, need_run);
     }
@@ -464,6 +474,38 @@ fn split_in(
 /// The word [`saved_status`] puts in place of `NAME=$?`. A command that
 /// already holds it is not read.
 const SAVE_STATUS: &str = "__hol_guard_save_status__";
+
+/// `<run> > /tmp/<log> [2>&1] && echo <ok> || echo <failed>`, read as the run
+/// with the report as its output labels. `None` for any other list, which is
+/// then read as the steps it holds.
+fn scratch_report_chain(
+    command: &str,
+    workspace: &Path,
+    home: Option<&str>,
+    hosts: bool,
+    need_run: bool,
+) -> Option<Chain> {
+    let (head, report) = crate::pretool::sink_peel::report_arms(command)?;
+    let mut chain = split_in(&head, workspace, home, hosts, need_run)?;
+    // Only `cd` steps may come before it: the arm the shell reaches depends on
+    // every step the report follows, and a `cd` the planner resolved cannot
+    // fail.
+    let (last, before) = chain.steps.split_last_mut()?;
+    if !before
+        .iter()
+        .all(|step| matches!(step.action, Action::Enter { .. }))
+    {
+        return None;
+    }
+    let Action::Run(run) = &mut last.action else {
+        return None;
+    };
+    if !run.scratch_log || run.output.is_some() {
+        return None;
+    }
+    run.output = Some(report);
+    Some(chain)
+}
 
 /// `<list>; NAME=$?; <list>; exit $NAME` with the save and the exit taken out
 /// of the text: the save becomes the lone word [`SAVE_STATUS`], and the
@@ -687,6 +729,7 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
                 stderr: Stderr::Keep,
                 output: None,
                 redirect: None,
+                scratch_log: false,
             }),
         }],
         root,
@@ -1260,6 +1303,9 @@ mod package;
 mod pytest_path;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
+#[path = "windows_workspace_scratch.rs"]
+mod scratch;
+pub use scratch::is_scratch_target;
 
 #[path = "windows_workspace_reader.rs"]
 pub mod reader_step;

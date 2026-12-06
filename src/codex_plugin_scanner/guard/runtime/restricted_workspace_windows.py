@@ -7,7 +7,9 @@ step runs, and each run is one `workspace-contained-v1` launch of the snapshot
 runner, which copies its changes back to the workspace when it ends. Output
 filters and `2>&1` / `2>/dev/null` are applied to the captured stream here,
 as the sink applies them for a peeled wrapper, and a run's `> file` is written
-here too, in the workspace, once the run has ended.
+here too, in the workspace, once the run has ended. A `> /tmp/<name>.log` the
+planner read as a scratch log is written in the profile's temporary folder
+instead, after this module checks the folder is the one `TEMP` and `TMP` name.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from pathlib import Path
 
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
-from .contained_wrapper import bounded_output, output_filter
+from .contained_wrapper import OutputFilter, bounded_output, output_filter
 from .host_steps import run_git_on_host
 from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
@@ -81,32 +83,56 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     ]
 
 
-def _redirect_entry(raw: object, *, root: Path) -> Path:
+def _redirect_entry(raw: object, *, root: Path, scratch: bool = False) -> Path:
     """The file a run's `> file` writes: a plain file, or a name not yet taken,
     inside the root and outside Git's own directory.
 
     A link, a directory, a device and a file with another hard link are
-    refused: writing through them would reach past the root.
+    refused: writing through them would reach past the root. A scratch log
+    sits directly in the folder `TEMP` and `TMP` both name instead, which the
+    planner proved is the profile's temporary folder; it is held to the same
+    refusals.
     """
     if not isinstance(raw, str) or not raw:
         raise _reject("Invalid workspace sandbox plan.")
-    base = root.resolve()
     named = Path(raw)
     parent = named.parent.resolve()
     entry = parent / named.name
-    if (
-        not named.name
-        or not parent.is_relative_to(base)
-        or entry == base
-        or any(_git_name(part) for part in entry.relative_to(base).parts)
-        or _is_link(entry) is not False
-    ):
-        raise _reject("Invalid workspace sandbox plan.")
+    if scratch:
+        if (
+            not named.name
+            or named.name.startswith(".")
+            or not named.is_absolute()
+            or parent != _temporary_folder()
+            or _is_link(entry) is not False
+        ):
+            raise _reject("Invalid workspace sandbox plan.")
+    else:
+        base = root.resolve()
+        if (
+            not named.name
+            or not parent.is_relative_to(base)
+            or entry == base
+            or any(_git_name(part) for part in entry.relative_to(base).parts)
+            or _is_link(entry) is not False
+        ):
+            raise _reject("Invalid workspace sandbox plan.")
     if entry.exists():
         details = entry.stat()
         if not stat.S_ISREG(details.st_mode) or details.st_nlink > 1:
             raise _reject("Invalid workspace sandbox plan.")
     return entry
+
+
+def _temporary_folder() -> Path | None:
+    """The one folder `TEMP` and `TMP` both name, or `None`."""
+    folders = {os.environ.get(name) for name in ("TEMP", "TMP")}
+    if len(folders) != 1 or not (folder := next(iter(folders))):
+        return None
+    try:
+        return Path(folder).resolve(strict=True)
+    except OSError:
+        return None
 
 
 def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -> int:
@@ -136,12 +162,17 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     # sink opens it here, keeps the output (after a `2>&1`, both streams)
     # and writes it once the run has ended and its changes are copied back.
     redirect = step.get("redirect")
+    scratch = step.get("scratch_log", False)
+    if not isinstance(scratch, bool) or (scratch and redirect is None):
+        raise _reject("Invalid workspace sandbox plan.")
     entry: Path | None = None
     taken: io.StringIO | None = None
     if redirect is not None:
-        if filtered is not None:
+        # The one output handling a redirect carries is a trailing report,
+        # which the sink prints after the file is written.
+        if filtered is not None and not _report_only(filtered):
             raise _reject("Invalid workspace sandbox plan.")
-        entry = _redirect_entry(redirect, root=root)
+        entry = _redirect_entry(redirect, root=root, scratch=scratch)
         try:
             entry.write_bytes(b"")
         except OSError as error:
@@ -161,14 +192,36 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
             )
     finally:
         if taken is not None:
-            _write_redirect(redirect, taken.getvalue(), root=root)
-    return exit_code if filtered is None else filtered.ended(exit_code)
+            _write_redirect(redirect, taken.getvalue(), root=root, scratch=scratch)
+    if filtered is None:
+        return exit_code
+    if redirect is not None:
+        # The shell's status after a report that printed is the echo's own.
+        line = filtered.status_line(exit_code)
+        if line is None:
+            return exit_code
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        return 0
+    return filtered.ended(exit_code)
 
 
-def _write_redirect(redirect: object, text: str, *, root: Path) -> None:
+def _report_only(filtered: OutputFilter) -> bool:
+    """Whether the output handling is no more than a report's labels: nothing
+    is merged, filtered or labelled with a status."""
+    return (
+        filtered.kind == "all"
+        and not filtered.merge_stderr
+        and not filtered.stages
+        and filtered.status_label is None
+        and not filtered.status_from_core
+    )
+
+
+def _write_redirect(redirect: object, text: str, *, root: Path, scratch: bool = False) -> None:
     """Put a run's captured output in the file its `> file` named, which is
     judged again because the run's changes were copied back since."""
-    entry = _redirect_entry(redirect, root=root)
+    entry = _redirect_entry(redirect, root=root, scratch=scratch)
     try:
         entry.write_bytes(text.encode("utf-8"))
     except OSError as error:

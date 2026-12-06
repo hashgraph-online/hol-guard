@@ -822,6 +822,27 @@ pub(in crate::pretool) mod scratch_log;
 
 use report::trailing_report;
 
+/// `command` without its trailing report, and what each arm of that report
+/// prints, for a caller that plans the report itself. `None` when there is
+/// no report, or it prints the run's status (`; echo "x$?"`), which only the
+/// peel reads.
+pub(in crate::pretool) fn report_arms(command: &str) -> Option<(String, ContainedOutput)> {
+    let characters: Vec<char> = command.chars().collect();
+    let (start, report) = trailing_report(&characters)?;
+    if report.status.is_some() || (report.success.is_none() && report.failure.is_none()) {
+        return None;
+    }
+    let head: String = characters[..start].iter().collect();
+    Some((
+        head.trim_end().to_owned(),
+        ContainedOutput {
+            success_label: report.success,
+            failure_label: report.failure,
+            ..passthrough()
+        },
+    ))
+}
+
 /// `cd <dir> 2>/dev/null; …` only silences a cd this peel resolves itself
 /// first. The kept prefix ends at the first returned index, and the dropped
 /// suffix at the second.

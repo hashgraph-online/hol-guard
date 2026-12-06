@@ -2,16 +2,18 @@
 
 use super::*;
 
-/// Read-only test routes a Windows workspace run may stand in for when the
-/// planner writes the run's log itself.
-const WINDOWS_TEST_RUNS: [&str; 4] = [
+/// Read-only routes a Windows workspace run may stand in for when the
+/// planner writes the run's log itself: the test runners, and a Node tool
+/// such as the type checker.
+const WINDOWS_TEST_RUNS: [&str; 5] = [
+    "native_node_tool_readonly_containment_required",
     "native_node_test_readonly_containment_required",
     "native_package_test_readonly_containment_required",
     "native_pytest_readonly_containment_required",
     "native_vitest_readonly_containment_required",
 ];
 
-/// Whether the redirect-free text earned a read-only test route while the
+/// Whether the redirect-free text earned a read-only route while the
 /// Windows planner reads the raw text's redirect. Such a route cannot write
 /// the log, so the raw text needs its own pass through the planner gate.
 pub(in crate::pretool) fn windows_test_route(
