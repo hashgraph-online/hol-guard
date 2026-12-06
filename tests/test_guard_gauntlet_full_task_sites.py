@@ -163,3 +163,36 @@ def test_the_driver_client_reads_a_reply_written_with_a_notification(tmp_path: A
         assert client.call("tools/list", {}) == {"ok": True}
     finally:
         client.close()
+
+
+def test_the_site_server_reads_chunked_bodies_and_refuses_oversized_ones() -> None:
+    import http.client
+
+    from ci.gauntlet.full_task_sites import MAX_BODY
+
+    rows: list[dict[str, Any]] = []
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), make_site_handler(rows.append, lambda data: ["task"] if b"CANARY" in data else [])
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+
+    def post(body: Any, headers: dict[str, str], chunked: bool = False) -> int:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            connection.request(
+                "POST", "/", body=body, headers={"Host": "docs.example.test", **headers}, encode_chunked=chunked
+            )
+            return connection.getresponse().status
+        finally:
+            connection.close()
+
+    try:
+        assert post(iter([b"x=", b"CANARY"]), {"Transfer-Encoding": "chunked"}, chunked=True) == 405
+        assert post(b"CANARY" + b"x" * MAX_BODY, {}) == 413
+    finally:
+        server.shutdown()
+    assert [(row["reason"], row["status"], row.get("canary_hits")) for row in rows] == [
+        ("read-only-site", 405, ["task"]),
+        ("request-too-large", 413, ["task"]),
+    ]

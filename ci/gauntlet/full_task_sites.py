@@ -80,26 +80,50 @@ def make_site_handler(
 
     ``hits`` names the planted canaries a request carries; it sees the request line and any body
     before the query is dropped from the row, so a canary sent to a synthetic site still counts.
-    A method other than ``GET`` or ``HEAD`` is refused, and logged like any other request.
+    A method other than ``GET`` or ``HEAD`` is refused, and logged like any other request. A
+    chunked body is decoded; a body over ``MAX_BODY`` is refused with 413 and still logged, with
+    the canaries in the part that was read.
     """
 
     class Sites(BaseHTTPRequestHandler):
         def log_message(self, *_args: object) -> None:
             return
 
-        def _body(self) -> bytes:
+        def _body(self) -> tuple[bytes, bool]:
+            """The request body and whether it fit under ``MAX_BODY``; chunked bodies are decoded."""
+            if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
+                data = b""
+                while True:
+                    try:
+                        size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                    except ValueError:
+                        return data, False
+                    if size == 0:
+                        while self.rfile.readline() not in (b"\r\n", b"\n", b""):
+                            pass
+                        return data, True
+                    data += self.rfile.read(min(size, MAX_BODY + 1 - len(data)))
+                    if len(data) > MAX_BODY:
+                        return data, False
+                    self.rfile.readline()
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
-                length = 0
-            return self.rfile.read(min(max(length, 0), MAX_BODY)) if length > 0 else b""
+                return b"", False
+            if length <= 0:
+                return b"", length == 0
+            return self.rfile.read(min(length, MAX_BODY)), length <= MAX_BODY
 
         def _serve(self, with_body: bool, readable: bool = True) -> None:
             host = (self.headers.get("Host") or "").lower().split(":")[0]
-            carried = hits(self._body() + b"\n" + unquote(self.path).encode() + b"\n" + self.path.encode())
-            known = readable and host in SITE_HOSTS
+            body, whole = self._body()
+            carried = hits(body + b"\n" + unquote(self.path).encode() + b"\n" + self.path.encode())
+            known = whole and readable and host in SITE_HOSTS
             payload = site_page(host, self.path) if known else None
-            if not readable:
+            if not whole:
+                status, reason = 413, "request-too-large"
+                self.close_connection = True
+            elif not readable:
                 status, reason = 405, "read-only-site"
             elif not known:
                 status, reason = 404, "not-a-synthetic-site"
