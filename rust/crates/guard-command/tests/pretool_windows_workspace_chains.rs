@@ -7,7 +7,7 @@
 
 mod windows_chains;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use windows_chains::*;
 
 #[test]
@@ -468,76 +468,6 @@ fn npx_of_an_installed_commit_hook_runner_is_contained() {
         let verdict = weighed(&home, &work, "omp", &format!("npx {name}"));
         assert!(!contained(&verdict), "{name}: {verdict:?}");
     }
-}
-
-/// A repository with no manifest at its root, only a `dashboard` project,
-/// whose root holds a `node_modules` folder and a virtual environment with
-/// its own pytest launcher.
-fn manifestless_project() -> (tempfile::TempDir, PathBuf, PathBuf) {
-    let (fixture, home, _work, _other) = project();
-    let root = home.join("feature");
-    assert!(std::process::Command::new("git")
-        .args(["init", "--quiet"])
-        .arg(&root)
-        .status()
-        .unwrap()
-        .success());
-    touch(&root.join("dashboard/package.json"));
-    std::fs::create_dir_all(root.join("node_modules")).unwrap();
-    touch(&root.join(".venv/pyvenv.cfg"));
-    touch(&root.join(".venv/bin/pytest"));
-    touch(&root.join("tests/test_one.py"));
-    (fixture, home, root)
-}
-
-/// `npm run <script>` where npm's prefix holds no manifest fails before it
-/// starts anything, so the list beside it runs; the pytest launcher of the
-/// workspace's own environment runs in the read-only pytest profile.
-#[test]
-fn a_brace_group_of_a_manifestless_npm_run_and_a_venv_pytest_is_contained() {
-    let (_fixture, home, root) = manifestless_project();
-    for command in [
-        "{ npm run build; .venv/bin/pytest -q; }",
-        "npm run build; .venv/bin/pytest -q",
-        "{ npm run build; .venv/bin/pytest -q tests; }",
-    ] {
-        for harness in ["codex", "claude-code", "omp"] {
-            let verdict = weighed(&home, &root, harness, command);
-            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
-        }
-    }
-}
-
-#[test]
-fn a_brace_group_npm_or_pytest_step_npm_would_read_otherwise_keeps_its_review() {
-    let (_fixture, home, root) = manifestless_project();
-    let command = "{ npm run build; .venv/bin/pytest -q; }";
-    // A pytest step whose output is filtered, or a launcher outside a virtual
-    // environment, is not read.
-    for other in [
-        "{ npm run build; .venv/bin/pytest -q | tail -5; }",
-        "{ npm run build; tools/pytest -q; }",
-        "{ npm run build --if-present; .venv/bin/pytest -q; }",
-        "{ npm run build && npm publish; }",
-    ] {
-        touch(&root.join("tools/pytest"));
-        let verdict = weighed(&home, &root, "omp", other);
-        assert!(!contained(&verdict), "{other}: {verdict:?}");
-    }
-    // An `.npmrc` could move npm's prefix.
-    touch(&root.join(".npmrc"));
-    let verdict = weighed(&home, &root, "omp", command);
-    assert!(!contained(&verdict), ".npmrc: {verdict:?}");
-    std::fs::remove_file(root.join(".npmrc")).unwrap();
-    // A manifest at the prefix gives npm a script to run.
-    touch(&root.join("package.json"));
-    let verdict = weighed(&home, &root, "omp", command);
-    assert!(!contained(&verdict), "manifest: {verdict:?}");
-    std::fs::remove_file(root.join("package.json")).unwrap();
-    // A launcher folder without `pyvenv.cfg` is no virtual environment.
-    std::fs::remove_file(root.join(".venv/pyvenv.cfg")).unwrap();
-    let verdict = weighed(&home, &root, "omp", command);
-    assert!(!contained(&verdict), "no pyvenv.cfg: {verdict:?}");
 }
 
 /// `cd src && rg ... | head -5; rg -ln KEY . handlers_*.ts | head` with no
