@@ -58,8 +58,6 @@ mod literals;
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
-#[path = "host_reach_unc.rs"]
-mod unc;
 
 pub(in crate::pretool) use computed::python_reaches_host_beyond_dynamic_code;
 #[path = "host_reach_workspace.rs"]
@@ -175,16 +173,14 @@ fn word_reaches(word: &str, alone: bool) -> bool {
 }
 
 /// A Windows drive or network path (`C:/x`, `C:\x`, `\\host\share`,
-/// `//host/share`): it names the host as an absolute path does. A run of
-/// backslashes and nothing else names no host; as a path prefix it is
-/// screened where the string is used (`unc`).
+/// `//host/share`): it names the host as an absolute path does.
 fn windows_host_path(path: &str) -> bool {
     let mut chars = path.chars();
     let (first, second, third) = (chars.next(), chars.next(), chars.next());
     (first.is_some_and(|c| c.is_ascii_alphabetic())
         && second == Some(':')
         && matches!(third, Some('/' | '\\')))
-        || (path.starts_with("\\\\") && !unc::bare_unc_prefix(path))
+        || path.starts_with("\\\\")
         || path.strip_prefix("//").is_some_and(|rest| {
             rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.contains('/')
         })
@@ -444,12 +440,6 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
         if chain.iter().zip(&values).any(|(literal, value)| {
             alone_root(value, literal.start) || (*value != "/" && literal_reaches(value))
         }) {
-            return true;
-        }
-        let after = code[chain[chain.len() - 1].end..].trim_start();
-        if values.iter().any(|value| unc::bare_unc_prefix(value))
-            && !unc::escapes_text(before, after)
-        {
             return true;
         }
         if chain.len() > 1 {

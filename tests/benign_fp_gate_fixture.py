@@ -336,8 +336,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _build_toolchain(worktree)
     _vendored_toolchain(worktree)
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
-    # Libraries a quick heredoc probe imports: one loads modules by name,
-    # one has a backslash escape table.
+    # A library a quick heredoc probe imports that loads modules by name.
     for module_path, module in LIBRARY_PROBE_MODULES.values():
         _write(worktree / module_path, module)
     # A library documented in reStructuredText that reads its docstrings back.

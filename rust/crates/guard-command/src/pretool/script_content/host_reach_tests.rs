@@ -274,35 +274,3 @@ fn docstring_prose_is_no_code_run_from_a_string() {
         assert!(!beyond(source), "{source}");
     }
 }
-
-#[test]
-fn a_bare_run_of_backslashes_names_no_host_until_a_path_is_built() {
-    for source in [
-        "ESCAPES = {\n    '\\\\\\\\': '\\u005C',  # backslash\n}\n",
-        "import json\nprint(text.replace('\\\\', '\\\\\\\\'))\n",
-        "import json\nprint(r'\\\\' in text)\n",
-        "TABLE = {'n': '\\n', 'b': '\\\\\\\\'}\n",
-        "import json\nprint(line.startswith('\\\\\\\\'))\n",
-        "import json\nprint(sep != '\\\\\\\\', sep not in '\\\\\\\\')\n",
-    ] {
-        assert!(!python_reaches_host(source), "{source}");
-    }
-    for source in [
-        "import os\nprint(os.listdir('\\\\\\\\' + host + '\\\\share'))\n",
-        "import os\nprint(os.listdir(host_prefix + '\\\\\\\\'))\n",
-        "import os\nprint(open(os.path.join('\\\\\\\\', host, 'share', 'f')).read())\n",
-        "import os\nprint(os.listdir('\\\\\\\\' 'server\\\\share'))\n",
-        "import os\nprint(os.listdir('\\\\\\\\server'))\n",
-        "UNC = '\\\\\\\\'\nprint(open(UNC + host + 'share').read())\n",
-        "print(open('{}{}x'.format('\\\\\\\\', host)).read())\n",
-        "print(open('%s%s' % ('\\\\\\\\', host)).read())\n",
-        "print(open(''.join(['\\\\\\\\', host, 'share'])).read())\n",
-        "import os\nprint(os.listdir(os.path.join(base, '\\\\\\\\', host)))\n",
-        "print(open('\\\\\\\\'.join(['', host, 'share'])).read())\n",
-        "t = ('.replace(', '\\\\\\\\')\nprint(open(t[1] + host).read())\n",
-        "d = {'k': lambda: '\\\\\\\\'}\nprint(open(d['k']() + host).read())\n",
-        "print(open(name.replace('x', '\\\\\\\\' + host)).read())\n",
-    ] {
-        assert!(python_reaches_host(source), "{source}");
-    }
-}

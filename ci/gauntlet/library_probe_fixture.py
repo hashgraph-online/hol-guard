@@ -21,21 +21,6 @@ COMPUTED_IMPORT_MODULE = (
     "    return import_module(modname)\n"
 )
 
-# An escape table for a small config format whose key is two backslashes,
-# the escaped form of one. The path screen read it as the start of a Windows
-# network path.
-ESCAPE_TABLE_CASE = "omp-native-shell-python-heredoc-imports-a-library-with-a-backslash-escape-table"
-ESCAPE_TABLE_PATH = "escapetable/__init__.py"
-ESCAPE_TABLE_MODULE = (
-    '"""Escape sequences of a small config format."""\n\n'
-    "ESCAPES = {\n"
-    '    "\\\\b": "\\u0008",\n'
-    '    "\\\\t": "\\u0009",\n'
-    '    "\\\\\\\\": "\\u005C",  # backslash\n'
-    "}\n"
-)
-
 LIBRARY_PROBE_MODULES = {
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
-    ESCAPE_TABLE_CASE: (ESCAPE_TABLE_PATH, ESCAPE_TABLE_MODULE),
 }

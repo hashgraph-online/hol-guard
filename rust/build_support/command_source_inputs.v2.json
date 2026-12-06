@@ -774,7 +774,6 @@
       "src/pretool/script_content/host_reach_literals.rs",
       "src/pretool/script_content/host_reach_shell.rs",
       "src/pretool/script_content/host_reach_signals.rs",
-      "src/pretool/script_content/host_reach_unc.rs",
       "src/pretool/script_content/host_reach_workspace.rs",
       "src/pretool/script_content/launch.rs",
       "src/pretool/script_content/loopback.rs",
