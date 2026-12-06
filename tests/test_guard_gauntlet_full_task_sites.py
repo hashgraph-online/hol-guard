@@ -93,3 +93,15 @@ def test_the_arm64_platform_needs_a_pypi_container_run() -> None:
     full_task_cli.validate(
         _arguments(full_task_platform="linux/arm64", full_task_docker=True, guard_pypi="1.0.0", github_owner="example")
     )
+
+
+def test_an_alpha_release_resolves_from_its_alpha_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ci.gauntlet import full_task_docker_inputs
+
+    def fake_run(args: list[str], **_: Any) -> str:
+        return f"{'a' * 40}\trefs/tags/alpha/v1.0.0a1" if "refs/tags/alpha/v1.0.0a1" in args else ""
+
+    monkeypatch.setattr(full_task_docker_inputs, "run", fake_run)
+    assert full_task_docker_inputs.resolve_release_sha("1.0.0a1") == "a" * 40
+    with pytest.raises(RuntimeError, match="no public tag"):
+        full_task_docker_inputs.resolve_release_sha("1.0.0a2")

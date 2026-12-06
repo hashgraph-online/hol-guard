@@ -120,7 +120,7 @@ def ensure_real_browser_image(base: str, platform: str = PLATFORM) -> str:
 
 def resolve_release_sha(version: str) -> str:
     """The commit a released version was cut from, read from the public tag."""
-    for tag in (f"v{version}", version):
+    for tag in (f"v{version}", version, f"alpha/v{version}"):
         out = run(["git", "ls-remote", f"https://github.com/{SLUG}.git", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"])
         rows = dict(line.split("\t")[::-1] for line in out.splitlines())
         found = rows.get(f"refs/tags/{tag}^{{}}") or rows.get(f"refs/tags/{tag}")
