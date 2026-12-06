@@ -30,7 +30,10 @@ pub(crate) fn supervise_backend(
         })?;
     let deadline = std::time::Instant::now() + Duration::from_secs(request.timeout_seconds);
     let mut child = {
-        let mut running = signals.running.lock().unwrap_or_else(|error| error.into_inner());
+        let mut running = signals
+            .running
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let child = guard_contained_process::RestrictedChild::spawn(
             command,
             limits::resources(ceiling),
@@ -41,7 +44,10 @@ pub(crate) fn supervise_backend(
         child
     };
     loop {
-        let mut running = signals.running.lock().unwrap_or_else(|error| error.into_inner());
+        let mut running = signals
+            .running
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let timed_out = std::time::Instant::now() >= deadline;
         match child.try_wait() {
             Ok(Some(status)) => {

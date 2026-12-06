@@ -77,9 +77,11 @@ fn decode(bytes: &[u8]) -> Result<Request, String> {
 fn denies_writes(streams: [&[u8]; 2]) -> bool {
     streams.iter().any(|raw| {
         let lower = raw.to_ascii_lowercase();
-        DENIAL_MARKERS
-            .iter()
-            .any(|marker| lower.windows(marker.len()).any(|part| part == marker.as_bytes()))
+        DENIAL_MARKERS.iter().any(|marker| {
+            lower
+                .windows(marker.len())
+                .any(|part| part == marker.as_bytes())
+        })
     })
 }
 

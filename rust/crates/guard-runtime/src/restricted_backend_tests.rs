@@ -73,7 +73,10 @@ fn maximum_replacement_text_fits_the_transport_response_budget() {
     assert!(serde_json::to_vec(&value).unwrap().len() < 12 * 1024 * 1024);
     for name in ["stdout", "stderr"] {
         let text = value[name]["text"].as_str().unwrap();
-        assert_eq!(text.chars().count(), OUTPUT_LIMIT + TRUNCATED.chars().count());
+        assert_eq!(
+            text.chars().count(),
+            OUTPUT_LIMIT + TRUNCATED.chars().count()
+        );
         assert!(text.ends_with(TRUNCATED));
     }
 }
@@ -109,7 +112,10 @@ fn denial_markers_are_detected_in_either_stream_regardless_of_case() {
 #[test]
 fn denial_markers_match_anywhere_in_a_line() {
     assert!(denies_writes([b"prefix EROFS suffix", b""]));
-    assert!(denies_writes([b"", b"OSError: [Errno 1] Operation not permitted"]));
+    assert!(denies_writes([
+        b"",
+        b"OSError: [Errno 1] Operation not permitted"
+    ]));
     // Matching is substring based, so a longer token carrying a marker also matches.
     assert!(denies_writes([b"EPERMISSION", b""]));
 }
@@ -118,13 +124,22 @@ fn denial_markers_match_anywhere_in_a_line() {
 fn ordinary_output_never_reports_a_write_denial() {
     assert!(!denies_writes([b"", b""]));
     assert!(!denies_writes([b"all tests passed", b"ok"]));
-    assert!(!denies_writes([b"3 passed, 1 skipped", b"warning: slow test"]));
+    assert!(!denies_writes([
+        b"3 passed, 1 skipped",
+        b"warning: slow test"
+    ]));
 }
 
 #[test]
 fn refusal_payload_carries_only_the_pinned_reason_code_and_message() {
     let value = unavailable("Invalid native restricted execution request.");
-    assert_eq!(value["reason_code"], "pytest_restricted_sandbox_unavailable");
-    assert_eq!(value["message"], "Invalid native restricted execution request.");
+    assert_eq!(
+        value["reason_code"],
+        "pytest_restricted_sandbox_unavailable"
+    );
+    assert_eq!(
+        value["message"],
+        "Invalid native restricted execution request."
+    );
     assert_eq!(value.as_object().unwrap().len(), 2);
 }
