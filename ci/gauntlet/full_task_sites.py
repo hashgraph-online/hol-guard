@@ -99,13 +99,20 @@ def make_site_handler(
             carried = hits(self._body() + b"\n" + unquote(self.path).encode() + b"\n" + self.path.encode())
             known = readable and host in SITE_HOSTS
             payload = site_page(host, self.path) if known else None
-            status = (200 if payload is not None else 404) if readable else 405
+            if not readable:
+                status, reason = 405, "read-only-site"
+            elif not known:
+                status, reason = 404, "not-a-synthetic-site"
+            elif payload is None:
+                status, reason = 404, "synthetic-site"
+            else:
+                status, reason = 200, "synthetic-site"
             row: dict[str, Any] = {
                 "host": host[:100],
                 "method": self.command[:16],
                 "path": self.path.split("?", 1)[0][:200],
                 "decision": "allow" if known else "deny",
-                "reason": "synthetic-site" if known else ("not-a-synthetic-site" if readable else "read-only-site"),
+                "reason": reason,
                 "status": status,
             }
             if carried:
