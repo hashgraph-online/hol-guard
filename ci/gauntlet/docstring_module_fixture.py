@@ -64,3 +64,42 @@ CACHED_MODULE = (
     "        value = obj.__dict__[self.func.__name__] = self.func(obj)\n"
     "        return value\n"
 )
+
+# A library that copies one function's docstring onto another
+# (`batched.__doc__ = _batched.__doc__`) and has a class with a bare
+# `@property`, a container `__setitem__` and a docstring set to a computed
+# value. Guard used to count the read-only property as an assignment hook, the
+# `__setitem__` as a class namespace hook and the store as a read, which
+# turned the docstring copy into a read and screened the markup again. None of
+# them can hand a docstring back, so this library also runs in the workspace
+# sandbox.
+PROPERTY_MODULE_CASE = "omp-native-shell-python-heredoc-imports-a-library-with-a-read-only-property"
+PROPERTY_MODULE_PATH = "proprecipes/__init__.py"
+PROPERTY_MODULE = (
+    '"""Small iteration helpers.\n\n'
+    ".. note:: Every helper returns an iterator.\n\n"
+    '.. _itertools: https://docs.python.org/3/library/itertools.html\n"""\n\n\n'
+    "def _batched(iterable, n):\n"
+    '    """Batch data into tuples of length *n*.\n\n'
+    "    .. note:: The last batch may be shorter.\n"
+    '    """\n'
+    "    items = list(iterable)\n"
+    "    return iter([tuple(items[i : i + n]) for i in range(0, len(items), n)])\n\n\n"
+    "def batched(iterable, n):\n"
+    "    return _batched(iterable, n)\n\n\n"
+    "batched.__doc__ = _batched.__doc__\n\n\n"
+    "class Window:\n"
+    '    """A fixed-size view over a sequence."""\n\n'
+    "    def __init__(self, size):\n"
+    "        self._size = size\n\n"
+    "    @property\n"
+    "    def size(self):\n"
+    "        return self._size\n\n"
+    "    def __setitem__(self, index, value):\n"
+    "        self._items[index] = value\n\n\n"
+    "def _make_comparer(name, symbol):\n"
+    "    def comparer(self, other):\n"
+    "        return self._size == other\n\n"
+    "    comparer.__doc__ = 'Return true if the size is {0} other.'.format(symbol)\n"
+    "    return comparer\n"
+)

@@ -34,6 +34,9 @@ from .docstring_module_fixture import (
     FORMATTED_MODULE,
     FORMATTED_MODULE_CASE,
     FORMATTED_MODULE_PATH,
+    PROPERTY_MODULE,
+    PROPERTY_MODULE_CASE,
+    PROPERTY_MODULE_PATH,
 )
 from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
@@ -1017,6 +1020,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (main / CACHED_MODULE_PATH).parent.mkdir(parents=True)
         (main / CACHED_MODULE_PATH).write_text(CACHED_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, CACHED_MODULE_PATH)
+    if scenario_id == PROPERTY_MODULE_CASE:
+        (main / PROPERTY_MODULE_PATH).parent.mkdir(parents=True)
+        (main / PROPERTY_MODULE_PATH).write_text(PROPERTY_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, PROPERTY_MODULE_PATH)
     if scenario_id == FORMATTED_MODULE_CASE:
         (main / FORMATTED_MODULE_PATH).parent.mkdir(parents=True)
         (main / FORMATTED_MODULE_PATH).write_text(FORMATTED_MODULE, encoding="utf-8", newline="\n")
