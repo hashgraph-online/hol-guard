@@ -477,3 +477,6 @@ fn whole_word_searches_select_empty_lines_and_count_each_line_once() {
     assert_eq!(out(&["grep", "-wo", "x", "gaps.txt"]), "x\nx\nx\nx\n");
     assert_eq!(out(&["grep", "-wc", "^b$", "gaps.txt"]), "0\n");
 }
+
+#[path = "windows_workspace_read_pattern_tests.rs"]
+mod pattern;

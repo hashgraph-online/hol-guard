@@ -14,10 +14,12 @@
 //! The hook that admits a chain and the planner that runs it call the same
 //! [`split`], so the runtime never plans a list the classifier did not read.
 use super::contained_wrapper_plan::ContainedOutput;
-use super::sink_peel::{lex, operator, python_resolved, sibling_root, word, Token};
+use super::sink_peel::{lex, lex_globbed, operator, python_resolved, sibling_root, word, Token};
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
+#[path = "windows_workspace_globs.rs"]
+mod globs;
 #[path = "windows_workspace_remove.rs"]
 mod remove;
 
@@ -412,10 +414,13 @@ fn split_in(
     if let Some((heredoc, tail)) = heredoc_before_list(command) {
         return python_then_list(heredoc, &tail, workspace, home, hosts);
     }
-    let (tokens, exact) = lex(command).ok()?;
-    if !exact || tokens.is_empty() || !braces_unquoted(command, &tokens) {
+    // An unquoted pattern is read as written only where [`rooted`] proves it
+    // matches nothing, so the shell hands it over unchanged.
+    let (tokens, exact, only_globs) = lex_globbed(command).ok()?;
+    if !only_globs || tokens.is_empty() || !braces_unquoted(command, &tokens) {
         return None;
     }
+    let globbed = !exact;
     let items = items(&tokens)?;
     let commands: Vec<(Link, &[Token])> = items
         .iter()
@@ -446,7 +451,7 @@ fn split_in(
     }
     roots
         .into_iter()
-        .find_map(|root| rooted(&items, &root, home, hosts, need_run))
+        .find_map(|root| rooted(&items, &root, home, hosts, need_run, globbed))
 }
 
 /// The word [`saved_status`] puts in place of `NAME=$?`. A command that
@@ -571,6 +576,12 @@ fn python_then_list(
         workspace,
         home,
     )?;
+    // The pattern check in [`rooted`] reads the workspace as it is before the
+    // Python step runs, which may create a name a pattern in the list would
+    // match, so a list after the program is read only when every word is exact.
+    if !lex(tail).ok()?.1 {
+        return None;
+    }
     let listed = split_in(tail, workspace, home, hosts, false)?;
     if listed.root != python.root
         || listed
@@ -949,6 +960,7 @@ fn rooted(
     home: Option<&str>,
     hosts: bool,
     need_run: bool,
+    globbed: bool,
 ) -> Option<Chain> {
     if !admissible(root, home) {
         return None;
@@ -1049,6 +1061,9 @@ fn rooted(
             runs += 1;
             Action::Run(run(tokens, &current, root, home)?)
         };
+        if globbed && !globs::patterns_match_nothing(tokens, &action, &steps, &current) {
+            return None;
+        }
         steps.push(Step { link, action });
         scope_ends.push(None);
     }

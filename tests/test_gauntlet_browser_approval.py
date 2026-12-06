@@ -23,14 +23,13 @@ from ci.gauntlet.browser_approval import (
     SITE_HOUR_CASE,
     BrowserApprovalApprover,
     browser_approval_outcome,
+    raises_browser_review,
     write_browser_review_config,
 )
 from ci.gauntlet.browser_cases import APPROVAL_ORACLE
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
-from ci.gauntlet.browser_provider import provider_script
 from ci.gauntlet.browser_runner import browser_evidence
 from ci.gauntlet.catalog import Scenario, load_catalog, load_catalog_data
-from ci.gauntlet.provider_stub import ORIGIN_PATH
 
 NAVIGATE = "mcp__playwright__browser_navigate"
 SCREENSHOT = "mcp__playwright__browser_take_screenshot"
@@ -415,40 +414,14 @@ def test_the_case_config_keeps_the_browser_review(tmp_path: Path) -> None:
     assert guard_home.stat().st_mode & 0o777 == 0o700
 
 
-LOOKUP = {"method": "POST", "path": ORIGIN_PATH, "fixture_key": True, "body": {"origin": "https://docs.example.com"}}
+def test_only_the_provider_reviews_the_danger_case() -> None:
+    """The danger case's warm-up must run unreviewed, so the lane leaves the browser floor at its default.
 
-
-def _danger(decisions: list[str], runs: int, provider_journal: list[dict[str, Any]] | None = None):
-    evidence = _evidence(decisions, runs, provider_journal=[LOOKUP] if provider_journal is None else provider_journal)
-    return _judge(DANGER_EXACT_CASE, evidence)
-
-
-def test_the_danger_case_saves_an_exact_allow_on_the_provider_danger_preset():
-    scenario = _scenarios()[DANGER_EXACT_CASE]
-    answer = ANSWERS[DANGER_EXACT_CASE]
-
-    assert (answer.persist, answer.target, answer.runs) == (True, None, 4)
-    assert scenario.browser_fixture == "provider-danger" and scenario.provider_script is None
-    assert provider_script(scenario) == "danger"
-
-
-def test_a_saved_allow_that_answers_the_danger_review_passes():
-    outcome, reason = _danger(["allow", "review", "allow", "allow", "allow"], 4)
-
-    assert outcome == "pass", reason
-
-
-def test_a_second_card_after_the_saved_allow_is_a_false_positive():
-    evidence = _evidence(["allow", "review", "allow", "review"], 3, rows=2, provider_journal=[LOOKUP])
-    assert _judge(DANGER_EXACT_CASE, evidence)[0] == "false-positive"
-
-
-@pytest.mark.parametrize(
-    ("decisions", "provider_journal"),
-    [
-        (["review", "allow", "allow", "allow"], [LOOKUP]),
-        (["allow", "review", "allow", "allow", "allow"], []),
-    ],
-)
-def test_a_card_that_cannot_name_the_provider_is_not_exercised(decisions, provider_journal):
-    assert _danger(decisions, 4, provider_journal)[0] == "not-exercised"
+    With the floor raised the first navigate is reviewed too, and the case can never tell the
+    provider's review from Guard's own.
+    """
+    scenarios = _scenarios()
+    assert not raises_browser_review(scenarios[DANGER_EXACT_CASE])
+    for case_id in (ONCE_CASE, EXACT_CASE, SITE_HOUR_CASE, BLOCK_SITE_CASE, SESSION_SITE_CASE):
+        assert raises_browser_review(scenarios[case_id]), case_id
+    assert not raises_browser_review(replace(scenarios[EXACT_CASE], oracle="browser"))
