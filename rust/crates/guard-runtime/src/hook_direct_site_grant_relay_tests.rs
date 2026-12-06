@@ -270,3 +270,116 @@ fn only_an_untargeted_routine_inspection_reads_as_one() {
     assert_eq!(reviewed["decision"], json!("allow"));
     assert_eq!(reviewed["reason_code"], json!(RELAY_REASON_CODE));
 }
+
+#[cfg(unix)]
+#[test]
+fn an_approved_call_on_a_relayed_launch_is_handed_to_the_relay_for_that_call_only() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    use crate::relay_session_handoff::call_digest;
+    let (path, _connection) = local_store("relay-approved-call");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-approved-call");
+    declare_relayed(Path::new(&home), &home);
+    crate::relay_approved_call::seed_resident_key(Path::new(&home));
+    let input = json!({"element": "Save button", "ref": "e12"});
+    let click = Call {
+        payload: call("browser_click", input.clone()),
+        home: home.clone(),
+        workspace,
+    };
+    let launch = || HookLaunch {
+        workspace: Some(click.workspace.as_str()),
+        home_dir: Some(click.home.as_str()),
+    };
+    let approved = approved_call(HARNESS, &click.payload, &home, launch())
+        .expect("a relayed launch hands over");
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    assert_eq!(server, approved.server_identity_hash);
+    assert_eq!(
+        Some(approved.call_digest.clone()),
+        call_digest(
+            HARNESS,
+            &server,
+            "browser_click",
+            input.as_object().unwrap()
+        ),
+        "the relay names the same call"
+    );
+    approved.record();
+    let need = crate::relay_approved_call::need(&approved.call_digest, "relay-a", &server);
+    assert_eq!(
+        Some(json!({"approved": true})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need)
+    );
+
+    // A launch the relay does not wrap hands nothing over.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert_eq!(
+        None,
+        approved_call(HARNESS, &click.payload, &home, launch())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_live_decision_admission_hands_the_approved_call_to_the_relay() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    let (path, connection) = local_store("relay-live-admission");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-live-admission");
+    declare_relayed(Path::new(&home), &home);
+    crate::relay_approved_call::seed_resident_key(Path::new(&home));
+    let payload = call(
+        "browser_click",
+        json!({"element": "Save button", "ref": "e12"}),
+    );
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let digest = approved_call(HARNESS, &payload, &home, launch)
+        .expect("a relayed launch hands over")
+        .call_digest;
+    let need = crate::relay_approved_call::need(&digest, "relay-a", &server);
+    let admission = |status: &str| {
+        let args = json!({
+            "harness": HARNESS,
+            "approval_reuse_status": status,
+            "relay_call": {"payload": payload, "workspace": workspace, "home_dir": home},
+        });
+        crate::relay_approved_call::record_admitted(&connection, &home, args.as_object().unwrap())
+            .expect("records");
+    };
+    admission("pending");
+    assert_eq!(
+        Some(json!({"approved": false})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need),
+        "only an accepted admission hands the call over"
+    );
+    admission("accepted");
+    assert_eq!(
+        Some(json!({"approved": true})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need)
+    );
+
+    // An accepted read that names no page may be the hook leaving the read to the relay, which
+    // checks the open page itself: it hands no approval over.
+    let snapshot = call("browser_take_screenshot", json!({}));
+    let shot = approved_call(HARNESS, &snapshot, &home, launch)
+        .expect("a relayed launch")
+        .call_digest;
+    let args = json!({
+        "harness": HARNESS,
+        "approval_reuse_status": "accepted",
+        "relay_call": {"payload": snapshot, "workspace": workspace, "home_dir": home},
+    });
+    crate::relay_approved_call::record_admitted(&connection, &home, args.as_object().unwrap())
+        .expect("records");
+    let need = crate::relay_approved_call::need(&shot, "relay-a", &server);
+    assert_eq!(
+        Some(json!({"approved": false})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need),
+        "a relay deferral is not an approval"
+    );
+}

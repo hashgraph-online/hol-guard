@@ -764,6 +764,7 @@
       "src/pretool/script_content/argv.rs",
       "src/pretool/script_content/constant_import.rs",
       "src/pretool/script_content/docstrings.rs",
+      "src/pretool/script_content/docstrings_formatted.rs",
       "src/pretool/script_content/docstrings_tests.rs",
       "src/pretool/script_content/destructive_git.rs",
       "src/pretool/script_content/destructive_git_source.rs",
