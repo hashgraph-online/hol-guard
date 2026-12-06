@@ -11,10 +11,23 @@ const WINDOWS_TEST_RUNS: [&str; 4] = [
     "native_vitest_readonly_containment_required",
 ];
 
+/// Whether the redirect-free text earned a read-only test route while the
+/// Windows planner reads the raw text's redirect. Such a route cannot write
+/// the log, so the raw text needs its own pass through the planner gate.
+pub(in crate::pretool) fn windows_test_route(
+    projected: &PreToolResultV1,
+    projection: &RedirectProjection,
+) -> bool {
+    projection.windows_log
+        && projected.minimum_action == "sandbox-required"
+        && WINDOWS_TEST_RUNS.contains(&projected.reason_code.as_str())
+}
+
 pub(in crate::pretool) fn join(
     mut projected: PreToolResultV1,
     raw: PreToolResultV1,
     projection: &RedirectProjection,
+    planned: Option<PreToolResultV1>,
 ) -> PreToolResultV1 {
     let (writes_file, bounded_writes) = (projection.writes_file, projection.bounded_writes);
     // Stripping a benign descriptor copy must not replace an allow the raw
@@ -35,21 +48,24 @@ pub(in crate::pretool) fn join(
     // route intact: the redirect is peeled before anything runs.
     // On Windows the workspace planner writes `> file` itself, so the
     // redirect leaves the projection's own workspace route in place.
-    // A test run alone can earn a read-only test route, which cannot write the
-    // log; the planner runs the whole text in the workspace sandbox instead.
-    let windows_test = projection.windows_log
-        && projected.minimum_action == "sandbox-required"
-        && WINDOWS_TEST_RUNS.contains(&projected.reason_code.as_str());
-    let windows_log = projection.windows_log
-        && (projected.reason_code == "native_workspace_containment_required" || windows_test);
+    // The raw text, redirect included, replaces a read-only test route only
+    // when the Windows planner gate admitted it as a workspace run with every
+    // screen it applies.
+    if windows_test_route(&projected, projection) {
+        if let Some(planned) = planned.filter(|planned| {
+            planned.minimum_action == "sandbox-required"
+                && planned.reason_code == "native_workspace_containment_required"
+        }) {
+            projected = planned;
+        }
+    }
+    let windows_log =
+        projection.windows_log && projected.reason_code == "native_workspace_containment_required";
     let sink_log = (projection.sink_log || windows_log)
         && projected.minimum_action == "sandbox-required"
         && !projected.action.sensitive_target
         && !raw.action.sensitive_target
         && !other_proof;
-    if windows_test && sink_log {
-        crate::pretool::workspace_contained::mark_contained(&mut projected);
-    }
     if writes_file
         && !scratch_body
         && !sink_log

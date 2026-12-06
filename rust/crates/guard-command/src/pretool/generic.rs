@@ -998,7 +998,23 @@ fn evaluate_envelope(
                 execution_environment,
                 false,
             );
-            return redirect_projection::join(projected, raw, &projection);
+            // A read-only test route cannot write the log the Windows
+            // planner reads; the raw text then goes through the planner gate
+            // itself, with the caller's controls.
+            let planned =
+                redirect_projection::windows_test_route(&projected, &projection).then(|| {
+                    evaluate_envelope(
+                        harness,
+                        event,
+                        payload,
+                        controls,
+                        deadline,
+                        context,
+                        execution_environment,
+                        false,
+                    )
+                });
+            return redirect_projection::join(projected, raw, &projection, planned);
         }
     }
     let task_metadata = event == "PreToolUse"
