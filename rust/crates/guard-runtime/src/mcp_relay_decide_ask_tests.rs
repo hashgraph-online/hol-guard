@@ -140,3 +140,36 @@ fn post_claim_evidence_follows_the_decision_evidence_in_the_row() {
     append_scanner_evidence(&mut item, &[]);
     assert!(!item.contains_key("scanner_evidence"));
 }
+
+#[test]
+fn only_a_policy_or_heuristic_decision_with_no_signal_is_unexplained() {
+    use super::super::ask_row::Projection;
+    let with = |source: &str, signals: Vec<String>| {
+        let mut decided = decision(source);
+        decided.signals = signals;
+        decided
+    };
+    let projected = |browser_intent: Option<Value>| Projection {
+        launch_target: "browser.browser_navigate".to_owned(),
+        risk_summary: "Opens a page in the browser.".to_owned(),
+        browser_intent,
+    };
+    let plain = projected(None);
+    let browser = projected(Some(json!({"intent": "browser.navigate"})));
+    assert!(unexplained(&with("policy", Vec::new()), None));
+    assert!(unexplained(&with("policy", Vec::new()), Some(&plain)));
+    assert!(unexplained(
+        &with("heuristic", vec![String::new()]),
+        Some(&plain)
+    ));
+    assert!(!unexplained(
+        &with("policy", vec!["Opens an external site.".to_owned()]),
+        Some(&plain)
+    ));
+    assert!(!unexplained(
+        &with("approval-gate", Vec::new()),
+        Some(&plain)
+    ));
+    // A browser call's row carries its intent and risk categories, so it is queued with a link.
+    assert!(!unexplained(&with("policy", Vec::new()), Some(&browser)));
+}

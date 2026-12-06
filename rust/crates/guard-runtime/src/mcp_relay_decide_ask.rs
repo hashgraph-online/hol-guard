@@ -34,6 +34,8 @@
 //! - a decision whose signals, projected risk summary or launch target are
 //!   empty, since the queued row would then fall back to the artifact's own
 //!   risk facts, which the Python proxy derives and the relay does not carry.
+//!   A browser call with no signals is queued all the same: its row carries
+//!   the browser intent and the decision's risk categories.
 //!
 //! The link the block names is the row's own, read through
 //! `first_approval_url`: once the row is written the call is answered with it,
@@ -206,12 +208,7 @@ fn prepare_with_connector_setup(
         .as_deref()
         .ok_or(ASK_UNSUPPORTED)?;
     let signals = &resolved.decision.signals;
-    if connector_setup.is_none()
-        && !signals.iter().any(|signal| !signal.is_empty())
-        && matches!(resolved.decision.source.as_str(), "policy" | "heuristic")
-    {
-        return Err(ASK_UNSUPPORTED);
-    }
+    let bare = connector_setup.is_none();
     let projection = match project(request, artifact) {
         Ok(projection) => projection,
         Err(_) if connector_setup.is_some() => super::ask_row::Projection {
@@ -219,8 +216,12 @@ fn prepare_with_connector_setup(
             risk_summary: "MCP connector setup requires review.".to_owned(),
             browser_intent: None,
         },
+        Err(_) if bare && unexplained(&resolved.decision, None) => return Err(ASK_UNSUPPORTED),
         Err(_) => return Err(ASK_PROJECTION),
     };
+    if bare && unexplained(&resolved.decision, Some(&projection)) {
+        return Err(ASK_UNSUPPORTED);
+    }
     let mut item = review_item(
         artifact,
         artifact_hash,
@@ -245,6 +246,20 @@ fn prepare_with_connector_setup(
         oauth_source: oauth_source.to_owned(),
         workspace: admitted.workspace.clone(),
     })
+}
+
+/// Whether the policy or heuristic decided the call with no signal of its own, so the queued
+/// row would fall back to the artifact's risk facts, which the Python proxy derives and the relay
+/// does not carry. A browser call is exempt: its row carries the browser intent with the
+/// decision's risk categories, which explain the review the way those facts would, so the agent
+/// still gets the approval link instead of a call that is stopped with none.
+fn unexplained(
+    decision: &crate::mcp_tool_policy_decision::Decision,
+    projection: Option<&super::ask_row::Projection>,
+) -> bool {
+    !decision.signals.iter().any(|signal| !signal.is_empty())
+        && matches!(decision.source.as_str(), "policy" | "heuristic")
+        && projection.is_none_or(|projection| projection.browser_intent.is_none())
 }
 
 /// `(*_tool_decision_scanner_evidence(decision), *evidence_append)`: the
