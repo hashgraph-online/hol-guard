@@ -26,7 +26,8 @@ static CODE_FROM_STRING: LazyLock<Regex> = LazyLock::new(|| {
 /// Like [`super::python_reaches_host`], leaving out only modules imported under a
 /// computed name (`import_module(name)`): what remains is a host module, a
 /// signal, a git config write, a path outside the workspace, or code run from
-/// a string (`eval`, `exec`, `__import__`, `compile`). Because a computed
+/// a string (`eval`, `exec`, `__import__`, `compile`) outside docstring
+/// prose no source reads back. Because a computed
 /// import may hand back `os` under any name, a signal method named on any
 /// receiver also remains.
 pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
@@ -39,7 +40,19 @@ pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
         || names_a_signal(&source)
         || names_a_signal(&code)
         || CODE_FROM_STRING.is_match(&super::super::constant_import::without_constant_imports(
-            &code,
+            &runnable(&code, graph),
             graph.imports_unshadowed,
         ))
+}
+
+/// `code` without the text of its docstrings, unless some source reads
+/// docstrings back. Prose such as "the builtins are supported" or "compile
+/// the pattern first" runs nothing; a docstring only becomes code when it is
+/// read (`f.__doc__`), and then it is kept.
+fn runnable(code: &str, graph: &Graph) -> String {
+    if graph.docstrings_read {
+        code.to_owned()
+    } else {
+        super::super::docstrings::without_docstring_text(code)
+    }
 }

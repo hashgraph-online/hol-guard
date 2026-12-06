@@ -185,7 +185,7 @@ fn string_open_after(line: &str, mut open: Option<(char, bool)>) -> Option<(char
 /// anything back. Where the literal scan loses track of the source, the
 /// rest is kept as written, and the whole source is when the scan may split
 /// literals differently from Python (`out_of_step`).
-fn without_docstring_text(code: &str) -> String {
+pub(super) fn without_docstring_text(code: &str) -> String {
     let spans = super::host_reach::literal_spans(code);
     if spans
         .iter()

@@ -241,7 +241,42 @@ fn only_a_computed_import_is_left_out_of_the_reach_beyond_dynamic_code() {
         "globals()['__builtins__'].eval(code)\n",
         "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
         "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+        // A docstring some source reads back is kept as code.
+        "import importlib\ndef f():\n    \"\"\"exec\"\"\"\nclass S:\n    def __setattr__(self, k, v):\n        pass\nS().__doc__ = f.__doc__\nm = importlib.import_module(name)\n",
     ] {
         assert!(beyond(source), "{source}");
+    }
+}
+
+#[test]
+fn docstring_prose_is_no_code_run_from_a_string() {
+    let beyond = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    for source in [
+        "from importlib import import_module\ndef f(modname):\n    \"\"\"Many builtins in the standard library are also supported.\"\"\"\n    return import_module(modname)\n",
+        "\"\"\"Compile the pattern once, then eval each line.\"\"\"\nimport importlib\nm = importlib.import_module(name)\n",
+    ] {
+        assert!(!beyond(source), "{source}");
+    }
+}
+
+#[test]
+fn a_bare_run_of_backslashes_names_no_host_until_a_path_is_built() {
+    for source in [
+        "ESCAPES = {\n    '\\\\\\\\': '\\u005C',  # backslash\n}\n",
+        "import json\nprint(text.replace('\\\\', '\\\\\\\\'))\n",
+        "import json\nprint(r'\\\\' in text)\n",
+    ] {
+        assert!(!python_reaches_host(source), "{source}");
+    }
+    for source in [
+        "import os\nprint(os.listdir('\\\\\\\\' + host + '\\\\share'))\n",
+        "import os\nprint(os.listdir(host_prefix + '\\\\\\\\'))\n",
+        "import os\nprint(open(os.path.join('\\\\\\\\', host, 'share', 'f')).read())\n",
+        "import os\nprint(os.listdir('\\\\\\\\' 'server\\\\share'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\server'))\n",
+    ] {
+        assert!(python_reaches_host(source), "{source}");
     }
 }

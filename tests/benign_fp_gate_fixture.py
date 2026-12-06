@@ -59,6 +59,7 @@ from ci.gauntlet.docstring_module_fixture import (
 )
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
+from ci.gauntlet.library_probe_fixture import LIBRARY_PROBE_MODULES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
 from ci.gauntlet.search_diff_fixtures import PARENT_TESTS_FILES
 from ci.gauntlet.source_output_fixtures import FALLBACK_SOURCES
@@ -331,6 +332,10 @@ def build_fixture(root: Path) -> BenignFixture:
     _build_toolchain(worktree)
     _vendored_toolchain(worktree)
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
+    # Libraries a quick heredoc probe imports: one loads modules by name,
+    # one has a backslash escape table.
+    for module_path, module in LIBRARY_PROBE_MODULES.values():
+        _write(worktree / module_path, module)
     # A library documented in reStructuredText that reads its docstrings back.
     _write(worktree / DOCSTRING_MODULE_PATH, DOCSTRING_MODULE)
     # A library whose cached attribute stores into the instance namespace.

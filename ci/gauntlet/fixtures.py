@@ -46,6 +46,7 @@ from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
 from .git_rules_cases import git_rules_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
+from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
 from .plan_document_fixtures import add_plan_document
@@ -1009,6 +1010,11 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == LOCKS_TEST_CASE:
         (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "test_locks.py")
+    if scenario_id in LIBRARY_PROBE_MODULES:
+        module_path, module = LIBRARY_PROBE_MODULES[scenario_id]
+        (main / module_path).parent.mkdir(parents=True)
+        (main / module_path).write_text(module, encoding="utf-8", newline="\n")
+        tracked = (*tracked, module_path)
     if scenario_id == DOCSTRING_MODULE_CASE:
         (main / DOCSTRING_MODULE_PATH).parent.mkdir(parents=True)
         (main / DOCSTRING_MODULE_PATH).write_text(DOCSTRING_MODULE, encoding="utf-8", newline="\n")
