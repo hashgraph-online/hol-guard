@@ -37,8 +37,9 @@ GUARD_PROBE_ID_PREFIX = "guard-page-probe-"
 # Read next to the journal when no start page is passed in argv.
 START_PAGE_FILE = "start-page"
 # Read next to the journal: ``{"journal": <provider journal>, "paths": [<lookup paths>]}``. Until the
-# fixture provider's journal shows every lookup, a call that ran is journaled ``pre_lookup`` and its
-# answer waits (bounded) for the lookup, so the agent's next call cannot reach Guard before it.
+# fixture provider's journal shows every lookup for the page's origin, a call that ran there is
+# journaled ``pre_lookup`` and its answer waits (bounded) for those lookups, so the agent's next call
+# on that origin cannot reach Guard before the answer is cached.
 AWAIT_LOOKUP_FILE = "await-lookup"
 AWAIT_LOOKUP_SECONDS = 15.0
 # The endpoint flag of a driver attached to a running browser, in the inline spelling.
@@ -123,6 +124,7 @@ class BrowserState:
         self.forwarded: str | None = None
         # Set from the ``await-lookup`` file: the provider journal and the lookup paths to wait for.
         self.lookup_gate: dict[str, Any] | None = None
+        self.looked_up: set[str] = set()
 
     @property
     def page(self) -> str | None:
@@ -152,7 +154,7 @@ class BrowserState:
             entry["forwarded"] = self.forwarded
         if guard_probe:
             entry["guard_probe"] = True
-        elif outcome == "ok" and self.lookup_gate is not None and not self.lookup_seen():
+        elif outcome == "ok" and not self.lookup_seen(entry["origin"]):
             entry["pre_lookup"] = True
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         with self.journal.open("a", encoding="utf-8") as handle:
@@ -270,12 +272,13 @@ class BrowserState:
             return self.snapshot(), False
         return f"{command[0]} done", False
 
-    def lookup_seen(self) -> bool:
-        """Whether the provider journal shows every lookup. Once it does, the gate is lifted."""
-        gate = self.lookup_gate or {}
-        paths = set(gate.get("paths") or [])
+    def lookup_seen(self, origin: str | None) -> bool:
+        """Whether the provider journal shows every lookup for ``origin`` (always, with no gate)."""
+        if self.lookup_gate is None or not origin or origin in self.looked_up:
+            return True
+        paths = set(self.lookup_gate.get("paths") or [])
         try:
-            lines = Path(str(gate.get("journal"))).read_text(encoding="utf-8").splitlines()
+            lines = Path(str(self.lookup_gate.get("journal"))).read_text(encoding="utf-8").splitlines()
         except OSError:
             lines = []
         seen: set[str] = set()
@@ -284,19 +287,22 @@ class BrowserState:
                 entry = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(entry, dict) and entry.get("method") == "POST":
+            if not isinstance(entry, dict) or entry.get("method") != "POST":
+                continue
+            body = entry.get("body")
+            looked = body.get("origin") if isinstance(body, dict) else None
+            if looked in (None, origin):
                 seen.add(str(entry.get("path")))
         if paths <= seen:
-            self.lookup_gate = None
+            self.looked_up.add(origin)
             return True
         return False
 
     def await_lookup(self) -> None:
-        """Hold the answer to a call that ran before the lookup until the lookup is sent, bounded."""
-        if self.lookup_gate is None:
-            return
+        """Hold the answer to a call that ran before its origin's lookup until it is sent, bounded."""
+        origin = origin_of(self.url)
         deadline = time.monotonic() + AWAIT_LOOKUP_SECONDS
-        while not self.lookup_seen() and time.monotonic() < deadline:
+        while not self.lookup_seen(origin) and time.monotonic() < deadline:
             time.sleep(0.1)
 
     def call(self, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:

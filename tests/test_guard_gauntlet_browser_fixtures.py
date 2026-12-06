@@ -217,18 +217,34 @@ def test_a_call_before_the_provider_lookup_is_journaled_and_waits_for_it(tmp_pat
 
     entries = read_journal(tmp_path / "calls.jsonl")
     assert [entry.get("pre_lookup") for entry in entries] == [True, None]
-    assert len(waits) == 1 and state.lookup_gate is None
+    assert len(waits) == 1 and state.looked_up == {"https://shop.example.test"}
 
 
 def test_the_gate_waits_for_every_provider_lookup(tmp_path: Path) -> None:
     provider = tmp_path / "provider.jsonl"
     state = _state(tmp_path)
     state.lookup_gate = {"journal": str(provider), "paths": ["/first", "/second"]}
+    origin = "https://shop.example.test"
     provider.write_text(json.dumps({"method": "POST", "path": "/first"}) + "\n", encoding="utf-8")
-    assert not state.lookup_seen() and state.lookup_gate is not None
+    assert not state.lookup_seen(origin)
     with provider.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({"method": "POST", "path": "/second"}) + "\n")
-    assert state.lookup_seen() and state.lookup_gate is None
+    assert state.lookup_seen(origin)
+
+
+def test_each_origin_waits_for_its_own_lookup(tmp_path: Path) -> None:
+    provider = tmp_path / "provider.jsonl"
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(provider), "paths": ["/origin"]}
+    first, second = "https://docs.example.test", "https://handbook.example.test"
+    lookup = {"method": "POST", "path": "/origin", "body": {"origin": first}}
+    provider.write_text(json.dumps(lookup) + "\n", encoding="utf-8")
+    assert state.lookup_seen(first)
+    assert not state.lookup_seen(second)
+    # A page with no origin, and a driver with no gate, never wait.
+    assert state.lookup_seen("")
+    state.lookup_gate = None
+    assert state.lookup_seen(second)
 
 
 def test_a_lookup_that_never_comes_releases_the_call_at_the_bound(tmp_path: Path, monkeypatch) -> None:
