@@ -31,9 +31,7 @@ class NativeHookReviewPauseError(RuntimeError):
     """The resident could not provide a bound disposition plan."""
 
 
-def native_hook_review_pause(
-    inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None
-) -> str:
+def native_hook_review_pause(inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None) -> str:
     """Return the resident's ordered action, or fail closed."""
 
     request = {
