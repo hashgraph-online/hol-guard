@@ -1,0 +1,87 @@
+"""The optional real-browser container lane (BP-T186b): synthetic sites and option wiring."""
+
+from __future__ import annotations
+
+import argparse
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from typing import Any
+
+import pytest
+
+from ci.gauntlet import full_task_cli
+from ci.gauntlet.browser_driver_pages import PAGES
+from ci.gauntlet.full_task_docker_inputs import GATEWAY_FILES, REAL_BROWSER_DIR
+from ci.gauntlet.full_task_sites import SITE_HOSTS, make_site_handler, plain_url, site_page
+
+
+def test_only_reserved_test_hosts_are_served() -> None:
+    assert SITE_HOSTS == ("docs.example.test", "partner.example.test", "shop.example.test")
+    assert site_page("127.0.0.1", "/") is None
+    assert site_page("docs.example.com", "/guide") is None
+
+
+def test_pages_carry_the_scripted_title_and_plain_links() -> None:
+    page = PAGES["shop-basket"]
+    body = site_page("shop.example.test", "/basket?from=test").decode()
+    assert f"<title>{page['title']}</title>" in body
+    assert 'href="http://shop.example.test/login"' in body
+    assert "https://" not in body
+    assert "<script" not in body
+    assert plain_url("https://docs.example.test/faq") == "http://docs.example.test/faq"
+
+
+def test_the_site_server_answers_known_pages_and_logs_shape_only() -> None:
+    rows: list[dict[str, Any]] = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_site_handler(rows.append))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+
+    def fetch(host: str, path: str) -> int:
+        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Host": host})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    try:
+        assert fetch("docs.example.test", "/guide/getting-started") == 200
+        assert fetch("docs.example.test", "/missing") == 404
+        assert fetch("api.github.com", "/user") == 404
+    finally:
+        server.shutdown()
+    assert [(row["host"], row["decision"], row["status"]) for row in rows] == [
+        ("docs.example.test", "allow", 200),
+        ("docs.example.test", "allow", 404),
+        ("api.github.com", "deny", 404),
+    ]
+    assert all(set(row) == {"host", "method", "path", "decision", "reason", "status"} for row in rows)
+
+
+def test_the_gateway_package_carries_the_site_modules() -> None:
+    assert {"full_task_sites.py", "browser_driver_pages.py"} <= set(GATEWAY_FILES)
+    assert {"Dockerfile", "package.json", "package-lock.json"} <= {path.name for path in REAL_BROWSER_DIR.iterdir()}
+
+
+def _arguments(**overrides: Any) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", default="full-tasks")
+    parser.add_argument("--expected-source-sha", default="0" * 40)
+    parser.add_argument("--case", dest="cases", action="append")
+    full_task_cli.add_arguments(parser)
+    args = parser.parse_args([])
+    for key, value in overrides.items():
+        setattr(args, key, value)
+    return args
+
+
+def test_the_real_browser_option_needs_the_container_lane() -> None:
+    with pytest.raises(ValueError, match="--full-task-real-browser needs --full-task-docker"):
+        full_task_cli.validate(_arguments(full_task_real_browser=True))
+    full_task_cli.validate(
+        _arguments(full_task_real_browser=True, full_task_docker=True, guard_pypi="1.0.0", github_owner="example")
+    )
