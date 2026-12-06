@@ -33432,6 +33432,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-import-probe-then-test-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\nimport os\nprint(os.path.isdir('.'))\nPY\npython3 -m unittest --help"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-heredoc-doctest-directive-and-footnote-in-docstrings",
       "fix_area": "shell",
       "harnesses": [
