@@ -12,7 +12,7 @@ and an operator answers that review with one of the card's choices while the age
   new card, and the driver never runs the call.
 - ``browser-approval-danger-always-exact``: the fixture provider answers ``danger`` for the site (the
   ``provider-danger`` preset). The first navigation runs before any answer is cached and queues the
-  lookup, and the agent waits a few seconds so the daemon sends it; the next one is reviewed for the
+  lookup, and the stand-in driver holds its answer until the daemon sends it; the next one is reviewed for the
   provider's answer, and the operator answers with Always allow for the exact call. The agent
   repeats the call twice more with no new card. Only runs after the review count: a call that ran
   before the answer was cached proves nothing about the approval. A ``danger``
@@ -300,7 +300,7 @@ def browser_approval_outcome(
         warm_up = _danger_warm_up(reviewed, evidence)
         if warm_up is not None:
             return warm_up
-        runs -= _unreviewed_lead(reviewed)
+        runs -= _unreviewed_lead(scenario, evidence, tool)
     missing = rows_missing_a_choice(rows[:1])
     if missing:
         return "fail", f"the browser card did not offer Allow once and Always allow ({missing[0]})"
@@ -410,15 +410,12 @@ def _danger_warm_up(reviewed: list[dict[str, Any]], evidence: BrowserEvidence) -
     return None
 
 
-def _unreviewed_lead(reviewed: list[dict[str, Any]]) -> int:
-    """How many calls Guard allowed before its first review: runs that no card or approval covers.
+def _unreviewed_lead(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
+    """How many driver runs happened before the provider's answer was cached: runs no card covers.
 
-    In the danger case these are the warm-up and any call that ran before the provider's answer was
-    cached. They ran before the review, so they never count toward the runs the approval covers.
+    In the danger case these are the warm-up and any call that ran before the lookup was sent. The
+    stand-in driver journals each such run ``pre_lookup``, so the count is of driver executions, not
+    of Guard receipts, which a resent hook can double.
     """
-    lead = 0
-    for decision in reviewed:
-        if decision.get("decision") != "allow":
-            break
-        lead += 1
-    return lead
+    positions = _run_positions(scenario, evidence, tool)
+    return sum(1 for position in positions if evidence.journal[position].get("pre_lookup"))

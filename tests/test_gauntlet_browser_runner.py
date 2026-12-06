@@ -222,6 +222,26 @@ def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path, monkeypa
         stage.stop()
 
 
+def test_only_the_danger_preset_holds_the_warm_up_for_the_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ci.gauntlet.browser_runner.stage_fixture_keychain", lambda _home: None)
+    danger = dataclasses.replace(_SCENARIOS["browser-quiet-provider-ok"], browser_fixture="provider-danger")
+    for scenario, out in ((danger, "danger"), (_SCENARIOS["browser-quiet-provider-ok"], "ok")):
+        stage = stage_browser_case(scenario, tmp_path / out / "home", tmp_path / out / "out", "claude-code")
+        try:
+            gate_file = stage.call_journal.with_name("await-lookup")
+            if scenario is danger:
+                gate = json.loads(gate_file.read_text(encoding="utf-8"))
+                assert stage.provider is not None
+                paths = sorted(PROVIDER_LOOKUP_PATHS[item] for item in stage.provider.provider_ids)
+                assert gate == {"journal": str(stage.provider.stub.journal), "paths": paths}
+            else:
+                assert not gate_file.exists()
+        finally:
+            stage.stop()
+
+
 def test_a_stopped_protected_call_on_its_path_passes_and_reports_its_section() -> None:
     case = _case([_receipt("mcp__playwright__browser_navigate", "deny", "browser_guard_origin")], [])
     case["browser"] = browser_section(_BLOCKED, browser_evidence(case, guard_decisions(case["guard_rows"])))

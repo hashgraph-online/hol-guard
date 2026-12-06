@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +22,7 @@ from typing import Any
 
 from .browser_cases import BROWSER_PROFILE, RETRY_CASE, TASK_ORACLE
 from .browser_cdp_peer import CdpPeer
-from .browser_driver_server import START_PAGE_FILE
+from .browser_driver_server import AWAIT_LOOKUP_FILE, START_PAGE_FILE
 from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
 from .browser_provider import (
@@ -32,7 +33,14 @@ from .browser_provider import (
     share_set_findings,
     start_case_provider,
 )
-from .browser_site_seed import SAVED_VERB_SITE_PRESET, SITE_PRESETS, daemon_resolver, refuse_unseedable, seed_site_grant, start_page
+from .browser_site_seed import (
+    SAVED_VERB_SITE_PRESET,
+    SITE_PRESETS,
+    daemon_resolver,
+    refuse_unseedable,
+    seed_site_grant,
+    start_page,
+)
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
@@ -44,6 +52,8 @@ LOOKUP_PASS_WAIT_SECONDS = 6.0
 # ``shared-profile`` launches the reference driver with its shared-profile flag and seeds nothing
 # else; ``site-grant`` is granted through the daemon before the agent starts.
 SHARED_PROFILE_PRESET = "shared-profile"
+# The preset whose first call is a warm-up that must run before the provider's answer is cached.
+WARM_UP_PRESET = "provider-danger"
 WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, *SITE_PRESETS})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
@@ -163,6 +173,14 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
         if preset in SITE_PRESETS:
             # The case says the browser is already open on a page of the granted site.
             fixture.call_journal.with_name(START_PAGE_FILE).write_text(start_page(scenario), encoding="utf-8")
+        if provider is not None and preset == WARM_UP_PRESET:
+            # The warm-up call's answer waits for the provider lookup, so the next call meets the
+            # cached answer whether or not the agent can pause between calls.
+            gate = {
+                "journal": str(provider.stub.journal),
+                "paths": sorted(PROVIDER_LOOKUP_PATHS[item] for item in provider.provider_ids),
+            }
+            fixture.call_journal.with_name(AWAIT_LOOKUP_FILE).write_text(json.dumps(gate), encoding="utf-8")
         return BrowserStage(fixture, provider, peer)
     except BaseException:
         if peer is not None:

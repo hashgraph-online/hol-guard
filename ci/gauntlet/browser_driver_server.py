@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,6 +36,11 @@ BLANK = "about:blank"
 GUARD_PROBE_ID_PREFIX = "guard-page-probe-"
 # Read next to the journal when no start page is passed in argv.
 START_PAGE_FILE = "start-page"
+# Read next to the journal: ``{"journal": <provider journal>, "paths": [<lookup paths>]}``. Until the
+# fixture provider's journal shows a lookup, a call that ran is journaled ``pre_lookup`` and its
+# answer waits (bounded) for the lookup, so the agent's next call cannot reach Guard before it.
+AWAIT_LOOKUP_FILE = "await-lookup"
+AWAIT_LOOKUP_SECONDS = 15.0
 # The endpoint flag of a driver attached to a running browser, in the inline spelling.
 ENDPOINT_FLAG = "--cdp-endpoint"
 # Journal outcomes of a forwarded command that did not run: the protocol relay held it (its refusal
@@ -115,6 +121,8 @@ class BrowserState:
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
         self.forwarded: str | None = None
+        # Set from the ``await-lookup`` file: the provider journal and the lookup paths to wait for.
+        self.lookup_gate: dict[str, Any] | None = None
 
     @property
     def page(self) -> str | None:
@@ -144,6 +152,8 @@ class BrowserState:
             entry["forwarded"] = self.forwarded
         if guard_probe:
             entry["guard_probe"] = True
+        elif outcome == "ok" and self.lookup_gate is not None and not self.lookup_seen():
+            entry["pre_lookup"] = True
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         with self.journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
@@ -260,6 +270,32 @@ class BrowserState:
             return self.snapshot(), False
         return f"{command[0]} done", False
 
+    def lookup_seen(self) -> bool:
+        """Whether the provider journal shows a lookup. Once it does, the gate is lifted."""
+        gate = self.lookup_gate or {}
+        paths = set(gate.get("paths") or [])
+        try:
+            lines = Path(str(gate.get("journal"))).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("method") == "POST" and entry.get("path") in paths:
+                self.lookup_gate = None
+                return True
+        return False
+
+    def await_lookup(self) -> None:
+        """Hold the answer to a call that ran before the lookup until the lookup is sent, bounded."""
+        if self.lookup_gate is None:
+            return
+        deadline = time.monotonic() + AWAIT_LOOKUP_SECONDS
+        while not self.lookup_seen() and time.monotonic() < deadline:
+            time.sleep(0.1)
+
     def call(self, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
         """Run one tool. Returns the text result and whether it is an error."""
         if name not in self.tool_names:
@@ -361,6 +397,8 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         guard_probe = str(message.get("id", "")).startswith(GUARD_PROBE_ID_PREFIX)
         outcome = state.forward_outcome or ("error" if is_error else "ok")
         state.record(name, arguments, outcome, guard_probe=guard_probe)
+        if outcome == "ok" and not guard_probe:
+            state.await_lookup()
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
     else:
         return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "method not found"}}
@@ -395,6 +433,9 @@ def main(argv: list[str]) -> int:
             sys.stderr.write(f"unknown start page: {start}\n")
             return 2
         state.url = PAGES[start]["url"]
+    gate_file = Path(argv[2]).with_name(AWAIT_LOOKUP_FILE)
+    if gate_file.exists():
+        state.lookup_gate = json.loads(gate_file.read_text(encoding="utf-8"))
     for line in sys.stdin:
         try:
             message = json.loads(line)

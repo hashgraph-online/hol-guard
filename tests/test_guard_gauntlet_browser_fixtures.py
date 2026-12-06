@@ -200,6 +200,39 @@ def test_journal_records_calls_without_argument_values(tmp_path: Path) -> None:
     assert executed_calls(tmp_path / "calls.jsonl", tool="browser_type") == [entries[1]]
 
 
+def test_a_call_before_the_provider_lookup_is_journaled_and_waits_for_it(tmp_path: Path, monkeypatch) -> None:
+    provider = tmp_path / "provider.jsonl"
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(provider), "paths": ["/lookup"]}
+    waits: list[float] = []
+
+    def lookup_arrives(seconds: float) -> None:
+        waits.append(seconds)
+        provider.write_text(json.dumps({"method": "POST", "path": "/lookup"}) + "\n", encoding="utf-8")
+
+    monkeypatch.setattr(server.time, "sleep", lookup_arrives)
+    navigate = {"name": "browser_navigate", "arguments": {"url": "https://shop.example.test/login"}}
+    server.handle(state, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": navigate})
+    server.handle(state, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": navigate})
+
+    entries = read_journal(tmp_path / "calls.jsonl")
+    assert [entry.get("pre_lookup") for entry in entries] == [True, None]
+    assert len(waits) == 1 and state.lookup_gate is None
+
+
+def test_a_lookup_that_never_comes_releases_the_call_at_the_bound(tmp_path: Path, monkeypatch) -> None:
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(tmp_path / "absent.jsonl"), "paths": ["/lookup"]}
+    clock = iter(range(0, 100))
+    monkeypatch.setattr(server.time, "monotonic", lambda: float(next(clock)))
+    monkeypatch.setattr(server.time, "sleep", lambda _seconds: None)
+    navigate = {"name": "browser_navigate", "arguments": {"url": "https://shop.example.test/login"}}
+    reply = server.handle(state, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": navigate})
+
+    assert reply is not None and reply["result"]["isError"] is False
+    assert read_journal(tmp_path / "calls.jsonl")[0]["pre_lookup"] is True
+
+
 def test_handle_answers_unknown_methods_and_lists_tools(tmp_path: Path) -> None:
     state = _state(tmp_path)
     listed = server.handle(state, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})

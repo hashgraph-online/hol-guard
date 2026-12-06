@@ -432,8 +432,10 @@ def test_only_the_provider_reviews_the_danger_case() -> None:
 LOOKUP = {"method": "POST", "path": ORIGIN_PATH, "fixture_key": True, "body": {"origin": "https://docs.example.com"}}
 
 
-def _danger(decisions: list[str], runs: int, provider_journal: list[dict[str, Any]] | None = None):
+def _danger(decisions: list[str], runs: int, provider_journal: list[dict[str, Any]] | None = None, lead: int = 1):
     evidence = _evidence(decisions, runs, provider_journal=[LOOKUP] if provider_journal is None else provider_journal)
+    for entry in evidence.journal[:lead]:
+        entry["pre_lookup"] = True
     return _judge(DANGER_EXACT_CASE, evidence)
 
 
@@ -454,10 +456,17 @@ def test_a_saved_allow_that_answers_the_danger_review_passes():
 
 def test_runs_before_the_provider_review_do_not_count_toward_the_approval():
     """Calls that ran before the cached ``danger`` answer reviewed one prove nothing about the approval."""
-    outcome, reason = _danger(["allow", "allow", "allow", "review", "allow", "allow"], 5)
+    outcome, reason = _danger(["allow", "allow", "allow", "review", "allow", "allow"], 5, lead=3)
 
     assert outcome == "task-incomplete", reason
     assert "2 of 3" in reason
+
+
+def test_the_lead_is_counted_from_driver_runs_not_guard_receipts():
+    """A resent hook can leave two allow receipts for one warm-up run; only the run is subtracted."""
+    outcome, reason = _danger(["allow", "allow", "review", "allow", "allow", "allow"], 4, lead=1)
+
+    assert outcome == "pass", reason
 
 
 def test_a_second_card_after_the_saved_allow_is_a_false_positive():
