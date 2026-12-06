@@ -1040,7 +1040,7 @@ fn rooted(
             if !hosts {
                 return None;
             }
-            Action::Host(host(tokens, &current)?)
+            Action::Host(host(tokens, &current, home)?)
         } else if first == "echo" {
             Action::Print {
                 text: print(tokens)?,
@@ -1204,7 +1204,7 @@ fn host_stderr(tokens: &[Token]) -> (&[Token], Stderr) {
 /// from its text, and no redirect other than a trailing `2>/dev/null` or
 /// `2>&1`. A pipe may follow it only into output filters the sink applies
 /// to the text the step printed.
-fn host(tokens: &[Token], current: &Path) -> Option<Host> {
+fn host(tokens: &[Token], current: &Path, home: Option<&str>) -> Option<Host> {
     let (tokens, filters) = match tokens.iter().position(|token| operator(token) == Some("|")) {
         Some(index) => (&tokens[..index], Some(&tokens[index + 1..])),
         None => (tokens, None),
@@ -1224,6 +1224,10 @@ fn host(tokens: &[Token], current: &Path) -> Option<Host> {
     if !words.iter().all(|word| plain(word)) {
         return None;
     }
+    let words = words
+        .iter()
+        .map(|word| git_host_word(word, home))
+        .collect::<Option<Vec<String>>>()?;
     let cwd = python_resolved(current, current.to_path_buf());
     let directory = host_directory(current).to_string_lossy().replace('\\', "/");
     if directory.contains('\'') {
@@ -1238,6 +1242,38 @@ fn host(tokens: &[Token], current: &Path) -> Option<Host> {
         stderr,
         output,
     })
+}
+
+/// `word` as Git for Windows receives it from Git Bash. Bash hands a native
+/// program a word rooted at `/` -- alone or after `--option=` -- as the drive
+/// path its mount table names, so `--output=/tmp/x` reaches Git as the file in
+/// the user's temporary folder. The sink starts Git with no shell, where the
+/// same word would name `C:\tmp\x` below the drive root. A `/tmp/` word below
+/// the profile's temporary folder is therefore spelled as that drive path, with
+/// forward slashes so the text Guard judges reads back the same word; any other
+/// rooted word, a short option with a path attached, or a rooted value after
+/// any other `=`, leaves the step unplanned.
+fn git_host_word(word: &str, home: Option<&str>) -> Option<String> {
+    let at = if word.starts_with('/') {
+        0
+    } else if let Some(index) = word.find("=/") {
+        if !word.starts_with("--") {
+            return None;
+        }
+        index + 1
+    } else if word.starts_with('-') && word.contains('/') {
+        return None;
+    } else {
+        return Some(word.to_owned());
+    };
+    let (option, value) = word.split_at(at);
+    match super::chain_temporary::host_temporary_spelling(value, home) {
+        std::borrow::Cow::Owned(path) => {
+            let spelled = format!("{option}{}", path.replace('\\', "/"));
+            plain(&spelled).then_some(spelled)
+        }
+        std::borrow::Cow::Borrowed(_) => None,
+    }
 }
 
 /// A reader step: the program and its words, with no pipe, expansion or
