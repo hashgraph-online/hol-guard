@@ -176,8 +176,14 @@ def build_release_diff(
     current_capabilities = _capabilities(current)
     baseline_capabilities = _capabilities(baseline)
     capabilities_known = current_capabilities is not None and baseline_capabilities is not None
-    added_capabilities = sorted(current_capabilities - baseline_capabilities) if capabilities_known else []
-    removed_capabilities = sorted(baseline_capabilities - current_capabilities) if capabilities_known else []
+    if capabilities_known:
+        assert current_capabilities is not None
+        assert baseline_capabilities is not None
+        added_capabilities = sorted(current_capabilities - baseline_capabilities)
+        removed_capabilities = sorted(baseline_capabilities - current_capabilities)
+    else:
+        added_capabilities = []
+        removed_capabilities = []
     current_score = _score(current)
     baseline_score = _score(baseline)
 
