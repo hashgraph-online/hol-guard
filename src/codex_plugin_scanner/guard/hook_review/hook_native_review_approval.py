@@ -21,7 +21,12 @@ from ..native_hook_render import (
     native_render_fail_closed_verdict,
     native_saved_decision_response,
 )
-from ..native_hook_review_binding import admit_accepted_call, native_review_policy_binding, native_review_settle
+from ..native_hook_review_binding import (
+    admit_accepted_call,
+    native_review_policy_binding,
+    native_review_settle,
+    relay_launch,
+)
 from ..native_hook_review_input import native_review_input
 from ..native_hook_review_pause import NativeHookReviewPauseError, native_hook_review_pause
 from ..native_package_review_plan import native_package_review_response
@@ -95,9 +100,7 @@ def pause_native_pre_tool_for_approval(
     exact_command_block: object = None,
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
-    # A browser call allowed here meets Guard's relay next. Its first admission records the call's
-    # witness, so it carries the launch too, or the relay never gets the approved-call handoff.
-    launch = None if home_dir is None else {"workspace": workspace and str(workspace), "home_dir": str(home_dir)}
+    launch = relay_launch(workspace, home_dir, final=claim_saved_approval)
     admit = partial(admit_accepted_call, store, harness=harness, payload=payload, relay_launch=launch)
     # Custom-extension and saved exact-action blocks win over any allow or pending once approval.
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")

@@ -223,3 +223,13 @@ def test_a_saved_allow_admits_the_call_with_its_launch_the_first_time(
         worker.close()
     launch = {"workspace": str(tmp_path), "home_dir": str(tmp_path / "home")}
     assert [call["relay_launch"] for call in paused] == [launch]
+
+
+def test_a_pause_that_may_not_claim_hands_the_relay_no_launch(tmp_path: Path) -> None:
+    # Unclaimed, the worker can still reject the accepted response, so the relay gets no handoff.
+    from codex_plugin_scanner.guard.native_hook_review_binding import relay_launch
+
+    home = tmp_path / "home"
+    assert relay_launch(tmp_path, home, final=False) is None
+    assert relay_launch(tmp_path, None, final=True) is None
+    assert relay_launch(tmp_path, home, final=True) == {"workspace": str(tmp_path), "home_dir": str(home)}
