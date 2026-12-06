@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// A home holding one project. The root stays below the target directory:
 /// `$TMPDIR` on macOS resolves under `/private/var`, which the sensitive-root
 /// screen rejects.
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-headless-browser-reads")
         .join(format!(
@@ -55,7 +55,7 @@ fn home() -> PathBuf {
 }
 
 /// The decision both shell harnesses reach, or "mixed" when they differ.
-fn shell(home: &Path, command: &str) -> String {
+pub(crate) fn shell(home: &Path, command: &str) -> String {
     let environment_names = vec!["GIT_CONFIG_NOSYSTEM".to_owned()];
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap(),

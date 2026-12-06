@@ -48,11 +48,14 @@ use super::{display, line_number, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
+#[path = "chain_literals_assigned_word.rs"]
+mod word;
 use scan::{
     assignment_name, command_begins, commented_or_dollar_quoted, echoed, expands, expansion,
     list_end, listed, occurrences, one_pipeline, operator_after, operator_before, plain_ahead,
     plain_quotes_dropped, single_quoted, steers, words,
 };
+use word::own_word;
 
 /// Parts of a name a program reads from its environment to choose another
 /// program, a file, a directory, a library or the options it runs with:
@@ -76,8 +79,12 @@ pub(crate) fn plain_name(name: &str) -> bool {
                 .any(|marker| upper.contains(marker)))
 }
 
-/// The longest substitution read as an assigned value.
-const MAX_BODY_CHARS: usize = 256;
+/// The longest substitution read as an assigned value. The body is still
+/// judged as a command of its own, so this only bounds the scan: a body that
+/// names a launcher and a page by absolute path, as
+/// `$(~/.local/bin/chromium --headless --dump-dom "file:///home/dev/site/public/index.html" | awk ...)`
+/// does once `$PWD` is projected, easily passes 256 characters.
+const MAX_BODY_CHARS: usize = 1024;
 
 /// One assignment read out of a chain.
 pub(super) struct Inlined {

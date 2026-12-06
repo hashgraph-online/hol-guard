@@ -138,6 +138,35 @@ fn a_value_any_other_slot_reads_is_written_as_the_substitution() {
         inlined("P=$(ls); cat $P").map(|(text, _)| text),
         Some("ls; cat $(ls)".to_owned())
     );
+    // A value inside the `printf` format word is part of the format, where a
+    // `%n` it holds writes the variable the next word names.
+    for command in [
+        r#"v=$(ls); printf " $v" PATH"#,
+        r#"v=$(ls); printf "x $v" PATH"#,
+        r#"v=$(ls); printf \ "$v" PATH"#,
+        r#"v=$(ls); printf "$(printf '"' "'") $v" PATH"#,
+        r#"v=$(ls); printf "$v" PATH"#,
+        r#"v=$(ls); printf "%s\"" "$v" PATH"#,
+    ] {
+        let text = inlined(command).map(|(text, _)| text);
+        assert!(
+            text.as_deref().is_some_and(|text| text.contains("$(ls)")),
+            "{command}: {text:?}"
+        );
+    }
+    for command in [
+        r#"v=$(ls); printf '%s\n' "$v""#,
+        r#"v=$(ls); printf "%s\n" "$v""#,
+        r#"v=$(ls); printf %s "$v""#,
+    ] {
+        let printed = inlined(command).map(|(text, _)| text);
+        assert!(
+            printed
+                .as_deref()
+                .is_some_and(|text| !text.contains("$(ls)")),
+            "{command}: {printed:?}"
+        );
+    }
 }
 
 #[test]

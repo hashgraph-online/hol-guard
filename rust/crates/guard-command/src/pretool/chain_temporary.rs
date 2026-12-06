@@ -28,7 +28,7 @@ const CHAIN_PEERS: &[&str] = &[
 /// or as an inert in-place edit of one file the proof names. Neither changes
 /// directory or creates a link, and an in-place edit replaces only the file
 /// it was given, so no segment can swap another leaf for a symlink.
-const EDIT_PEERS: &[&str] = &["awk", "sed"];
+pub(super) const EDIT_PEERS: &[&str] = &["awk", "sed"];
 
 /// Every segment is a plain peer spelled by name, with no wrapper, no
 /// environment assignment and no path override.
