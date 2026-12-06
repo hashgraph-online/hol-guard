@@ -57,6 +57,8 @@ mod desktop;
 mod publish;
 pub(crate) mod publish_changes;
 pub(crate) mod readonly;
+mod restricted;
+use restricted::{create_process, restricted_token};
 
 /// Builds and releases the activation context of a DLL's embedded manifest
 /// (resource 2) without loading the DLL.
@@ -274,7 +276,7 @@ fn capture_native(
     let mut env = environment_block(&command.environment)?;
     // Held until the child exits; see `desktop` for why a container needs it.
     let mut desktop = container
-        .map(|container| desktop::PrivateDesktop::create(container.sid))
+        .map(|container| desktop::PrivateDesktop::create(container.sid, container.run_sid))
         .transpose()?;
     let mut startup: STARTUPINFOEXW = unsafe { zeroed() };
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
@@ -294,8 +296,18 @@ fn capture_native(
         ));
     }
     let window = pipes.inheritable_window()?;
+    // `registryRead` would also open the user's hive, which grants that
+    // capability. A restricting-SID pass that names only Users, Everyone and
+    // the run's own SID closes HKCU (granted to the user, SYSTEM, Administrators
+    // and RESTRICTED alone) while machine keys and installed files that grant
+    // Users stay readable.
+    let restricted = container
+        .filter(|container| !container.registry_read.is_null())
+        .map(|container| restricted_token(container.run_sid))
+        .transpose()?;
     let created = unsafe {
-        CreateProcessW(
+        create_process(
+            restricted.as_ref(),
             executable.as_ptr(),
             argv.as_mut_ptr(),
             null_mut(),

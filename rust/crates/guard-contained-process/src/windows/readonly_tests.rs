@@ -190,8 +190,8 @@ fn profile_files_outside_the_snapshot_are_unreadable() {
     }
 }
 
-/// A workspace-contained Python run takes the build path, but only Node gets
-/// `registryRead`, so it still cannot open the user's hive.
+/// A workspace-contained Python run takes the build path and holds
+/// `registryRead`, but its restricted token still cannot open the user's hive.
 #[test]
 fn a_python_build_cannot_read_the_user_registry() {
     let (_directory, workspace) = workspace();
@@ -234,8 +234,8 @@ fn user_registry_is_unreadable() {
     }
 }
 
-/// Without a registry capability Winsock cannot even start, which is stricter
-/// than a denied connection; either outcome leaves the network unreachable.
+/// The container holds no network capability, so a connection is refused even
+/// though Winsock starts; an import or start failure would also be a denial.
 #[test]
 fn network_is_unavailable() {
     let (_directory, workspace) = workspace();
