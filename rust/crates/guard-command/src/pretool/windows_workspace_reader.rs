@@ -95,7 +95,7 @@ fn reader_at(tokens: &[Token], current: &Path, depth: usize) -> Option<Run> {
     for group in piped {
         stages.push(plain_words(group)?);
     }
-    if stages.len() > MAX_STAGES || !admits(&stages, |word| inside(word, depth)) {
+    if stages.len() > MAX_STAGES || !admits(&stages, |word| inside_or_pattern(word, depth)) {
         return None;
     }
     let output = if filters.is_empty() {
@@ -180,6 +180,22 @@ pub fn inside(word: &str, depth: usize) -> bool {
         }
     }
     true
+}
+
+/// [`inside`], or a pattern such as `handlers_*.ts` with `*` or `?` only in
+/// its last part. The reader takes such a word as the literal name the shell
+/// hands over when the pattern matches nothing, and no Windows file name
+/// holds `*` or `?`, so it names a missing file and reads nothing. The
+/// planner admits an unquoted pattern only once it has seen it match nothing.
+pub fn inside_or_pattern(word: &str, depth: usize) -> bool {
+    let (directory, last) = word.rsplit_once('/').unwrap_or(("", word));
+    if inside(word, depth) {
+        return true;
+    }
+    !directory.contains(['*', '?'])
+        && last.contains(['*', '?'])
+        && !last.contains(['[', ']'])
+        && inside(&word.replace(['*', '?'], "x"), depth)
 }
 
 /// Whether every stage of a reader pipeline keeps to the read-only grammar,

@@ -685,3 +685,21 @@ fn a_brace_group_npm_or_pytest_step_npm_would_read_otherwise_keeps_its_review() 
     let verdict = weighed(&home, &root, "omp", command);
     assert!(!contained(&verdict), "no pyvenv.cfg: {verdict:?}");
 }
+
+/// `cd src && rg ... | head -5; rg -ln KEY . handlers_*.ts | head` with no
+/// handler module: the pattern matches nothing, so the shell hands it to `rg`
+/// as written and the reader reports it missing. One that matches a file in
+/// the directory the search runs in keeps its review.
+#[test]
+fn a_search_naming_a_pattern_that_matches_nothing_is_contained() {
+    let (_fixture, home, work, _other) = project();
+    touch(&work.join("src/a.ts"));
+    let command = r#"cd src && rg -n "export" . | head -5; rg -ln "export" . handlers_*.ts | head"#;
+    for harness in ["claude-code", "omp"] {
+        let verdict = weighed(&home, &work, harness, command);
+        assert!(contained(&verdict), "{harness}: {verdict:?}");
+    }
+    touch(&work.join("src/handlers_a.ts"));
+    let verdict = weighed(&home, &work, "omp", command);
+    assert!(!contained(&verdict), "{verdict:?}");
+}
