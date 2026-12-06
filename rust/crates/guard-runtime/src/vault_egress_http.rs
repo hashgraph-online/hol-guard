@@ -106,9 +106,16 @@ fn read_line_capped<R: BufRead>(
     String::from_utf8(buf).map_err(|_| (400, "vault_egress_header_not_utf8"))
 }
 
+pub(crate) struct IncomingRequest {
+    pub(crate) method: String,
+    pub(crate) raw_target: String,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
+}
+
 pub(crate) fn read_http_request(
     stream: &TcpStream,
-) -> Result<(String, String, Vec<(String, String)>, Vec<u8>), (u16, &'static str)> {
+) -> Result<IncomingRequest, (u16, &'static str)> {
     let mut reader = BufReader::new(stream);
     let line = read_line_capped(&mut reader, MAX_LINE_BYTES)?;
     if line.is_empty() {
@@ -169,7 +176,12 @@ pub(crate) fn read_http_request(
     } else {
         Vec::new()
     };
-    Ok((method, raw_target, headers, body))
+    Ok(IncomingRequest {
+        method,
+        raw_target,
+        headers,
+        body,
+    })
 }
 
 fn read_chunked_body<R: BufRead>(reader: &mut R) -> Result<Vec<u8>, (u16, &'static str)> {
@@ -249,10 +261,8 @@ pub(crate) fn redact_intervals(
         while idx + needle.len() <= input.len() {
             if &input[idx..idx + needle.len()] == *needle {
                 spans.push((idx, idx + needle.len()));
-                idx += 1;
-            } else {
-                idx += 1;
             }
+            idx += 1;
         }
     }
     spans.sort_unstable();

@@ -251,7 +251,7 @@ fn is_compressed_encoding(headers: &BTreeMap<String, String>) -> bool {
 fn handle_connection(mut stream: TcpStream, state: &BrokerState) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-    let (method, raw_target, headers, body_bytes) = match read_http_request(&stream) {
+    let req = match read_http_request(&stream) {
         Ok(parsed) => parsed,
         Err((status, code)) => {
             write_json_reply(
@@ -263,6 +263,8 @@ fn handle_connection(mut stream: TcpStream, state: &BrokerState) {
             return;
         }
     };
+    let (method, raw_target, headers, body_bytes) =
+        (req.method, req.raw_target, req.headers, req.body);
     let target = match parse_target(&raw_target) {
         Ok(target) => target,
         Err((status, code)) => {
