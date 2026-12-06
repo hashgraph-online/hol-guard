@@ -151,14 +151,10 @@ mod delivery;
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
-pub(crate) use core::{
-    capability, create, gate, invite_public_key, invite_public_key_fingerprint, invite_signature,
-    invite_signing_bytes, join, now, status,
-};
+pub(crate) use core::{capability, create, join, status};
 pub(crate) use delivery::{
-    admit, audit_event, bounded_ascii, effect_digest, hook_effect, hook_effect_action, is_digest,
-    list, list_context, list_work, propose_context, record_envelope, transition_hook_effect,
-    work_action, work_request,
+    admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
+    propose_context, work_action, work_request,
 };
 
 #[cfg(test)]

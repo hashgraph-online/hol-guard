@@ -1,3 +1,4 @@
+use super::delivery::{audit_event, bounded_ascii, is_digest};
 use super::*;
 
 pub(crate) fn now() -> String {
@@ -24,7 +25,7 @@ pub(crate) fn fresh() -> State {
         recovery: RecoveryState::default(),
     }
 }
-pub(crate) fn recovery_state(reason: &str) -> State {
+fn recovery_state(reason: &str) -> State {
     let mut state = fresh();
     state.recovery = RecoveryState {
         required: true,

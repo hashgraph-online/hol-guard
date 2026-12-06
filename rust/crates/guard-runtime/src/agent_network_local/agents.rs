@@ -1,4 +1,6 @@
+use super::core::{gate, now};
 use super::core::{load, save};
+use super::delivery::{audit_event, bounded_ascii, is_digest};
 use super::*;
 
 /// Register a runtime using metadata only. The private runtime key and any

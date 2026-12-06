@@ -1,5 +1,9 @@
 use super::agents::transition_context;
-use super::core::{create_enabled, fresh, load, save};
+use super::core::{
+    create_enabled, fresh, invite_public_key, invite_public_key_fingerprint, invite_signature,
+    invite_signing_bytes, load, now, save,
+};
+use super::delivery::{audit_event, record_envelope, transition_hook_effect};
 use super::*;
 use tempfile::tempdir;
 #[test]
