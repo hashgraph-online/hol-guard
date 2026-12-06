@@ -83,10 +83,24 @@ pub(crate) fn current_repository_proposal(
     file: &str,
     probe: ProbeContext<'_>,
 ) -> bool {
+    // The inline title is published too, so it passes the same secret scan.
+    let mut bodies = vec![Body::File(file)];
+    let mut arguments = segment.arguments.iter();
+    while let Some(argument) = arguments.next() {
+        let title = match argument.as_str() {
+            "--title" | "-t" => arguments.next().map(String::as_str),
+            other => other
+                .strip_prefix("--title=")
+                .or_else(|| other.strip_prefix("-t").filter(|rest| !rest.is_empty())),
+        };
+        if let Some(title) = title {
+            bodies.push(Body::Text(title));
+        }
+    }
     match selector.map(repository_selector) {
         Some(None) => false,
-        Some(Some(pair)) => proven(segment, Some(pair), vec![Body::File(file)], probe),
-        None => proven(segment, None, vec![Body::File(file)], probe),
+        Some(Some(pair)) => proven(segment, Some(pair), bodies, probe),
+        None => proven(segment, None, bodies, probe),
     }
 }
 

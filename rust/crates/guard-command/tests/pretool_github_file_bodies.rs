@@ -46,15 +46,20 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     )
     .unwrap();
     std::fs::write(project.join(".tmp/notes.md"), "Fixed in the latest push.\n").unwrap();
+    // Outside the checkout in a directory others can write, so neither the
+    // work tree nor the private temporary rule covers it on any platform.
+    let shared = root.join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
     std::fs::write(
-        root.join("outside.md"),
+        shared.join("outside.md"),
         "Notes kept outside the checkout.\n",
     )
     .unwrap();
     // A credential shape assembled at run time.
     let shaped = format!("Use ghp_{} to reach the mirror.\n", "a1B2c3D4e5".repeat(4));
     std::fs::write(project.join("leak.md"), shaped).unwrap();
-    std::os::unix::fs::symlink(root.join("outside.md"), project.join("linked.md")).unwrap();
+    std::os::unix::fs::symlink(shared.join("outside.md"), project.join("linked.md")).unwrap();
     let root = root.canonicalize().unwrap();
     (root.clone(), FixtureCleanup(root))
 }
@@ -77,7 +82,7 @@ fn decide(
     format!("{} {}", result.decision, result.reason_code)
 }
 
-const ALLOWED: [&str; 11] = [
+const ALLOWED: [&str; 13] = [
     "gh pr edit 12 --body-file pr-body.md",
     "gh pr edit 12 --repo example-org/app-portal --body-file pr-body.md",
     "gh pr edit 12 --title 'fix: reject empty input'",
@@ -89,6 +94,8 @@ const ALLOWED: [&str; 11] = [
     "gh api -X PATCH repos/example-org/app-portal/issues/7 -f title='Parser accepts empty input' -f body='Steps below.'",
     "gh api repos/example-org/app-portal/issues/12/comments -F body=@.tmp/notes.md --jq .html_url",
     "gh api repos/example-org/app-portal/pulls/12/comments/345/replies -F body=@.tmp/notes.md",
+    "gh api repos/example-org/app-portal/issues/12/comments -Fbody=@pr-body.md",
+    "gh api -X PATCH repos/example-org/app-portal/pulls/12 --field=body=@pr-body.md",
 ];
 
 #[test]
@@ -117,25 +124,25 @@ fn other_repositories_files_and_fields_keep_the_review() {
     for command in [
         "gh pr edit 12 --repo other-org/app-portal --body-file pr-body.md",
         "gh pr edit 12 --body-file leak.md",
-        "gh pr edit 12 --body-file ../outside.md",
+        "gh pr edit 12 --body-file ../shared/outside.md",
         "gh pr edit 12 --body-file linked.md",
-        "gh pr edit 12 --body-file ~/outside.md",
+        "gh pr edit 12 --body-file ~/shared/outside.md",
         "gh pr edit 12 --body-file .git/config",
-        "gh pr edit 12 --body-file - < ../outside.md",
+        "gh pr edit 12 --body-file - < ../shared/outside.md",
         "gh pr edit 12 --add-label bug --body 'Summary.'",
         "gh pr edit 12 --base release --title 'fix: x'",
         "gh issue edit 7 8 --title 'Parser accepts empty input'",
         "GH_REPO=other-org/app-portal gh pr edit 12 --body 'Summary.'",
         "GH_HOST=example.invalid gh pr edit 12 --repo example-org/app-portal --body 'Summary.'",
         "gh pr create --title 'fix: x' --body-file leak.md",
-        "gh pr create --title 'fix: x' --body-file ../outside.md",
+        "gh pr create --title 'fix: x' --body-file ../shared/outside.md",
         "gh pr create --title 'fix: x' --body-file pr-body.md --repo other-org/app-portal",
         "gh pr create --title 'fix: x' --body-file pr-body.md --template t.md",
         "gh api -X PATCH repos/example-org/app-portal/pulls/12 -f state=closed",
         "gh api -X PATCH repos/example-org/app-portal/pulls/12 -f body='Summary.' -f base=release",
         "gh api -X PATCH repos/other-org/app-portal/pulls/12 -F body=@pr-body.md",
         "gh api -X PATCH repos/example-org/app-portal/pulls/12 -F body=@leak.md",
-        "gh api -X PATCH repos/example-org/app-portal/pulls/12 -F body=@../outside.md",
+        "gh api -X PATCH repos/example-org/app-portal/pulls/12 -F body=@../shared/outside.md",
         "gh api -X DELETE repos/example-org/app-portal/issues/7",
         "gh api repos/example-org/app-portal/issues/12/comments -F body=@linked.md",
         "gh api graphql -F query=@.tmp/notes.md",
@@ -144,6 +151,22 @@ fn other_repositories_files_and_fields_keep_the_review() {
         "gh pr edit 12 --title \"$USER\" --body-file pr-body.md",
     ] {
         let decision = decide(&root, "qoder", command, &controls);
+        assert!(!decision.starts_with("allow"), "{command}: {decision}");
+    }
+}
+
+#[test]
+fn a_proposal_title_carrying_a_secret_shape_keeps_the_review() {
+    let (root, _cleanup) = checkout("title");
+    let controls = fixture::github_controls("default");
+    // An unnamed 64-character hex value, assembled at run time.
+    let hex = "0123456789abcdef".repeat(4);
+    for command in [
+        format!("gh pr create --title '{hex}' --body-file pr-body.md"),
+        format!("gh pr create --title='{hex}' -F .tmp/notes.md"),
+        format!("gh pr create -t '{hex}' --body-file pr-body.md"),
+    ] {
+        let decision = decide(&root, "qoder", &command, &controls);
         assert!(!decision.starts_with("allow"), "{command}: {decision}");
     }
 }

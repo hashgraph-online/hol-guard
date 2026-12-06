@@ -99,14 +99,21 @@ fn file_field_only(segment: &CommandSegmentV1) -> bool {
     let literal: Vec<String> = segment
         .arguments
         .iter()
-        .map(|value| match value.split_once("=@") {
-            Some((key, path))
-                if matches!(key, "body" | "title") && !path.contains(['$', '`', '\0']) =>
-            {
-                replaced = true;
-                format!("{key}=file")
+        .map(|value| {
+            // A field may be attached to its option: `-Fbody=@x`, `--field=body=@x`.
+            let (option, field) = ["--field=", "-F"]
+                .iter()
+                .find_map(|option| value.strip_prefix(option).map(|rest| (*option, rest)))
+                .unwrap_or(("", value.as_str()));
+            match field.split_once("=@") {
+                Some((key, path))
+                    if matches!(key, "body" | "title") && !path.contains(['$', '`', '\0']) =>
+                {
+                    replaced = true;
+                    format!("{option}{key}=file")
+                }
+                _ => value.clone(),
             }
-            _ => value.clone(),
         })
         .collect();
     replaced && classify(&literal, &segment.text).is_some()
