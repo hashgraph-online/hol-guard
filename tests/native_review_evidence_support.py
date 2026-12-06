@@ -79,6 +79,7 @@ def _hook_review_query(
 ) -> dict[str, object]:
     return {
         "kind": "hook_review",
+        "review_payload_facts": True,
         "harness": harness,
         "payload": dict(payload),
         "result": dict(native_result),
@@ -147,6 +148,7 @@ def resident_review_evidence(
                 "binding": (str, type(None)),
                 "token": (str, type(None)),
                 "once_only_reason": (str, type(None)),
+                "payload_facts": dict,
             },
             _validate_exact_action,
             operation=_OPERATION,
@@ -159,7 +161,9 @@ def resident_review_evidence(
             "token": None,
             "once_only_reason": UNPROVEN_LAUNCH,
         }
-    return {key: reply[key] for key in ("policy_binding_valid", "binding", "token", "once_only_reason")}
+    return {
+        key: reply[key] for key in ("policy_binding_valid", "binding", "token", "once_only_reason", "payload_facts")
+    }
 
 
 def native_review_evidence(**kwargs: Any) -> tuple[bool, str | None, str | None, str | None]:

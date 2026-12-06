@@ -263,14 +263,16 @@ fn normalized_args(args: &Args<'_>) -> StoreResult<Map<String, Value>> {
     let Some(payload) = args.raw("payload") else {
         return Ok(normalized);
     };
-    let facts = crate::hook_payload_facts_op::review_facts(payload)
-        .ok_or(StoreError::Invalid("native_hook_payload_facts_invalid"))?;
     let harness = args.str("harness")?;
-    let identity = args.str("identity")?;
-    normalized.insert(
-        "artifact_id".to_owned(),
-        json!(format!("{harness}:native-pretool:{}", facts.tool_name)),
+    let facts = crate::hook_payload_facts_op::review_facts(
+        payload
+            .as_object()
+            .ok_or(StoreError::Invalid("native_hook_payload_facts_invalid"))?,
+        harness,
+        None,
     );
+    let identity = args.str("identity")?;
+    normalized.insert("artifact_id".to_owned(), json!(facts.artifact_id));
     normalized.insert("artifact_name".to_owned(), json!(facts.tool_name));
     normalized.insert("launch_target".to_owned(), json!(facts.launch_target));
     normalized.insert("artifact_hash".to_owned(), json!(identity));

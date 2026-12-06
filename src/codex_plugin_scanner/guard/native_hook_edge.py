@@ -15,6 +15,7 @@ from .native_resident_client import (
     native_resident_client_request,
     record_native_resident_client_failure_code,
 )
+from .native_review_payload_facts import review_payload_facts
 from .native_route_receipt import record_native_hook_result
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
@@ -45,6 +46,7 @@ _LOCAL_CLI_RULE_SECONDS = 5.0
 # extension-control digest.
 _REVIEW_EVIDENCE_FEATURE = "edge-review-evidence-v1"
 _REVIEW_EVIDENCE_KEYS = frozenset({"policy_binding_valid", "binding", "token", "once_only_reason"})
+_REVIEW_PAYLOAD_FACTS_FEATURE = "edge-review-payload-facts-v1"
 # The edge rewrites a call it routes to the contained sink itself when the
 # envelope carries the argv that starts Guard's CLI: `routed` means the
 # response runs the call in the sink, `kept` that the receipt stands.
@@ -96,7 +98,9 @@ def review_evidence_parts(
 ) -> tuple[bool, str | None, str | None, str | None] | None:
     """Decode the policy binding, retry binding and identity checked by the edge."""
 
-    if evidence is None or set(evidence) != _REVIEW_EVIDENCE_KEYS:
+    if evidence is None or evidence.keys() - {"payload_facts"} != _REVIEW_EVIDENCE_KEYS:
+        return None
+    if "payload_facts" in evidence and review_payload_facts(evidence) is None:
         return None
     valid = evidence["policy_binding_valid"]
     binding, token, reason = evidence["binding"], evidence["token"], evidence["once_only_reason"]
@@ -361,6 +365,7 @@ def review_raw_hook_native(
                 required_features.add(_LOCAL_CLI_RULE_STAMP_FEATURE)
                 if local_cli_rules.get("exact_action_control_digest") is not None:
                     required_features.add(_REVIEW_EVIDENCE_FEATURE)
+                    required_features.add(_REVIEW_PAYLOAD_FACTS_FEATURE)
     tool_call = "git-execution-context-v1" in required_features
     if _LOCAL_CLI_RULE_FEATURE not in required_features:
         # Only a tool call has a custom extension rule to settle.
@@ -373,6 +378,8 @@ def review_raw_hook_native(
         or not required_features <= set(status.capabilities.features)
     ):
         return record_native_hook_result("native_fail_safe", None)
+    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features:
+        local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
         return record_native_hook_result("native_fail_safe", None)

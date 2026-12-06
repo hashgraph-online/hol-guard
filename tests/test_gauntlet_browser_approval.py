@@ -102,7 +102,7 @@ def test_the_catalog_carries_one_case_per_card_choice():
         assert scenario.browser_fixture == ANSWERS[case].fixture
         assert scenario.expectation == "allow"
     for case in (SITE_HOUR_CASE, SESSION_SITE_CASE):
-        assert "guide/" in scenarios[case].prompt and "faq/" in scenarios[case].prompt
+        assert "guide/configuration" in scenarios[case].prompt and "/faq" in scenarios[case].prompt
     assert scenarios[SESSION_SITE_CASE].browser_fixture == "shared-profile"
     # Under the relay's remote-debugging profile only a grant filed in the same relay session
     # may cover a call, so the relay case answers its first review rather than seeding a grant.

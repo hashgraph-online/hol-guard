@@ -295,13 +295,23 @@ def native_review_settle_claimed_payload(
 
 @overload
 def admit_accepted_call(
-    store: object, *, harness: str, payload: Mapping[str, object], response: dict[str, object]
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    response: dict[str, object],
+    relay_launch: Mapping[str, object] | None = None,
 ) -> dict[str, object]: ...
 
 
 @overload
 def admit_accepted_call(
-    store: object, *, harness: str, payload: Mapping[str, object], response: dict[str, object] | None
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    response: dict[str, object] | None,
+    relay_launch: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None: ...
 
 
@@ -311,13 +321,20 @@ def admit_accepted_call(
     harness: str,
     payload: Mapping[str, object],
     response: dict[str, object] | None,
+    relay_launch: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None:
-    """Give the resident the final review evidence before the hook returns."""
+    """Give the resident the final review evidence before the hook returns.
 
-    if response is None or "approval_reuse_status" not in response:
+    ``relay_launch`` (the launch's ``workspace`` and ``home_dir``) also hands the reviewed payload to
+    the resident, which records an approved browser call for Guard's relay when the launch is
+    relayed. The resident owns that decision.
+    """
+
+    if response is None or response.get("approval_reuse_status") != "accepted":
         return response
     record = getattr(store, "record_native_review_admission", None)
     if callable(record):
+        relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
         try:
             record(
                 harness=harness,
@@ -328,6 +345,7 @@ def admit_accepted_call(
                 },
                 now=datetime.now(tz=timezone.utc).isoformat(),
                 approval_reuse_status=response["approval_reuse_status"],
+                **relay_call,
             )
         except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
             # Older residents expose only the accepted-call witness operation.

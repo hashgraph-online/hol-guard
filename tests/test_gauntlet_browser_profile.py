@@ -323,6 +323,14 @@ def test_a_cursor_bare_tool_name_counts_only_for_the_server_that_launched_it() -
     relayed = "hol-guard-runtime mcp-relay --command python3 --arg=/fixture/server.py --arg=playwright"
     assert targets(NAVIGATE, _cursor_decision(relayed))
     assert not targets(NAVIGATE, _cursor_decision(relayed + "x"))
+    # A browser driver the relay attaches to a CDP endpoint gets the endpoint after its name, and the
+    # relay adds its own flags after the wrapped server's words.
+    attached = relayed + " --arg=--cdp-endpoint=http://localhost:9222 --server-env-key=EXAMPLE_KEY"
+    assert targets(NAVIGATE, _cursor_decision(attached))
+    assert not targets(NAVIGATE, _cursor_decision(attached.replace("--arg=playwright", "--arg=otherplaywright")))
+    assert targets(
+        NAVIGATE, _cursor_decision("python3 /fixture/server.py playwright --cdp-endpoint=http://localhost:9222")
+    )
 
 
 @pytest.mark.parametrize(
