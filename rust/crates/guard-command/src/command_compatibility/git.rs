@@ -458,6 +458,29 @@ pub(super) fn fetch_reach(arguments: &[String]) -> Option<bool> {
     git_fetch::reach(arguments).map(|reach| reach == git_fetch::Reach::EveryRemote)
 }
 
+/// The arguments of a remote operation with the inline GitHub CLI login
+/// helpers of a push left out. The helper only picks which GitHub account the
+/// push signs in as; the native push proof checks that origin is GitHub and
+/// that `gh` is a trusted binary, so it names the push no less exactly than
+/// the bare form. Any other helper stays and keeps the rule uncertain.
+fn remote_arguments(arguments: &[String], command: &str) -> Vec<String> {
+    let mut kept = Vec::with_capacity(arguments.len());
+    let mut index = 0;
+    while let Some(argument) = arguments.get(index) {
+        if command == "push" && argument == "-c" {
+            if let Some(setting) = arguments.get(index + 1) {
+                if crate::pretool::git_push_inline_setting(setting) {
+                    index += 2;
+                    continue;
+                }
+            }
+        }
+        kept.push(argument.clone());
+        index += 1;
+    }
+    kept
+}
+
 pub(super) fn routed_arguments<'a>(
     arguments: &'a [String],
     context: crate::pretool::PathContext<'_>,
@@ -669,7 +692,7 @@ pub(super) fn observe_with_contexts(
     // exactly, like the bare form; its own floors then apply.
     let routed_remote = command_index != 0
         && matches!(command, "push" | "fetch" | "pull")
-        && routed_arguments(arguments, context)
+        && routed_arguments(&remote_arguments(arguments, command), context)
             .filter(|_| crate::pretool::directory_targets::drive_targets_quoted(segment))
             .filter(|_| crate::pretool::directory_targets::home_targets_unquoted(segment))
             .is_some_and(|remaining| remaining.first().map(String::as_str) == Some(command));

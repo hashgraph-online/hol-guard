@@ -64,3 +64,72 @@ CACHED_MODULE = (
     "        value = obj.__dict__[self.func.__name__] = self.func(obj)\n"
     "        return value\n"
 )
+
+# A library that copies one function's docstring onto another
+# (`batched.__doc__ = _batched.__doc__`) and has a class with a bare
+# `@property`, a container `__setitem__` and a docstring set to a computed
+# value. Guard used to count the read-only property as an assignment hook, the
+# `__setitem__` as a class namespace hook and the store as a read, which
+# turned the docstring copy into a read and screened the markup again. None of
+# them can hand a docstring back, so this library also runs in the workspace
+# sandbox.
+PROPERTY_MODULE_CASE = "omp-native-shell-python-heredoc-imports-a-library-with-a-read-only-property"
+PROPERTY_MODULE_PATH = "proprecipes/__init__.py"
+PROPERTY_MODULE = (
+    '"""Small iteration helpers.\n\n'
+    ".. note:: Every helper returns an iterator.\n\n"
+    '.. _itertools: https://docs.python.org/3/library/itertools.html\n"""\n\n\n'
+    "def _batched(iterable, n):\n"
+    '    """Batch data into tuples of length *n*.\n\n'
+    "    .. note:: The last batch may be shorter.\n"
+    '    """\n'
+    "    items = list(iterable)\n"
+    "    return iter([tuple(items[i : i + n]) for i in range(0, len(items), n)])\n\n\n"
+    "def batched(iterable, n):\n"
+    "    return _batched(iterable, n)\n\n\n"
+    "batched.__doc__ = _batched.__doc__\n\n\n"
+    "class Window:\n"
+    '    """A fixed-size view over a sequence."""\n\n'
+    "    def __init__(self, size):\n"
+    "        self._size = size\n\n"
+    "    @property\n"
+    "    def size(self):\n"
+    "        return self._size\n\n"
+    "    def __setitem__(self, index, value):\n"
+    "        self._items[index] = value\n\n\n"
+    "def _make_comparer(name, symbol):\n"
+    "    def comparer(self, other):\n"
+    "        return self._size == other\n\n"
+    "    comparer.__doc__ = 'Return true if the size is {0} other.'.format(symbol)\n"
+    "    return comparer\n"
+)
+
+# A library with a size-unit tuple (`'K', 'T', 'P'`), a tab literal (`"\\t"`),
+# a shell-quoting helper whose one-line string escapes its own quote, and a
+# doctest continued with a backslash, beside a comment that mentions doctest.
+# Guard used to read the `T'` and `t"` as formatted-string prefixes and each
+# backslash as a quote the scan might misplace, so it kept the comment as code,
+# took it for a docstring read and screened the markup again. Python ends every
+# one of these strings where the scan does, so this library also runs in the
+# workspace sandbox.
+QUOTING_MODULE_CASE = "omp-native-shell-python-heredoc-imports-a-library-with-escaped-quotes"
+QUOTING_MODULE_PATH = "quoterecipes/__init__.py"
+QUOTING_MODULE = (
+    '"""Small text helpers.\n\n'
+    ".. note:: Every helper returns a new string.\n\n"
+    '.. _shlex: https://docs.python.org/3/library/shlex.html\n"""\n\n'
+    "UNITS = ('B', 'K', 'M', 'G', 'T', 'P')\n\n\n"
+    "def slugify(text):\n"
+    '    """Turn text into a slug.\n\n'
+    "    .. note:: Runs of spaces become one underscore.\n\n"
+    "    >>> slugify('Hello  world') == \\\n"
+    "    ...     'hello_world'\n"
+    "    True\n"
+    '    """\n'
+    "    return '_'.join(text.lower().split())\n\n\n"
+    "def quote(arg):\n"
+    "    # the following works, doctest just struggles with it\n"
+    '    if (" " in arg) or ("\\t" in arg):\n'
+    '        return "\'" + arg.replace("\'", "\'\\"\'\\"\'") + "\'"\n'
+    "    return arg\n"
+)

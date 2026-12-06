@@ -215,6 +215,8 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
 
       <ManualReferenceDialog
         open={manualOpen}
+        backend={backend}
+        existingReferences={references}
         onClose={() => {
           setManualOpen(false);
           restoreFocus();

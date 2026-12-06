@@ -443,6 +443,15 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact))
 }
 
+/// [`lex`], also reporting whether every word the shell would rewrite is an
+/// unquoted glob pattern and nothing else, so a caller that proves each such
+/// pattern matches nothing can read the words as written.
+pub(in crate::pretool) fn lex_globbed(
+    command: &str,
+) -> Result<(Vec<Token>, bool, bool), &'static str> {
+    lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
+}
+
 /// A word as the shell would have to be given it back.
 fn shell_quote(value: &str) -> String {
     if value.is_empty() {

@@ -34,8 +34,9 @@ fn owns_the_dashboard_routes_and_bundled_files_only() {
     for path in [
         "/",
         "/inbox",
-        // A reload or bookmark of the Swarm page gets the dashboard shell.
+        // A reload or bookmark of the Swarm or Vault page gets the dashboard shell.
         "/swarm",
+        "/vault",
         "/requests/abc",
         "/approvals/x",
         "/assets/a.js",

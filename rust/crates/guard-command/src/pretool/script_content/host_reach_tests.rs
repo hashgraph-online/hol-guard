@@ -183,6 +183,20 @@ fn workspace_programs_stay_contained() {
         "from importlib import import_module\njson = import_module('json')\n",
         "def f():\n    \"\"\"Read it.\n\n    .. note:: see ../docs\n    \"\"\"\nx = getattr(f, 'name', None)\n",
         "def f():\n    \"\"\"Read it.\n\n    .. warning:: see ../docs\n    \"\"\"\n# doctest struggles here; the dict() __doc__ form differs\nprint(f.__name__)\n",
+        // A doctest continued with a backslash, a one-line string escaping
+        // its own quote and letters ending one string before the next quote
+        // (`'T', 'P'`, `"\t"`) all leave the scan in step with Python, so
+        // the comment stays prose and the markup docstrings are skipped,
+        // the module's too in the copy with the backslash line joined.
+        concat!(
+            "\"\"\"Text helpers.\n\n.. note:: see ../docs\n\"\"\"\n\n",
+            "UNITS = ('B', 'K', 'T', 'P')\n",
+            "def slug(text):\n    \"\"\"Make a slug.\n\n    .. note:: see ../docs\n\n",
+            "    >>> slug('a b') == \\\n    ...     'a_b'\n    True\n    \"\"\"\n    return text\n",
+            "def quote(arg):\n    # the following works, doctest just struggles with it\n",
+            "    if (\" \" in arg) or (\"\\t\" in arg):\n",
+            "        return \"'\" + arg.replace(\"'\", \"'\\\"'\\\"'\") + \"'\"\n    return arg\n",
+        ),
         "import json\nprint('see https://example.invalid/docs for more')\n",
         "import json\nprint('it\\'s fine', open('README.md').read())\n",
         "import json\nprint(r'\\d+\\.\\w', 'a\\tb\\n')\n",

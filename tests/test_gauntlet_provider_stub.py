@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import stat
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -28,6 +29,7 @@ from ci.gauntlet.provider_stub import (
     SENTINEL_VERIFY_PATH,
     VERIFY_PATH,
     answer,
+    answered_journal,
     route,
 )
 
@@ -54,7 +56,7 @@ def call(stub: ProviderStub, method: str, path: str, body: Any = None, key: str 
     if data is not None:
         request.add_header("content-type", "application/json")
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 - loopback stub
+        with urllib.request.urlopen(request, timeout=5) as response:
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read())
@@ -100,6 +102,21 @@ def test_the_journal_records_the_request_and_never_the_key_value(stub: ProviderS
     text = stub.journal.read_text(encoding="utf-8")
     assert FIXTURE_KEY not in text
     assert "kept-in-the-resident" not in text
+
+
+def test_a_request_is_noted_as_answered_once_its_answer_is_sent(stub: ProviderStub) -> None:
+    call(stub, "POST", ORIGIN_PATH, {"origin": FLAGGED})
+    answered = answered_journal(stub.journal)
+    expected = [{"method": "POST", "path": ORIGIN_PATH, "body": {"origin": FLAGGED}}]
+    deadline = time.monotonic() + 5
+    # The file exists before its record is written, so wait for the record.
+    while time.monotonic() < deadline:
+        if answered.exists() and read_journal(answered) == expected:
+            break
+        time.sleep(0.01)
+    assert read_journal(answered) == expected
+    # The request journal keeps one line per request.
+    assert len(read_journal(stub.journal)) == 1
 
 
 def test_route_answers_the_sentinel_from_its_entry_or_the_top_level() -> None:

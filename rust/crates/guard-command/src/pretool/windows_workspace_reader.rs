@@ -16,6 +16,10 @@ use super::{Program, Run, Stderr};
 use crate::pretool::sink_peel::{filter_chain, operator, python_resolved, stderr_redirect, Token};
 use std::path::{Component, Path};
 
+#[path = "windows_workspace_reader_pattern.rs"]
+mod pattern;
+pub use pattern::inside_or_pattern;
+
 /// The most stages a reader pipeline may hold before its output filter.
 const MAX_STAGES: usize = 4;
 
@@ -95,7 +99,7 @@ fn reader_at(tokens: &[Token], current: &Path, depth: usize) -> Option<Run> {
     for group in piped {
         stages.push(plain_words(group)?);
     }
-    if stages.len() > MAX_STAGES || !admits(&stages, |word| inside(word, depth)) {
+    if stages.len() > MAX_STAGES || !admits(&stages, |word| inside_or_pattern(word, depth)) {
         return None;
     }
     let output = if filters.is_empty() {

@@ -44,8 +44,8 @@ static DOC_COPY: LazyLock<Regex> = LazyLock::new(|| {
 /// the scan cannot read as plain text, through the introspection helpers
 /// that return docstrings or source text (`inspect`, `ast`, `pydoc`, `help`,
 /// a loader's `get_source`), or through a class namespace hook
-/// (`__prepare__`, `__setitem__`, a metaclass) that receives a class body's
-/// docstring as a value. `getattr` is checked apart.
+/// (`__prepare__`, a metaclass) that receives a class body's docstring as a
+/// value. `getattr` and `__setitem__` are checked apart.
 static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"__doc__|\bgetdoc\b|\bfunc_doc\b|\bco_consts\b|\b__code__\b|\bfunc_code\b",
@@ -54,7 +54,7 @@ static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
         r"|\bgetcomments\b|\bfindsource\b|\bgetblock\b|\bpydoc\b|\brender_doc\b|\bhelp\s*\(",
         r"|\bclassify_class_attrs\b|\bdoctest\b|\bshortDescription\b",
         r"|\bast\s*\.|\bimport\s+ast\b|\blinecache\b|\btokenize\b|\bget_source\b|\b__loader__\b",
-        r"|\b__prepare__\b|\b__setitem__\b|\bmetaclass\b|\b__build_class__\b|\bnew_class\b",
+        r"|\b__prepare__\b|\bmetaclass\b|\b__build_class__\b|\bnew_class\b|\bprepare_class\b",
     ))
     .unwrap()
 });
@@ -73,6 +73,33 @@ static DICT_STORE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)\b__dict__([ \t]*\[[ \t]*[\w.]+[ \t]*\][ \t]*=)([^=]|$)").unwrap()
 });
 
+/// A `__setitem__` method. It receives a class body's docstring only as the
+/// namespace a metaclass's `__prepare__` hands out, or as the locals mapping
+/// of code run with `exec` or `eval`; an ordinary container class that
+/// defines one never sees a docstring. So it counts only beside one of those
+/// ([`NAMESPACE_RUNNER`]).
+static SETITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b__setitem__\b").unwrap());
+
+/// What can run a class body or module code into a mapping of the program's
+/// own: a metaclass and its `__prepare__`, the class-building helpers, and
+/// `exec` or `eval` with a custom locals mapping.
+static NAMESPACE_RUNNER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\b(?:__prepare__|metaclass|__build_class__|new_class|prepare_class)\b",
+        r"|(?:^|[^.\w])(?:exec|eval)\b",
+    ))
+    .unwrap()
+});
+
+/// A statement that sets a docstring to a computed value
+/// (`f.__doc__ = dedent(template.format(name))`, `method.__doc__ = message`).
+/// The store hands nothing back, so only the target is set aside: the value
+/// is still scanned, and one that names `__doc__` (`f.__doc__ = g.__doc__ +
+/// note`) is still a read. Like a copy, it counts when an assignment hook
+/// could receive the value.
+static DOC_STORE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^([ \t]*[\w.]+\.)__doc__([ \t]*=)([^=]|$)").unwrap());
+
 static GETATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bgetattr(?:_static)?\b").unwrap());
 
 /// The one `getattr` shape whose attribute the scan can read: a direct call
@@ -83,12 +110,14 @@ static PLAIN_GETATTR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"^\s*\((?:[^,()'"]|\([^()'"]*\))*,\s*(?:'\w+'|"\w+")\s*[,)]"#).unwrap()
 });
 
-/// Whether `code` reads a docstring back. Every mention of `getattr` counts,
+/// Whether `code` reads a docstring back. A `__setitem__` counts when the
+/// program has a `namespace_runner`. Every mention of `getattr` counts,
 /// unless it is a call with a plain identifier for the name: an alias
 /// (`g = getattr`), unpacked arguments or a name built at run time could
 /// all name `__doc__`.
-fn reads(code: &str) -> bool {
+fn reads(code: &str, namespace_runner: bool) -> bool {
     READS_DOCSTRING.is_match(code)
+        || (namespace_runner && SETITEM.is_match(code))
         || GETATTR
             .find_iter(code)
             .any(|found| !PLAIN_GETATTR.is_match(&code[found.end()..]))
@@ -99,10 +128,22 @@ fn reads(code: &str) -> bool {
 static ASSIGNMENT_HOOK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:__setattr__|__set__|setter|property)\b").unwrap());
 
+/// A bare `@property` decorator on its own line. It makes a read-only
+/// attribute: assigning to it raises `AttributeError` before any user code
+/// sees the value, so it is no assignment hook. Libraries use it everywhere,
+/// and counting it turned every docstring copy beside it back into a read.
+/// A setter (`@name.setter`, `.setter(...)`), a `property(...)` call that
+/// could take a setter, an alias, a subclass or a qualified name
+/// (`@enum.property`) still counts.
+static READ_ONLY_PROPERTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*@property[ \t]*$").unwrap());
+
 /// Whether any of `sources` reads docstrings back as values. Storing an item
-/// into an object's `__dict__` is not a read, and copying one
-/// docstring onto another is not one either, unless some source defines an
-/// assignment hook that could receive the copied value. Only code counts:
+/// into an object's `__dict__` is not a read, and copying one docstring onto
+/// another or setting one to a computed value is not one either, unless some
+/// source defines an assignment hook that could receive the value (a
+/// read-only `@property` is none). A container's `__setitem__` is a read
+/// only beside a metaclass, `exec` or `eval`. Only code counts:
 /// the text inside a docstring never runs, so a `# doctest: +SKIP`
 /// directive or a mention of `__doc__` in one is not a read.
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
@@ -115,12 +156,19 @@ pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
                 .into_owned()
         })
         .collect();
-    let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
+    let hooked = code
+        .iter()
+        .any(|source| ASSIGNMENT_HOOK.is_match(&READ_ONLY_PROPERTY.replace_all(source, "")));
+    let namespace_runner = code.iter().any(|source| NAMESPACE_RUNNER.is_match(source));
     code.iter().any(|source| {
         if hooked {
-            reads(source)
+            reads(source, namespace_runner)
         } else {
-            reads(&DOC_COPY.replace_all(source, ""))
+            let source = DOC_COPY.replace_all(source, "");
+            reads(
+                &DOC_STORE.replace_all(&source, "${1}doc_store${2}${3}"),
+                namespace_runner,
+            )
         }
     })
 }
@@ -214,23 +262,38 @@ fn without_docstring_text(code: &str) -> String {
 }
 
 /// Whether `STRING` may have closed or opened `literal` where Python does
-/// not. The scan ends a literal at the first matching quote, but Python
-/// skips a quote or line end after a backslash, raw strings included
-/// (`r"""a \""" b"""` is one string), and a formatted string may nest its
-/// own quote inside a replacement field (`f"{d["k"]}"`). Either can shift
-/// every later literal, so code could pass for a docstring.
+/// not. A backslash can keep Python's string open where the scan closes it
+/// (`r"""a \""" b"""` is one string, raw or not), and a formatted string may
+/// nest its own quote inside a replacement field (`f"{d["k"]}"`). Either can
+/// shift every later literal, so code could pass for a docstring.
 fn out_of_step(literal: &str) -> bool {
-    let escaped = literal
-        .as_bytes()
-        .windows(2)
-        .any(|pair| pair[0] == b'\\' && matches!(pair[1], b'"' | b'\'' | b'\n' | b'\r'));
     let body_start = literal.find(['"', '\'']).unwrap_or(0);
     let formatted = literal[..body_start].contains(['f', 'F']);
-    escaped
+    escape_moves_end(&literal.as_bytes()[body_start..])
         || (formatted && {
             let body = literal[body_start..].replace("{{", "").replace("}}", "");
             body.matches('{').count() != body.matches('}').count()
         })
+}
+
+/// Whether a backslash makes Python end `body`, a literal from its opening
+/// quote, somewhere other than where `STRING` ends it. In a one-line literal
+/// `STRING` reads each backslash escape as Python does, quotes and line ends
+/// included, so the two agree. A triple-quoted literal ends at the first three
+/// quotes the scan meets; Python ends it there too unless an odd run of
+/// backslashes comes just before them, which escapes the first quote.
+/// Elsewhere in a triple-quoted string a backslash, before a line end
+/// (`== \` in a doctest) or before a lone quote, cannot move its end.
+fn escape_moves_end(body: &[u8]) -> bool {
+    let Some(&quote) = body.first() else {
+        return false;
+    };
+    let delimiter = [quote; 3];
+    if body.len() < 6 || !body.starts_with(&delimiter) || !body.ends_with(&delimiter) {
+        return false;
+    }
+    let text = &body[3..body.len() - 3];
+    text.iter().rev().take_while(|&&byte| byte == b'\\').count() % 2 == 1
 }
 
 /// Whether `code`, a program with no other source, reads docstrings back.

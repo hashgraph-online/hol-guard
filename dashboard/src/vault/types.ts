@@ -71,6 +71,56 @@ export type VaultVerifyResponse = {
   state: VaultVerifyState;
 };
 
+export type VaultBrowseEnvFile = {
+  name: string;
+  path: string;
+  byte_len: number;
+};
+
+export type VaultBrowseDirectory = {
+  name: string;
+  path: string;
+  has_env: boolean;
+};
+
+export type VaultBrowseResponse = {
+  ok: true;
+  current_path: string;
+  parent_path: string | null;
+  home_path: string | null;
+  suggested_scope: string;
+  env_files: VaultBrowseEnvFile[];
+  env_files_truncated?: boolean;
+  directories: VaultBrowseDirectory[];
+  total_directories?: number;
+  directories_truncated?: boolean;
+};
+
+export type VaultPathPreviewRow = {
+  id: string;
+  line: number;
+  raw_key: string;
+  normalized_name: string;
+  value_byte_length: number;
+  status: ParsedEnvRowStatus;
+  reason?: string;
+};
+
+export type VaultPathPreviewResponse = {
+  ok: true;
+  file_path: string;
+  file_name: string;
+  file_byte_length: number;
+  total_lines: number;
+  file_digest: string;
+  suggested_scope: string;
+  rows: VaultPathPreviewRow[];
+  valid_count: number;
+  duplicate_count: number;
+  skipped_count: number;
+  error_count: number;
+};
+
 export type ParsedEnvRowStatus =
   | "valid"
   | "empty"
