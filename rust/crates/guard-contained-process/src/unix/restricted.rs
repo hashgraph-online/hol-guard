@@ -36,13 +36,25 @@ impl RestrictedChild {
         let failure_owner = failure_writer.as_raw_fd();
         let liveness_flags = unsafe { libc::fcntl(liveness_reader, libc::F_GETFL) };
         if liveness_flags < 0
-            || unsafe { libc::fcntl(liveness_reader, libc::F_SETFL, liveness_flags | libc::O_NONBLOCK) } != 0
+            || unsafe {
+                libc::fcntl(
+                    liveness_reader,
+                    libc::F_SETFL,
+                    liveness_flags | libc::O_NONBLOCK,
+                )
+            } != 0
         {
             return Err(io::Error::last_os_error());
         }
         let failure_flags = unsafe { libc::fcntl(failure_reader, libc::F_GETFL) };
         if failure_flags < 0
-            || unsafe { libc::fcntl(failure_reader, libc::F_SETFL, failure_flags | libc::O_NONBLOCK) } != 0
+            || unsafe {
+                libc::fcntl(
+                    failure_reader,
+                    libc::F_SETFL,
+                    failure_flags | libc::O_NONBLOCK,
+                )
+            } != 0
         {
             return Err(io::Error::last_os_error());
         }
@@ -83,7 +95,9 @@ impl RestrictedChild {
                         report_failure(failure_owner, libc::ENOTSUP);
                     }
                     if libc::sigprocmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut()) != 0 {
-                        let errno = io::Error::last_os_error().raw_os_error().unwrap_or(libc::EINVAL);
+                        let errno = io::Error::last_os_error()
+                            .raw_os_error()
+                            .unwrap_or(libc::EINVAL);
                         report_failure(failure_owner, errno);
                     }
                     libc::close(failure_owner);
@@ -124,7 +138,10 @@ impl RestrictedChild {
             if let Some(errno) = self.failure_errno {
                 return Err(io::Error::from_raw_os_error(errno));
             }
-            return self.status.map(Some).ok_or_else(|| io::Error::other("invalid target status"));
+            return self
+                .status
+                .map(Some)
+                .ok_or_else(|| io::Error::other("invalid target status"));
         }
         let Some(leader_status) = self.child.try_wait()? else {
             return Ok(None);
@@ -172,7 +189,8 @@ impl RestrictedChild {
 
     pub fn wait(&mut self) -> io::Result<ExitStatus> {
         self.child.wait()?;
-        self.try_wait()?.ok_or_else(|| io::Error::other("missing target status"))
+        self.try_wait()?
+            .ok_or_else(|| io::Error::other("missing target status"))
     }
 }
 
@@ -275,10 +293,16 @@ mod tests {
         let mut output = tempfile::tempfile().unwrap();
         let mut command = Command::new("/bin/sh");
         command.args(["-c", "printf '\\377\\033raw'; exit 7"]);
-        command.stdin(Stdio::null()).stdout(output.try_clone().unwrap());
+        command
+            .stdin(Stdio::null())
+            .stdout(output.try_clone().unwrap());
         let mut child = RestrictedChild::spawn(
-            command, resources(), false, Instant::now() + Duration::from_secs(5),
-        ).unwrap();
+            command,
+            resources(),
+            false,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .unwrap();
         assert_eq!(child.wait().unwrap().code(), Some(7));
         assert_eq!(child.try_wait().unwrap().unwrap().code(), Some(7));
         use std::io::{Seek, SeekFrom};
@@ -293,7 +317,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let started = Instant::now();
         let result = RestrictedChild::spawn(
-            Command::new(root.path().join("absent")), resources(), false,
+            Command::new(root.path().join("absent")),
+            resources(),
+            false,
             started + Duration::from_secs(10),
         );
         assert!(result.is_err());
@@ -305,7 +331,10 @@ mod tests {
         command.args(["--exact", "unix::restricted::tests::probe", "--nocapture"]);
         command.env("GUARD_RESTRICTED_PROBE_ROLE", role);
         command.env("GUARD_RESTRICTED_PROBE_ROOT", root);
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         command
     }
 
@@ -340,30 +369,52 @@ mod tests {
 
     #[test]
     fn probe() {
-        let Ok(role) = std::env::var("GUARD_RESTRICTED_PROBE_ROLE") else { return; };
-        let root = std::path::PathBuf::from(std::env::var_os("GUARD_RESTRICTED_PROBE_ROOT").unwrap());
+        let Ok(role) = std::env::var("GUARD_RESTRICTED_PROBE_ROLE") else {
+            return;
+        };
+        let root =
+            std::path::PathBuf::from(std::env::var_os("GUARD_RESTRICTED_PROBE_ROOT").unwrap());
         match role.as_str() {
             "supervisor" => {
                 let mut child = RestrictedChild::spawn(
-                    probe_command("target", &root), resources(), false,
+                    probe_command("target", &root),
+                    resources(),
+                    false,
                     Instant::now() + Duration::from_secs(15),
-                ).unwrap();
+                )
+                .unwrap();
                 write_identity("supervisor", &root);
-                std::fs::write(root.join("leader.identity"), format!("leader pid={}", child.id())).unwrap();
+                std::fs::write(
+                    root.join("leader.identity"),
+                    format!("leader pid={}", child.id()),
+                )
+                .unwrap();
                 child.wait().unwrap();
             }
             "target" => {
                 write_identity("target", &root);
-                probe_command("descendant", &root).spawn().unwrap().wait().unwrap();
+                probe_command("descendant", &root)
+                    .spawn()
+                    .unwrap()
+                    .wait()
+                    .unwrap();
             }
             "descendant" => {
                 write_identity("descendant", &root);
-                let lock = OpenOptions::new().create(true).append(true).open(root.join("lock")).unwrap();
+                let lock = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(root.join("lock"))
+                    .unwrap();
                 assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
                 std::fs::write(root.join("ready"), b"ready").unwrap();
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while Instant::now() < deadline && !root.join("stop").exists() {
-                    if let Ok(mut beat) = OpenOptions::new().create(true).append(true).open(root.join("beat")) {
+                    if let Ok(mut beat) = OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(root.join("beat"))
+                    {
                         let _ = std::io::Write::write_all(&mut beat, b"x");
                     }
                     std::thread::sleep(Duration::from_millis(10));
@@ -380,11 +431,20 @@ mod tests {
         let ready_deadline = Instant::now() + Duration::from_secs(5);
         while !root.path().join("ready").exists() {
             assert!(supervisor.try_wait().unwrap().is_none());
-            assert!(Instant::now() < ready_deadline, "descendant did not become ready");
+            assert!(
+                Instant::now() < ready_deadline,
+                "descendant did not become ready"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
-        let lock = OpenOptions::new().append(true).open(root.path().join("lock")).unwrap();
-        assert_ne!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+        let lock = OpenOptions::new()
+            .append(true)
+            .open(root.path().join("lock"))
+            .unwrap();
+        assert_ne!(
+            unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
         supervisor.kill().unwrap();
         supervisor.wait().unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -392,13 +452,17 @@ mod tests {
             if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
                 break true;
             }
-            if Instant::now() >= deadline { break false; }
+            if Instant::now() >= deadline {
+                break false;
+            }
             std::thread::sleep(Duration::from_millis(10));
         };
         if !released {
             let identities = ["supervisor", "leader", "target", "descendant"]
                 .iter()
-                .filter_map(|name| std::fs::read_to_string(root.path().join(format!("{name}.identity"))).ok())
+                .filter_map(|name| {
+                    std::fs::read_to_string(root.path().join(format!("{name}.identity"))).ok()
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             let liveness = ["leader", "target", "descendant"]
@@ -415,7 +479,9 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            let beat = |path: std::path::PathBuf| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+            let beat = |path: std::path::PathBuf| {
+                std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
+            };
             let beat_before = beat(root.path().join("beat"));
             std::thread::sleep(Duration::from_millis(300));
             let beat_after = beat(root.path().join("beat"));
