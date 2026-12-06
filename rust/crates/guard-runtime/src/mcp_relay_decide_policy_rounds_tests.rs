@@ -96,7 +96,7 @@ fn a_browser_call_in_a_session_settles_within_the_round_bound() {
 }
 
 #[test]
-fn a_relayed_call_the_hook_approved_is_allowed_and_only_for_its_relay() {
+fn a_relayed_call_the_hook_approved_is_allowed_once() {
     use guard_command::effect_decision::GuardAction;
     let home = tempfile::tempdir().expect("home");
     let subject = navigate(Some(&"a".repeat(32)));
@@ -138,6 +138,11 @@ fn a_relayed_call_the_hook_approved_is_allowed_and_only_for_its_relay() {
     }
     .record();
     assert_eq!(GuardAction::Allow, settle(&subject, home.path()).1);
+    assert_eq!(
+        reviewed,
+        settle(&subject, home.path()).1,
+        "a repeat of the call"
+    );
     let other = navigate(Some(&"b".repeat(32)));
     assert_eq!(reviewed, settle(&other, home.path()).1, "another relay");
 }

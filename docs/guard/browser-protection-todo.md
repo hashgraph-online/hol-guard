@@ -660,7 +660,9 @@ transcript in the pull request (after BP-T052).
     relay looked its saved decisions up under the server's identity, found nothing, reviewed the
     call again and returned an MCP error. The hook now hands the call it allowed on an approval to
     the relay (`relay_approved_call.rs`): a row naming the exact call, live for one minute and
-    claimed by the first relay that asks. The relay lifts only its own review of that call with it,
+    spent by the first relay decision that asks, so one approval lets one relayed call through. A
+    call the user approves while the Codex hook waits is handed over the same way when the
+    resident records its admission. The relay lifts only its own review of that call with it,
     never a block, a floor or a row it saved itself. Open: the Codex and Cursor approval and
     `browser` profile reruns.
 - [x] **BP-T057** Gate coverage for the reference driver set: BP-T165 green for every profile added

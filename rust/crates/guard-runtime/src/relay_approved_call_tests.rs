@@ -22,12 +22,12 @@ fn store() -> Connection {
 }
 
 #[test]
-fn the_first_relay_claims_the_approved_call_and_keeps_it() {
+fn one_approval_lets_one_relayed_call_through() {
     let connection = store();
     assert!(claim_in(&connection, CALL, "relay-a", SERVER, NOW + 1).unwrap());
-    // Every later round of the same relay's decision reads the same answer.
-    assert!(claim_in(&connection, CALL, "relay-a", SERVER, NOW + 2).unwrap());
-    // Another relay that sends the identical call gets nothing.
+    // A repeat of the same call from the same relay is not approved again.
+    assert!(!claim_in(&connection, CALL, "relay-a", SERVER, NOW + 2).unwrap());
+    // Nor is the identical call from another relay.
     assert!(!claim_in(&connection, CALL, "relay-b", SERVER, NOW + 2).unwrap());
 }
 

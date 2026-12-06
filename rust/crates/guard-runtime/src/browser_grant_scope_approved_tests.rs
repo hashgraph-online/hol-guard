@@ -68,20 +68,25 @@ fn approved(subject: &McpToolPolicySubjectV1, home: &Path) -> bool {
 }
 
 #[test]
-fn a_relay_honors_the_call_its_hook_approved_and_only_that_relay() {
+fn a_relay_honors_the_call_its_hook_approved_once() {
     let home = tempfile::tempdir().expect("home");
     let owner = subject("codex", Some(&"a".repeat(32)));
     assert!(!approved(&owner, home.path()), "no approval, no allow");
     approve(home.path(), "codex", &owner);
     assert!(approved(&owner, home.path()));
     assert!(
-        approved(&owner, home.path()),
-        "the owner reads its claim again"
+        !approved(&owner, home.path()),
+        "a repeat of the call needs a new approval"
     );
+    approve(home.path(), "codex", &owner);
     let other = subject("codex", Some(&"b".repeat(32)));
     assert!(
-        !approved(&other, home.path()),
-        "another relay cannot borrow it"
+        approved(&other, home.path()),
+        "the next relay to ask spends it"
+    );
+    assert!(
+        !approved(&owner, home.path()),
+        "a spent approval reaches no other relay"
     );
 }
 

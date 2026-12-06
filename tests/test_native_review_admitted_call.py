@@ -131,3 +131,17 @@ def test_delivered_daemon_review_writes_once_only_on_accepted_evidence(
             assert count == expected, call_id
     finally:
         worker.close()
+
+
+def test_a_relay_launch_hands_the_reviewed_payload_to_the_resident() -> None:
+    store = _Store()
+    response = {"decision": "allow", "approval_reuse_status": "accepted"}
+    launch = {"workspace": "/workspace", "home_dir": "/home"}
+    assert (
+        admit_accepted_call(store, harness="codex", payload=PAYLOAD, response=response, relay_launch=launch) is response
+    )
+    assert store.calls[0]["payload"] == {"tool_call_id": "call-1", "tool_name": "bash"}
+    assert store.calls[0]["relay_call"] == {**launch, "payload": PAYLOAD}
+    store = _Store()
+    admit_accepted_call(store, harness="codex", payload=PAYLOAD, response=response)
+    assert "relay_call" not in store.calls[0]

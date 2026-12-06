@@ -20,7 +20,8 @@
 //!
 //! - it names one exact call, so changed arguments, another tool or another server never match;
 //! - it lives for [`HANDOFF_SECONDS`], since the relay decides the call right after the hook;
-//! - the first relay that asks claims it, and no other relay can read it after that;
+//! - the first relay decision that asks spends it, so a repeat of the same call, from any relay,
+//!   is reviewed again unless the user approves it again;
 //! - the relay never lifts a block, a site deny, a saved block or a provider floor with it, only a
 //!   review the hook already settled with the user's approval.
 //!
@@ -83,7 +84,9 @@ impl Approved {
         let Ok(connection) = Connection::open(self.guard_home.join(STORE_FILE_NAME)) else {
             return;
         };
-        let _ = record_in(&connection, self, now_unix());
+        if connection.busy_timeout(BUSY_TIMEOUT).is_ok() {
+            let _ = record_in(&connection, self, now_unix());
+        }
     }
 }
 
@@ -94,7 +97,6 @@ pub(crate) fn record_in(
     approved: &Approved,
     now_unix: i64,
 ) -> rusqlite::Result<()> {
-    connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.execute_batch(CREATE)?;
     connection.execute(
         "delete from guard_relay_approved_calls where expires_unix <= ?1",
@@ -112,9 +114,9 @@ pub(crate) fn record_in(
     Ok(())
 }
 
-/// Claims the live row for `call` and `server` for `relay`. A row already claimed by `relay`
-/// answers again without a write, so every round of one decision reads the same answer. A row
-/// another relay claimed, an expired row or no row claims nothing.
+/// Spends the live row for `call` and `server` for `relay`, once. A row already spent, an expired
+/// row or no row answers `false`, so one approval lets one relayed call through. One relay
+/// decision asks once: its rounds carry the answer forward as an observation.
 pub(crate) fn claim_in(
     connection: &Connection,
     call: &str,
@@ -122,24 +124,11 @@ pub(crate) fn claim_in(
     server: &str,
     now_unix: i64,
 ) -> rusqlite::Result<bool> {
-    connection.busy_timeout(BUSY_TIMEOUT)?;
-    let owner: Option<Option<String>> = connection
-        .query_row(
-            "select claimed_by from guard_relay_approved_calls \
-             where call_digest = ?1 and server_identity_hash = ?2 and expires_unix > ?3",
-            params![call, server, now_unix],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match owner {
-        None => Ok(false),
-        Some(Some(owner)) => Ok(owner == relay),
-        Some(None) => Ok(connection.execute(
-            "update guard_relay_approved_calls set claimed_by = ?3 where call_digest = ?1 \
-             and server_identity_hash = ?2 and claimed_by is null and expires_unix > ?4",
-            params![call, server, relay, now_unix],
-        )? == 1),
-    }
+    Ok(connection.execute(
+        "update guard_relay_approved_calls set claimed_by = ?3 where call_digest = ?1 \
+         and server_identity_hash = ?2 and claimed_by is null and expires_unix > ?4",
+        params![call, server, relay, now_unix],
+    )? == 1)
 }
 
 /// The resident's answer to an approved-call need, or `None` for any other need. It claims the row
@@ -165,6 +154,7 @@ pub(crate) fn answer(guard_home: Option<&Path>, need: &Value) -> Option<Value> {
             OpenFlags::SQLITE_OPEN_READ_WRITE,
         )
         .ok()
+        .filter(|connection| connection.busy_timeout(BUSY_TIMEOUT).is_ok())
         .is_some_and(|connection| {
             has_table(&connection)
                 && claim_in(&connection, call, relay, server, now_unix()).unwrap_or(false)
@@ -172,6 +162,41 @@ pub(crate) fn answer(guard_home: Option<&Path>, need: &Value) -> Option<Value> {
         _ => false,
     };
     Some(json!({ "approved": approved }))
+}
+
+/// Records the approved call a live decision admitted, from the admission evidence the resident
+/// writes: the Codex bridge releases a call the user approved while its hook waited, and that
+/// call meets the relay next just as a hook-allowed one does. `args` carries the accepted status,
+/// the harness and `relay_call` (the reviewed hook payload with the launch's workspace and home);
+/// anything else records nothing.
+pub(crate) fn record_admitted(
+    connection: &Connection,
+    guard_home: &str,
+    args: &serde_json::Map<String, Value>,
+) -> rusqlite::Result<()> {
+    if !crate::native_admitted_call::accepted(args.get("approval_reuse_status")) {
+        return Ok(());
+    }
+    let (Some(harness), Some(Value::Object(relay_call))) = (
+        args.get("harness").and_then(Value::as_str),
+        args.get("relay_call"),
+    ) else {
+        return Ok(());
+    };
+    let Some(Value::Object(payload)) = relay_call.get("payload") else {
+        return Ok(());
+    };
+    let text = |key| relay_call.get(key).and_then(Value::as_str);
+    let launch = crate::hook_direct::saved_decision::review_request::browser::HookLaunch {
+        workspace: text("workspace"),
+        home_dir: text("home_dir"),
+    };
+    match crate::hook_direct::saved_decision::site_grant::relay::approved_call(
+        harness, payload, guard_home, launch,
+    ) {
+        Some(approved) => record_in(connection, &approved, now_unix()),
+        None => Ok(()),
+    }
 }
 
 fn has_table(connection: &Connection) -> bool {
