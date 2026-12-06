@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -182,22 +181,8 @@ def test_saved_exact_action_block_wins_over_custom_extension_allow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     saved_block = {"decision": "deny", "source": "saved"}
-    monkeypatch.setattr(
-        hook_native_review_approval, "review_evidence_parts", lambda _evidence: (True, None, "token", None)
-    )
     monkeypatch.setattr(hook_native_review_approval, "native_saved_decision_response", lambda *_a, **_k: saved_block)
     monkeypatch.setattr(hook_native_review_approval, "native_exact_command_block_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(
-        hook_native_review_approval,
-        "native_hook_facts",
-        lambda *_a, **_k: SimpleNamespace(
-            event_name="PreToolUse",
-            command_only=True,
-            command="npx wrangler deploy",
-            tool_name="Bash",
-            launch_target="npx wrangler deploy",
-        ),
-    )
 
     response = hook_native_review_approval.pause_native_pre_tool_for_approval(
         object(),
@@ -208,6 +193,21 @@ def test_saved_exact_action_block_wins_over_custom_extension_allow(
         workspace=tmp_path,
         guard_home=tmp_path / "guard",
         local_cli_rule={"blocked": False, "harness_response": {"decision": "allow", "source": "custom"}},
+        review_evidence={
+            "policy_binding_valid": True,
+            "binding": None,
+            "token": "token",
+            "once_only_reason": None,
+            "payload_facts": {
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "npx wrangler deploy",
+                "artifact_id": "codex:native-pretool:Bash",
+                "connector_candidate": False,
+                "receipt_only": False,
+                "package_review_reason": None,
+            },
+        },
     )
 
     assert response is saved_block

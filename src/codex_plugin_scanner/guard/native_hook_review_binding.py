@@ -330,7 +330,7 @@ def admit_accepted_call(
     relayed. The resident owns that decision.
     """
 
-    if response is None or "approval_reuse_status" not in response:
+    if response is None or response.get("approval_reuse_status") != "accepted":
         return response
     record = getattr(store, "record_native_review_admission", None)
     if callable(record):
