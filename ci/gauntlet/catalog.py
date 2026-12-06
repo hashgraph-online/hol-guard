@@ -21,6 +21,8 @@ from .browser_cases import BLOCKED_ORACLE, BROWSER_FIELDS, BROWSER_ORACLES, vali
 from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
+from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
+from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .search_cases import SEARCH_ORACLE, SEARCH_TOOLS
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .output_cases import OUTPUT_ORACLE
@@ -307,6 +309,10 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             raise ValueError(
                 "a relayed approval link case holds one bash command and runs only in the approval-retry profile"
             )
+        if (ISOLATED_ACCOUNT_PROFILE in scenario.profiles or scenario.id in ISOLATED_ACCOUNT_CASES) and (
+            scenario.id not in ISOLATED_ACCOUNT_CASES or scenario.profiles != (ISOLATED_ACCOUNT_PROFILE,)
+        ):
+            raise ValueError("isolated-account cases run only in their own lane, which needs a prepared account")
         _validate_connector(scenario)
         validate_browser_case(scenario)
         if scenario.oracle == "blocked-extension":

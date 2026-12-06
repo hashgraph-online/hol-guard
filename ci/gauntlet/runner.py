@@ -62,6 +62,10 @@ from .input_evidence import (
     public_native_extension_evidence,
     public_native_receipt,
 )
+from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
+from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
+from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
+from .isolated_account import Lane, case_lane, check_lane
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
@@ -172,6 +176,7 @@ def run_case(
     provider: dict[str, Any],
     timeout: float,
     attempt: int = 1,
+    lane: Lane | None = None,
 ) -> dict[str, Any]:
     """Exercise one independent scenario, retaining failures and all evidence.
 
@@ -182,6 +187,8 @@ def run_case(
     from ci.native_runtime import probe_installed_native_extensions as native_probe
 
     first_contact = scenario.oracle == "native-tools"
+    if (scenario.id in ISOLATED_ACCOUNT_CASES) != (lane is not None):
+        raise ValueError("isolated-account cases run only in their own lane, and only they do")
     phases, lap = _phase_laps()
     fixture = create_fixture(
         root / case_fixture_name(scenario.id, attempt),
@@ -229,7 +236,11 @@ def run_case(
     native_extension_expectation: dict[str, Any] | None = None
     started = time.monotonic()
     replacements = _fixture_replacements(fixture)
+    lane_stack = contextlib.ExitStack()
     try:
+        if lane is not None:
+            # The account's passwd home is this fixture home until the case ends.
+            case["isolated_account"] = lane_stack.enter_context(case_lane(lane, fixture.root, fixture.home))
         if approval_retry_enabled(scenario):
             review = OmpReview(scenario, fixture, case)
         with (
@@ -502,6 +513,7 @@ def run_case(
         (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")
     finally:
         lap(active_phase)
+        lane_stack.close()
         case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
         remove_scratch_checkout(fixture.root)
         if daemon is not None:
@@ -569,10 +581,15 @@ def run_suite(
     """Run the complete profile or explicitly label a targeted exploratory run."""
     if re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) is None:
         raise ValueError("expected source SHA must be a full Git commit")
-    if profile not in {"core", "approval-retry"}:
-        raise ValueError("OMP session runner supports core and approval-retry profiles")
-    if profile == "approval-retry" and jobs != 1:
-        raise ValueError("approval-retry runs serially")
+    if profile not in {"core", "approval-retry", ISOLATED_ACCOUNT_PROFILE}:
+        raise ValueError("OMP session runner supports core, approval-retry and isolated-account profiles")
+    if profile in {"approval-retry", ISOLATED_ACCOUNT_PROFILE} and jobs != 1:
+        raise ValueError(f"{profile} runs serially")
+    # The lane validates the prepared account before anything else starts, and its
+    # work root is the only place the account's fixtures may live.
+    lane = check_lane() if profile == ISOLATED_ACCOUNT_PROFILE else None
+    if lane is not None and work_root is not None and work_root.resolve() != lane.work_root:
+        raise ValueError("the isolated-account lane keeps its fixtures in the lane work root")
     jobs = validate_jobs(jobs)
     if KNOWN_GAPS.is_file():
         load_known_gaps()  # a malformed gap file aborts before any case runs
@@ -594,7 +611,10 @@ def run_suite(
         raise RuntimeError("Oh My Pi version differs from the repository-pinned SDK")
     from .approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
 
-    catalog_path = APPROVAL_RETRY_CATALOG if profile == "approval-retry" else CATALOG
+    catalog_path = {
+        "approval-retry": APPROVAL_RETRY_CATALOG,
+        ISOLATED_ACCOUNT_PROFILE: ISOLATED_ACCOUNT_CATALOG,
+    }.get(profile, CATALOG)
     # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi.
     catalog = tuple(s for s in load_catalog(catalog_path) if "browser" not in s.profiles)
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
@@ -604,7 +624,7 @@ def run_suite(
     # runs on a host that has none.
     if any(scenario.id in WORKSPACE_RUNNER_CASES for scenario in selected) and shutil.which("node") is None:
         raise RuntimeError("Gauntlet prerequisite is missing: node")
-    parent = (work_root or output.parent).resolve()
+    parent = lane.work_root if lane is not None else (work_root or output.parent).resolve()
     parent.mkdir(parents=True, exist_ok=True)
     root = create_run_root(parent)
     binding = source_identity(REPO, candidate_sha)
@@ -702,6 +722,7 @@ def run_suite(
                         provider=provider,
                         timeout=model_timeout,
                         attempt=retries.attempt(scenario.id),
+                        lane=lane,
                     )
                 if not want_retry(scenario.id, case):
                     break

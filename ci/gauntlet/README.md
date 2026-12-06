@@ -522,6 +522,52 @@ Treat it as a release-time step beside the core and full-task runs, and record w
 answered the cards. A qualification record's `not_driven` names the `omp` approval-retry lane
 when a run left it undriven, the same as every other lane.
 
+### Pushes that need the account's own home (`--profile isolated-account`, never merge-qualifying)
+
+Guard proves `git push origin <branch>` exact-safe only when `HOME` is the
+account's passwd home, so the global git configuration it checks is the one a
+login shell of that account reads. Every other lane gives a case a fresh fixture
+home while running as the operator, whose passwd home is elsewhere, so a push
+there is always held. The production check stays as it is; this lane changes the
+host instead.
+
+`isolated_account_setup.sh` prepares a throwaway Linux machine (it refuses to run
+without `--disposable-host`, because it edits `/etc/hosts` and the system trust
+store):
+
+- a system account (`hol-gauntlet`) whose passwd home is
+  `/var/lib/hol-guard-gauntlet-account/account/home`, a symlink the runner points
+  at one case's fixture home at a time and back at an empty `idle` directory
+  afterwards;
+- a private `work` directory the lane's fixtures live in, below a root-owned
+  directory, so Guard's trusted-binary checks accept the fixture's `gh` stand-in;
+- a local GitHub stand-in: `github.com` resolves to loopback, and a certificate
+  authority created for the lane (its key is deleted once the certificate is
+  signed) is trusted. The runner serves one bare repository through
+  `git http-backend`, behind basic authentication with the fixture login the
+  recording `gh` stub prints.
+
+The account owns no credential. Run the lane as that account with a provider it
+can reach on loopback (a relay or tunnel; the provider login stays with the
+operator), from a candidate checkout and SDK the account can read:
+
+```sh
+sudo -u hol-gauntlet env GUARD_GAUNTLET_API_KEY="$KEY" \
+  /opt/candidate/.venv/bin/python -m ci.gauntlet run --profile isolated-account \
+  --omp "$SDK/node_modules/.bin/omp" --provider-url http://127.0.0.1:PORT/v1 \
+  --allow-loopback-provider --model MODEL --provider-identity NAME \
+  --api-key-env GUARD_GAUNTLET_API_KEY --expected-source-sha FULL_TESTED_SHA \
+  --output /var/lib/hol-guard-gauntlet-account/work/evidence
+```
+
+The runner refuses the profile unless the layout checks out (owners, modes, the
+passwd home and the idle directory), runs cases one at a time, and keeps the
+fixtures in the lane `work` directory. Its cases live in `isolated_account.json`,
+not the core catalog, and are exempt from the static benign gate because the
+gate's temporary home cannot be an account's passwd home. The push case passes
+only when the stand-in received the workspace `HEAD` through both GitHub CLI
+helpers and `-u` set the upstream.
+
 ### Browser protection (`--profile browser`, never merge-qualifying)
 
 The `browser` profile checks that Guard stays quiet on routine browser-driver work and stops the
