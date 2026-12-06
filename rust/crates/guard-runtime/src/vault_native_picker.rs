@@ -129,17 +129,29 @@ fn wait_with_timeout(
     }
 }
 
+fn is_drive_root(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() == 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+}
+
 fn normalize_selected_path(raw: &str, mode: PickMode) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let trimmed = if mode == PickMode::Folder && trimmed.len() > 1 {
+    let normalized = if mode == PickMode::Folder
+        && trimmed.len() > 1
+        && !is_drive_root(trimmed)
+        && Path::new(trimmed).parent().is_some()
+    {
         trimmed.trim_end_matches(['/', '\\'])
     } else {
         trimmed
     };
-    let path = Path::new(trimmed);
+    let path = Path::new(normalized);
     let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     Some(resolved.to_string_lossy().into_owned())
 }
@@ -258,14 +270,16 @@ fn invoke_native_picker(mode: PickMode, start_dir: Option<&Path>) -> PickerOutco
 fn invoke_native_picker(mode: PickMode, start_dir: Option<&Path>) -> PickerOutcome {
     let script = match mode {
         PickMode::Folder => {
-            "Add-Type -AssemblyName System.Windows.Forms; \
+            "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); \
+             Add-Type -AssemblyName System.Windows.Forms; \
              $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
              $d.Description = 'Choose a project folder containing a .env file'; \
              if ($env:GUARD_PICKER_START) { $d.SelectedPath = $env:GUARD_PICKER_START }; \
              if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
         }
         PickMode::File => {
-            "Add-Type -AssemblyName System.Windows.Forms; \
+            "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); \
+             Add-Type -AssemblyName System.Windows.Forms; \
              $d = New-Object System.Windows.Forms.OpenFileDialog; \
              $d.Title = 'Select a .env file to seal in HOL Guard Vault'; \
              $d.Filter = 'All files (*.*)|*.*'; \
@@ -412,11 +426,18 @@ mod tests {
     }
 
     #[test]
-    fn normalize_selected_path_trims_trailing_slash_on_folders() {
+    fn normalize_selected_path_preserves_drive_roots_and_trims_subfolders() {
         let dir = tempfile::tempdir().unwrap();
         let with_slash = format!("{}/\n", dir.path().display());
         let normalized = normalize_selected_path(&with_slash, PickMode::Folder).unwrap();
         assert!(!normalized.ends_with('/'));
+        assert!(is_drive_root("C:\\"));
+        assert!(is_drive_root("D:/"));
+        assert!(!is_drive_root("C:\\proj"));
+        assert_eq!(
+            normalize_selected_path("C:\\\r\n", PickMode::Folder).as_deref(),
+            Some("C:\\")
+        );
     }
 
     #[test]

@@ -101,13 +101,17 @@ export function friendlyErrorMessage(
     case "env_parse_failed":
     case "env_file_changed":
     case "multiple_env_files":
+      return (
+        detail ??
+        "Guard could not read a .env file at that path. Choose a folder containing a .env file or enter the full path."
+      );
     case "native_picker_busy":
     case "native_picker_timeout":
     case "native_picker_unavailable":
     case "native_picker_failed":
       return (
         detail ??
-        "Guard could not complete that file selection. Use the folder browser or enter the path directly."
+        "Guard could not open the system file selector. Use the folder browser or enter the path directly."
       );
     case "vault_import_no_keys_selected":
       return "Select at least one valid key to seal.";

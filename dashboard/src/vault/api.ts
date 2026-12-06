@@ -139,7 +139,7 @@ async function vaultRequest<T>(
   );
 }
 
-async function runChunkedImport<TChunk>(options: {
+export async function runChunkedImport<TChunk>(options: {
   scope: string;
   chunks: ReadonlyArray<ReadonlyArray<TChunk>>;
   totalCount: number;
@@ -186,10 +186,11 @@ async function runChunkedImport<TChunk>(options: {
       const notAttempted = options.chunks
         .slice(i + 1)
         .reduce((sum, rest) => sum + rest.length, 0);
+      const isUnconfirmedError =
+        !(error instanceof VaultApiError) ||
+        error.code === "vault_request_timeout";
       const unconfirmed =
-        chunkPartial === undefined && !(error instanceof VaultApiError)
-          ? chunk.length
-          : 0;
+        chunkPartial === undefined && isUnconfirmedError ? chunk.length : 0;
       if (committed > 0 || chunkPartial !== undefined) {
         const code =
           error instanceof VaultApiError ? error.code : "vault_transport_error";

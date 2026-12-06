@@ -6,6 +6,8 @@ import {
   MAX_CHUNK_ENTRIES,
   MAX_CHUNK_JSON_BYTES,
   MAX_PATH_COMMIT_CHUNK_KEYS,
+  runChunkedImport,
+  VaultApiError,
 } from "./api";
 import { utf8ByteLength } from "./env-parser";
 
@@ -50,5 +52,43 @@ assert.equal(keyChunks[0].length, MAX_PATH_COMMIT_CHUNK_KEYS);
 assert.equal(keyChunks[1].length, MAX_PATH_COMMIT_CHUNK_KEYS);
 assert.equal(keyChunks[2].length, 30 - MAX_PATH_COMMIT_CHUNK_KEYS * 2);
 assert.deepEqual(chunkPathCommitKeys([]), []);
+
+// A timeout on a later batch reports the timed-out batch as unconfirmed in transit.
+let batchCalls = 0;
+await assert.rejects(
+  () =>
+    runChunkedImport({
+      scope: "sample-scope",
+      chunks: [
+        ["K1", "K2"],
+        ["K3", "K4"],
+        ["K5"],
+      ],
+      totalCount: 5,
+      sendChunk: async () => {
+        batchCalls += 1;
+        if (batchCalls === 1) {
+          return {
+            ok: true,
+            backend: "macos-keychain",
+            scope: "sample-scope",
+            imported_count: 2,
+            overwritten_count: 0,
+            skipped_count: 0,
+            failed_count: 0,
+            results: [],
+            references: [],
+          };
+        }
+        throw new VaultApiError("vault_request_timeout", "Timed out waiting.");
+      },
+    }),
+  (error: unknown) => {
+    assert.ok(error instanceof VaultApiError);
+    assert.equal(error.code, "vault_request_timeout");
+    assert.match(error.message, /Sealed 2 secrets, 2 unconfirmed in transit, 1 not attempted/);
+    return true;
+  },
+);
 
 console.log("Vault API chunking tests passed");
