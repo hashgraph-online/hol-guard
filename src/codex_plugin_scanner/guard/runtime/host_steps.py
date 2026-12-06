@@ -159,10 +159,12 @@ def _relay_output(process: subprocess.Popen[bytes], deadline: float) -> int:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                _drain(chunks, decoder)
                 raise subprocess.TimeoutExpired(process.args, 0)
             try:
                 chunk = chunks.get(timeout=remaining)
             except queue.Empty:
+                _drain(chunks, decoder)
                 raise subprocess.TimeoutExpired(process.args, 0) from None
             if not chunk:
                 break
@@ -173,7 +175,25 @@ def _relay_output(process: subprocess.Popen[bytes], deadline: float) -> int:
     return process.wait(timeout=max(deadline - time.monotonic(), 0.001))
 
 
+def _drain(chunks: queue.Queue[bytes], decoder: codecs.IncrementalDecoder) -> None:
+    """Write what the step printed before its deadline and was still queued.
+
+    The pump may have read a chunk the relay had not written yet; it gets a
+    short grace to hand that over, and stops early at the end of the output.
+    """
+    end = time.monotonic() + _DRAIN_GRACE_SECONDS
+    while (remaining := end - time.monotonic()) > 0:
+        try:
+            chunk = chunks.get(timeout=remaining)
+        except queue.Empty:
+            return
+        if not chunk:
+            return
+        sys.stdout.write(decoder.decode(chunk))
+
+
 _RELAY_CHUNK = 64 * 1024
+_DRAIN_GRACE_SECONDS = 0.5
 
 
 # Where a host step's standard error goes: inherited, dropped, or into its

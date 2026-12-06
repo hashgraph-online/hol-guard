@@ -577,6 +577,29 @@ fn a_list_of_git_steps_alone_is_read_as_host_steps() {
 }
 
 #[test]
+fn a_host_reader_never_carries_a_leading_at_word() {
+    // An MSYS reader takes `@args` as a file of more words, which could name
+    // a file outside the workspace; the host must not start it that way.
+    let f = fixture();
+    for command in [
+        "git status; printf '%s' @args",
+        "git add -A 2>/dev/null; cat @notes; git log -1",
+    ] {
+        let Some(read) = super::split_with_hosts(command, &f.app, f.home.to_str()) else {
+            continue;
+        };
+        for step in &read.steps {
+            if let Action::Host(host) = &step.action {
+                assert!(
+                    !host.words.iter().any(|word| word.starts_with('@')),
+                    "{command}: {host:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn the_sandboxed_part_of_a_list_keeps_everything_but_its_git_steps() {
     let command = "cd other-project && git status --short && node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"; git log --oneline";
     assert_eq!(

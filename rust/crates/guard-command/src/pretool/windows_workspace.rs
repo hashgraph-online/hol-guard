@@ -1209,7 +1209,15 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         return None;
     }
     let program = word(tokens.first()?).to_owned();
-    if !READERS.contains(&program.as_str()) {
+    // The host starts the reader with its words as written; an MSYS reader
+    // takes a leading `@` as a file of more words, so each word must be one
+    // the Windows command line carries to it unchanged.
+    if !READERS.contains(&program.as_str())
+        || !tokens
+            .iter()
+            .skip(1)
+            .all(|token| reader_step::carried(&token.0))
+    {
         return None;
     }
     let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();

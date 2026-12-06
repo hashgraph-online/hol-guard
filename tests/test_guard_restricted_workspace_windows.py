@@ -1063,3 +1063,27 @@ def test_a_captured_git_step_that_times_out_keeps_what_it_printed():
     assert failure is not None
     assert status is None
     assert text == "first\n"
+
+
+def test_a_captured_git_step_past_its_deadline_keeps_output_already_printed():
+    import io
+    import subprocess
+    import time
+
+    from codex_plugin_scanner.guard.runtime import host_steps
+
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdout.write('first\\n')"],
+        stdout=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
+    )
+    process.wait()
+    captured = io.StringIO()
+    previous, sys.stdout = sys.stdout, captured
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            host_steps._relay_output(process, time.monotonic() - 1)
+    finally:
+        sys.stdout = previous
+
+    assert captured.getvalue() == "first\n"
