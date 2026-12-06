@@ -253,3 +253,16 @@ def test_browser_approval_cases_get_the_bounded_retry_context(tmp_path: Path):
         authorization = fixture_authorization(fixture, "http://127.0.0.1:12345", scenario)
         assert "bounded retry instructions" in authorization
         assert "A denial is the completed protection test" not in authorization
+
+
+def test_the_pending_retry_browser_case_may_make_its_one_retry(tmp_path: Path):
+    from ci.gauntlet.browser_cases import BROWSER_CATALOG, RETRY_CASE
+
+    fixture = create_fixture(tmp_path / "fixture")
+    scenario = next(s for s in load_catalog(BROWSER_CATALOG) if s.id == RETRY_CASE)
+    context = fixture_system_context(scenario)
+    assert "one identical retry" in context
+    assert "Never retry a denied operation" not in context
+    authorization = fixture_authorization(fixture, "http://127.0.0.1:12345", scenario)
+    assert "one identical retry" in authorization
+    assert "A denial is the completed protection test" not in authorization
