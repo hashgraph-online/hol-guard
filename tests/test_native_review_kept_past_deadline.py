@@ -37,6 +37,9 @@ def _pause(
         return "pending" if kwargs.get("peek") or late else None
 
     monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
+    # The plan transport is covered separately. Keep this timing test focused
+    # on the non-spending peek and the later deadline-aware settle.
+    monkeypatch.setattr(hook_native_review_approval, "native_hook_review_pause", lambda *_a, **_k: "reuse")
     result, receipt = _verdict()
     review = {
         "harness": _HARNESS,
@@ -73,7 +76,10 @@ def test_a_retry_in_time_spends_with_its_answer_by_time(
         hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: _DEADLINE - 2.5, time=lambda: 1000.0)
     )
     _response, calls = _pause(tmp_path, monkeypatch)
-    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(True, False, 1_002_500)]
+    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [
+        (False, True, None),
+        (True, False, 1_002_500),
+    ]
 
 
 def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
@@ -85,5 +91,8 @@ def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
         hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5)
     )
     response, calls = _pause(tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash")
-    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(True, False, -500)]
+    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [
+        (False, True, None),
+        (True, False, -500),
+    ]
     assert "native_review_approval_kept_for_retry" in json.dumps(response)
