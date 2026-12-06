@@ -270,3 +270,60 @@ fn only_an_untargeted_routine_inspection_reads_as_one() {
     assert_eq!(reviewed["decision"], json!("allow"));
     assert_eq!(reviewed["reason_code"], json!(RELAY_REASON_CODE));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_shared_profile_read_is_left_to_the_relay_only_under_this_sessions_site_grant() {
+    let (path, connection) = local_store("relay-session-site");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-session-site");
+    declare_relayed(Path::new(&home), &home);
+    let payload = call("browser_take_screenshot", json!({}));
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let (driver, session, other) = ("ab12", "cd34", "ef56");
+    let intent = |session: Option<&str>| {
+        let mut intent = json!({"intent": INSPECT_INTENT, "driver_identity_hash": driver});
+        if let Some(session) = session {
+            intent["session_ref_digest"] = json!(session);
+        }
+        intent
+    };
+    let shared = [
+        "browser_inspection".to_owned(),
+        "browser_shared_profile".to_owned(),
+    ];
+    let decides = |intent: &Value| relay_decides(HARNESS, &payload, &home, launch, intent, &shared);
+    let site = "https://docs.example.test";
+    // A plain site grant never covers a shared profile (PRD 5.5).
+    save_grant(
+        &connection,
+        &format!("browser-grant:v2:{driver}:site:{site}"),
+        "approval-gate",
+    );
+    assert!(!decides(&intent(Some(session))));
+    // Nor does another session's grant.
+    save_grant(
+        &connection,
+        &format!("browser-grant:v2:{driver}:session:{other}:site:{site}"),
+        "approval-gate",
+    );
+    assert!(!decides(&intent(Some(session))));
+    // Only one the approval gate saved for this session.
+    let ours = format!("browser-grant:v2:{driver}:session:{session}:site:{site}");
+    save_grant(&connection, &ours, "cloud-sync");
+    assert!(!decides(&intent(Some(session))));
+    save_grant(&connection, &ours, "approval-gate");
+    assert!(decides(&intent(Some(session))));
+    // A call that names no session, or another session, keeps its review.
+    assert!(!decides(&intent(None)));
+    assert!(!decides(&intent(Some("0123"))));
+    // The routine reading of the same read is unchanged.
+    assert_eq!(untargeted_read(&intent(Some(session)), &shared), None);
+
+    // A launch the relay does not wrap keeps the review, whatever the grant.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert!(!decides(&intent(Some(session))));
+}
