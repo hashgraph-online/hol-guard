@@ -376,6 +376,18 @@ const SECURE_STATE_INVALID: &str = "native_approval_secure_state_invalid";
 #[cfg(any(target_os = "linux", all(test, unix)))]
 const SECURE_STATE_UNAVAILABLE: &str = "native_approval_secure_state_unavailable";
 
+/// Keychain writes inside the transition lock are checked against this
+/// operation's own reads, never against reads made elsewhere in the process.
+#[cfg(target_os = "macos")]
+pub(super) fn run_locked_operation<T>(operation: impl FnOnce() -> T) -> T {
+    super::secret_cache::within_operation(operation)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn run_locked_operation<T>(operation: impl FnOnce() -> T) -> T {
+    operation()
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn read_platform_secret(account: &str) -> Result<Option<String>, String> {
     read_platform_secret_with_limit(account, MAX_SECRET_TEXT_BYTES)
