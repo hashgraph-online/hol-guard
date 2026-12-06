@@ -155,6 +155,33 @@ fn program<'a>(
     home: Option<&str>,
 ) -> Option<(Program, &'a [&'a str])> {
     let (first, rest) = words.split_first()?;
+    // One `PYTHONPATH=<folder>` in front of a virtual environment's pytest
+    // launcher. The setting only adds a place the run imports from, and the
+    // run is contained in the read-only pytest profile, which takes the folder
+    // as its own option. The folder must be one of the workspace and outside
+    // the environment (a second setting, or any other, is not read).
+    if let Some(value) = first.strip_prefix("PYTHONPATH=") {
+        let (
+            Program::Pytest {
+                launcher,
+                python_path: None,
+            },
+            tail,
+        ) = program(rest, current, root, home)?
+        else {
+            return None;
+        };
+        if !super::workspace_relative(value) || !outside_environment(value, &launcher, current) {
+            return None;
+        }
+        return Some((
+            Program::Pytest {
+                launcher,
+                python_path: Some(value.to_owned()),
+            },
+            tail,
+        ));
+    }
     // `python3 -c <source>`, with only the flags a heredoc run may carry, for
     // [`run`] to read when its output goes to a file. The hook judges the
     // source as it judges a heredoc's and keeps the review of a run that does
@@ -270,7 +297,13 @@ fn program<'a>(
         return None;
     }
     if let Some(launcher) = pytest_launcher(first, current, root) {
-        return Some((Program::Pytest { launcher }, rest));
+        return Some((
+            Program::Pytest {
+                launcher,
+                python_path: None,
+            },
+            rest,
+        ));
     }
     installed_file(first, current, root)?;
     let spelled = Path::new(first);
@@ -279,6 +312,40 @@ fn program<'a>(
         && SHIMMED_TOOLS.contains(&tool.as_str())
         && spelled.extension().is_none())
     .then_some((Program::Shim { tool }, rest))
+}
+
+/// Whether `folder`, a `PYTHONPATH` value read from `current`, lies outside
+/// the virtual environment `launcher` belongs to. A folder inside it would
+/// put the environment's packages ahead of the ones the run was installed
+/// with, which this setting is not for.
+fn outside_environment(folder: &str, launcher: &str, current: &Path) -> bool {
+    let lower = |path: PathBuf| -> Vec<String> {
+        path.components()
+            .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+            .collect()
+    };
+    let Some(environment) = current
+        .join(launcher)
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+    else {
+        return false;
+    };
+    let entry = current.join(folder);
+    let environment_names = lower(environment.clone());
+    if lower(entry.clone()).starts_with(&environment_names) {
+        return false;
+    }
+    // A link or junction that leads into the environment is read as it is.
+    match (
+        std::fs::canonicalize(&entry),
+        std::fs::canonicalize(&environment),
+    ) {
+        (Ok(entry), Ok(environment)) => !lower(entry).starts_with(&lower(environment)),
+        (Err(_), _) => true,
+        (Ok(_), Err(_)) => false,
+    }
 }
 
 /// The names a virtual environment gives its pytest launcher.

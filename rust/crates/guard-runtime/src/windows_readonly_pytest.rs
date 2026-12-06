@@ -11,6 +11,7 @@ pub(super) fn launch(
     timeout: u64,
     executable: &str,
     rest: &[String],
+    python_path: Option<PathBuf>,
 ) -> Result<Launch, RestrictedPytestError> {
     let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
     // The interpreter is the environment's own copy inside the snapshot,
@@ -64,6 +65,6 @@ pub(super) fn launch(
         environment_binaries: Some(binaries),
         environment_interpreter: Some(environment_interpreter),
         workspace_writes: false,
-        python_path: None,
+        python_path,
     })
 }

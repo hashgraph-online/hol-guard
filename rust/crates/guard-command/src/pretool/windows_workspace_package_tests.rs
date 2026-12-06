@@ -284,7 +284,8 @@ fn npm_run_with_no_manifest_at_its_prefix_is_planned_as_npm_s_failure() {
             assert_eq!(
                 run.program,
                 Program::Pytest {
-                    launcher: ".venv/bin/pytest".to_owned()
+                    launcher: ".venv/bin/pytest".to_owned(),
+                    python_path: None,
                 }
             );
             assert_eq!(run.arguments, vec!["-q".to_owned()]);
@@ -426,5 +427,81 @@ fn a_pytest_launcher_outside_a_virtual_environment_is_not_planned() {
             !matches!(plan(&root, "", command).as_deref(), Some([Action::Run(run)]) if matches!(run.program, Program::Pytest { .. })),
             "{command}"
         );
+    }
+}
+
+fn pytest_run(root: &Path, directory: &str, command: &str) -> Option<(String, Option<String>)> {
+    match plan(root, directory, command)?.as_slice() {
+        [Action::Run(run)] => match &run.program {
+            Program::Pytest {
+                launcher,
+                python_path,
+            } => Some((launcher.clone(), python_path.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn a_pytest_launcher_carries_one_workspace_relative_pythonpath() {
+    let (_temp, root) = root();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    write(&root.join("src/pkg.py"), "");
+    for (command, expected) in [
+        ("PYTHONPATH=. .venv/bin/pytest -q", "."),
+        ("PYTHONPATH=src .venv/bin/pytest -q", "src"),
+        ("PYTHONPATH=./src .venv/bin/pytest -q tests", "./src"),
+        ("PYTHONPATH=src/ .venv/bin/pytest", "src/"),
+    ] {
+        assert_eq!(
+            pytest_run(&root, "", command),
+            Some((".venv/bin/pytest".to_owned(), Some(expected.to_owned()))),
+            "{command}"
+        );
+    }
+    // From a folder below the root the value is read from that folder.
+    write(&root.join("sub/lib/x.py"), "");
+    assert_eq!(
+        pytest_run(&root, "sub", "PYTHONPATH=lib ../.venv/bin/pytest -q"),
+        Some(("../.venv/bin/pytest".to_owned(), Some("lib".to_owned())))
+    );
+}
+
+#[test]
+fn a_pytest_launcher_keeps_its_review_behind_any_other_setting() {
+    let (_temp, root) = root();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    write(&root.join(".venv/lib/site-packages/x.py"), "");
+    for command in [
+        // Not a folder of the workspace.
+        "PYTHONPATH=/tmp/x .venv/bin/pytest -q",
+        "PYTHONPATH=C:/tmp/x .venv/bin/pytest -q",
+        "PYTHONPATH=C:\\tmp\\x .venv/bin/pytest -q",
+        "PYTHONPATH=.. .venv/bin/pytest -q",
+        "PYTHONPATH=src/../.. .venv/bin/pytest -q",
+        "PYTHONPATH=~/lib .venv/bin/pytest -q",
+        "PYTHONPATH=$HOME/lib .venv/bin/pytest -q",
+        "PYTHONPATH=$PYTHONPATH .venv/bin/pytest -q",
+        "PYTHONPATH= .venv/bin/pytest -q",
+        // More than one entry, or more than one setting.
+        "PYTHONPATH=src:/usr/lib .venv/bin/pytest -q",
+        "PYTHONPATH=src:lib .venv/bin/pytest -q",
+        "PYTHONPATH=src PYTHONPATH=lib .venv/bin/pytest -q",
+        // Into the virtual environment's own packages.
+        "PYTHONPATH=.venv .venv/bin/pytest -q",
+        "PYTHONPATH=.venv/lib/site-packages .venv/bin/pytest -q",
+        "PYTHONPATH=./.VENV/lib .venv/bin/pytest -q",
+        // Any other setting in front of the launcher.
+        "FOO=1 .venv/bin/pytest -q",
+        "PYTHONPATH=src FOO=1 .venv/bin/pytest -q",
+        "PYTHONSTARTUP=x.py .venv/bin/pytest -q",
+        "PYTHONPATH=src PYTHONHOME=x .venv/bin/pytest -q",
+        // A setting in front of anything but a virtual environment's pytest.
+        "PYTHONPATH=src tools/pytest -q",
+    ] {
+        assert_eq!(pytest_run(&root, "", command), None, "{command}");
     }
 }
