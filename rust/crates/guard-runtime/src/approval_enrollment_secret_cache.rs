@@ -12,10 +12,9 @@
 //! Only Guard writes these items. Each write posts a Darwin notification that
 //! every Guard process watches, and a process drops its copies when it sees
 //! one. So a copy is current unless something outside Guard edited the item,
-//! and an age limit bounds that case. A read that fails while the process
-//! holds a copy no older than `FALLBACK_GRACE` returns the copy: a keychain
-//! that is briefly busy or locked no longer stops approvals that need nothing
-//! new from it. After the grace period the read fails closed, as before.
+//! and an age limit bounds that case. A read that fails drops the copy and
+//! fails closed, as it did before: a missing notice is not proof that nothing
+//! changed, so a copy never stands in for an item the keychain will not return.
 //!
 //! Writes never trust a copy. Callers update these items read-modify-write
 //! under their own lock, so before storing, the cache reads the item afresh
@@ -34,8 +33,6 @@ use std::time::{Duration, Instant};
 const CHANGE_NOTICE: &str = "org.hashgraphonline.hol-guard.native-approval-enrollment.changed";
 /// Longest a copy is used without a fresh read, for edits made outside Guard.
 const MAX_COPY_AGE: Duration = Duration::from_secs(60);
-/// Longest a copy stands in for an item the keychain will not return.
-const FALLBACK_GRACE: Duration = Duration::from_secs(15 * 60);
 /// Returned when a write was derived from a value that is no longer current.
 const STALE_WRITE: &str = "native_approval_secure_state_unavailable";
 
@@ -56,8 +53,8 @@ struct Copy {
 pub(crate) struct SecretCache<S> {
     signal: S,
     copies: HashMap<(String, usize), Copy>,
-    /// The last value each read returned, kept until the next write so a write
-    /// can check it was derived from the item's current value.
+    /// The value this process last saw for each item, read or written, so a
+    /// write can check it was derived from the item's current value.
     served: HashMap<(String, usize), Option<String>>,
 }
 
@@ -114,33 +111,20 @@ impl<S: ChangeSignal> SecretCache<S> {
                 );
                 Ok(value)
             }
-            // An item that is present but unreadable as Guard's state is a real
-            // answer, never covered by an older copy.
-            Err(error) if error.ends_with("_invalid") => {
+            Err(error) => {
                 self.copies.remove(key);
                 Err(error)
             }
-            // The keychain service is busy or locked. No Guard process wrote
-            // since this copy was read, so it is still the item's value, but
-            // only for a bounded time: past the grace period the read fails
-            // closed, so an edit made outside Guard cannot hide behind a lock.
-            Err(error) => match self.copies.get(key) {
-                Some(copy) if now.saturating_duration_since(copy.read_at) < FALLBACK_GRACE => {
-                    Ok(copy.value.clone())
-                }
-                _ => {
-                    self.copies.remove(key);
-                    Err(error)
-                }
-            },
         }
     }
 
-    /// Writes `account` with `store`. `load` reads the item afresh, without a
-    /// copy, at the given size limit.
+    /// Writes `value` to `account` with `store`. `load` reads the item afresh,
+    /// without a copy, at the given size limit.
     pub(crate) fn write(
         &mut self,
         account: &str,
+        value: &str,
+        max_bytes: usize,
         mut load: impl FnMut(usize) -> Result<Option<String>, String>,
         store: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
@@ -150,34 +134,48 @@ impl<S: ChangeSignal> SecretCache<S> {
             .filter(|((served_account, _), _)| served_account == account)
             .map(|((_, limit), value)| (*limit, value.clone()))
             .collect();
-        for (limit, value) in seen {
+        let mut limits = vec![max_bytes];
+        for (limit, seen_value) in seen {
             let current = match load(limit) {
                 Ok(current) => current,
                 Err(error) => {
-                    self.forget();
+                    self.forget(account);
                     return Err(error);
                 }
             };
-            if current != value {
+            if current != seen_value {
                 // Another process wrote after this one read, and its notice
                 // has not arrived. The caller's new value was built on the old
                 // one, so storing it would undo that write.
-                self.forget();
+                self.forget(account);
                 return Err(STALE_WRITE.to_owned());
             }
+            limits.push(limit);
         }
         let result = store();
         // Success or not, no copy is known to be current any more. The post
         // also reaches this process's own watch, so the next read here loads
         // the item afresh, and so does a read in every other Guard process.
-        self.forget();
+        self.forget(account);
+        if result.is_ok() {
+            // The next write to this item, even with no read in between, is
+            // checked against what this one stored. Reads trim the item.
+            let stored = Some(value.trim().to_owned());
+            for limit in limits {
+                self.served
+                    .insert((account.to_owned(), limit), stored.clone());
+            }
+        }
         self.signal.post();
         result
     }
 
-    fn forget(&mut self) {
+    /// Drops every copy, and what this process saw of `account`. What it saw
+    /// of other items stays, so their next writes are still checked.
+    fn forget(&mut self, account: &str) {
         self.copies.clear();
-        self.served.clear();
+        self.served
+            .retain(|(served_account, _), _| served_account != account);
     }
 }
 
@@ -247,10 +245,12 @@ pub(crate) fn cached_read(
 #[cfg(target_os = "macos")]
 pub(crate) fn cached_write(
     account: &str,
+    value: &str,
+    max_bytes: usize,
     load: impl FnMut(usize) -> Result<Option<String>, String>,
     store: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    locked(platform::cache()).write(account, load, store)
+    locked(platform::cache()).write(account, value, max_bytes, load, store)
 }
 
 #[cfg(test)]

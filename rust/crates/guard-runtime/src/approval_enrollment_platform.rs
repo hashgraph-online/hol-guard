@@ -405,6 +405,8 @@ pub(super) fn write_platform_secret_with_limit(
 ) -> Result<(), String> {
     super::secret_cache::cached_write(
         account,
+        value,
+        max_bytes,
         |limit| read_platform_secret_with_service_trim(SERVICE_NAME, account, limit),
         || write_platform_secret_with_service(SERVICE_NAME, account, value, max_bytes),
     )

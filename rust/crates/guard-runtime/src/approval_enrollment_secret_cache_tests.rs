@@ -88,7 +88,7 @@ fn a_write_in_another_process_is_seen_on_the_next_read() {
     let now = Instant::now();
     assert_eq!(resident.read("account", 64, now, || Ok(None)), Ok(None));
     command
-        .write("account", |_| unread(), || Ok(()))
+        .write("account", "new", 64, |_| unread(), || Ok(()))
         .expect("write");
     assert_eq!(
         resident.read("account", 64, now, || value("enrolled")),
@@ -106,7 +106,7 @@ fn a_write_in_this_process_reloads_the_item() {
         value("old")
     );
     cache
-        .write("account", |_| value("old"), || Ok(()))
+        .write("account", "new", 64, |_| value("old"), || Ok(()))
         .expect("write");
     assert_eq!(
         cache.read("account", 64, now, || value("new")),
@@ -124,7 +124,13 @@ fn a_failed_write_drops_the_copy() {
         value("old")
     );
     assert_eq!(
-        cache.write("account", |_| value("old"), || Err(UNAVAILABLE.to_owned())),
+        cache.write(
+            "account",
+            "new",
+            64,
+            |_| value("old"),
+            || Err(UNAVAILABLE.to_owned())
+        ),
         Err(UNAVAILABLE.to_owned())
     );
     assert_eq!(
@@ -135,7 +141,7 @@ fn a_failed_write_drops_the_copy() {
 }
 
 #[test]
-fn a_busy_keychain_falls_back_to_the_current_copy() {
+fn a_busy_keychain_fails_closed_even_with_a_copy() {
     let center = Center::default();
     let mut cache = SecretCache::new(Watch::on(&center));
     let now = Instant::now();
@@ -143,27 +149,11 @@ fn a_busy_keychain_falls_back_to_the_current_copy() {
         cache.read("account", 64, now, || value("state")),
         value("state")
     );
-    let later = now + Duration::from_secs(600);
+    let later = now + Duration::from_secs(61);
     assert_eq!(
         cache.read("account", 64, later, || Err(UNAVAILABLE.to_owned())),
-        value("state")
-    );
-}
-
-#[test]
-fn a_long_locked_keychain_stops_using_the_copy() {
-    let center = Center::default();
-    let mut cache = SecretCache::new(Watch::on(&center));
-    let now = Instant::now();
-    assert_eq!(
-        cache.read("account", 64, now, || value("state")),
-        value("state")
-    );
-    let much_later = now + Duration::from_secs(16 * 60);
-    assert_eq!(
-        cache.read("account", 64, much_later, || Err(UNAVAILABLE.to_owned())),
         Err(UNAVAILABLE.to_owned()),
-        "an edit made outside Guard cannot hide behind a locked keychain for long"
+        "a missing notice is no proof that nothing changed"
     );
 }
 
@@ -180,6 +170,8 @@ fn a_write_built_on_a_value_another_process_replaced_is_refused() {
     assert_eq!(
         resident.write(
             "account",
+            "claims: one, three",
+            64,
             |_| value("claims: one, two"),
             || {
                 stored.set(true);
@@ -209,6 +201,8 @@ fn a_write_built_on_the_current_value_is_stored() {
     cache
         .write(
             "account",
+            "claims: one, two",
+            64,
             |limit| {
                 assert_eq!(limit, 64, "checked at the limit it was read with");
                 value("claims: one")
@@ -234,6 +228,8 @@ fn a_write_that_cannot_check_the_current_value_is_refused() {
     assert_eq!(
         cache.write(
             "account",
+            "new",
+            64,
             |_| Err(UNAVAILABLE.to_owned()),
             || panic!("stored without checking")
         ),
@@ -252,7 +248,7 @@ fn a_busy_keychain_after_a_write_elsewhere_is_an_error() {
         value("old")
     );
     command
-        .write("account", |_| unread(), || Ok(()))
+        .write("account", "new", 64, |_| unread(), || Ok(()))
         .expect("write");
     assert_eq!(
         resident.read("account", 64, now, || Err(UNAVAILABLE.to_owned())),
@@ -339,4 +335,48 @@ fn a_process_that_cannot_watch_keeps_no_copy() {
         });
     }
     assert_eq!(loads.get(), 3);
+}
+
+#[test]
+fn a_write_to_one_item_keeps_the_check_on_another() {
+    let mut cache = SecretCache::new(Watch::on(&Center::default()));
+    let now = Instant::now();
+    assert_eq!(cache.read("counter", 64, now, || value("7")), value("7"));
+    cache
+        .write("claims", "one", 64, |_| unread(), || Ok(()))
+        .expect("write claims");
+    assert_eq!(
+        cache.write(
+            "counter",
+            "8",
+            64,
+            |_| value("9"),
+            || panic!("stored over 9")
+        ),
+        Err(UNAVAILABLE.to_owned()),
+        "another process moved the counter to 9 and its notice was lost"
+    );
+}
+
+#[test]
+fn a_second_write_with_no_read_between_is_checked_against_the_first() {
+    let mut cache = SecretCache::new(Watch::on(&Center::default()));
+    let now = Instant::now();
+    assert_eq!(cache.read("counter", 64, now, || value("7")), value("7"));
+    cache
+        .write("counter", "8\n", 64, |_| value("7"), || Ok(()))
+        .expect("first write");
+    cache
+        .write("counter", "9", 64, |_| value("8"), || Ok(()))
+        .expect("the item still holds what this process stored");
+    assert_eq!(
+        cache.write(
+            "counter",
+            "10",
+            64,
+            |_| value("12"),
+            || panic!("stored over 12")
+        ),
+        Err(UNAVAILABLE.to_owned())
+    );
 }

@@ -42,7 +42,12 @@ impl ChangeWatch {
         // SAFETY: `name` is a valid NUL-terminated string and `token` a valid
         // out-pointer for the whole call.
         let status = unsafe { notify_register_check(name.as_ptr(), &mut token) };
-        (status == NOTIFY_STATUS_OK).then_some(ChangeWatch { token })
+        // Build the watch only on success: dropping one cancels its token.
+        if status == NOTIFY_STATUS_OK {
+            Some(ChangeWatch { token })
+        } else {
+            None
+        }
     }
 
     /// Whether a post arrived since the last call. The first call after
