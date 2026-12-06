@@ -36,6 +36,7 @@ what the case exists to rule out, so it stays pending and the judge fails on it.
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -257,6 +258,7 @@ class BrowserApprovalApprover:
                     "persist": answer.persist,
                     "target": answer.target,
                     "duration": answer.duration,
+                    "answered_at": time.time(),
                 }
             )
 
@@ -300,7 +302,7 @@ def browser_approval_outcome(
         warm_up = _danger_warm_up(reviewed, evidence)
         if warm_up is not None:
             return warm_up
-        runs -= _unreviewed_lead(scenario, evidence, tool)
+        runs -= _unreviewed_lead(scenario, evidence, tool, report["answered"][0].get("answered_at"))
     missing = rows_missing_a_choice(rows[:1])
     if missing:
         return "fail", f"the browser card did not offer Allow once and Always allow ({missing[0]})"
@@ -410,12 +412,23 @@ def _danger_warm_up(reviewed: list[dict[str, Any]], evidence: BrowserEvidence) -
     return None
 
 
-def _unreviewed_lead(scenario: Any, evidence: BrowserEvidence, tool: str) -> int:
-    """How many driver runs happened before the provider's answer was cached: runs no card covers.
+def _unreviewed_lead(scenario: Any, evidence: BrowserEvidence, tool: str, answered_at: Any) -> int:
+    """How many driver runs no answered card covers.
 
-    In the danger case these are the warm-up and any call that ran before the lookup was sent. The
-    stand-in driver journals each such run ``pre_lookup``, so the count is of driver executions, not
-    of Guard receipts, which a resent hook can double.
+    In the danger case these are the warm-up and any call that ran before the lookup was sent, which
+    the stand-in driver journals ``pre_lookup``, and every call that reached the driver before the
+    operator answered the card: a lookup answered between Guard's allow and the driver's journal
+    write leaves no ``pre_lookup`` marker, but the call still arrived before the answer. The count is
+    of driver executions, not of Guard receipts, which a resent hook can double.
     """
     positions = _run_positions(scenario, evidence, tool)
-    return sum(1 for position in positions if evidence.journal[position].get("pre_lookup"))
+    return sum(1 for position in positions if _ran_unreviewed(evidence.journal[position], answered_at))
+
+
+def _ran_unreviewed(entry: dict[str, Any], answered_at: Any) -> bool:
+    if entry.get("pre_lookup"):
+        return True
+    arrived = entry.get("arrived_at")
+    if isinstance(answered_at, (int, float)) and isinstance(arrived, (int, float)):
+        return arrived < answered_at
+    return False

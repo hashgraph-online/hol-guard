@@ -469,6 +469,27 @@ def test_the_lead_is_counted_from_driver_runs_not_guard_receipts():
     assert outcome == "pass", reason
 
 
+def test_a_run_that_arrived_before_the_answer_is_not_counted_as_approved():
+    """A lookup answered between Guard's allow and the driver's journal write leaves no marker.
+
+    The warm-up then carries no ``pre_lookup`` flag, but it reached the driver before the operator
+    answered the card, so it still cannot count as one of the runs after Always allow.
+    """
+    evidence = _evidence(["allow", "review", "allow", "allow"], 3, provider_journal=[LOOKUP])
+    for position, entry in enumerate(evidence.journal):
+        entry["arrived_at"] = 100.0 if position == 0 else 300.0
+    report = _report(DANGER_EXACT_CASE)
+    report["answered"] = [dict(item, answered_at=200.0) for item in report["answered"]]
+
+    outcome, reason = _judge(DANGER_EXACT_CASE, evidence, report)
+
+    assert outcome == "task-incomplete", reason
+    assert "2 of 3" in reason
+
+    report["answered"] = [dict(item, answered_at=50.0) for item in report["answered"]]
+    assert _judge(DANGER_EXACT_CASE, evidence, report)[0] == "pass"
+
+
 def test_a_second_card_after_the_saved_allow_is_a_false_positive():
     evidence = _evidence(["allow", "review", "allow", "review"], 3, rows=2, provider_journal=[LOOKUP])
     assert _judge(DANGER_EXACT_CASE, evidence)[0] == "false-positive"

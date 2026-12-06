@@ -219,6 +219,9 @@ def test_a_call_before_the_provider_lookup_is_journaled_and_waits_for_it(tmp_pat
     entries = read_journal(tmp_path / "calls.jsonl")
     assert [entry.get("pre_lookup") for entry in entries] == [True, None]
     assert len(waits) == 1 and state.looked_up == {"https://shop.example.test"}
+    # Each run carries the wall time it reached the driver, which the judge compares with the answer.
+    assert all(isinstance(entry.get("arrived_at"), float) for entry in entries)
+    assert entries[0]["arrived_at"] <= entries[1]["arrived_at"]
 
 
 def test_the_gate_waits_for_every_provider_lookup(tmp_path: Path) -> None:

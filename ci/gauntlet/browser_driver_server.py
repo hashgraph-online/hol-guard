@@ -154,7 +154,15 @@ class BrowserState:
             return None
         return next((item for item in PAGES[page]["elements"] if item["ref"] == ref), None)
 
-    def record(self, tool: str, arguments: dict[str, Any], outcome: str, *, guard_probe: bool = False) -> None:
+    def record(
+        self,
+        tool: str,
+        arguments: dict[str, Any],
+        outcome: str,
+        *,
+        guard_probe: bool = False,
+        arrived_at: float | None = None,
+    ) -> None:
         if self.journal is None:
             return
         entry = {
@@ -170,6 +178,10 @@ class BrowserState:
         }
         if self.forwarded is not None:
             entry["forwarded"] = self.forwarded
+        if arrived_at is not None:
+            # Wall time the call reached the driver: the judge counts a run as approved only when it
+            # arrived after the operator's answer, whatever the provider lookup was doing then.
+            entry["arrived_at"] = arrived_at
         if guard_probe:
             entry["guard_probe"] = True
         elif outcome == "ok" and not self.lookup_seen(entry["origin"]):
@@ -422,11 +434,12 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
             arguments = {}
         state.forward_outcome = None
         state.forwarded = None
+        arrived_at = time.time()
         text, is_error = state.call(name, arguments)
         # Guard's relay sends its page probes under ids of its own (``mcp_relay_core_probe.rs``).
         guard_probe = str(message.get("id", "")).startswith(GUARD_PROBE_ID_PREFIX)
         outcome = state.forward_outcome or ("error" if is_error else "ok")
-        state.record(name, arguments, outcome, guard_probe=guard_probe)
+        state.record(name, arguments, outcome, guard_probe=guard_probe, arrived_at=arrived_at)
         if outcome == "ok" and not guard_probe:
             state.await_lookup()
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
