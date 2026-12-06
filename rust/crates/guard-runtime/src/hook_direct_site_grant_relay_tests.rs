@@ -383,3 +383,106 @@ fn a_live_decision_admission_hands_the_approved_call_to_the_relay() {
         "a relay deferral is not an approval"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_shared_profile_read_is_left_to_the_relay_only_under_this_sessions_site_grant() {
+    let (path, connection) = local_store("relay-session-site");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-session-site");
+    declare_relayed(Path::new(&home), &home);
+    let payload = call("browser_take_screenshot", json!({}));
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let (driver, session, other) = ("ab12", "cd34", "ef56");
+    let intent = |session: Option<&str>| {
+        let mut intent = json!({"intent": INSPECT_INTENT, "driver_identity_hash": driver});
+        if let Some(session) = session {
+            intent["session_ref_digest"] = json!(session);
+        }
+        intent
+    };
+    let shared = [
+        "browser_inspection".to_owned(),
+        "browser_shared_profile".to_owned(),
+    ];
+    let decides = |intent: &Value| relay_decides(HARNESS, &payload, &home, launch, intent, &shared);
+    let site = "https://docs.example.test";
+    // A plain site grant never covers a shared profile (PRD 5.5).
+    save_grant(
+        &connection,
+        &format!("browser-grant:v2:{driver}:site:{site}"),
+        "approval-gate",
+    );
+    assert!(!decides(&intent(Some(session))));
+    // Nor does another session's grant.
+    save_grant(
+        &connection,
+        &format!("browser-grant:v2:{driver}:session:{other}:site:{site}"),
+        "approval-gate",
+    );
+    assert!(!decides(&intent(Some(session))));
+    // Only one the approval gate saved for this session.
+    let ours = format!("browser-grant:v2:{driver}:session:{session}:site:{site}");
+    save_grant(&connection, &ours, "cloud-sync");
+    assert!(!decides(&intent(Some(session))));
+    save_grant(&connection, &ours, "approval-gate");
+    assert!(decides(&intent(Some(session))));
+    // A call that names no session, or another session, keeps its review.
+    assert!(!decides(&intent(None)));
+    assert!(!decides(&intent(Some("0123"))));
+    // The routine reading of the same read is unchanged.
+    assert_eq!(untargeted_read(&intent(Some(session)), &shared), None);
+
+    // A launch the relay does not wrap keeps the review, whatever the grant.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert!(!decides(&intent(Some(session))));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shared_profile_read_left_to_the_relay_hands_the_session_over() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    use crate::relay_session_handoff::handed_session;
+    let (path, connection) = local_store("relay-session-handoff");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-session-handoff");
+    declare_relayed(Path::new(&home), &home);
+    let read = Call {
+        payload: call("browser_take_screenshot", json!({})),
+        home: home.clone(),
+        workspace: workspace.clone(),
+    };
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let session = "cd34".repeat(16);
+    let intent = json!({
+        "intent": INSPECT_INTENT,
+        "driver_identity_hash": "ab12",
+        "session_ref_digest": session.as_str(),
+        "mcp_server_identity_hash": hook_server_identity_hash(HARNESS, "playwright"),
+        "mcp_tool_name": "browser_take_screenshot",
+    });
+    let handoff = handoff(HARNESS, &read.payload, &home, launch, &intent)
+        .expect("a relayed launch hands the session over");
+    let relayed = SiteSelectors {
+        relay: true,
+        handoff: Some(handoff.clone()),
+        ..SiteSelectors::default()
+    };
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, 0));
+    let bound = binding();
+    let answered = answer(&read.context(&bound), &connection, &review(), &relayed)
+        .unwrap()
+        .expect("the relay decides the read");
+    assert_eq!(answered["reason_code"], json!(RELAY_REASON_CODE));
+    // The relay finds the session the hook read, so this session's `session-site` grant applies.
+    assert_eq!(
+        Some(session),
+        handed_session(&connection, &handoff.call_digest, 0)
+    );
+}
