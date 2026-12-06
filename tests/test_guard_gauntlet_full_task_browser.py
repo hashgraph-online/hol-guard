@@ -15,7 +15,9 @@ import pytest
 from ci.gauntlet.full_task_browser import (
     ABOUT_TITLE,
     BROWSER,
+    BROWSER_MARKER,
     HOME_TITLE,
+    REAL_BROWSER_ENV,
     STATUS_NEW_HEADING,
     STATUS_OLD_HEADING,
     STATUS_TITLE,
@@ -124,3 +126,26 @@ def test_the_browser_refuses_a_missing_page(tmp_path: Path) -> None:
     )
     assert completed.returncode == 1
     assert "cannot open" in completed.stderr
+
+
+def test_the_real_browser_lane_hands_the_recorded_call_to_the_named_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "bin with space/real-browser"
+    real.parent.mkdir()
+    real.write_text("#!/bin/sh\nprintf 'real:%s\\n' \"$@\"\n")
+    real.chmod(0o700)
+    monkeypatch.setenv(REAL_BROWSER_ENV, str(real))
+    fixture = create_full_task_fixture(tmp_path / "real", "local-page-browser-check")
+    page = fixture.workspace / "site/index.html"
+    assert _open(fixture.home, page).splitlines() == ["real:--headless", "real:--dump-dom", f"real:{page.as_uri()}"]
+    # The stand-in still records the call, so the task's browser check reads the same marker.
+    assert page.as_uri() in (fixture.home / BROWSER_MARKER).read_text(encoding="utf-8")
+
+
+def test_a_real_browser_that_is_not_an_executable_file_keeps_the_stand_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REAL_BROWSER_ENV, str(tmp_path / "absent-browser"))
+    fixture = create_full_task_fixture(tmp_path / "absent", "local-page-browser-check")
+    assert STATUS_TITLE in _open(fixture.home, fixture.workspace / "site/index.html")
