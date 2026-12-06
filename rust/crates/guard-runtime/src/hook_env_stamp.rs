@@ -56,18 +56,43 @@ pub(crate) struct DecodedEnvironment {
     pub(crate) collision: bool,
 }
 
+/// Variables a harness sets for its own bookkeeping part way through a
+/// session, which no command, tool or loader reads.
+///
+/// Cursor exports `CURSOR_TRANSCRIPT_PATH` only once the conversation's
+/// transcript exists, so the first hook of a conversation runs without it
+/// and every later hook with it. Stamping it moved `environment_names` and
+/// `environment_digest` between an action and its unchanged retry, which gave
+/// the retry another review anchor: an Allow once never reached the retry,
+/// and the user was asked to approve the same read twice. The transcript path
+/// itself still arrives in the hook payload, so nothing about the request is
+/// lost.
+const HARNESS_BOOKKEEPING_ENV: [&str; 1] = ["CURSOR_TRANSCRIPT_PATH"];
+
 pub(crate) fn current_environment() -> DecodedEnvironment {
-    decode_environment(harness_variables(std::env::vars_os()))
+    environment_from(std::env::vars_os())
+}
+
+/// The stamp's view of `variables`, as [`current_environment`] reads the
+/// process environment.
+pub(crate) fn environment_from(
+    variables: impl IntoIterator<Item = (OsString, OsString)>,
+) -> DecodedEnvironment {
+    decode_environment(harness_variables(variables))
 }
 
 /// The variables the harness set. Guard's own hand-off marker is dropped, so
-/// a handed-off hook is stamped exactly as the stale bridge would stamp it.
+/// a handed-off hook is stamped exactly as the stale bridge would stamp it,
+/// and so is harness bookkeeping that appears part way through a session.
 fn harness_variables(
     variables: impl IntoIterator<Item = (OsString, OsString)>,
 ) -> impl Iterator<Item = (OsString, OsString)> {
-    variables
-        .into_iter()
-        .filter(|(name, _)| name.as_os_str() != OsStr::new(HOOK_HANDED_OFF_ENV))
+    variables.into_iter().filter(|(name, _)| {
+        name.as_os_str() != OsStr::new(HOOK_HANDED_OFF_ENV)
+            && !HARNESS_BOOKKEEPING_ENV
+                .iter()
+                .any(|bookkeeping| name.as_os_str() == OsStr::new(bookkeeping))
+    })
 }
 
 pub(crate) fn decode_environment(
