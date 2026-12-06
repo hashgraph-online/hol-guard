@@ -306,6 +306,20 @@ pub(crate) fn compose(
 pub(crate) const HOOK_APPROVED_SOURCE: &str = "hook-approved-call";
 const HOOK_APPROVED_SUMMARY: &str = "You approved this exact call on Guard's review card.";
 
+/// Whether the hook's approval of this exact call may settle the relay's `current` review.
+///
+/// The hook applies the same cached provider answers to the call (BP-T127): a provider review
+/// raises its card to review, and the user's Allow once or saved exact allow keeps answering it,
+/// as the approval invariant requires. A provider review on the relay is that same review, so the
+/// hook's approval settles it too. Any other floor (an enforced provider block, a fresh check that
+/// could not run, managed policy that cannot be read) still decides.
+pub(crate) fn hook_may_settle(current: &Current, floor_kept: bool) -> bool {
+    matches!(
+        current.action,
+        GuardAction::Review | GuardAction::RequireReapproval
+    ) && (floor_kept || current.source == crate::mcp_tool_policy_provider::PROVIDER_REVIEW_SOURCE)
+}
+
 /// One full pass. With `claim` false a claimable approval stays pending.
 pub(crate) fn evaluate_pass(
     ctx: &Ctx,
@@ -316,9 +330,9 @@ pub(crate) fn evaluate_pass(
     let intent = browser_intent(subject)?;
     let current = memo::current(ctx.memo, subject)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
-    // What the relay decided before a provider floor: the hook's approval may lift only that.
-    // A floor that raises or upholds a review adds its signal, so an unchanged action, source and
-    // signal list is a floor that kept out of it.
+    // What the relay decided before a provider floor. A floor that raises or upholds a review
+    // adds its signal, so an unchanged action, source and signal list is a floor that kept out
+    // of it.
     let unfloored = (
         current.action,
         current.source.clone(),
@@ -352,12 +366,9 @@ pub(crate) fn evaluate_pass(
     let saved = saved_evidence(ctx, phase, subject, intent.as_ref())?;
     // The harness's hook already settled this exact call with the user's approval, saved under
     // the hook's own identity for it (`relay_approved_call.rs`). Only a review it settled is
-    // lifted: a block, a review a provider floor raised or upheld, or a row the relay saved itself
-    // still decides.
-    if matches!(
-        current.action,
-        GuardAction::Review | GuardAction::RequireReapproval
-    ) && floor_kept
+    // lifted: a block, a provider block, a fresh-check or managed-policy review, or a row the
+    // relay saved itself still decides.
+    if hook_may_settle(&current, floor_kept)
         && saved::holds_no_row(saved.as_ref())
         && crate::browser_grant_scope::hook_approved_call(ctx, subject, intent.as_ref())?
     {
@@ -441,3 +452,7 @@ pub(crate) fn evaluate_pass(
     decision.claim_disposition = claimed_disposition;
     finish(decision)
 }
+
+#[cfg(test)]
+#[path = "mcp_tool_policy_flow_settle_tests.rs"]
+mod settle_tests;
