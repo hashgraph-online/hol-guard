@@ -125,6 +125,12 @@ export function friendlyErrorMessage(
       return "Duplicate key names were found in the same import batch.";
     case "secret_reference_invalid":
       return "The scope or key name contains unsupported characters. Use letters, numbers, periods, underscores, or hyphens.";
+    case "vault_egress_host_invalid":
+      return "Enter a valid hostname such as api.openai.com (no wildcards, protocols, paths, or private IP addresses).";
+    case "vault_egress_host_limit_exceeded":
+      return "Each secret can allow at most 16 egress hosts.";
+    case "vault_reference_not_found":
+      return "That Vault reference was not found in the local index. Refresh Vault and try again.";
     default:
       if (status === 404) {
         return "Your local Guard daemon does not expose this Vault route yet. Update or restart HOL Guard to enable native .env import.";

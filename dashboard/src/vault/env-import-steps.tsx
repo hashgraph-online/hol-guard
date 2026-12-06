@@ -269,6 +269,9 @@ export function EnvDoneStep({
   onDone: () => void;
 }) {
   const [templateCopied, setTemplateCopied] = useState(false);
+  const [runCopied, setRunCopied] = useState(false);
+  const runCommand =
+    "hol-guard secrets run --env-file .env.guard -- npm test";
 
   return (
     <div className="space-y-5 px-5 py-6 sm:px-7">
@@ -358,6 +361,37 @@ export function EnvDoneStep({
               <code className="font-mono">.gitignore</code>) so coding agents
               cannot read an old copy on disk.
             </p>
+          </li>
+          <li className="py-3">
+            <p className="font-semibold text-brand-dark">
+              3. Run commands without exposing keys to agents or undeclared hosts
+            </p>
+            <p className="mt-1">
+              Set each secret&apos;s allowed HTTPS hosts via{" "}
+              <strong className="font-semibold text-brand-dark">Egress</strong>,
+              then launch commands through the local Vault broker:
+            </p>
+            <code className="mt-2 block overflow-x-auto rounded-lg border border-brand-dark/10 bg-white p-2.5 font-mono text-[11px] text-brand-dark">
+              {runCommand}
+            </code>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard?.writeText(runCommand);
+                  setRunCopied(true);
+                } catch {
+                  setRunCopied(false);
+                }
+              }}
+              className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-brand-dark/15 bg-white px-3 text-xs font-semibold text-brand-dark hover:bg-surface-1"
+            >
+              <HiMiniClipboardDocument
+                className="h-4 w-4"
+                aria-hidden="true"
+              />
+              {runCopied ? "Copied run command" : "Copy run command"}
+            </button>
           </li>
         </ol>
       </div>

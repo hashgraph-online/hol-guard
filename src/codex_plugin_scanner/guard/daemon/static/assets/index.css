@@ -4470,6 +4470,16 @@
     }
   }
 
+  .bg-surface-1\/80 {
+    background-color: var(--surface-1);
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-surface-1\/80 {
+      background-color: color-mix(in oklab, var(--surface-1) 80%, transparent);
+    }
+  }
+
   .bg-surface-2 {
     background-color: var(--surface-2);
   }

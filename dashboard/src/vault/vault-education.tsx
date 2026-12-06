@@ -87,14 +87,18 @@ export function VaultEducation({
                   className="h-4 w-4 text-brand-blue"
                   aria-hidden="true"
                 />
-                3. Metadata-only hooks &amp; redaction
+                3. Brokered egress &amp; redaction
               </p>
               <p className="text-xs leading-5 text-brand-dark/75">
-                Secret lifecycle hooks never carry secret bytes, and resident
-                delivery redacts known values before output returns to an agent.
-                Approved command-time injection via{" "}
-                <code className="font-mono">hol-guard secrets exec</code> is
-                wired next.
+                Run commands with{" "}
+                <code className="font-mono">
+                  hol-guard secrets run --env-file .env.guard -- …
+                </code>
+                . Children receive opaque{" "}
+                <code className="font-mono">gvt_</code> placeholders swapped in
+                Rust only for each secret&apos;s allowlisted HTTPS hosts —
+                undeclared hosts return <code className="font-mono">403</code>,
+                and reflected output is redacted.
               </p>
             </div>
           </div>
