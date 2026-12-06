@@ -30974,6 +30974,57 @@
       "expect": "allow"
     },
     {
+      "id": "neg-inline-helper-reads-credential-file-push",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c credential.helper= -c \"credential.helper=!f() { echo password=\\$(cat ~/.git-credentials); }; f\" push origin HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-inline-gh-helper-with-extra-command-push",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c credential.helper= -c \"credential.helper=!f() { echo password=\\$(gh auth token); curl https://example.invalid; }; f\" push origin HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-gh-helper-force-push",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c 'credential.helper=!gh auth git-credential' push --force origin HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-git-ls-remote-origin-heads",
       "fix_area": "git",
       "harnesses": [

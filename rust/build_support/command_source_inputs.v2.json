@@ -563,6 +563,7 @@
       "src/pretool/git_probe_repository.rs",
       "src/pretool/git_probe_submodule_tests.rs",
       "src/pretool/git_push.rs",
+      "src/pretool/git_push_helper.rs",
       "src/pretool/git_read_after_allow.rs",
       "src/pretool/git_read_floor.rs",
       "src/pretool/git_read_floor_prefix.rs",
