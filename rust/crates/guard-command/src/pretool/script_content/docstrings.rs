@@ -55,6 +55,15 @@ static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// An item stored into an object's namespace (`obj.__dict__[name] = value`,
+/// the usual cached-property idiom): the store hands nothing back, so the
+/// `__dict__` it names is not a read. Only the target is set aside; the
+/// subscript and the stored value are still scanned, and a compound
+/// assignment (`+=`), a comparison or any other mention of `__dict__` still
+/// counts.
+static DICT_STORE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)\b__dict__(\s*\[[^\]\n]*\][ \t]*=)([^=]|$)").unwrap());
+
 static GETATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bgetattr(?:_static)?\b").unwrap());
 
 /// The one `getattr` shape whose attribute the scan can read: a direct call
@@ -81,15 +90,21 @@ fn reads(code: &str) -> bool {
 static ASSIGNMENT_HOOK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:__setattr__|__set__|setter|property)\b").unwrap());
 
-/// Whether any of `sources` reads docstrings back as values. Copying one
-/// docstring onto another is not a read, unless some source defines an
+/// Whether any of `sources` reads docstrings back as values. Storing an item
+/// into an object's `__dict__` is not a read, and copying one
+/// docstring onto another is not one either, unless some source defines an
 /// assignment hook that could receive the copied value. Only code counts:
 /// the text inside a docstring never runs, so a `# doctest: +SKIP`
 /// directive or a mention of `__doc__` in one is not a read.
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     let code: Vec<String> = sources
         .iter()
-        .map(|source| without_comment_lines(&without_docstring_text(source.as_ref())))
+        .map(|source| {
+            let code = without_comment_lines(&without_docstring_text(source.as_ref()));
+            DICT_STORE
+                .replace_all(&code, "namespace_store${1}${2}")
+                .into_owned()
+        })
         .collect();
     let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
     code.iter().any(|source| {
@@ -342,6 +357,23 @@ mod tests {
         assert!(!read_any(&["x = '#'\n# \"__doc__\" is fine\ny = 2\n"]));
         assert!(read_any(&["x = Rf\"\"\"\n# {C.__doc__}\n\"\"\"\n"]));
         assert!(read_any(&["x = t'''\n# {f.__doc__}\n'''\n"]));
+    }
+
+    #[test]
+    fn storing_into_a_namespace_is_not_a_read() {
+        let cached = "def __get__(self, obj, objtype=None):\n    value = obj.__dict__[self.func.__name__] = self.func(obj)\n    return value\n";
+        assert!(!read_any(&[cached]));
+        assert!(!read_any(&["obj.__dict__['k'] = 1\n"]));
+        assert!(!read_any(&["obj.__dict__ [k]\t= v\n"]));
+        assert!(read_any(&["v = obj.__dict__['k']\n"]));
+        assert!(read_any(&["obj.__dict__['k'] = other.__dict__['j']\n"]));
+        assert!(read_any(&["obj.__dict__['k'] += 1\n"]));
+        assert!(read_any(&["obj.__dict__['k'] == 1\n"]));
+        assert!(read_any(&["obj.__dict__[k] = f.__doc__\n"]));
+        assert!(read_any(&["obj.__dict__[getattr(f, n)] = 1\n"]));
+        assert!(read_any(&["obj.__dict__['k'] = 1; d = obj.__dict__\n"]));
+        assert!(read_any(&["obj.__dict__['a]'] = 1\n"]));
+        assert!(read_any(&["obj.__dict__ = {}\n"]));
     }
 
     fn strings(code: &str) -> Vec<String> {
