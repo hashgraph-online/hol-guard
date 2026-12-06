@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -112,6 +113,16 @@ def _run_guard_pytest_contained_command(
         print(f"{error.reason_code}: {error}", file=sys.stderr)
         return error.exit_code
 
+
+# Each authority ask the contained sink makes gets this long. The sink runs
+# after the hook already answered, so it is off the hook's clock; without a
+# deadline of its own the resident gave every ask its one-second hook default,
+# and on a slow host the Git proofs a Windows host step needs ran out of it.
+# The answer then fell back to review and the run refused a call the hook had
+# admitted. The bound stays under the native runtime's nine-second ceiling.
+CONTAINED_SINK_AUTHORITY_SECONDS = 8.0
+
+
 def _run_guard_execute_contained_test_command(
     args: argparse.Namespace,
     *,
@@ -171,6 +182,7 @@ def _run_guard_execute_contained_test_command(
                     guard_home=guard_home,
                     workspace=execution_workspace(original),
                     store=store,
+                    deadline=time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS,
                 ),
             )
     except RestrictedPytestError as error:
