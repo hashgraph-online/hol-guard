@@ -220,8 +220,9 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
 /// [`split`], also reading the Git steps that run outside the sandbox. The
 /// hook admits such a step only after judging its [`Host::text`] on its own.
 ///
-/// A list of Git steps alone, with the `cd`s between them, has nothing to run
-/// in the sandbox. It is read too: the hook judges each step on its own, and
+/// A list of Git steps, with the `cd`s and the reader steps between them, has
+/// nothing to run in the sandbox. It needs at least one Git step: a list of
+/// readers alone keeps the rules it had. It is read too: the hook judges each step on its own, and
 /// the sink judges each again right before it runs, after the steps before it
 /// have finished.
 pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
@@ -232,11 +233,14 @@ pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> 
                     .steps
                     .iter()
                     .any(|step| matches!(step.action, Action::Host(_)))
-                && chain.steps.iter().all(|step| match &step.action {
-                    Action::Host(host) => host.program == "git",
-                    Action::Enter { .. } => true,
-                    _ => false,
-                })
+                && chain
+                    .steps
+                    .iter()
+                    .any(|step| matches!(&step.action, Action::Host(host) if host.program == "git"))
+                && chain
+                    .steps
+                    .iter()
+                    .all(|step| matches!(step.action, Action::Host(_) | Action::Enter { .. }))
         })
     })
 }

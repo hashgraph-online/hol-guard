@@ -144,9 +144,11 @@ def _relay_output(process: subprocess.Popen[bytes], deadline: float) -> int:
     if stream is None:
         return process.wait(timeout=max(deadline - time.monotonic(), 0))
 
+    descriptor = stream.fileno()
+
     def pump() -> None:
         try:
-            while chunk := stream.read1(_RELAY_CHUNK):
+            while chunk := os.read(descriptor, _RELAY_CHUNK):
                 chunks.put(chunk)
         finally:
             chunks.put(b"")
