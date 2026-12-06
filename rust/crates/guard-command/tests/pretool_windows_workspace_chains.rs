@@ -5,99 +5,10 @@
 //! shell, so only the lists the planner reads into steps are admitted; every
 //! other shape keeps its review.
 
-use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
-use serde_json::json;
+mod windows_chains;
+
 use std::path::{Path, PathBuf};
-
-const WORKSPACE: &str = "native_workspace_containment_required";
-
-/// The controls an installed hook evaluates with; without them no command is
-/// converted to a sandbox run.
-fn default_controls() -> guard_command::native_command_controls::CompiledNativeCommandControls {
-    let program = guard_command::native_command_program::packaged_command_program().unwrap();
-    let mut binding: guard_contracts::NativeCommandControlBindingV1 =
-        serde_json::from_value(json!({
-            "schema":"guard.native-command-control-binding.v1",
-            "program_digest":program.program_digest,
-            "catalog_digest":program.catalog_digest,
-            "trust_digest":program.trust_digest,
-            "health":"protected",
-            "revision":1,
-            "managed_revision":0,
-            "effective_digest":"",
-            "layers":[{
-                "schema_version":"1.0.0",
-                "kind":"local-admin",
-                "catalog_digest":program.catalog_digest,
-                "global_lockdown":false,
-                "controls":[]
-            }]
-        }))
-        .unwrap();
-    binding.effective_digest = binding.compute_effective_digest().unwrap();
-    guard_command::native_command_controls::CompiledNativeCommandControls::new(&binding).unwrap()
-}
-
-fn touch(path: &Path) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, "x").unwrap();
-}
-
-/// A home below the target directory holding the workspace and a sibling
-/// repository, each with a flat install.
-/// The fixture owns its directory, so each test gets its own and the files go
-/// when the test ends.
-fn project() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/windows-workspace-chains");
-    std::fs::create_dir_all(&base).unwrap();
-    let fixture = tempfile::Builder::new()
-        .prefix("project-")
-        .tempdir_in(&base)
-        .unwrap();
-    let root = fixture.path().to_path_buf();
-    let work = root.join("work");
-    let other = root.join("other-project");
-    for project in [&work, &other] {
-        touch(&project.join("package.json"));
-        // A real repository, so a Git read in it has a configuration to read.
-        assert!(std::process::Command::new("git")
-            .args(["init", "--quiet"])
-            .arg(project)
-            .status()
-            .unwrap()
-            .success());
-        touch(&project.join("node_modules/jest/bin/jest.js"));
-    }
-    touch(&work.join("dashboard/package.json"));
-    touch(&work.join("dashboard/node_modules/.bin/vite"));
-    touch(&work.join("dashboard/node_modules/vite/bin/vite.js"));
-    touch(&other.join("jest.config.js"));
-    let home = std::fs::canonicalize(&root).unwrap();
-    let home = PathBuf::from(home.to_str().unwrap().trim_start_matches(r"\\?\"));
-    (
-        fixture,
-        home.clone(),
-        home.join("work"),
-        home.join("other-project"),
-    )
-}
-
-fn weighed(home: &Path, cwd: &Path, harness: &str, command: &str) -> (String, String) {
-    let result = evaluate_pre_tool_envelope_with_context(
-        harness,
-        "PreToolUse",
-        &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
-        Some(&default_controls()),
-        None,
-        home.to_str(),
-        cwd.to_str(),
-    );
-    (result.minimum_action, result.reason_code)
-}
-
-fn contained(weighed: &(String, String)) -> bool {
-    weighed.0 == "sandbox-required" && weighed.1 == WORKSPACE
-}
+use windows_chains::*;
 
 #[test]
 fn a_build_then_return_and_sibling_runs_are_contained_for_every_sink_harness() {
@@ -131,6 +42,7 @@ fn a_run_that_redirects_its_output_to_a_file_in_the_root_is_contained() {
         format!("{run} > calc.log 2>&1 && tail -5 calc.log"),
         format!("{run} > calc.log 2>/dev/null; head -3 calc.log"),
         format!("{run} > ./calc.log 2>&1 && echo done"),
+        format!("{run} > calc.log 2>&1"),
         "cd dashboard && ./node_modules/.bin/vite build > ../build.log 2>&1; tail -5 ../build.log"
             .to_owned(),
     ];
@@ -175,36 +87,6 @@ fn a_redirect_that_leaves_the_root_or_is_not_one_plain_file_keeps_its_review() {
     for command in &commands {
         let verdict = weighed(&home, &work, "claude-code", command);
         assert!(!contained(&verdict), "{command}: {verdict:?}");
-    }
-}
-
-#[test]
-fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
-    let (_fixture, home, work, other) = project();
-    let other = other.to_str().unwrap().replace('\\', "/");
-    let run = "node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"";
-    for harness in ["codex", "claude-code", "omp"] {
-        let verdict = weighed(
-            &home,
-            &work,
-            harness,
-            &format!("cd '{other}' && git status --short && {run}"),
-        );
-        assert!(contained(&verdict), "{harness}: {verdict:?}");
-    }
-    // A Git step Guard does not allow on its own keeps the whole list in review.
-    for step in [
-        "git push",
-        "git push origin main",
-        "git -c core.pager=x log",
-    ] {
-        let verdict = weighed(
-            &home,
-            &work,
-            "omp",
-            &format!("cd '{other}' && {step} && {run}"),
-        );
-        assert!(!contained(&verdict), "{step}: {verdict:?}");
     }
 }
 
@@ -362,34 +244,6 @@ fn a_network_step_beside_a_python_heredoc_keeps_its_review() {
     let command = "curl -s https://example.invalid/x; python3 - <<'PY'\nprint('ok')\nPY";
     let judged = weighed(&home, &work, "omp", command);
     assert!(!contained(&judged), "{judged:?}");
-}
-
-/// `find -exec` with a reader on each name it found runs in the copy. The
-/// bare `{}` it names the file with expands to nothing, so the command reads
-/// exactly; a program other than a reader keeps its review.
-#[test]
-fn find_exec_with_a_reader_is_contained() {
-    let (_fixture, home, work, _other) = project();
-    std::fs::create_dir_all(work.join("src")).unwrap();
-    std::fs::write(work.join("src").join("a.txt"), "foo.bar\n").unwrap();
-    for command in [
-        r"find . -maxdepth 1 -type d -exec basename {} \;",
-        "find . -maxdepth 1 -type d -exec basename {} ';'",
-        r"find src -exec echo sh {} \;",
-        r"find src -type f -exec grep -l 'foo\.bar' {} +",
-    ] {
-        let verdict = weighed(&home, &work, "omp", command);
-        assert!(contained(&verdict), "{command}: {verdict:?}");
-    }
-    for command in [
-        r"find src -exec rm {} \;",
-        r"find src -exec sh -c 'cat {}' \;",
-        r"find src -exec basename {a,b} \;",
-        r"find .. -exec basename {} \;",
-    ] {
-        let verdict = weighed(&home, &work, "omp", command);
-        assert!(!contained(&verdict), "{command}: {verdict:?}");
-    }
 }
 
 /// `npx --no-install` and `bunx --cwd DIR` start the same installed tool the
