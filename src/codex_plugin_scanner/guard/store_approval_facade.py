@@ -229,11 +229,33 @@ class StoreApprovalsMixin:
         self,
         review: dict[str, object] | None,
         now: str,
-        **kwargs: object,
+        *,
+        review_input: dict[str, object] | None = None,
+        hint: dict[str, object] | None = None,
+        silent: bool | None = False,
+        claude_key: dict[str, str] | None = None,
+        codex_live_wait: dict[str, object] | None = None,
+        codex_live_wait_payload: Mapping[str, object] | None = None,
+        respond: dict[str, object] | None = None,
+        connector_lookup: dict[str, object] | None = None,
+        bound_bash: bool = False,
     ) -> dict[str, object] | None:
         """Queue a selected pause effect through the resident store bridge."""
 
-        return self.queue_native_review(review, now, _pause_effect=True, **kwargs)
+        return self.queue_native_review(
+            review,
+            now,
+            review_input=review_input,
+            hint=hint,
+            silent=silent,
+            claude_key=claude_key,
+            codex_live_wait=codex_live_wait,
+            codex_live_wait_payload=codex_live_wait_payload,
+            respond=respond,
+            connector_lookup=connector_lookup,
+            bound_bash=bound_bash,
+            _pause_effect=True,
+        )
 
     def _read_back_queued_request(self, request_id: str) -> dict[str, object] | None:
         # The write has committed. A failed read answers no row rather than

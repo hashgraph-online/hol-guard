@@ -218,8 +218,10 @@ def native_review_settle(
     claimed = claimed_saved_allow_hash is not None
     method = "settle_claimed_native_review" if claimed else "settle_native_review_reuse"
     settle = getattr(store, method, None)
+    settle_call = settle if callable(settle) else None
     pause_effect = getattr(store, "native_review_pause_effect", None)
-    if not callable(settle) and not callable(pause_effect):
+    pause_effect_call = pause_effect if callable(pause_effect) else None
+    if settle_call is None and pause_effect_call is None:
         return None
     if identity is None or not (launch_target or claimed):
         return None
@@ -247,15 +249,17 @@ def native_review_settle(
         if spend and spend_before_ms is not None:
             identity_args["spend_before_ms"] = spend_before_ms
     try:
-        if callable(pause_effect):
+        if pause_effect_call is not None:
             try:
-                settled = pause_effect(action="reuse", method=method, args=identity_args)
+                settled = pause_effect_call(action="reuse", method=method, args=identity_args)
             except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
-                if not callable(settle) or getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                if settle_call is None or getattr(error, "reason", None) != "native_guard_store_method_unknown":
                     raise
-                settled = settle(**identity_args)
+                settled = settle_call(**identity_args)
         else:
-            settled = settle(**identity_args)
+            if settle_call is None:
+                return None
+            settled = settle_call(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
     # The store only answers "pending" to a peek or a late spend; it decides.
