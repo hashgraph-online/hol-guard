@@ -145,3 +145,39 @@ def test_a_relay_launch_hands_the_reviewed_payload_to_the_resident() -> None:
     store = _Store()
     admit_accepted_call(store, harness="codex", payload=PAYLOAD, response=response)
     assert "relay_call" not in store.calls[0]
+
+
+def test_the_daemon_review_route_hands_its_launch_to_the_relay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package_intent_native: Path, native_context_digest: Path
+) -> None:
+    from tests.test_native_review_exact_action_always import _hook_worker, _verdict
+
+    worker, store = _hook_worker(tmp_path, monkeypatch, *_verdict())
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.native_saved_decision_response",
+        lambda *_args, **_kwargs: {"approval_reuse_status": "accepted"},
+    )
+    seen: list[dict[str, object]] = []
+
+    def admit(_store: object, **kwargs: object) -> object:
+        seen.append(kwargs)
+        return kwargs["response"]
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker_native_review.admit_accepted_call", admit)
+    try:
+        worker.review_http_payload(
+            payload={
+                "hook_event_name": "PreToolUse",
+                "tool_use_id": "accepted",
+                "tool_name": "Bash",
+                "tool_input": {"command": "cat package.json"},
+            },
+            params={},
+            default_harness="claude-code",
+            home_dir=tmp_path / "home",
+            guard_home=store.guard_home,
+            workspace=tmp_path,
+        )
+    finally:
+        worker.close()
+    assert [call["relay_launch"] for call in seen] == [{"workspace": str(tmp_path), "home_dir": str(tmp_path / "home")}]
