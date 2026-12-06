@@ -120,6 +120,16 @@ fn a_gzip_compressed_bundle_is_read() {
 }
 
 #[test]
+fn a_gzip_bundle_split_across_members_is_read_whole() {
+    let mut body = gzip(br#"{"bundleVersion":"#);
+    body.extend(gzip(br#""v1","partitions":[]}"#));
+    let Ok(payload) = parse_bundle_response(200, &body) else {
+        panic!("every gzip member should be inflated");
+    };
+    assert_eq!(payload["bundleVersion"], "v1");
+}
+
+#[test]
 fn a_gzip_body_that_is_not_json_or_is_truncated_stays_unreadable() {
     let not_json = gzip(b"<html>not a bundle</html>");
     let mut truncated = gzip(br#"{"bundleVersion":"v1"}"#);

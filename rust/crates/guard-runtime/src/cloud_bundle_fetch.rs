@@ -190,7 +190,7 @@ fn inflate_gzip_body(body: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut inflated = Vec::new();
-    flate2::read::GzDecoder::new(body)
+    flate2::read::MultiGzDecoder::new(body)
         .take(MAX_INFLATED_BUNDLE_BYTES + 1)
         .read_to_end(&mut inflated)
         .ok()?;
