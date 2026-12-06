@@ -1,12 +1,8 @@
-#![cfg(windows)]
-
 //! A virtual environment's pytest run with a workspace `PYTHONPATH` in front
 //! of it runs in the Windows workspace sandbox; any other import path keeps
 //! its review.
 
-mod windows_chains;
-
-use windows_chains::*;
+use crate::windows_chains::*;
 
 /// A project with a virtual environment of its own and a `src` folder.
 fn project_with_environment() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {

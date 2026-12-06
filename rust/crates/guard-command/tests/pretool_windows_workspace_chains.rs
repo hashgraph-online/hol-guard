@@ -6,6 +6,8 @@
 //! other shape keeps its review.
 
 mod windows_chains;
+#[path = "windows_chains/pytest.rs"]
+mod pytest;
 
 use std::path::Path;
 use windows_chains::*;

@@ -167,9 +167,5 @@ name = "pretool_windows_workspace_chains"
 path = "tests/pretool_windows_workspace_chains.rs"
 
 [[test]]
-name = "pretool_windows_workspace_pytest"
-path = "tests/pretool_windows_workspace_pytest.rs"
-
-[[test]]
 name = "pretool_windows_workspace_steps"
 path = "tests/pretool_windows_workspace_steps.rs"
