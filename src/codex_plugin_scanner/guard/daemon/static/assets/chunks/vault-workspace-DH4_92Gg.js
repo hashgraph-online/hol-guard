@@ -1,4 +1,4 @@
-import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, aG as HiMiniExclamationTriangle, $ as HiMiniDocumentText, b_ as HiMiniHome, cZ as HiMiniArrowUp, h as HiMiniMagnifyingGlass, a2 as HiMiniArrowRight, c as HiMiniFolder, B as Badge, x as HiMiniShieldCheck, X as HiMiniArrowUpTray, b as HiMiniCommandLine, ai as HiMiniClipboardDocument, a0 as HiMiniCheckCircle, w as HiMiniLockClosed, aB as HiMiniXMark, k as HiMiniArrowPath, c_ as HiMiniTrash, c$ as HiMiniKey, R as HiMiniChevronDown, W as WorkspacePageHeader } from "../guard-dashboard.js";
+import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, $ as HiMiniDocumentText, c1 as HiMiniFolderOpen, aG as HiMiniExclamationTriangle, b_ as HiMiniHome, cZ as HiMiniArrowUp, h as HiMiniMagnifyingGlass, a2 as HiMiniArrowRight, c as HiMiniFolder, B as Badge, x as HiMiniShieldCheck, X as HiMiniArrowUpTray, b as HiMiniCommandLine, ai as HiMiniClipboardDocument, a0 as HiMiniCheckCircle, w as HiMiniLockClosed, aB as HiMiniXMark, k as HiMiniArrowPath, c_ as HiMiniTrash, c$ as HiMiniKey, R as HiMiniChevronDown, W as WorkspacePageHeader } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const MAX_ENV_FILE_BYTES = 512 * 1024;
 const MAX_SECRET_VALUE_BYTES = 16 * 1024;
@@ -265,37 +265,7 @@ function buildReferenceTemplate(scope, entries) {
 }
 const MAX_CHUNK_JSON_BYTES = 44 * 1024;
 const MAX_CHUNK_ENTRIES = 25;
-class VaultApiError extends Error {
-  constructor(code, message, status, partialResult, candidates) {
-    super(message);
-    this.code = code;
-    this.status = status;
-    this.partialResult = partialResult;
-    this.candidates = candidates;
-    this.name = "VaultApiError";
-  }
-  code;
-  status;
-  partialResult;
-  candidates;
-}
-function isLoopbackHost(hostname) {
-  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
-}
-function assertLocalVaultOrigin() {
-  if (isGuardDemoMode()) {
-    throw new VaultApiError(
-      "demo_unavailable",
-      "Vault storage requires a local HOL Guard installation."
-    );
-  }
-  if (typeof window !== "undefined" && window.location?.hostname && !isLoopbackHost(window.location.hostname)) {
-    throw new VaultApiError(
-      "hosted_origin_blocked",
-      "For your security, Vault .env import is only available on the local loopback dashboard (127.0.0.1)."
-    );
-  }
-}
+const MAX_PATH_COMMIT_CHUNK_KEYS = 12;
 function readErrorCode(body, fallback) {
   if (body !== null && typeof body === "object" && "error" in body && typeof body.error === "string" && /^[a-z0-9_]{1,120}$/.test(body.error)) {
     return body.error;
@@ -338,7 +308,11 @@ function friendlyErrorMessage(code, status, detail) {
     case "env_parse_failed":
     case "env_file_changed":
     case "multiple_env_files":
-      return detail ?? "Guard could not read a .env file at that path. Choose a folder containing a .env file or enter the full path.";
+    case "native_picker_busy":
+    case "native_picker_timeout":
+    case "native_picker_unavailable":
+    case "native_picker_failed":
+      return detail ?? "Guard could not complete that file selection. Use the folder browser or enter the path directly.";
     case "vault_import_no_keys_selected":
       return "Select at least one valid key to seal.";
     case "native_secret_store_unavailable":
@@ -381,19 +355,91 @@ function extractPartialImport(parsed) {
     references
   };
 }
-async function vaultRequest(path, body, signal) {
+function chunkImportEntries(scope, overwrite, entries) {
+  const chunks = [];
+  let current = [];
+  const baseOverhead = utf8ByteLength(
+    JSON.stringify({ scope, overwrite, entries: [] })
+  );
+  let currentBytes = baseOverhead;
+  for (const entry of entries) {
+    const entryBytes = utf8ByteLength(JSON.stringify(entry)) + 1;
+    if (current.length > 0 && (current.length >= MAX_CHUNK_ENTRIES || currentBytes + entryBytes > MAX_CHUNK_JSON_BYTES)) {
+      chunks.push(current);
+      current = [];
+      currentBytes = baseOverhead;
+    }
+    current.push(entry);
+    currentBytes += entryBytes;
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+function chunkPathCommitKeys(keys, chunkSize = MAX_PATH_COMMIT_CHUNK_KEYS) {
+  const size = Math.max(1, chunkSize);
+  const chunks = [];
+  for (let i = 0; i < keys.length; i += size) {
+    chunks.push(keys.slice(i, i + size));
+  }
+  return chunks;
+}
+class VaultApiError extends Error {
+  constructor(code, message, status, partialResult, candidates) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.partialResult = partialResult;
+    this.candidates = candidates;
+    this.name = "VaultApiError";
+  }
+  code;
+  status;
+  partialResult;
+  candidates;
+}
+function isLoopbackHost(hostname) {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+}
+function assertLocalVaultOrigin() {
+  if (isGuardDemoMode()) {
+    throw new VaultApiError(
+      "demo_unavailable",
+      "Vault storage requires a local HOL Guard installation."
+    );
+  }
+  if (typeof window !== "undefined" && window.location?.hostname && !isLoopbackHost(window.location.hostname)) {
+    throw new VaultApiError(
+      "hosted_origin_blocked",
+      "For your security, Vault .env import is only available on the local loopback dashboard (127.0.0.1)."
+    );
+  }
+}
+async function vaultRequest(path, body, signal, timeoutMs = 3e4) {
   assertLocalVaultOrigin();
-  const timeout = AbortSignal.timeout(2e4);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const response = await fetchWithGuardAuth(path, {
-    cache: "no-store",
-    signal: requestSignal,
-    ...body !== void 0 ? {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    } : {}
-  });
+  let response;
+  try {
+    response = await fetchWithGuardAuth(path, {
+      cache: "no-store",
+      signal: requestSignal,
+      ...body !== void 0 ? {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      } : {}
+    });
+  } catch (error) {
+    if (timeout.aborted && !signal?.aborted) {
+      throw new VaultApiError(
+        "vault_request_timeout",
+        "The local Guard daemon took too long to respond (your OS keychain may be waiting for unlock or permission). Check macOS Keychain prompts, refresh Vault, and retry."
+      );
+    }
+    throw error;
+  }
   const parsed = await response.json().catch(() => null);
   if (response.ok && parsed !== null && typeof parsed === "object") {
     return parsed;
@@ -417,68 +463,7 @@ async function vaultRequest(path, body, signal) {
     candidates
   );
 }
-function chunkImportEntries(scope, overwrite, entries) {
-  const chunks = [];
-  let current = [];
-  const baseOverhead = utf8ByteLength(
-    JSON.stringify({ scope, overwrite, entries: [] })
-  );
-  let currentBytes = baseOverhead;
-  for (const entry of entries) {
-    const entryBytes = utf8ByteLength(JSON.stringify(entry)) + 1;
-    if (current.length > 0 && (current.length >= MAX_CHUNK_ENTRIES || currentBytes + entryBytes > MAX_CHUNK_JSON_BYTES)) {
-      chunks.push(current);
-      current = [];
-      currentBytes = baseOverhead;
-    }
-    current.push(entry);
-    currentBytes += entryBytes;
-  }
-  if (current.length > 0) {
-    chunks.push(current);
-  }
-  return chunks;
-}
-function fetchVaultReferences(signal) {
-  return vaultRequest(
-    "/v1/vault/references",
-    void 0,
-    signal
-  );
-}
-function browseVaultEnvDir(path = "", query = "", signal) {
-  return vaultRequest(
-    "/v1/vault/browse-env",
-    query ? { path, query } : { path },
-    signal
-  );
-}
-function previewVaultEnvPath(path, signal) {
-  return vaultRequest(
-    "/v1/vault/import-env-preview",
-    { path },
-    signal
-  );
-}
-function commitVaultEnvPath(options) {
-  return vaultRequest(
-    "/v1/vault/import-env-commit",
-    {
-      path: options.path,
-      content_digest: options.contentDigest,
-      scope: options.scope,
-      keys: options.keys,
-      overwrite: options.overwrite
-    },
-    options.signal
-  );
-}
-async function importVaultEnvEntries(options) {
-  const chunks = chunkImportEntries(
-    options.scope,
-    options.overwrite,
-    options.entries
-  );
+async function runChunkedImport(options) {
   let importedCount = 0;
   let overwrittenCount = 0;
   let skippedCount = 0;
@@ -487,18 +472,10 @@ async function importVaultEnvEntries(options) {
   let references = [];
   const results = [];
   let completed = 0;
-  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
-    const chunk = chunks[chunkIndex];
+  for (let i = 0; i < options.chunks.length; i += 1) {
+    const chunk = options.chunks[i];
     try {
-      const answer = await vaultRequest(
-        "/v1/vault/import-env",
-        {
-          scope: options.scope,
-          overwrite: options.overwrite,
-          entries: chunk
-        },
-        options.signal
-      );
+      const answer = await options.sendChunk(chunk);
       backend = answer.backend;
       importedCount += answer.imported_count;
       overwrittenCount += answer.overwritten_count;
@@ -507,7 +484,7 @@ async function importVaultEnvEntries(options) {
       results.push(...answer.results);
       references = answer.references;
       completed += chunk.length;
-      options.onProgress?.(completed, options.entries.length);
+      options.onProgress?.(completed, options.totalCount);
     } catch (error) {
       const chunkPartial = error instanceof VaultApiError ? error.partialResult : void 0;
       if (chunkPartial) {
@@ -522,7 +499,7 @@ async function importVaultEnvEntries(options) {
         }
       }
       const committed = importedCount + overwrittenCount;
-      const notAttempted = chunks.slice(chunkIndex + 1).reduce((sum, rest) => sum + rest.length, 0);
+      const notAttempted = options.chunks.slice(i + 1).reduce((sum, rest) => sum + rest.length, 0);
       const unconfirmed = chunkPartial === void 0 && !(error instanceof VaultApiError) ? chunk.length : 0;
       if (committed > 0 || chunkPartial !== void 0) {
         const code = error instanceof VaultApiError ? error.code : "vault_transport_error";
@@ -569,6 +546,79 @@ async function importVaultEnvEntries(options) {
     references
   };
 }
+function fetchVaultReferences(signal) {
+  return vaultRequest(
+    "/v1/vault/references",
+    void 0,
+    signal
+  );
+}
+function pickVaultNativePath(mode, startPath = "", signal) {
+  return vaultRequest(
+    "/v1/vault/pick-native",
+    startPath ? { mode, start_path: startPath } : { mode },
+    signal,
+    165e3
+  );
+}
+function browseVaultEnvDir(path = "", query = "", signal) {
+  return vaultRequest(
+    "/v1/vault/browse-env",
+    query ? { path, query } : { path },
+    signal
+  );
+}
+function previewVaultEnvPath(path, signal) {
+  return vaultRequest(
+    "/v1/vault/import-env-preview",
+    { path },
+    signal
+  );
+}
+function commitVaultEnvPath(options) {
+  const chunks = chunkPathCommitKeys(options.keys);
+  return runChunkedImport({
+    scope: options.scope,
+    chunks,
+    totalCount: options.keys.length,
+    onProgress: options.onProgress,
+    sendChunk: (keyChunk) => vaultRequest(
+      "/v1/vault/import-env-commit",
+      {
+        path: options.path,
+        content_digest: options.contentDigest,
+        scope: options.scope,
+        keys: keyChunk,
+        overwrite: options.overwrite
+      },
+      options.signal,
+      6e4
+    )
+  });
+}
+function importVaultEnvEntries(options) {
+  const chunks = chunkImportEntries(
+    options.scope,
+    options.overwrite,
+    options.entries
+  );
+  return runChunkedImport({
+    scope: options.scope,
+    chunks,
+    totalCount: options.entries.length,
+    onProgress: options.onProgress,
+    sendChunk: (chunk) => vaultRequest(
+      "/v1/vault/import-env",
+      {
+        scope: options.scope,
+        overwrite: options.overwrite,
+        entries: chunk
+      },
+      options.signal,
+      6e4
+    )
+  });
+}
 function registerVaultReference(payload, signal) {
   return vaultRequest("/v1/vault/references/register", payload, signal);
 }
@@ -598,9 +648,13 @@ function EnvPathBrowser({
   const [pathInput, setPathInput] = reactExports.useState("");
   const [listing, setListing] = reactExports.useState(null);
   const [loadingDir, setLoadingDir] = reactExports.useState(false);
+  const [pickingMode, setPickingMode] = reactExports.useState(
+    null
+  );
   const [browseError, setBrowseError] = reactExports.useState(null);
   const [dirFilter, setDirFilter] = reactExports.useState("");
   const requestIdRef = reactExports.useRef(0);
+  const mountedRef = reactExports.useRef(true);
   const onPreviewPathRef = reactExports.useRef(onPreviewPath);
   onPreviewPathRef.current = onPreviewPath;
   const loadDirectory = reactExports.useCallback(async (targetPath, query = "") => {
@@ -611,11 +665,11 @@ function EnvPathBrowser({
     if (!query) setDirFilter("");
     try {
       const response = await browseVaultEnvDir(targetPath, query);
-      if (requestIdRef.current !== requestId) return;
+      if (!mountedRef.current || requestIdRef.current !== requestId) return;
       setListing(response);
       if (!query) setPathInput(response.current_path);
     } catch (error) {
-      if (requestIdRef.current !== requestId) return;
+      if (!mountedRef.current || requestIdRef.current !== requestId) return;
       if (error instanceof VaultApiError && error.code === "env_path_not_a_directory") {
         onPreviewPathRef.current(targetPath);
         return;
@@ -624,23 +678,53 @@ function EnvPathBrowser({
         error instanceof VaultApiError ? error.message : "Guard could not browse that folder. Check that the local daemon is running."
       );
     } finally {
-      if (requestIdRef.current === requestId) {
+      if (mountedRef.current && requestIdRef.current === requestId) {
         setLoadingDir(false);
       }
     }
   }, []);
   reactExports.useEffect(() => {
+    mountedRef.current = true;
     void loadDirectory("");
     return () => {
+      mountedRef.current = false;
       requestIdRef.current += 1;
     };
   }, [loadDirectory]);
+  const handleNativePick = async (mode) => {
+    if (busy || pickingMode !== null) return;
+    setBrowseError(null);
+    setPickingMode(mode);
+    try {
+      const picked = await pickVaultNativePath(
+        mode,
+        listing?.current_path || pathInput.trim()
+      );
+      if (!mountedRef.current || picked.cancelled) return;
+      if (mode === "file") {
+        setPathInput(picked.path);
+        onPreviewPathRef.current(picked.path);
+        return;
+      }
+      setPathInput(picked.path);
+      await loadDirectory(picked.path);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      setBrowseError(
+        error instanceof VaultApiError ? error.message : "Guard could not open the system file selector. Use the folder browser or path box below."
+      );
+    } finally {
+      if (mountedRef.current) {
+        setPickingMode(null);
+      }
+    }
+  };
   const handlePathSubmit = (event) => {
     event.preventDefault();
     const trimmed = pathInput.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || pickingMode !== null) return;
     const base = trimmed.split(/[\\/]/).filter(Boolean).pop() ?? "";
-    if (base === ".env" || base.startsWith(".env.")) {
+    if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
       requestIdRef.current += 1;
       setLoadingDir(false);
       onPreviewPathRef.current(trimmed);
@@ -661,39 +745,81 @@ function EnvPathBrowser({
   const atHome = Boolean(
     listing?.home_path && listing.current_path === listing.home_path
   );
+  const controlsDisabled = busy || pickingMode !== null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handlePathSubmit, className: "flex flex-col gap-2 sm:flex-row", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "min-w-0 flex-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Project folder or .env file path" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "input",
-          {
-            value: pathInput,
-            onChange: (event) => {
-              if (loadingDir) {
-                requestIdRef.current += 1;
-                setLoadingDir(false);
-              }
-              setPathInput(event.target.value);
-            },
-            placeholder: "~/Projects/my-app or /path/to/.env",
-            spellCheck: false,
-            autoComplete: "off",
-            disabled: busy,
-            className: "min-h-11 w-full rounded-lg border border-brand-dark/15 bg-white px-3 font-mono text-xs text-brand-dark outline-none placeholder:text-brand-dark/45 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25 disabled:opacity-50"
-          }
-        )
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "button",
         {
-          type: "submit",
-          disabled: busy || !pathInput.trim(),
-          className: "inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45",
-          children: busy ? "Reading…" : "Open"
+          type: "button",
+          disabled: controlsDisabled,
+          onClick: () => void handleNativePick("file"),
+          className: "inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniDocumentText, { className: "h-4 w-4 shrink-0", "aria-hidden": "true" }),
+            pickingMode === "file" ? "Waiting for system selector…" : "Choose .env file…"
+          ]
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          disabled: controlsDisabled,
+          onClick: () => void handleNativePick("folder"),
+          className: "inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg border border-brand-dark/15 bg-white px-4 text-sm font-semibold text-brand-dark hover:bg-surface-1 disabled:opacity-45",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              HiMiniFolderOpen,
+              {
+                className: "h-4 w-4 shrink-0 text-brand-blue",
+                "aria-hidden": "true"
+              }
+            ),
+            pickingMode === "folder" ? "Waiting for system selector…" : "Choose folder…"
+          ]
         }
       )
     ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "form",
+      {
+        onSubmit: handlePathSubmit,
+        className: "flex flex-col gap-2 sm:flex-row",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "min-w-0 flex-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Project folder or .env file path" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                value: pathInput,
+                onChange: (event) => {
+                  if (loadingDir) {
+                    requestIdRef.current += 1;
+                    setLoadingDir(false);
+                  }
+                  setPathInput(event.target.value);
+                },
+                placeholder: "~/Projects/my-app or /path/to/.env",
+                spellCheck: false,
+                autoComplete: "off",
+                disabled: controlsDisabled,
+                className: "min-h-11 w-full rounded-lg border border-brand-dark/15 bg-white px-3 font-mono text-xs text-brand-dark outline-none placeholder:text-brand-dark/45 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25 disabled:opacity-50"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "submit",
+              disabled: controlsDisabled || !pathInput.trim(),
+              className: "inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-brand-dark/15 bg-surface-1 px-4 text-sm font-semibold text-brand-dark hover:bg-surface-2 disabled:opacity-45",
+              children: busy ? "Reading…" : "Go"
+            }
+          )
+        ]
+      }
+    ),
     browseError ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
       {
@@ -717,7 +843,7 @@ function EnvPathBrowser({
         "button",
         {
           type: "button",
-          disabled: busy,
+          disabled: controlsDisabled,
           onClick: () => onPreviewPath(file.path),
           className: "flex min-h-10 w-full items-center justify-between gap-2 py-2 text-left text-xs hover:text-brand-blue disabled:opacity-50",
           children: [
@@ -743,7 +869,7 @@ function EnvPathBrowser({
             "button",
             {
               type: "button",
-              disabled: busy || loadingDir || !listing?.home_path || atHome,
+              disabled: controlsDisabled || loadingDir || !listing?.home_path || atHome,
               onClick: () => listing?.home_path && void loadDirectory(listing.home_path),
               className: "inline-flex min-h-9 items-center gap-1 rounded-lg border border-brand-dark/15 bg-white px-2.5 text-xs font-semibold text-brand-dark hover:bg-surface-1 disabled:opacity-40",
               "aria-label": "Go to home folder",
@@ -757,7 +883,7 @@ function EnvPathBrowser({
             "button",
             {
               type: "button",
-              disabled: busy || loadingDir || !canGoUp,
+              disabled: controlsDisabled || loadingDir || !canGoUp,
               onClick: () => listing?.parent_path && void loadDirectory(listing.parent_path),
               className: "inline-flex min-h-9 items-center gap-1 rounded-lg border border-brand-dark/15 bg-white px-2.5 text-xs font-semibold text-brand-dark hover:bg-surface-1 disabled:opacity-40",
               "aria-label": "Go up one folder",
@@ -781,6 +907,7 @@ function EnvPathBrowser({
             "input",
             {
               value: dirFilter,
+              disabled: controlsDisabled,
               onChange: (event) => {
                 const next = event.target.value;
                 setDirFilter(next);
@@ -802,16 +929,18 @@ function EnvPathBrowser({
         listing.total_directories ?? listing.directories.length,
         " folders — type in ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold", children: "Filter folders" }),
-        " or paste the path above to jump directly."
+        " or use ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold", children: "Choose folder…" }),
+        " above."
       ] }) : null,
-      loadingDir && !listing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "px-4 py-8 text-center text-xs text-brand-dark/60", children: "Loading folders from local daemon…" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-h-64 divide-y divide-brand-dark/10 overflow-y-auto", children: [
+      loadingDir && !listing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "px-4 py-8 text-center text-xs text-brand-dark/60", children: "Loading folders from local daemon…" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-h-60 divide-y divide-brand-dark/10 overflow-y-auto", children: [
         envFiles.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-brand-blue/[0.04] px-3 py-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-1.5 text-[11px] font-semibold text-brand-blue", children: ".env files in this folder" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "space-y-1.5", children: envFiles.map((file) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "button",
             {
               type: "button",
-              disabled: busy,
+              disabled: controlsDisabled,
               onClick: () => onPreviewPath(file.path),
               className: "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-brand-blue/30 bg-white px-3 py-2 text-left hover:border-brand-blue hover:bg-brand-blue/[0.04] focus:outline-none focus:ring-2 focus:ring-brand-blue/30 disabled:opacity-50",
               children: [
@@ -828,7 +957,13 @@ function EnvPathBrowser({
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-blue", children: [
                   "Preview keys",
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowRight, { className: "h-3.5 w-3.5", "aria-hidden": "true" })
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    HiMiniArrowRight,
+                    {
+                      className: "h-3.5 w-3.5",
+                      "aria-hidden": "true"
+                    }
+                  )
                 ] })
               ]
             },
@@ -839,7 +974,7 @@ function EnvPathBrowser({
           "button",
           {
             type: "button",
-            disabled: busy || loadingDir,
+            disabled: controlsDisabled || loadingDir,
             onClick: () => void loadDirectory(dir.path),
             className: "flex min-h-10 w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs text-brand-dark hover:bg-surface-1 disabled:opacity-50",
             children: [
@@ -1820,9 +1955,9 @@ function EnvImportDialog({
           contentDigest: stagedPath.fileDigest,
           scope: normalizedScope,
           keys: selectedRows.map((row) => row.normalizedName),
-          overwrite
+          overwrite,
+          onProgress: (done, total) => setProgress({ done, total })
         });
-        setProgress({ done: selectedRows.length, total: selectedRows.length });
         finishImport(answer);
       } catch (error) {
         handleImportError(error);

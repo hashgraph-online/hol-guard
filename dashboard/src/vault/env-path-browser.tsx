@@ -5,11 +5,12 @@ import {
   HiMiniDocumentText,
   HiMiniExclamationTriangle,
   HiMiniFolder,
+  HiMiniFolderOpen,
   HiMiniHome,
   HiMiniMagnifyingGlass,
 } from "react-icons/hi2";
 import { Badge } from "../approval-center-primitives";
-import { browseVaultEnvDir, VaultApiError } from "./api";
+import { browseVaultEnvDir, pickVaultNativePath, VaultApiError } from "./api";
 import type { VaultBrowseEnvFile, VaultBrowseResponse } from "./types";
 
 function formatFileSize(bytes: number): string {
@@ -31,9 +32,13 @@ export function EnvPathBrowser({
   const [pathInput, setPathInput] = useState("");
   const [listing, setListing] = useState<VaultBrowseResponse | null>(null);
   const [loadingDir, setLoadingDir] = useState(false);
+  const [pickingMode, setPickingMode] = useState<"file" | "folder" | null>(
+    null,
+  );
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [dirFilter, setDirFilter] = useState("");
   const requestIdRef = useRef(0);
+  const mountedRef = useRef(true);
   const onPreviewPathRef = useRef(onPreviewPath);
   onPreviewPathRef.current = onPreviewPath;
 
@@ -45,16 +50,15 @@ export function EnvPathBrowser({
     if (!query) setDirFilter("");
     try {
       const response = await browseVaultEnvDir(targetPath, query);
-      if (requestIdRef.current !== requestId) return;
+      if (!mountedRef.current || requestIdRef.current !== requestId) return;
       setListing(response);
       if (!query) setPathInput(response.current_path);
     } catch (error) {
-      if (requestIdRef.current !== requestId) return;
+      if (!mountedRef.current || requestIdRef.current !== requestId) return;
       if (
         error instanceof VaultApiError &&
         error.code === "env_path_not_a_directory"
       ) {
-        // User entered a direct file path — send it straight to preview.
         onPreviewPathRef.current(targetPath);
         return;
       }
@@ -64,25 +68,58 @@ export function EnvPathBrowser({
           : "Guard could not browse that folder. Check that the local daemon is running.",
       );
     } finally {
-      if (requestIdRef.current === requestId) {
+      if (mountedRef.current && requestIdRef.current === requestId) {
         setLoadingDir(false);
       }
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void loadDirectory("");
     return () => {
+      mountedRef.current = false;
       requestIdRef.current += 1;
     };
   }, [loadDirectory]);
 
+  const handleNativePick = async (mode: "file" | "folder") => {
+    if (busy || pickingMode !== null) return;
+    setBrowseError(null);
+    setPickingMode(mode);
+    try {
+      const picked = await pickVaultNativePath(
+        mode,
+        listing?.current_path || pathInput.trim(),
+      );
+      if (!mountedRef.current || picked.cancelled) return;
+      if (mode === "file") {
+        setPathInput(picked.path);
+        onPreviewPathRef.current(picked.path);
+        return;
+      }
+      setPathInput(picked.path);
+      await loadDirectory(picked.path);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      setBrowseError(
+        error instanceof VaultApiError
+          ? error.message
+          : "Guard could not open the system file selector. Use the folder browser or path box below.",
+      );
+    } finally {
+      if (mountedRef.current) {
+        setPickingMode(null);
+      }
+    }
+  };
+
   const handlePathSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = pathInput.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || pickingMode !== null) return;
     const base = trimmed.split(/[\\/]/).filter(Boolean).pop() ?? "";
-    if (base === ".env" || base.startsWith(".env.")) {
+    if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
       requestIdRef.current += 1;
       setLoadingDir(false);
       onPreviewPathRef.current(trimmed);
@@ -105,10 +142,42 @@ export function EnvPathBrowser({
   const atHome = Boolean(
     listing?.home_path && listing.current_path === listing.home_path,
   );
+  const controlsDisabled = busy || pickingMode !== null;
 
   return (
     <div className="space-y-3">
-      <form onSubmit={handlePathSubmit} className="flex flex-col gap-2 sm:flex-row">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={controlsDisabled}
+          onClick={() => void handleNativePick("file")}
+          className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45"
+        >
+          <HiMiniDocumentText className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {pickingMode === "file"
+            ? "Waiting for system selector…"
+            : "Choose .env file…"}
+        </button>
+        <button
+          type="button"
+          disabled={controlsDisabled}
+          onClick={() => void handleNativePick("folder")}
+          className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg border border-brand-dark/15 bg-white px-4 text-sm font-semibold text-brand-dark hover:bg-surface-1 disabled:opacity-45"
+        >
+          <HiMiniFolderOpen
+            className="h-4 w-4 shrink-0 text-brand-blue"
+            aria-hidden="true"
+          />
+          {pickingMode === "folder"
+            ? "Waiting for system selector…"
+            : "Choose folder…"}
+        </button>
+      </div>
+
+      <form
+        onSubmit={handlePathSubmit}
+        className="flex flex-col gap-2 sm:flex-row"
+      >
         <label className="min-w-0 flex-1">
           <span className="sr-only">Project folder or .env file path</span>
           <input
@@ -123,16 +192,16 @@ export function EnvPathBrowser({
             placeholder="~/Projects/my-app or /path/to/.env"
             spellCheck={false}
             autoComplete="off"
-            disabled={busy}
+            disabled={controlsDisabled}
             className="min-h-11 w-full rounded-lg border border-brand-dark/15 bg-white px-3 font-mono text-xs text-brand-dark outline-none placeholder:text-brand-dark/45 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25 disabled:opacity-50"
           />
         </label>
         <button
           type="submit"
-          disabled={busy || !pathInput.trim()}
-          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45"
+          disabled={controlsDisabled || !pathInput.trim()}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-brand-dark/15 bg-surface-1 px-4 text-sm font-semibold text-brand-dark hover:bg-surface-2 disabled:opacity-45"
         >
-          {busy ? "Reading…" : "Open"}
+          {busy ? "Reading…" : "Go"}
         </button>
       </form>
 
@@ -159,7 +228,7 @@ export function EnvPathBrowser({
               <li key={file.path}>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={controlsDisabled}
                   onClick={() => onPreviewPath(file.path)}
                   className="flex min-h-10 w-full items-center justify-between gap-2 py-2 text-left text-xs hover:text-brand-blue disabled:opacity-50"
                 >
@@ -185,7 +254,7 @@ export function EnvPathBrowser({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={busy || loadingDir || !listing?.home_path || atHome}
+              disabled={controlsDisabled || loadingDir || !listing?.home_path || atHome}
               onClick={() =>
                 listing?.home_path && void loadDirectory(listing.home_path)
               }
@@ -197,7 +266,7 @@ export function EnvPathBrowser({
             </button>
             <button
               type="button"
-              disabled={busy || loadingDir || !canGoUp}
+              disabled={controlsDisabled || loadingDir || !canGoUp}
               onClick={() =>
                 listing?.parent_path && void loadDirectory(listing.parent_path)
               }
@@ -219,6 +288,7 @@ export function EnvPathBrowser({
               <span className="sr-only">Filter folders</span>
               <input
                 value={dirFilter}
+                disabled={controlsDisabled}
                 onChange={(event) => {
                   const next = event.target.value;
                   setDirFilter(next);
@@ -246,7 +316,7 @@ export function EnvPathBrowser({
             Showing the first {listing.directories.length} of{" "}
             {listing.total_directories ?? listing.directories.length} folders —
             type in <strong className="font-semibold">Filter folders</strong> or
-            paste the path above to jump directly.
+            use <strong className="font-semibold">Choose folder…</strong> above.
           </div>
         ) : null}
 
@@ -255,7 +325,7 @@ export function EnvPathBrowser({
             Loading folders from local daemon…
           </p>
         ) : (
-          <div className="max-h-64 divide-y divide-brand-dark/10 overflow-y-auto">
+          <div className="max-h-60 divide-y divide-brand-dark/10 overflow-y-auto">
             {envFiles.length > 0 ? (
               <div className="bg-brand-blue/[0.04] px-3 py-2">
                 <p className="mb-1.5 text-[11px] font-semibold text-brand-blue">
@@ -266,7 +336,7 @@ export function EnvPathBrowser({
                     <button
                       key={file.path}
                       type="button"
-                      disabled={busy}
+                      disabled={controlsDisabled}
                       onClick={() => onPreviewPath(file.path)}
                       className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-brand-blue/30 bg-white px-3 py-2 text-left hover:border-brand-blue hover:bg-brand-blue/[0.04] focus:outline-none focus:ring-2 focus:ring-brand-blue/30 disabled:opacity-50"
                     >
@@ -284,7 +354,10 @@ export function EnvPathBrowser({
                       </span>
                       <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-blue">
                         Preview keys
-                        <HiMiniArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        <HiMiniArrowRight
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
                       </span>
                     </button>
                   ))}
@@ -297,7 +370,7 @@ export function EnvPathBrowser({
                 <button
                   key={dir.path}
                   type="button"
-                  disabled={busy || loadingDir}
+                  disabled={controlsDisabled || loadingDir}
                   onClick={() => void loadDirectory(dir.path)}
                   className="flex min-h-10 w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs text-brand-dark hover:bg-surface-1 disabled:opacity-50"
                 >

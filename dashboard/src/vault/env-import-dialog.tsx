@@ -334,8 +334,8 @@ export function EnvImportDialog({
           scope: normalizedScope,
           keys: selectedRows.map((row) => row.normalizedName),
           overwrite,
+          onProgress: (done, total) => setProgress({ done, total }),
         });
-        setProgress({ done: selectedRows.length, total: selectedRows.length });
         finishImport(answer);
       } catch (error) {
         handleImportError(error);

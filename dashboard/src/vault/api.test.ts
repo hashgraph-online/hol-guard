@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 
 import {
   chunkImportEntries,
+  chunkPathCommitKeys,
   MAX_CHUNK_ENTRIES,
   MAX_CHUNK_JSON_BYTES,
+  MAX_PATH_COMMIT_CHUNK_KEYS,
 } from "./api";
 import { utf8ByteLength } from "./env-parser";
 
@@ -38,5 +40,15 @@ for (const chunk of sizeChunks) {
     `chunk exceeded ${MAX_CHUNK_JSON_BYTES} bytes: ${utf8ByteLength(serialized)}`,
   );
 }
+
+// Daemon-path commit chunks keys into small batches so large .env files
+// advance progress smoothly without timing out OS keychain writes.
+const manyKeys = Array.from({ length: 30 }, (_, idx) => `KEY_${idx}`);
+const keyChunks = chunkPathCommitKeys(manyKeys);
+assert.equal(keyChunks.length, 3);
+assert.equal(keyChunks[0].length, MAX_PATH_COMMIT_CHUNK_KEYS);
+assert.equal(keyChunks[1].length, MAX_PATH_COMMIT_CHUNK_KEYS);
+assert.equal(keyChunks[2].length, 30 - MAX_PATH_COMMIT_CHUNK_KEYS * 2);
+assert.deepEqual(chunkPathCommitKeys([]), []);
 
 console.log("Vault API chunking tests passed");

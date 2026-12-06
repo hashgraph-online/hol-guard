@@ -96,6 +96,10 @@ export type VaultBrowseResponse = {
   directories_truncated?: boolean;
 };
 
+export type VaultNativePickResponse =
+  | { ok: true; cancelled: true; kind: "file" | "folder" }
+  | { ok: true; cancelled: false; kind: "file" | "folder"; path: string };
+
 export type VaultPathPreviewRow = {
   id: string;
   line: number;
