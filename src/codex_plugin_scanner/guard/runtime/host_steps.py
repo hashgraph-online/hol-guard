@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import os
+import queue
 import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 from .restricted_pytest_model import RestrictedPytestError
@@ -115,10 +119,7 @@ def run_git_on_host(
     )
     try:
         if capture:
-            output, _ = process.communicate(timeout=timeout_seconds)
-            sys.stdout.write(output.decode("utf-8", errors="replace"))
-            sys.stdout.flush()
-            return process.returncode
+            return _relay_output(process, time.monotonic() + timeout_seconds)
         return process.wait(timeout=timeout_seconds)
     except subprocess.TimeoutExpired as error:
         process.kill()
@@ -128,6 +129,49 @@ def run_git_on_host(
             f"The Git steps exceeded the {timeout_seconds}-second execution deadline.",
             exit_code=124,
         ) from error
+
+
+def _relay_output(process: subprocess.Popen[bytes], deadline: float) -> int:
+    """Copy a host step's output to `sys.stdout` as it arrives, then wait for it.
+
+    Each chunk is decoded with `surrogateescape`, as the output filters read a
+    contained run's output, so a byte that is not UTF-8 reaches them, and the
+    stream after them, as itself. Whatever arrived before the deadline stays
+    written when the step times out, so the filters still show it.
+    """
+    chunks: queue.Queue[bytes] = queue.Queue()
+    stream = process.stdout
+    if stream is None:
+        return process.wait(timeout=max(deadline - time.monotonic(), 0))
+
+    def pump() -> None:
+        try:
+            while chunk := stream.read1(_RELAY_CHUNK):
+                chunks.put(chunk)
+        finally:
+            chunks.put(b"")
+
+    threading.Thread(target=pump, daemon=True).start()
+    decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(process.args, 0)
+            try:
+                chunk = chunks.get(timeout=remaining)
+            except queue.Empty:
+                raise subprocess.TimeoutExpired(process.args, 0) from None
+            if not chunk:
+                break
+            sys.stdout.write(decoder.decode(chunk))
+    finally:
+        sys.stdout.write(decoder.decode(b"", final=True))
+        sys.stdout.flush()
+    return process.wait(timeout=max(deadline - time.monotonic(), 0.001))
+
+
+_RELAY_CHUNK = 64 * 1024
 
 
 # Where a host step's standard error goes: inherited, dropped, or into its

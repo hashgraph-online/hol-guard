@@ -1020,3 +1020,46 @@ def test_an_exit_with_no_status_saved_is_refused(windows_sink):
     state["codes"] = [0]
     with pytest.raises(RestrictedPytestError):
         call()
+
+
+def _relayed(script: str, deadline: float) -> tuple[str, int | None, BaseException | None]:
+    import io
+    import subprocess
+    import time
+
+    from codex_plugin_scanner.guard.runtime import host_steps
+
+    process = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    captured = io.StringIO()
+    previous, sys.stdout = sys.stdout, captured
+    status: int | None = None
+    failure: BaseException | None = None
+    try:
+        status = host_steps._relay_output(process, time.monotonic() + deadline)
+    except subprocess.TimeoutExpired as error:
+        failure = error
+        process.kill()
+        process.wait()
+    finally:
+        sys.stdout = previous
+    return captured.getvalue(), status, failure
+
+
+def test_a_captured_git_step_keeps_bytes_that_are_not_utf8():
+    text, status, failure = _relayed(
+        "import sys; sys.stdout.buffer.write(b'caf\\xe9 \\xc3\\xa9\\n'); sys.exit(3)", deadline=30
+    )
+
+    assert failure is None
+    assert status == 3
+    assert text.encode("utf-8", "surrogateescape") == b"caf\xe9 \xc3\xa9\n"
+
+
+def test_a_captured_git_step_that_times_out_keeps_what_it_printed():
+    text, status, failure = _relayed(
+        "import sys, time; sys.stdout.write('first\\n'); sys.stdout.flush(); time.sleep(60)", deadline=3
+    )
+
+    assert failure is not None
+    assert status is None
+    assert text == "first\n"

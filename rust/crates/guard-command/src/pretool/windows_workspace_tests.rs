@@ -568,7 +568,12 @@ fn a_list_of_git_steps_alone_is_read_as_host_steps() {
     // command is not a list, and a list with a step neither Git nor `cd`
     // keeps the rules it had.
     assert!(chain(&f, "git add -A 2>/dev/null; git log -1 --oneline").is_none());
-    for command in ["git log -1 --oneline", "git add -A; echo done"] {
+    for command in [
+        "git log -1 --oneline",
+        "git add -A; echo done",
+        "git status; printf done",
+        "git status && cat notes.md",
+    ] {
         assert!(
             super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
             "{command}"

@@ -11,15 +11,22 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-fn git(directory: &Path, arguments: &[&str]) {
+/// Git in the fixture, with no system or user configuration: a global
+/// signing key or hook path on the test machine would otherwise reach the
+/// seed commit.
+fn git(directory: &Path, global: &Path, arguments: &[&str]) {
     let status = std::process::Command::new("git")
         .args([
             "-c",
             "user.name=fixture",
             "-c",
             "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
         ])
         .args(arguments)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", global)
         .current_dir(directory)
         .stdout(std::process::Stdio::null())
         .status()
@@ -27,28 +34,33 @@ fn git(directory: &Path, arguments: &[&str]) {
     assert!(status.success(), "git {arguments:?}");
 }
 
-fn home() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/windows-git-quiet-steps")
-        .join(format!(
-            "home-{}-{}",
-            std::process::id(),
-            crate::unique_nanos::unique_nanos()
-        ));
+/// A home with a repository holding one changed file. The returned guard
+/// deletes it when the test ends.
+fn home() -> (tempfile::TempDir, PathBuf) {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/windows-git-quiet-steps");
+    std::fs::create_dir_all(&base).unwrap();
+    let owner = tempfile::Builder::new()
+        .prefix("home-")
+        .tempdir_in(&base)
+        .unwrap();
+    let root = owner.path();
+    let global = root.join("gitconfig");
+    std::fs::write(&global, "").unwrap();
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(root.join("AppData/Local/Temp")).unwrap();
     std::fs::write(project.join("notes.md"), "# Notes\n").unwrap();
-    git(&project, &["init", "-q"]);
-    git(&project, &["add", "notes.md"]);
-    git(&project, &["commit", "-q", "-m", "seed"]);
+    git(&project, &global, &["init", "-q"]);
+    git(&project, &global, &["add", "notes.md"]);
+    git(&project, &global, &["commit", "-q", "-m", "seed"]);
     std::fs::write(project.join("notes.md"), "# Notes\n\nMore.\n").unwrap();
     let canonical = std::fs::canonicalize(root).unwrap();
     let text = canonical.to_string_lossy();
-    PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+    let path = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
+    (owner, path)
 }
 
-fn action(home: &Path, command: &str) -> String {
+fn action(home: &Path, command: &str) -> (String, String) {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap_or_default(),
         environment_digest: "0".repeat(64),
@@ -57,7 +69,7 @@ fn action(home: &Path, command: &str) -> String {
     };
     let project = home.join("project");
     let controls = crate::git_helper_fixture::github_controls("default");
-    evaluate_pre_tool_envelope_with_execution_context(
+    let result = evaluate_pre_tool_envelope_with_execution_context(
         "omp",
         "PreToolUse",
         &json!({"tool_name": "bash", "tool_input": {"command": command}}),
@@ -69,34 +81,41 @@ fn action(home: &Path, command: &str) -> String {
             ..PathContext::default()
         },
         Some(&environment),
-    )
-    .minimum_action
+    );
+    (result.minimum_action, result.reason)
 }
 
 #[test]
 fn a_quiet_git_add_before_a_git_read_runs_contained() {
-    let home = home();
+    let (_owner, home) = home();
     for command in [
         "git add -A 2>/dev/null; git log -1 --oneline",
         "git add -A 2>&1 && git status --short",
         "git status --short | tail -4 && git log -1 --oneline",
     ] {
-        let decided = action(&home, command);
+        let (decided, reason) = action(&home, command);
         assert!(
             decided == "sandbox-required" || decided == "allow",
             "{decided}: {command}"
+        );
+        // The Windows sink steps a list of Git steps alone itself; a receipt
+        // that names contained checks before Git steps takes another route
+        // there, which has no Git sandbox on Windows.
+        assert!(
+            !reason.contains("then runs the Git steps"),
+            "{reason}: {command}"
         );
     }
 }
 
 #[test]
 fn a_git_list_with_a_file_redirect_or_an_unproven_step_keeps_its_review() {
-    let home = home();
+    let (_owner, home) = home();
     for command in [
         "git add -A 2>/dev/null; git config core.hooksPath hooks; git log -1",
         "git status --short | tee out.txt && git log -1 --oneline",
     ] {
-        let decided = action(&home, command);
+        let (decided, _) = action(&home, command);
         assert!(
             decided != "allow" && decided != "sandbox-required",
             "{decided}: {command}"
