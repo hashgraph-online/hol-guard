@@ -193,10 +193,12 @@ def _host_step(
     arguments = step.get("arguments")
     text = step.get("text")
     program = step.get("program", "git")
+    stderr = step.get("stderr", "keep")
     cwd = Path(str(step.get("cwd")))
     tool_input = payload.get("tool_input")
     if (
-        not isinstance(arguments, list)
+        stderr not in {"keep", "merge", "discard"}
+        or not isinstance(arguments, list)
         or not arguments
         or not all(isinstance(item, str) for item in arguments)
         or not isinstance(tool_input, dict)
@@ -215,9 +217,22 @@ def _host_step(
         or response.get("observe_mode") is True
     ):
         raise _reject("Guard could not prove the host step on its own; it did not run.")
-    return run_git_on_host(
-        arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,), program=program
-    )
+    # `git status | tail -4`: the filters read the step's output, as a run's.
+    filtered = output_filter(step.get("output"))
+    if filtered is not None and filtered.merge_stderr and stderr != "merge":
+        raise _reject("Invalid workspace sandbox plan.")
+    with bounded_output(filtered):
+        status = run_git_on_host(
+            arguments,
+            cwd=cwd,
+            workspace=workspace,
+            timeout_seconds=timeout_seconds,
+            excluded=(root,),
+            program=program,
+            stderr=str(stderr),
+            capture=filtered is not None,
+        )
+    return status if filtered is None else filtered.ended(status)
 
 
 # An installed policy that only warns about a command still lets it run on its
