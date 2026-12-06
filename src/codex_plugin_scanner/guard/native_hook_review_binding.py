@@ -299,7 +299,8 @@ def relay_launch(workspace: Path | None, home_dir: Path | None, *, final: bool) 
     A browser call allowed here meets the relay next. Its first admission records the call's witness,
     so it carries the launch too, or the relay never gets the approved-call handoff. A pause that may
     not claim (``final`` false) answers a review the worker can still reject, so it hands none: only
-    a final accepted review may authorize the relay.
+    a final accepted review may authorize the relay. A claimed saved-allow retry counts as final: it
+    is only peeked here, and the route spends it right after the final binding check.
     """
     if home_dir is None or not final:
         return None

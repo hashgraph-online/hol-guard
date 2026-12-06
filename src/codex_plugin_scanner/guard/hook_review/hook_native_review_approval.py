@@ -100,7 +100,7 @@ def pause_native_pre_tool_for_approval(
     exact_command_block: object = None,
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
-    launch = relay_launch(workspace, home_dir, final=claim_saved_approval)
+    launch = relay_launch(workspace, home_dir, final=claim_saved_approval or claimed_saved_allow_hash is not None)
     admit = partial(admit_accepted_call, store, harness=harness, payload=payload, relay_launch=launch)
     # Custom-extension and saved exact-action blocks win over any allow or pending once approval.
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
