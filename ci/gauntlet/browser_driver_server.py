@@ -37,7 +37,7 @@ GUARD_PROBE_ID_PREFIX = "guard-page-probe-"
 # Read next to the journal when no start page is passed in argv.
 START_PAGE_FILE = "start-page"
 # Read next to the journal: ``{"journal": <provider journal>, "paths": [<lookup paths>]}``. Until the
-# fixture provider's journal shows every lookup for the page's origin, a call that ran there is
+# fixture provider has answered every lookup for the page's origin, a call that ran there is
 # journaled ``pre_lookup`` and its answer waits (bounded) for those lookups, so the agent's next call
 # on that origin cannot reach Guard before the answer is cached.
 AWAIT_LOOKUP_FILE = "await-lookup"
@@ -96,6 +96,24 @@ def origin_of(url: str) -> str:
     if not parts.scheme or not parts.netloc:
         return ""
     return f"{parts.scheme}://{parts.netloc}"
+
+
+def canonical_origin(origin: str | None) -> str | None:
+    """``origin`` as Guard sends it in a lookup: scheme and host lowercased, default port dropped."""
+    if not origin:
+        return origin
+    try:
+        parts = urlsplit(origin)
+        port = parts.port
+    except ValueError:
+        return origin.lower()
+    host = (parts.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    scheme = parts.scheme.lower()
+    if port is not None and (scheme, port) not in {("http", 80), ("https", 443)}:
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
 
 
 def is_editable(element: dict[str, Any]) -> bool:
@@ -277,10 +295,13 @@ class BrowserState:
         if self.lookup_gate is None or not origin or origin in self.looked_up:
             return True
         paths = set(self.lookup_gate.get("paths") or [])
+        # A lookup counts once its answer has been sent, so the daemon can have cached it.
+        journal = Path(str(self.lookup_gate.get("journal")))
         try:
-            lines = Path(str(self.lookup_gate.get("journal"))).read_text(encoding="utf-8").splitlines()
+            lines = journal.with_name(journal.name + ".answered").read_text(encoding="utf-8").splitlines()
         except OSError:
             lines = []
+        wanted = canonical_origin(origin)
         seen: set[str] = set()
         for line in lines:
             try:
@@ -291,7 +312,7 @@ class BrowserState:
                 continue
             body = entry.get("body")
             looked = body.get("origin") if isinstance(body, dict) else None
-            if looked in (None, origin):
+            if looked is None or canonical_origin(str(looked)) == wanted:
                 seen.add(str(entry.get("path")))
         if paths <= seen:
             self.looked_up.add(origin)

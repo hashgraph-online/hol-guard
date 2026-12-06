@@ -202,13 +202,14 @@ def test_journal_records_calls_without_argument_values(tmp_path: Path) -> None:
 
 def test_a_call_before_the_provider_lookup_is_journaled_and_waits_for_it(tmp_path: Path, monkeypatch) -> None:
     provider = tmp_path / "provider.jsonl"
+    answered = tmp_path / "provider.jsonl.answered"
     state = _state(tmp_path)
     state.lookup_gate = {"journal": str(provider), "paths": ["/lookup"]}
     waits: list[float] = []
 
     def lookup_arrives(seconds: float) -> None:
         waits.append(seconds)
-        provider.write_text(json.dumps({"method": "POST", "path": "/lookup"}) + "\n", encoding="utf-8")
+        answered.write_text(json.dumps({"method": "POST", "path": "/lookup"}) + "\n", encoding="utf-8")
 
     monkeypatch.setattr(server.time, "sleep", lookup_arrives)
     navigate = {"name": "browser_navigate", "arguments": {"url": "https://shop.example.test/login"}}
@@ -222,25 +223,32 @@ def test_a_call_before_the_provider_lookup_is_journaled_and_waits_for_it(tmp_pat
 
 def test_the_gate_waits_for_every_provider_lookup(tmp_path: Path) -> None:
     provider = tmp_path / "provider.jsonl"
+    answered = tmp_path / "provider.jsonl.answered"
     state = _state(tmp_path)
     state.lookup_gate = {"journal": str(provider), "paths": ["/first", "/second"]}
     origin = "https://shop.example.test"
-    provider.write_text(json.dumps({"method": "POST", "path": "/first"}) + "\n", encoding="utf-8")
+    answered.write_text(json.dumps({"method": "POST", "path": "/first"}) + "\n", encoding="utf-8")
     assert not state.lookup_seen(origin)
-    with provider.open("a", encoding="utf-8") as handle:
+    with answered.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({"method": "POST", "path": "/second"}) + "\n")
     assert state.lookup_seen(origin)
 
 
 def test_each_origin_waits_for_its_own_lookup(tmp_path: Path) -> None:
     provider = tmp_path / "provider.jsonl"
+    answered = tmp_path / "provider.jsonl.answered"
     state = _state(tmp_path)
     state.lookup_gate = {"journal": str(provider), "paths": ["/origin"]}
     first, second = "https://docs.example.test", "https://handbook.example.test"
     lookup = {"method": "POST", "path": "/origin", "body": {"origin": first}}
+    # A lookup the stub journaled but has not answered yet does not release the gate.
     provider.write_text(json.dumps(lookup) + "\n", encoding="utf-8")
+    assert not state.lookup_seen(first)
+    answered.write_text(json.dumps(lookup) + "\n", encoding="utf-8")
     assert state.lookup_seen(first)
     assert not state.lookup_seen(second)
+    # The page's origin is compared in the canonical form Guard sends.
+    assert state.lookup_seen("HTTPS://DOCS.EXAMPLE.TEST:443")
     # A page with no origin, and a driver with no gate, never wait.
     assert state.lookup_seen("")
     state.lookup_gate = None
