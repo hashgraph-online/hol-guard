@@ -53,6 +53,13 @@ pub(crate) struct State {
     mls_member_snapshot: Option<String>,
 }
 
+#[cfg(feature = "agent_network_mls")]
+impl Drop for State {
+    fn drop(&mut self) {
+        self.mls_member_snapshot.zeroize();
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ContextProposal {

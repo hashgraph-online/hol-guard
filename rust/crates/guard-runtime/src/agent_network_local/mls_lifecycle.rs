@@ -49,12 +49,20 @@ pub(crate) fn key_package(home: &Path) -> (u16, Value) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     let member = match state.mls_member_snapshot.as_deref() {
-        Some(snapshot) => decode(Some(&json!(snapshot)), 8 * 1024 * 1024).and_then(|bytes| {
-            LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &bytes).ok()
-        }),
-        None => None,
-    }
-    .or_else(|| LocalMlsMember::new(state.device_key_id.as_bytes()).ok());
+        Some(snapshot) => {
+            let Some(bytes) = decode(Some(&json!(snapshot)), 8 * 1024 * 1024) else {
+                return (409, json!({"error":"network_mls_identity_invalid"}));
+            };
+            match LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &bytes) {
+                Ok(member) => member,
+                Err(_) => return (409, json!({"error":"network_mls_identity_invalid"})),
+            }
+        }
+        None => match LocalMlsMember::new(state.device_key_id.as_bytes()) {
+            Ok(member) => member,
+            Err(_) => return (500, json!({"error":"network_mls_identity_failed"})),
+        },
+    };
     let Some(member) = member else {
         return (500, json!({"error":"network_mls_identity_failed"}));
     };

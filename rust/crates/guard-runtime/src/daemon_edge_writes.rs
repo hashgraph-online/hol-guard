@@ -119,15 +119,15 @@ pub(super) fn respond(
         let payload = Value::Object(payload);
         let answer = if request.path.ends_with("/networks") {
             crate::agent_network_local::create(config.guard_home(), &payload)
-        } else if request.path.ends_with("/key-package") {
+        } else if request.path == "/v1/agent-network/key-package" {
             crate::agent_network_local::key_package(config.guard_home())
-        } else if request.path.ends_with("/members") {
+        } else if request.path == "/v1/agent-network/members" {
             crate::agent_network_local::add_member(config.guard_home(), &payload)
-        } else if request.path.ends_with("/commits") {
+        } else if request.path == "/v1/agent-network/commits" {
             crate::agent_network_local::apply_commit(config.guard_home(), &payload)
-        } else if request.path.ends_with("/encrypt") {
+        } else if request.path == "/v1/agent-network/encrypt" {
             crate::agent_network_local::encrypt(config.guard_home(), &payload)
-        } else if request.path.ends_with("/decrypt") {
+        } else if request.path == "/v1/agent-network/decrypt" {
             crate::agent_network_local::decrypt_message(config.guard_home(), &payload)
         } else if request.path.ends_with("/join") {
             crate::agent_network_local::join(config.guard_home(), &payload)
