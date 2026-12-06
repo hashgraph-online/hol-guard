@@ -260,6 +260,8 @@ fn register_reference(
     if let Err(error) = save_index(guard_home, &store) {
         return (500, json!({"ok": false, "error": error}));
     }
+    let references = store.references;
+    drop(_guard);
     let state = match backend.exists(&digest) {
         Ok(true) => "available",
         Ok(false) => "missing",
@@ -272,7 +274,7 @@ fn register_reference(
             "backend": backend.backend_id(),
             "state": state,
             "record": record,
-            "references": store.references,
+            "references": references,
         }),
     )
 }

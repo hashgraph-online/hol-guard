@@ -1747,6 +1747,7 @@ function EnvImportDialog({
     return true;
   };
   const resetForInput = () => {
+    setPreviewing(false);
     setParseError(null);
     setImportError(null);
     setConflictCandidates([]);
@@ -1978,7 +1979,7 @@ function ManualReferenceDialog({
   const [scope, setScope] = reactExports.useState("default");
   const [name, setName] = reactExports.useState("");
   const [field, setField] = reactExports.useState("value");
-  const [overwrite, setOverwrite] = reactExports.useState(false);
+  const [overwriteForRef, setOverwriteForRef] = reactExports.useState(null);
   const [hasValue, setHasValue] = reactExports.useState(false);
   const [copied, setCopied] = reactExports.useState(false);
   const [copyError, setCopyError] = reactExports.useState(false);
@@ -1999,6 +2000,7 @@ function ManualReferenceDialog({
   );
   const validDraft = isValidVaultSegment(draft.scope) && isValidVaultSegment(draft.name, false) && isValidVaultSegment(draft.field, false);
   const reference = buildNativeReference(draft.scope, draft.name, draft.field);
+  const overwrite = overwriteForRef === reference;
   const existsAlready = reactExports.useMemo(
     () => existingReferences.some((item) => item.reference === reference),
     [existingReferences, reference]
@@ -2017,7 +2019,7 @@ function ManualReferenceDialog({
     setName("");
     setScope("default");
     setField("value");
-    setOverwrite(false);
+    setOverwriteForRef(null);
     setHasValue(false);
     setCopied(false);
     setCopyError(false);
@@ -2286,7 +2288,9 @@ function ManualReferenceDialog({
                     type: "checkbox",
                     checked: overwrite,
                     disabled: saving,
-                    onChange: (event) => setOverwrite(event.target.checked),
+                    onChange: (event) => setOverwriteForRef(
+                      event.target.checked ? reference : null
+                    ),
                     className: "mt-0.5 h-4 w-4 rounded border-amber-400 text-brand-blue focus:ring-brand-blue"
                   }
                 ),

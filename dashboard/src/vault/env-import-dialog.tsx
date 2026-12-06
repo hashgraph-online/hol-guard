@@ -243,6 +243,7 @@ export function EnvImportDialog({
   };
 
   const resetForInput = () => {
+    setPreviewing(false);
     setParseError(null);
     setImportError(null);
     setConflictCandidates([]);

@@ -47,7 +47,7 @@ export function ManualReferenceDialog({
   const [scope, setScope] = useState("default");
   const [name, setName] = useState("");
   const [field, setField] = useState("value");
-  const [overwrite, setOverwrite] = useState(false);
+  const [overwriteForRef, setOverwriteForRef] = useState<string | null>(null);
   const [hasValue, setHasValue] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -73,6 +73,7 @@ export function ManualReferenceDialog({
     isValidVaultSegment(draft.name, false) &&
     isValidVaultSegment(draft.field, false);
   const reference = buildNativeReference(draft.scope, draft.name, draft.field);
+  const overwrite = overwriteForRef === reference;
   const existsAlready = useMemo(
     () => existingReferences.some((item) => item.reference === reference),
     [existingReferences, reference],
@@ -93,7 +94,7 @@ export function ManualReferenceDialog({
     setName("");
     setScope("default");
     setField("value");
-    setOverwrite(false);
+    setOverwriteForRef(null);
     setHasValue(false);
     setCopied(false);
     setCopyError(false);
@@ -385,7 +386,11 @@ export function ManualReferenceDialog({
                     type="checkbox"
                     checked={overwrite}
                     disabled={saving}
-                    onChange={(event) => setOverwrite(event.target.checked)}
+                    onChange={(event) =>
+                      setOverwriteForRef(
+                        event.target.checked ? reference : null,
+                      )
+                    }
                     className="mt-0.5 h-4 w-4 rounded border-amber-400 text-brand-blue focus:ring-brand-blue"
                   />
                   <span>

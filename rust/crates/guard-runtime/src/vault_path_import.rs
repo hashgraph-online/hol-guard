@@ -6,8 +6,10 @@
 //! keychain after verifying the file's SHA-256 digest has not changed.
 
 use std::collections::HashSet;
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -111,12 +113,28 @@ fn resolve_import_file(input: &str) -> Result<PathBuf, (u16, Value)> {
 }
 
 fn read_capped(path: &Path) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
-    let file = File::open(path).map_err(|_| {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    let file = opts.open(path).map_err(|_| {
         (
             403,
             json!({"ok": false, "error": "env_file_unreadable", "detail": "Guard could not read that file. Check its permissions."}),
         )
     })?;
+    let meta = file.metadata().map_err(|_| {
+        (
+            403,
+            json!({"ok": false, "error": "env_file_unreadable", "detail": "Guard could not read that file. Check its permissions."}),
+        )
+    })?;
+    if !meta.is_file() {
+        return Err((
+            400,
+            json!({"ok": false, "error": "env_path_not_a_file", "detail": "That path is not a regular file."}),
+        ));
+    }
     let mut bytes = Zeroizing::new(Vec::new());
     let limit = (MAX_ENV_FILE_BYTES + 1) as u64;
     file.take(limit).read_to_end(&mut bytes).map_err(|_| {
@@ -156,13 +174,13 @@ fn load_and_parse(input: &str) -> Result<(PathBuf, String, ParsedDotEnv), (u16, 
     let file = resolve_import_file(input)?;
     let bytes = read_capped(&file)?;
     let digest = sha256_hex(&bytes);
-    let content = Zeroizing::new(String::from_utf8(bytes.to_vec()).map_err(|_| {
+    let content = std::str::from_utf8(&bytes).map_err(|_| {
         (
             400,
             json!({"ok": false, "error": "env_file_not_utf8", "detail": "That file is not valid UTF-8 text."}),
         )
-    })?);
-    let parsed = parse_dotenv(&content).map_err(|message| {
+    })?;
+    let parsed = parse_dotenv(content).map_err(|message| {
         (
             400,
             json!({"ok": false, "error": "env_parse_failed", "detail": message}),
@@ -198,11 +216,16 @@ pub(crate) fn preview(body: &[u8]) -> (u16, Value) {
             "empty" => skipped_count += 1,
             _ => error_count += 1,
         }
+        let display_key = if row.status == RowStatus::InvalidKey {
+            "(invalid key)"
+        } else {
+            row.key.as_str()
+        };
         let mut item = json!({
             "id": row.id,
             "line": row.line_start,
-            "raw_key": row.key,
-            "normalized_name": row.key,
+            "raw_key": display_key,
+            "normalized_name": display_key,
             "value_byte_length": row.value_byte_len,
             "status": label,
         });

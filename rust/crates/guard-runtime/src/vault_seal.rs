@@ -65,24 +65,24 @@ pub(crate) fn seal_validated_entries(
         let native_exists = match backend.exists(digest) {
             Ok(exists) => exists,
             Err(error) if error == "native_secret_store_unavailable" => {
-                if dirty {
-                    let _ = vault_save_index(guard_home, &store);
+                let index_save_failed = dirty && vault_save_index(guard_home, &store).is_err();
+                let mut payload = json!({
+                    "ok": false,
+                    "error": error,
+                    "backend": backend.backend_id(),
+                    "scope": scope,
+                    "imported_count": imported,
+                    "overwritten_count": overwritten,
+                    "skipped_count": skipped,
+                    "failed_count": failed + 1,
+                    "results": results,
+                });
+                if index_save_failed {
+                    payload["index_save_failed"] = Value::Bool(true);
+                } else {
+                    payload["references"] = json!(store.references);
                 }
-                return (
-                    503,
-                    json!({
-                        "ok": false,
-                        "error": error,
-                        "backend": backend.backend_id(),
-                        "scope": scope,
-                        "imported_count": imported,
-                        "overwritten_count": overwritten,
-                        "skipped_count": skipped,
-                        "failed_count": failed + 1,
-                        "results": results,
-                        "references": store.references,
-                    }),
-                );
+                return (503, payload);
             }
             Err(error) => {
                 failed += 1;
@@ -132,24 +132,24 @@ pub(crate) fn seal_validated_entries(
             },
             Err(error) => {
                 if error == "native_secret_store_unavailable" {
-                    if dirty {
-                        let _ = vault_save_index(guard_home, &store);
+                    let index_save_failed = dirty && vault_save_index(guard_home, &store).is_err();
+                    let mut payload = json!({
+                        "ok": false,
+                        "error": error,
+                        "backend": backend.backend_id(),
+                        "scope": scope,
+                        "imported_count": imported,
+                        "overwritten_count": overwritten,
+                        "skipped_count": skipped,
+                        "failed_count": failed + 1,
+                        "results": results,
+                    });
+                    if index_save_failed {
+                        payload["index_save_failed"] = Value::Bool(true);
+                    } else {
+                        payload["references"] = json!(store.references);
                     }
-                    return (
-                        503,
-                        json!({
-                            "ok": false,
-                            "error": error,
-                            "backend": backend.backend_id(),
-                            "scope": scope,
-                            "imported_count": imported,
-                            "overwritten_count": overwritten,
-                            "skipped_count": skipped,
-                            "failed_count": failed + 1,
-                            "results": results,
-                            "references": store.references,
-                        }),
-                    );
+                    return (503, payload);
                 }
                 failed += 1;
                 results.push(item_result(parsed, field, digest, "error", Some(&error)));
