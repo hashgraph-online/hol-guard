@@ -100,33 +100,55 @@ fn run(
             .next()
             .is_some_and(|part| part.as_os_str() == ".git" || part.as_os_str() == ".env")
     };
-    Some(
-        run_readonly_snapshot(ReadonlySnapshotRun {
-            workspace,
-            cwd: workspace,
-            executable: &python,
-            arguments: &arguments,
-            environment: &environment,
-            withhold: &withhold,
-            max_entries: 1000,
-            max_bytes: 16 * 1024 * 1024,
-            output_cap: 64 * 1024,
-            deadline: Instant::now() + Duration::from_secs(120),
-            cancel: &cancel,
-            job_limits: guard_runtime_windows_process::ResourceLimits {
-                active_processes: Some(16),
-                ..Default::default()
-            },
-            build: None,
-            stage_executable: false,
-            staged_environment: None,
-            git_metadata,
-        })
-        .unwrap(),
-    )
+    eprintln!("native Git fixture interpreter: {}", python.display());
+    let output = run_readonly_snapshot(ReadonlySnapshotRun {
+        workspace,
+        cwd: workspace,
+        executable: &python,
+        arguments: &arguments,
+        environment: &environment,
+        withhold: &withhold,
+        max_entries: 1000,
+        max_bytes: 16 * 1024 * 1024,
+        output_cap: 64 * 1024,
+        deadline: Instant::now() + Duration::from_secs(120),
+        cancel: &cancel,
+        job_limits: guard_runtime_windows_process::ResourceLimits {
+            active_processes: Some(16),
+            ..Default::default()
+        },
+        build: None,
+        stage_executable: false,
+        staged_environment: None,
+        git_metadata,
+    })
+    .unwrap();
+    eprintln!(
+        "native Git fixture exit={:?}; stderr={}",
+        output.exit_code,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(output)
 }
 
 const STATUS: &str = "import subprocess, sys; r = subprocess.run(['git', 'status', '--short'], capture_output=True, text=True); sys.stdout.write(r.stdout); sys.stderr.write(r.stderr); sys.exit(r.returncode)";
+
+#[test]
+fn python_fixture_starts_in_readonly_containment() {
+    let (_directory, workspace) = workspace();
+    let Some(output) = run(
+        &workspace,
+        "import os; print(open('visible.txt').read()); print(os.path.exists('.env'))",
+        None,
+    ) else {
+        return;
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.exit_code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("visible-sentinel"), "{stdout}{stderr}");
+    assert_eq!(stdout.lines().last(), Some("False"), "{stdout}{stderr}");
+}
 
 #[test]
 fn git_status_in_a_contained_run_reads_the_copied_repository() {
@@ -205,6 +227,12 @@ fn a_repository_over_the_budget_is_left_out() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(stdout.trim(), "False", "{stdout}");
 }
 
@@ -238,7 +266,12 @@ fn linked_worktree(main: &Path, parent: &Path) -> Option<PathBuf> {
     }
     fs::write(linked.join("visible.txt"), "linked change").unwrap();
     fs::write(linked.join("linked-only.txt"), "new").unwrap();
-    Some(linked)
+    // Match the ordinary workspace fixture's canonical drive-path spelling.
+    // Keep the runtime's exact filesystem-binding checks unchanged.
+    let canonical = linked.canonicalize().unwrap();
+    Some(PathBuf::from(
+        canonical.to_string_lossy().trim_start_matches(r"\\?\"),
+    ))
 }
 
 #[test]
@@ -296,5 +329,11 @@ fn a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(stdout.trim(), "False", "{stdout}");
 }
