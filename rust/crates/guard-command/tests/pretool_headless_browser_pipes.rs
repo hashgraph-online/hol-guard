@@ -73,6 +73,19 @@ fn a_filter_that_runs_or_writes_and_a_workspace_browser_keep_review() {
     }
 }
 
+#[test]
+fn a_piped_awk_assignment_that_the_shell_could_split_keeps_review() {
+    let (home, _) = home_with_launcher();
+    assert_ne!(
+        shell(&home, "printf 'page\\n' | awk '{print}' x=$INPUTS"),
+        "allow"
+    );
+    assert_eq!(
+        shell(&home, "printf 'page\\n' | awk '{print x}' x=1"),
+        "allow"
+    );
+}
+
 /// A dump of each page into a title variable, the titles printed into a
 /// notes file beside the directory the line makes, as an agent writes one.
 fn titles_into(launcher: &str, tail: &str) -> String {

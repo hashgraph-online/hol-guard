@@ -71,7 +71,7 @@ pub(super) fn safe_awk_stdin_segment(segment: &crate::CommandSegmentV1) -> bool 
 /// can expand to `-f`, and awk then reads its program from the next word, a
 /// workspace file that may be named like an assignment; a `$` is substituted
 /// before the program screen ever sees it.
-fn words_literal(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn words_literal(segment: &crate::CommandSegmentV1) -> bool {
     let literal = super::listing_reads::literal_words(&segment.text);
     segment
         .arguments

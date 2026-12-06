@@ -624,8 +624,22 @@ fn replace_uses(
     let mut first_step = false;
     let mut single = false;
     let mut double = false;
+    // A `$(...)` body starts its own quoting: `"$(cat '$PWD/a')"` keeps the
+    // inner `$PWD` single-quoted although the outer double quote is open.
+    let text: String = chars.iter().collect();
+    let spans = crate::shell_structure::extract_command_substitution_spans(&text);
+    let mut saved: Vec<(bool, bool)> = Vec::new();
     let mut index = 0usize;
     while index < chars.len() {
+        for span in spans.iter().filter(|span| span.kind == "dollar") {
+            if span.body_end == index && !saved.is_empty() {
+                (single, double) = saved.pop()?;
+            }
+            if span.body_start == index {
+                saved.push((single, double));
+                (single, double) = (false, false);
+            }
+        }
         let c = chars[index];
         if single {
             single = c != '\'';

@@ -128,6 +128,18 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
         project("echo $(pwd)$(whoami)", d),
         Some(format!("echo {d}$(whoami)"))
     );
+    // A substitution body starts its own quoting: inside the outer double
+    // quote, `'$PWD/notes.txt'` names a directory literally called `$PWD`.
+    assert_eq!(
+        project("title=\"$(cat '$PWD/notes.txt')\"; echo \"$title\"", d),
+        None
+    );
+    assert_eq!(
+        project("title=\"$(cat \"$PWD/notes.txt\")\"; echo \"$title\"", d),
+        Some(format!(
+            "title=\"$(cat \"{d}/notes.txt\")\"; echo \"$title\""
+        ))
+    );
 }
 
 #[test]
