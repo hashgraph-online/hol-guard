@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .capabilities import extract_declared_capabilities
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks
 from .checks.code_quality import run_code_quality_checks
@@ -121,6 +122,7 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         name=package.name,
         version=package.version,
         components=tuple(sorted(name for name, values in package.components.items() if values)),
+        declared_capabilities=extract_declared_capabilities((package,)),
     )
 
 
@@ -192,6 +194,7 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
 
 
 def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
+    package_summary = _summarize_codex_plugin(plugin_dir)
     skill_security_context = resolve_skill_security_context(plugin_dir, options)
     mcp_security_context = resolve_mcp_security_context(plugin_dir, options)
     categories: list[CategoryResult] = [
@@ -225,7 +228,8 @@ def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
         scope="plugin",
         trust_report=trust_report,
         ecosystems=("codex",),
-        packages=(_summarize_codex_plugin(plugin_dir),),
+        packages=(package_summary,),
+        declared_capabilities=package_summary.declared_capabilities,
     )
 
 
@@ -282,6 +286,9 @@ def _scan_repository(repo_root: Path, options: ScanOptions) -> ScanResult:
         trust_report=trust_report,
         ecosystems=ecosystems,
         packages=packages,
+        declared_capabilities=tuple(
+            sorted({capability for plugin in plugin_results for capability in plugin.declared_capabilities})
+        ),
     )
 
 
@@ -606,6 +613,14 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         trust_report=trust_report,
         ecosystems=tuple(sorted({package.ecosystem.value for package in reported_packages})),
         packages=tuple(_summarize_package(package) for package in reported_packages),
+        declared_capabilities=tuple(
+            sorted(
+                {
+                    *extract_declared_capabilities(reported_packages),
+                    *(capability for plugin in plugin_results for capability in plugin.declared_capabilities),
+                }
+            )
+        ),
     )
 
 
