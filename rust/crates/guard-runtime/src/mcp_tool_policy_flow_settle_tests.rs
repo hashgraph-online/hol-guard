@@ -19,23 +19,58 @@ fn current(action: GuardAction, source: &str) -> Current {
     }
 }
 
+fn signal(source: &str) -> String {
+    format!("{source}:provider-a")
+}
+
 #[test]
 fn a_review_the_floor_kept_out_of_is_settled() {
+    for action in [GuardAction::Review, GuardAction::RequireReapproval] {
+        assert!(hook_may_settle(
+            &current(action, "mcp-tool-policy"),
+            true,
+            &[],
+            false
+        ));
+    }
+}
+
+#[test]
+fn a_site_provider_review_is_the_review_the_hook_card_settled() {
+    let review = current(GuardAction::Review, PROVIDER_REVIEW_SOURCE);
     assert!(hook_may_settle(
-        &current(GuardAction::Review, "mcp-tool-policy"),
-        true
-    ));
-    assert!(hook_may_settle(
-        &current(GuardAction::RequireReapproval, "mcp-tool-policy"),
-        true
+        &review,
+        false,
+        &[signal(PROVIDER_REVIEW_SOURCE)],
+        false
     ));
 }
 
 #[test]
-fn a_provider_review_is_the_review_the_hook_card_settled() {
-    assert!(hook_may_settle(
-        &current(GuardAction::Review, PROVIDER_REVIEW_SOURCE),
+fn a_provider_review_beside_another_floor_signal_still_decides() {
+    let review = current(GuardAction::Review, PROVIDER_REVIEW_SOURCE);
+    for other in [PROVIDER_FRESH_CHECK_SOURCE, PROVIDER_MANAGED_UNKNOWN_SOURCE] {
+        let added = [signal(PROVIDER_REVIEW_SOURCE), signal(other)];
+        assert!(!hook_may_settle(&review, false, &added, false));
+    }
+    assert!(!hook_may_settle(&review, false, &[], false));
+    assert!(!hook_may_settle(
+        &review,
+        false,
+        &["provider-integration-reviewer:provider-a".to_owned()],
         false
+    ));
+}
+
+#[test]
+fn a_provider_review_on_a_page_with_scripts_still_decides() {
+    // The script question is asked only on the relay, so the hook's card never showed it.
+    let review = current(GuardAction::Review, PROVIDER_REVIEW_SOURCE);
+    assert!(!hook_may_settle(
+        &review,
+        false,
+        &[signal(PROVIDER_REVIEW_SOURCE)],
+        true
     ));
 }
 
@@ -43,20 +78,28 @@ fn a_provider_review_is_the_review_the_hook_card_settled() {
 fn a_block_or_another_floor_still_decides() {
     assert!(!hook_may_settle(
         &current(GuardAction::Block, PROVIDER_BLOCK_SOURCE),
+        false,
+        &[signal(PROVIDER_BLOCK_SOURCE)],
         false
     ));
     assert!(!hook_may_settle(
         &current(GuardAction::Block, "mcp-tool-policy"),
-        true
+        true,
+        &[],
+        false
     ));
     for source in [PROVIDER_FRESH_CHECK_SOURCE, PROVIDER_MANAGED_UNKNOWN_SOURCE] {
         assert!(!hook_may_settle(
             &current(GuardAction::Review, source),
+            false,
+            &[signal(source)],
             false
         ));
     }
     assert!(!hook_may_settle(
         &current(GuardAction::Allow, PROVIDER_REVIEW_SOURCE),
+        false,
+        &[signal(PROVIDER_REVIEW_SOURCE)],
         false
     ));
 }

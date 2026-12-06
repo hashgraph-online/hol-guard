@@ -308,16 +308,34 @@ const HOOK_APPROVED_SUMMARY: &str = "You approved this exact call on Guard's rev
 
 /// Whether the hook's approval of this exact call may settle the relay's `current` review.
 ///
-/// The hook applies the same cached provider answers to the call (BP-T127): a provider review
-/// raises its card to review, and the user's Allow once or saved exact allow keeps answering it,
-/// as the approval invariant requires. A provider review on the relay is that same review, so the
-/// hook's approval settles it too. Any other floor (an enforced provider block, a fresh check that
-/// could not run, managed policy that cannot be read) still decides.
-pub(crate) fn hook_may_settle(current: &Current, floor_kept: bool) -> bool {
-    matches!(
+/// The hook applies the same cached site answers to the call (BP-T127): a provider review raises
+/// its card to review, and the user's Allow once or saved exact allow keeps answering it, as the
+/// approval invariant requires. A site-question provider review on the relay is that same review,
+/// so the hook's approval settles it too. `added` holds the signals the relay's provider floor
+/// added; each must be a provider review, so a fresh check that could not run or managed policy
+/// that cannot be read still decides. The page-script question (BP-T086) is asked only on the
+/// relay, which alone holds the page's scripts, so the hook's card never showed it: when the relay
+/// holds scripts for the page, a provider review is never settled. An enforced block always decides.
+pub(crate) fn hook_may_settle(
+    current: &Current,
+    floor_kept: bool,
+    added: &[String],
+    page_scripts: bool,
+) -> bool {
+    use crate::mcp_tool_policy_provider::PROVIDER_REVIEW_SOURCE;
+    let review = matches!(
         current.action,
         GuardAction::Review | GuardAction::RequireReapproval
-    ) && (floor_kept || current.source == crate::mcp_tool_policy_provider::PROVIDER_REVIEW_SOURCE)
+    );
+    let site_review = !page_scripts
+        && current.source == PROVIDER_REVIEW_SOURCE
+        && !added.is_empty()
+        && added.iter().all(|signal| {
+            signal
+                .strip_prefix(PROVIDER_REVIEW_SOURCE)
+                .is_some_and(|rest| rest.starts_with(':'))
+        });
+    review && (floor_kept || site_review)
 }
 
 /// One full pass. With `claim` false a claimable approval stays pending.
@@ -368,8 +386,13 @@ pub(crate) fn evaluate_pass(
     // the hook's own identity for it (`relay_approved_call.rs`). Only a review it settled is
     // lifted: a block, a provider block, a fresh-check or managed-policy review, or a row the
     // relay saved itself still decides.
-    if hook_may_settle(&current, floor_kept)
-        && saved::holds_no_row(saved.as_ref())
+    let added = current.signals.get(unfloored.2..).unwrap_or_default();
+    if hook_may_settle(
+        &current,
+        floor_kept,
+        added,
+        !ctx.page_script_hashes.is_empty(),
+    ) && saved::holds_no_row(saved.as_ref())
         && crate::browser_grant_scope::hook_approved_call(ctx, subject, intent.as_ref())?
     {
         return finish(Decision::plain(replaced(
