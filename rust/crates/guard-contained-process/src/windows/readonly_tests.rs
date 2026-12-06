@@ -593,3 +593,81 @@ fn a_relative_venv_launcher_is_anchored_in_the_snapshot() {
     anchored_launcher(&mut absolute, directory);
     assert_eq!(absolute[0].1, OsString::from(r"C:\elsewhere\python.exe"));
 }
+
+fn probe_run(workspace: &Path, exe: &Path, args: &[&str]) -> CapturedOutput {
+    let cancel = AtomicBool::new(false);
+    let arguments: Vec<OsString> = args.iter().map(OsString::from).collect();
+    let mut environment: Vec<(OsString, OsString)> = ["SystemRoot", "PATHEXT"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name).map(|value| ((*name).into(), value)))
+        .collect();
+    environment.push((
+        "PATH".into(),
+        r"C:\Program Files\Git\usr\bin;C:\Program Files\Git\cmd;C:\Program Files\nodejs;C:\Windows\System32".into(),
+    ));
+    let withhold = |path: &Path| path.file_name().is_some_and(|name| name == ".env");
+    let mut limits = build_limits(&[], &[], &withhold);
+    limits.workspace_writes = Some(crate::WorkspaceWrites {
+        max_entries: 100,
+        max_bytes: 1024 * 1024,
+    });
+    limits.executable_in_place = true;
+    run_readonly_snapshot(ReadonlySnapshotRun {
+        workspace,
+        cwd: workspace,
+        executable: exe,
+        arguments: &arguments,
+        environment: &environment,
+        withhold: &withhold,
+        max_entries: 100,
+        max_bytes: 1024 * 1024,
+        output_cap: 64 * 1024,
+        deadline: Instant::now() + Duration::from_secs(60),
+        cancel: &cancel,
+        job_limits: guard_runtime_windows_process::ResourceLimits {
+            active_processes: Some(32),
+            ..Default::default()
+        },
+        build: Some(limits),
+        stage_executable: false,
+        staged_environment: None,
+        git_metadata: None,
+    })
+    .map_err(|e| {
+        eprintln!("PROBE {exe:?} {args:?} => ERR {e}");
+        e
+    })
+    .unwrap_or(CapturedOutput {
+        exit_code: None,
+        stdout: vec![],
+        stderr: vec![],
+        timed_out: false,
+        cancelled: false,
+        output_limited: false,
+        completion: vec![],
+    })
+}
+
+#[test]
+fn probe_shell_in_lpac() {
+    for (exe, args) in [
+        (r"C:\Windows\System32\cmd.exe", vec!["/d", "/c", "type", "visible.txt"]),
+        (r"C:\Program Files\Git\usr\bin\bash.exe", vec!["--noprofile", "--norc", "-c", "git --version | tail -1; git init -q . && git status --short | tail -4; echo rc=$?"]),
+        (r"C:\Program Files\Git\usr\bin\bash.exe", vec!["--noprofile", "--norc", "-c", "export PYTHONPATH=.; echo $PYTHONPATH; (echo sub); for i in 1 2; do echo $i; done | wc -l; cat < visible.txt | tr a-z A-Z"]),
+        (r"C:\Program Files\Git\usr\bin\bash.exe", vec!["--noprofile", "--norc", "-c", "echo hi; cat visible.txt; ls | head -3; echo w > out2.txt; cat .env; echo done"]),
+        (r"C:\Program Files\Git\bin\bash.exe", vec!["--noprofile", "--norc", "-c", "echo hi2"]),
+        (r"C:\Program Files\Git\cmd\git.exe", vec!["--version"]),
+        (r"C:\Program Files\Git\usr\bin\ls.exe", vec![]),
+    ] {
+        let (_d, ws) = workspace();
+        let out = probe_run(&ws, Path::new(exe), &args);
+        eprintln!(
+            "PROBE {exe} => exit={:?} timed_out={} out={:?} err={:?} out_txt={}",
+            out.exit_code,
+            out.timed_out,
+            String::from_utf8_lossy(&out.stdout).chars().take(300).collect::<String>(),
+            String::from_utf8_lossy(&out.stderr).chars().take(400).collect::<String>(),
+            ws.join("out.txt").exists() || ws.join("out2.txt").exists(),
+        );
+    }
+}

@@ -79,6 +79,11 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_windows_compound_shapes -- --nocapture
+    - name: Probe shells in the sandbox
+      shell: pwsh
+      run: |
+        Get-Command bash,git,node,npm -All -EA SilentlyContinue | Select-Object -Expand Source
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-contained-process --lib probe_shell_in_lpac -- --nocapture
     - name: Upload the Windows native runtime
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
