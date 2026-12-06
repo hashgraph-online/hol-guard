@@ -579,11 +579,11 @@ def _run_guard_supply_chain_command(
             payload = repair_all(
                 store,
                 {
+                    "home_dir": getattr(args, "home", None),
                     "payload": {
-                        "home_dir": getattr(args, "home", None),
                         "workspace_dir": str(workspace_dir) if workspace_dir is not None else None,
                         "install_missing": False,
-                    }
+                    },
                 },
             )
         except Exception as error:
