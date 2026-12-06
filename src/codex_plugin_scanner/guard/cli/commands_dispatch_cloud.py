@@ -55,6 +55,11 @@ from .commands_parser_helpers import *
 from .commands_support_service import _dispatch_guard_daemon_command
 
 
+def _sync_has_failed_audits(payload: dict[str, object]) -> bool:
+    audits = payload.get("workspace_audits")
+    return isinstance(audits, dict) and int(audits.get("failed_jobs", 0) or 0) > 0
+
+
 def _cloud_guard_sync_auth_context(store: GuardStore) -> dict[str, object]:
     resolver = globals().get("_resolve_guard_sync_auth_context")
     if callable(resolver):
@@ -544,10 +549,11 @@ def _run_guard_supply_chain_command(
                 except RuntimeError:
                     retry_payload = None
                 if isinstance(retry_payload, dict):
-                    retry_payload["automatic_repair"] = True
-                    retry_payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
-                    _emit("supply-chain-sync", retry_payload, getattr(args, "json", False))
-                    return 0
+                    if not _sync_has_failed_audits(retry_payload):
+                        retry_payload["automatic_repair"] = True
+                        retry_payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
+                        _emit("supply-chain-sync", retry_payload, getattr(args, "json", False))
+                        return 0
             message = (
                 f"{error}\n"
                 "Repair path: run `hol-guard supply-chain repair`. "
@@ -570,6 +576,9 @@ def _run_guard_supply_chain_command(
                 print(message, file=sys.stderr)
             return 1
         payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
+        if _sync_has_failed_audits(payload):
+            print("Guard Cloud sync completed with failed workspace audits.", file=sys.stderr)
+            return 1
         _emit("supply-chain-sync", payload, getattr(args, "json", False))
         return 0
     if supply_chain_command == "repair":
