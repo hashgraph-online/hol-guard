@@ -21,8 +21,36 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class StoreApprovalsMixin:
+    def record_native_review_pause_effect(
+        self,
+        *,
+        action: str,
+        method: str,
+        args: Mapping[str, object],
+    ) -> object:
+        """Record a selected pause effect through the resident store bridge."""
+
+        return self._native_store_call(
+            "hook_review_pause_effect",
+            {"action": action, "method": method, "args": dict(args)},
+        )
+
     def settle_native_review_reuse(self, **identity: object) -> object:
         return self._native_store_call("settle_native_review_reuse", identity)
+
+    def settle_native_review_pause_effect(
+        self,
+        *,
+        action: str,
+        method: str,
+        args: Mapping[str, object],
+    ) -> object:
+        """Run one selected pause effect through the resident store bridge."""
+
+        return self._native_store_call(
+            "hook_review_pause_effect",
+            {"action": action, "method": method, "args": dict(args)},
+        )
 
     def record_native_admitted_call(self, *, harness: str, payload: object, now: str) -> object:
         # The resident derives the call's witness key; see native_admitted_call.rs.
@@ -87,6 +115,7 @@ class StoreApprovalsMixin:
         respond: dict[str, object] | None = None,
         connector_lookup: dict[str, object] | None = None,
         bound_bash: bool = False,
+        _pause_effect: bool = False,
     ) -> dict[str, object] | None:
         """Queue a paused native review and answer the row it was stored as.
 
@@ -164,7 +193,14 @@ class StoreApprovalsMixin:
         except OSError:
             cwd = None
         method = "queue_bound_bash_review" if bound_bash else "queue_native_review"
-        queued = self._native_queue_call(method, {**args, "return_row": True, "cwd": cwd})
+        queue_args = {**args, "return_row": True, "cwd": cwd}
+        if _pause_effect:
+            queued = self._native_queue_call(
+                "hook_review_pause_effect",
+                {"action": "queue", "method": method, "args": queue_args},
+            )
+        else:
+            queued = self._native_queue_call(method, queue_args)
         if not isinstance(queued, dict) or not isinstance(queued.get("request_id"), str) or not queued["request_id"]:
             raise NativeSignalProjectionUnavailableError("native_guard_store_approval_request_invalid")
         if queued.get("event_error") is not None:
@@ -189,6 +225,16 @@ class StoreApprovalsMixin:
         if isinstance(setup, dict):
             hinted["connector_setup"] = setup
         return hinted
+
+    def queue_native_review_pause_effect(
+        self,
+        review: dict[str, object] | None,
+        now: str,
+        **kwargs: object,
+    ) -> dict[str, object] | None:
+        """Queue a selected pause effect through the resident store bridge."""
+
+        return self.queue_native_review(review, now, _pause_effect=True, **kwargs)
 
     def _read_back_queued_request(self, request_id: str) -> dict[str, object] | None:
         # The write has committed. A failed read answers no row rather than

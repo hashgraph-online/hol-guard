@@ -30,6 +30,10 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::HookDirect(request) => Some(&request.guard_home),
         ResidentOperationV1::HookDirectEvidenceDrain(request) => Some(&request.guard_home),
         ResidentOperationV1::HookDirectEvidenceCommit(request) => Some(&request.guard_home),
+        ResidentOperationV1::HookReviewPauseEffect(request) => request
+            .store
+            .as_ref()
+            .map(|store| store.guard_home.as_str()),
         ResidentOperationV1::McpRelayDecide(request) => Some(&request.guard_home),
         ResidentOperationV1::McpRelayCommit(request) => Some(&request.guard_home),
         ResidentOperationV1::McpRelayReady(request) => Some(&request.guard_home),
@@ -112,6 +116,10 @@ pub(super) fn operation_store_path(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::ApprovalReuseDiagnostic(request) => Some(&request.store_path),
         ResidentOperationV1::ClaimApprovalReuseDecisions(request) => Some(&request.store_path),
         ResidentOperationV1::GuardStore(request) => Some(&request.store_path),
+        ResidentOperationV1::HookReviewPauseEffect(request) => request
+            .store
+            .as_ref()
+            .map(|store| store.store_path.as_str()),
         ResidentOperationV1::SupplyChainEval(request) => Some(&request.store_path),
         ResidentOperationV1::ApplyStoredPackagePolicy(request) => Some(&request.store_path),
         ResidentOperationV1::PackageAuthorityDecide(request) => Some(&request.store_path),

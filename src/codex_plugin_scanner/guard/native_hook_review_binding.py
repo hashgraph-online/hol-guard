@@ -218,7 +218,10 @@ def native_review_settle(
     claimed = claimed_saved_allow_hash is not None
     method = "settle_claimed_native_review" if claimed else "settle_native_review_reuse"
     settle = getattr(store, method, None)
-    if not callable(settle) or identity is None or not (launch_target or claimed):
+    pause_effect = getattr(store, "settle_native_review_pause_effect", None)
+    if not callable(settle) and not callable(pause_effect):
+        return None
+    if identity is None or not (launch_target or claimed):
         return None
     identity_args: dict[str, object] = {
         "harness": harness,
@@ -244,7 +247,10 @@ def native_review_settle(
         if spend and spend_before_ms is not None:
             identity_args["spend_before_ms"] = spend_before_ms
     try:
-        settled = settle(**identity_args)
+        if callable(pause_effect):
+            settled = pause_effect(action="reuse", method=method, args=identity_args)
+        else:
+            settled = settle(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
     # The store only answers "pending" to a peek or a late spend; it decides.
@@ -315,6 +321,7 @@ def admit_accepted_call(
     payload: Mapping[str, object],
     response: dict[str, object],
     relay_launch: Mapping[str, object] | None = None,
+    pause_action: str | None = None,
 ) -> dict[str, object]: ...
 
 
@@ -326,6 +333,7 @@ def admit_accepted_call(
     payload: Mapping[str, object],
     response: dict[str, object] | None,
     relay_launch: Mapping[str, object] | None = None,
+    pause_action: str | None = None,
 ) -> dict[str, object] | None: ...
 
 
@@ -336,6 +344,7 @@ def admit_accepted_call(
     payload: Mapping[str, object],
     response: dict[str, object] | None,
     relay_launch: Mapping[str, object] | None = None,
+    pause_action: str | None = None,
 ) -> dict[str, object] | None:
     """Give the resident the final review evidence before the hook returns.
 
@@ -347,20 +356,29 @@ def admit_accepted_call(
     if response is None or response.get("approval_reuse_status") != "accepted":
         return response
     record = getattr(store, "record_native_review_admission", None)
-    if callable(record):
+    pause_record = getattr(store, "record_native_review_pause_effect", None)
+    if callable(record) or (pause_action is not None and callable(pause_record)):
         relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
+        record_args = {
+            "harness": harness,
+            "payload": {
+                key: payload[key]
+                for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
+                if key in payload
+            },
+            "now": datetime.now(tz=timezone.utc).isoformat(),
+            "approval_reuse_status": response["approval_reuse_status"],
+            **relay_call,
+        }
         try:
-            record(
-                harness=harness,
-                payload={
-                    key: payload[key]
-                    for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
-                    if key in payload
-                },
-                now=datetime.now(tz=timezone.utc).isoformat(),
-                approval_reuse_status=response["approval_reuse_status"],
-                **relay_call,
-            )
+            if pause_action is not None and callable(pause_record):
+                pause_record(
+                    action=pause_action,
+                    method="record_native_review_admission",
+                    args=record_args,
+                )
+            elif callable(record):
+                record(**record_args)
         except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
             # Older residents expose only the accepted-call witness operation.
             # Keep this fallback accepted-only so legacy runtimes never record

@@ -176,23 +176,36 @@ fn evaluate_mode(
     let path =
         crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
             .map_err(|_| StoreError::Invalid("native_guard_store_path_invalid"))?;
-    // A paused review's request is built here and queued by the write it
-    // names, so everything below sees that method.
+    // A paused review's effect carries the existing store method and its
+    // already-shaped arguments. Rust unwraps that handoff before choosing the
+    // transaction kind, so queueing, claim/settle and outbox finalization keep
+    // the same deadline and commit fences as direct store callers.
     let started = Instant::now();
-    let method = request.method.as_str();
-    if crate::native_admitted_call::declines(method, &request.args) {
+    let effect = if request.method == crate::hook_review_pause_effect_op::METHOD {
+        Some(
+            crate::hook_review_pause_effect_op::store_effect(&request.args)
+                .map_err(StoreError::Invalid)?,
+        )
+    } else {
+        None
+    };
+    let selected_method = effect
+        .as_ref()
+        .map_or(request.method.as_str(), |effect| effect.method);
+    let selected_args = effect.as_ref().map_or(&request.args, |effect| effect.args);
+    if crate::native_admitted_call::declines(selected_method, selected_args) {
         return Ok((Value::Bool(false), None));
     }
     let delegated = [
         native_review_queue::METHOD,
         native_review_queue::BOUND_BASH_METHOD,
     ]
-    .contains(&method)
+    .contains(&selected_method)
     .then(|| {
         let budget_ms = request.busy_timeout_ms;
         native_review_queue::delegate_with_request_id(
-            method,
-            &request.args,
+            selected_method,
+            selected_args,
             owner,
             budget_ms,
             Some(&request.request_id),
@@ -211,7 +224,7 @@ fn evaluate_mode(
     };
     let (method, request_args) = match &delegated {
         Some(delegated) => (delegated.method, &delegated.args),
-        None => (request.method.as_str(), &request.args),
+        None => (selected_method, selected_args),
     };
     let kind = match method_kind(method) {
         Some(kind) => kind,
