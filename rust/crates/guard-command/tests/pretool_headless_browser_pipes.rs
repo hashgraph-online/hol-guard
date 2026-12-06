@@ -140,3 +140,19 @@ fn titles_beside_a_writer_a_runner_or_an_outside_target_keep_review() {
     );
     assert_ne!(shell(&home, &outside), "allow", "{outside}");
 }
+
+#[test]
+fn a_trailing_line_break_after_the_notes_write_still_ends_the_line() {
+    let (home, launcher) = home_with_launcher();
+    let print = r#"printf '%s\n' "$index_title" > docs/pages.md"#;
+    for tail in [format!("{print}\n"), format!("{print}\n\n  ")] {
+        let command = titles_into(&launcher, &tail);
+        assert_eq!(shell(&home, &command), "allow", "{command}");
+    }
+    // Text after the line break is a later step that could read the notes.
+    let command = titles_into(
+        &launcher,
+        &format!("{print}\ncat docs/pages.md > public/index.html"),
+    );
+    assert_ne!(shell(&home, &command), "allow", "{command}");
+}

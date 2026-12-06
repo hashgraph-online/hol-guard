@@ -48,11 +48,14 @@ use super::{display, line_number, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
+#[path = "chain_literals_assigned_word.rs"]
+mod word;
 use scan::{
     assignment_name, command_begins, commented_or_dollar_quoted, echoed, expands, expansion,
     list_end, listed, occurrences, one_pipeline, operator_after, operator_before, plain_ahead,
     plain_quotes_dropped, single_quoted, steers, words,
 };
+use word::own_word;
 
 /// Parts of a name a program reads from its environment to choose another
 /// program, a file, a directory, a library or the options it runs with:
@@ -432,31 +435,6 @@ fn list_begins(masked: &[char], spans: &[ShellCommandSubstitution]) -> Vec<usize
         }
     }
     begins
-}
-
-/// Whether the expansion at `start` begins a word of its own, bare or as the
-/// opening of a double-quoted word, so it is never part of the `printf`
-/// format. A quote still open before it (`printf " $value" PATH`) puts the
-/// value inside the format word, where a `%n` it holds would write a variable.
-fn own_word(masked: &[char], begin: usize, start: usize) -> bool {
-    let before = &masked[begin..start];
-    let head = before.strip_suffix(&['"']).unwrap_or(before);
-    let (mut single, mut double, mut escaped) = (false, false, false);
-    for &character in head {
-        if escaped {
-            escaped = false;
-        } else if single {
-            single = character != '\'';
-        } else {
-            match character {
-                '\\' => escaped = true,
-                '\'' if !double => single = true,
-                '"' => double = !double,
-                _ => {}
-            }
-        }
-    }
-    !single && !double && !escaped && head.last().is_some_and(|c| matches!(c, ' ' | '\t'))
 }
 
 #[cfg(test)]

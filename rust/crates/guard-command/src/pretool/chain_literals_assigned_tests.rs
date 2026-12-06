@@ -143,6 +143,10 @@ fn a_value_any_other_slot_reads_is_written_as_the_substitution() {
     for command in [
         r#"v=$(ls); printf " $v" PATH"#,
         r#"v=$(ls); printf "x $v" PATH"#,
+        r#"v=$(ls); printf \ "$v" PATH"#,
+        r#"v=$(ls); printf "$(printf '"' "'") $v" PATH"#,
+        r#"v=$(ls); printf "$v" PATH"#,
+        r#"v=$(ls); printf "%s\"" "$v" PATH"#,
     ] {
         let text = inlined(command).map(|(text, _)| text);
         assert!(
@@ -150,13 +154,19 @@ fn a_value_any_other_slot_reads_is_written_as_the_substitution() {
             "{command}: {text:?}"
         );
     }
-    let printed = inlined(r#"v=$(ls); printf '%s\n' "$v""#).map(|(text, _)| text);
-    assert!(
-        printed
-            .as_deref()
-            .is_some_and(|text| !text.contains("$(ls)")),
-        "{printed:?}"
-    );
+    for command in [
+        r#"v=$(ls); printf '%s\n' "$v""#,
+        r#"v=$(ls); printf "%s\n" "$v""#,
+        r#"v=$(ls); printf %s "$v""#,
+    ] {
+        let printed = inlined(command).map(|(text, _)| text);
+        assert!(
+            printed
+                .as_deref()
+                .is_some_and(|text| !text.contains("$(ls)")),
+            "{command}: {printed:?}"
+        );
+    }
 }
 
 #[test]

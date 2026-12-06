@@ -192,7 +192,13 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                 || (current == '&' && chars.get(index + 1) != Some(&'>'))
                 || substitution(&chars, index));
         separated |= separates;
-        followed_write |= separates && !targets.is_empty();
+        // A separator marks a later step only when text follows it, so a
+        // trailing newline after the write still ends the line.
+        followed_write |= separates
+            && !targets.is_empty()
+            && chars[index + 1..]
+                .iter()
+                .any(|value| !value.is_whitespace());
         if separates {
             input_site.separator(&chars, index, &out);
         }
