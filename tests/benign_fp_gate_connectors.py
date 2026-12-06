@@ -20,6 +20,7 @@ Nothing here runs a connector: the gate only decides on the calls it replays.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -71,7 +72,7 @@ def _identify(name: str, home: Path, guard_home: Path) -> UnlistedCliIdentity | 
             if identity is None:
                 # Only expose bounded diagnostic categories; never dump native replies,
                 # launch material, environment values or identity hashes into CI logs.
-                reason = (native_context_failure_reason() or "none").split(":", 1)[0].split(" ", 1)[0]
+                reason = re.split(r"[:\s\[]", native_context_failure_reason() or "none", maxsplit=1)[0]
                 if reason not in {
                     "none",
                     "native_context_digest_unsupported",
