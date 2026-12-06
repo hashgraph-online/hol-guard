@@ -334,3 +334,44 @@ fn a_cursor_call_is_reported_by_its_launched_package() {
         "{unlisted}"
     );
 }
+
+/// A relay-wrapped launch is stored cut short, so the report takes the server the hook filed.
+#[test]
+fn a_relayed_cursor_call_is_reported_by_its_filed_server() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    connection
+        .execute_batch("alter table approval_requests add column browser_intent_json text")
+        .unwrap();
+    let envelope = json!({
+        "action_type": "mcp_tool",
+        "tool_name": "browser_navigate",
+        "raw_payload_redacted": {
+            "hook_event_name": "beforeMCPExecution",
+            "command": "/opt/guard/bin/hol-guard-runtime mcp-relay /opt/guard/bin/python3 -m \
+                        codex_plugin_scanner.cli guard cursor-mcp-proxy --server-name playwright…",
+            "tool_name": "browser_navigate",
+            "tool_input": {"url": "https://shop.example.com/"},
+        },
+    });
+    let intent = json!({"mcp_server_name": "@playwright/mcp", "mcp_tool_name": "browser_navigate"});
+    connection
+        .execute(
+            "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]', ?3)",
+            params!["req-r1", envelope.to_string(), intent.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]', null)",
+            params!["req-r2", envelope.to_string()],
+        )
+        .unwrap();
+    let reply = report(home.path(), "req-r1");
+    assert_eq!(
+        reply["skeleton"]["driver"], "browser.playwright-mcp",
+        "{reply}"
+    );
+    let unfiled = report(home.path(), "req-r2");
+    assert_eq!(unfiled["error"]["code"], "not_a_browser_call", "{unfiled}");
+}

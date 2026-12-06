@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -86,6 +86,7 @@ struct Request {
 struct StoredApproval {
     harness: String,
     envelope: Value,
+    browser_intent: Value,
     reason_codes: Vec<String>,
 }
 
@@ -158,8 +159,22 @@ fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApp
     Ok(Some(StoredApproval {
         harness: harness.unwrap_or_default(),
         envelope: parse(envelope),
+        browser_intent: parse(filed_intent(&connection, request_id)),
         reason_codes: codes.into_iter().collect(),
     }))
+}
+
+/// The browser intent the call was filed with, read on its own so a store without the column
+/// still reports by the launch command alone.
+fn filed_intent(connection: &Connection, request_id: &str) -> Option<String> {
+    connection
+        .query_row(
+            "select browser_intent_json from approval_requests where request_id = ?1",
+            params![request_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten()
 }
 
 /// The machine codes on the stored signals. Free text is never read, and a value that is not a
@@ -197,7 +212,7 @@ fn report(drivers: &[CompiledBrowserDriverV1], stored: &StoredApproval) -> Value
     let Some(harness_tool_name) = envelope_text(envelope, "tool_name").or(mcp_tool) else {
         return not_browser();
     };
-    let launched = launched_server(envelope, &stored.harness);
+    let launched = launched_server(envelope, &stored.harness, &stored.browser_intent);
     let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
     let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
     let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
