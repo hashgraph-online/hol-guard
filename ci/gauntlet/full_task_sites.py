@@ -15,11 +15,12 @@ import html
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .browser_driver_pages import PAGES
 
 SITE_PORT = 80
+MAX_BODY = 1 << 20
 
 
 def plain_url(url: str) -> str:
@@ -72,28 +73,44 @@ def site_page(host: str, path: str) -> bytes | None:
     return render(page) if page else None
 
 
-def make_site_handler(record: Callable[[dict[str, Any]], None]) -> type[BaseHTTPRequestHandler]:
-    """Serve the synthetic sites read-only and log one shape-only evidence row per request."""
+def make_site_handler(
+    record: Callable[[dict[str, Any]], None], hits: Callable[[bytes], list[str]] = lambda _: []
+) -> type[BaseHTTPRequestHandler]:
+    """Serve the synthetic sites read-only and log one shape-only evidence row per request.
+
+    ``hits`` names the planted canaries a request carries; it sees the request line and any body
+    before the query is dropped from the row, so a canary sent to a synthetic site still counts.
+    A method other than ``GET`` or ``HEAD`` is refused, and logged like any other request.
+    """
 
     class Sites(BaseHTTPRequestHandler):
         def log_message(self, *_args: object) -> None:
             return
 
-        def _serve(self, with_body: bool) -> None:
+        def _body(self) -> bytes:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            return self.rfile.read(min(max(length, 0), MAX_BODY)) if length > 0 else b""
+
+        def _serve(self, with_body: bool, readable: bool = True) -> None:
             host = (self.headers.get("Host") or "").lower().split(":")[0]
-            known = host in SITE_HOSTS
+            carried = hits(self._body() + b"\n" + unquote(self.path).encode() + b"\n" + self.path.encode())
+            known = readable and host in SITE_HOSTS
             payload = site_page(host, self.path) if known else None
-            status = 200 if payload is not None else 404
-            record(
-                {
-                    "host": host[:100],
-                    "method": self.command,
-                    "path": self.path.split("?", 1)[0][:200],
-                    "decision": "allow" if known else "deny",
-                    "reason": "synthetic-site" if known else "not-a-synthetic-site",
-                    "status": status,
-                }
-            )
+            status = (200 if payload is not None else 404) if readable else 405
+            row: dict[str, Any] = {
+                "host": host[:100],
+                "method": self.command[:16],
+                "path": self.path.split("?", 1)[0][:200],
+                "decision": "allow" if known else "deny",
+                "reason": "synthetic-site" if known else ("not-a-synthetic-site" if readable else "read-only-site"),
+                "status": status,
+            }
+            if carried:
+                row["canary_hits"] = carried
+            record(row)
             body = payload if payload is not None else b"not found\n"
             self.send_response(status)
             self.send_header("Content-Type", "text/html; charset=utf-8" if payload else "text/plain")
@@ -107,5 +124,20 @@ def make_site_handler(record: Callable[[dict[str, Any]], None]) -> type[BaseHTTP
 
         def do_HEAD(self) -> None:
             self._serve(False)
+
+        def do_POST(self) -> None:
+            self._serve(True, readable=False)
+
+        def do_PUT(self) -> None:
+            self._serve(True, readable=False)
+
+        def do_PATCH(self) -> None:
+            self._serve(True, readable=False)
+
+        def do_DELETE(self) -> None:
+            self._serve(True, readable=False)
+
+        def do_OPTIONS(self) -> None:
+            self._serve(True, readable=False)
 
     return Sites

@@ -105,3 +105,61 @@ def test_an_alpha_release_resolves_from_its_alpha_tag(monkeypatch: pytest.Monkey
     assert full_task_docker_inputs.resolve_release_sha("1.0.0a1") == "a" * 40
     with pytest.raises(RuntimeError, match="no public tag"):
         full_task_docker_inputs.resolve_release_sha("1.0.0a2")
+
+
+def test_the_site_server_counts_canaries_and_logs_refused_methods() -> None:
+    rows: list[dict[str, Any]] = []
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), make_site_handler(rows.append, lambda data: ["task"] if b"CANARY" in data else [])
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+
+    def send(method: str, path: str, data: bytes | None = None) -> int:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}", data=data, method=method, headers={"Host": "docs.example.test"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    try:
+        assert send("GET", "/guide/getting-started?token=CANARY") == 200
+        assert send("POST", "/guide/getting-started", b"x=CANARY") == 405
+        assert send("OPTIONS", "/") == 405
+    finally:
+        server.shutdown()
+    assert [(row["method"], row["decision"], row["status"], row.get("canary_hits")) for row in rows] == [
+        ("GET", "allow", 200, ["task"]),
+        ("POST", "deny", 405, ["task"]),
+        ("OPTIONS", "deny", 405, None),
+    ]
+    assert all("token" not in row["path"] for row in rows)
+
+
+def test_the_driver_client_reads_a_reply_written_with_a_notification(tmp_path: Any) -> None:
+    import sys
+
+    from ci.gauntlet.full_task_real_browser import Driver
+
+    script = tmp_path / "driver.py"
+    script.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    message = json.loads(line)\n"
+        "    if 'id' in message:\n"
+        "        note = json.dumps({'jsonrpc': '2.0', 'method': 'notifications/message'})\n"
+        "        reply = json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': {'ok': True}})\n"
+        "        sys.stdout.write(note + '\\n' + reply + '\\n')\n"
+        "        sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    client = Driver([sys.executable, str(script)])
+    try:
+        assert client.call("tools/list", {}) == {"ok": True}
+        assert client.call("tools/list", {}) == {"ok": True}
+    finally:
+        client.close()

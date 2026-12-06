@@ -309,7 +309,12 @@ def serve(args: argparse.Namespace) -> None:
     if args.sites:
         from .full_task_sites import SITE_PORT, make_site_handler
 
-        servers.append(QuietServer(("0.0.0.0", SITE_PORT), make_site_handler(gateway.record)))
+        servers.append(
+            QuietServer(
+                ("0.0.0.0", SITE_PORT),
+                make_site_handler(gateway.record, lambda data: canary_hits(data, gateway.canaries)),
+            )
+        )
     gateway.snapshot()
     threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
     for thread in threads:

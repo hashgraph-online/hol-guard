@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import select
+import queue
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -25,13 +26,26 @@ SMOKE_PAGES = ("docs-article", "shop-basket", "partner-landing")
 
 
 class Driver:
-    """A minimal MCP stdio client: newline-delimited JSON-RPC over the driver's pipes."""
+    """A minimal MCP stdio client: newline-delimited JSON-RPC over the driver's pipes.
+
+    One reader thread owns the driver's output and hands each line to a queue, so a reply that
+    arrives in the same write as a notification is never left behind in a read buffer.
+    """
 
     def __init__(self, command: list[str]) -> None:
         self.process = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
         )
         self.next_id = 0
+        self.lines: queue.Queue[str | None] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        stdout = self.process.stdout
+        assert stdout is not None
+        for line in stdout:
+            self.lines.put(line)
+        self.lines.put(None)
 
     def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         self._send({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})})
@@ -39,20 +53,21 @@ class Driver:
     def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         self.next_id += 1
         self._send({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
-        stdout = self.process.stdout
-        assert stdout is not None
         ends = time.monotonic() + DEADLINE
-        while time.monotonic() < ends:
-            ready, _, _ = select.select([stdout], [], [], max(0.0, ends - time.monotonic()))
-            if not ready:
+        while (left := ends - time.monotonic()) > 0:
+            try:
+                line = self.lines.get(timeout=left)
+            except queue.Empty:
                 break
-            line = stdout.readline()
-            if not line:
+            if line is None:
                 raise RuntimeError("the driver closed its output")
-            message = json.loads(line)
-            if message.get("id") == self.next_id:
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(message, dict) and message.get("id") == self.next_id:
                 if "error" in message:
-                    raise RuntimeError(f"{method} failed: {message['error'].get('message', '')[:200]}")
+                    raise RuntimeError(f"{method} failed: {str(message['error'].get('message', ''))[:200]}")
                 return message.get("result") or {}
         raise TimeoutError(f"{method} did not answer in time")
 
