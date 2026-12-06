@@ -507,3 +507,15 @@ fn a_plain_for_loop_takes_the_working_directory_unless_it_changes_it() {
         assert_eq!(project(command, d), None, "{command}");
     }
 }
+
+#[test]
+fn a_substitution_spelled_inside_single_quotes_is_never_projected() {
+    let cwd = directory("single-quoted-body");
+    let spelling = spelled(&cwd);
+    let d = spelling.as_str();
+    let projected = project("echo '\\' '$(echo $PWD)'", d);
+    assert!(
+        projected.as_deref().is_none_or(|text| !text.contains(d)),
+        "{projected:?}"
+    );
+}

@@ -636,6 +636,12 @@ fn replace_uses(
                 (single, double) = saved.pop()?;
             }
             if span.body_start == index {
+                // The span extractor can misread `'\' '$(...)'`: a body that
+                // opens inside single quotes is text, so the command is not
+                // projected.
+                if single {
+                    return None;
+                }
                 saved.push((single, double));
                 (single, double) = (false, false);
             }

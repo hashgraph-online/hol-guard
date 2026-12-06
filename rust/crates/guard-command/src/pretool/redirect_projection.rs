@@ -144,6 +144,8 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     let mut late_write = false;
     // Whether anything follows a file write, so a later step could read it.
     let mut followed_write = false;
+    // The last character that is not whitespace: a separator before it has text after it.
+    let last_text = chars.iter().rposition(|value| !value.is_whitespace());
     // Set once the text is not one pipeline whose last command alone writes.
     let mut beyond_pipeline = false;
     let mut index = 0usize;
@@ -194,11 +196,8 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         separated |= separates;
         // A separator marks a later step only when text follows it, so a
         // trailing newline after the write still ends the line.
-        followed_write |= separates
-            && !targets.is_empty()
-            && chars[index + 1..]
-                .iter()
-                .any(|value| !value.is_whitespace());
+        followed_write |=
+            separates && !targets.is_empty() && last_text.is_some_and(|last| last > index);
         if separates {
             input_site.separator(&chars, index, &out);
         }
