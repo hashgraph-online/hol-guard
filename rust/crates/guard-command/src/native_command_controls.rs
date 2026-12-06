@@ -733,6 +733,10 @@ mod review_regressions;
 mod uncertainty_regressions;
 
 #[cfg(test)]
+#[path = "native_command_push_helper_tests.rs"]
+mod push_helper_regressions;
+
+#[cfg(test)]
 #[path = "native_command_precedence_tests.rs"]
 mod precedence_regressions;
 

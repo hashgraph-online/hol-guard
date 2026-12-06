@@ -20,7 +20,7 @@
 
 /// Whether `argument` is the value of one inline `-c` setting a proven push may
 /// carry: the empty helper reset or a GitHub CLI login helper.
-pub(super) fn inline_setting(argument: &str) -> bool {
+pub(crate) fn inline_setting(argument: &str) -> bool {
     match argument.split_once('=') {
         Some((key, value)) if key.eq_ignore_ascii_case("credential.helper") => {
             value.is_empty() || github_login_helper(value)

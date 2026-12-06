@@ -74,7 +74,42 @@ fn fixture() -> Fixture {
 }
 
 fn classify(fixture: &Fixture, path: &str, cwd: &str, harness: &str, command: &str) -> String {
-    classify_with(fixture, path, cwd, harness, command, &[])
+    classify_with(fixture, path, cwd, harness, command, &[], None)
+}
+
+/// The packaged command extensions with every permission left at its default
+/// (`None`) or every permission set to `state`, as a user who allowed most
+/// Git variations would have it.
+fn extensions(
+    state: Option<&str>,
+) -> guard_command::native_command_controls::CompiledNativeCommandControls {
+    let program = guard_command::native_command_program::packaged_command_program().unwrap();
+    let controls: Vec<_> = state
+        .map(|state| {
+            program
+                .extensions
+                .iter()
+                .flat_map(|extension| extension.permissions.iter())
+                .map(|permission| {
+                    json!({"target_kind":"permission", "target_id":permission.permission_id, "state":state})
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut binding: guard_contracts::NativeCommandControlBindingV1 =
+        serde_json::from_value(json!({
+            "schema":"guard.native-command-control-binding.v1",
+            "program_digest":program.program_digest, "catalog_digest":program.catalog_digest,
+            "trust_digest":program.trust_digest, "health":"protected", "revision":1,
+            "managed_revision":0, "effective_digest":"", "layers":[{
+                "schema_version":"1.0.0", "kind":"local-admin",
+                "catalog_digest":program.catalog_digest, "global_lockdown":false,
+                "controls":controls
+            }]
+        }))
+        .unwrap();
+    binding.effective_digest = binding.compute_effective_digest().unwrap();
+    guard_command::native_command_controls::CompiledNativeCommandControls::new(&binding).unwrap()
 }
 
 fn classify_with(
@@ -84,6 +119,7 @@ fn classify_with(
     harness: &str,
     command: &str,
     extra_names: &[&str],
+    controls: Option<&guard_command::native_command_controls::CompiledNativeCommandControls>,
 ) -> String {
     let mut environment_names = vec!["HOME".to_owned(), "PATH".to_owned()];
     environment_names.extend(extra_names.iter().map(|name| (*name).to_owned()));
@@ -99,7 +135,7 @@ fn classify_with(
         harness,
         "PreToolUse",
         &json!({"tool_name": "bash", "tool_input": {"command": command}}),
-        None,
+        controls,
         None,
         PathContext {
             home_dir: fixture.home.to_str(),
@@ -143,6 +179,32 @@ fn a_github_cli_login_helper_keeps_the_push_proof() {
 }
 
 #[test]
+fn the_git_command_extension_keeps_the_push_proof() {
+    // The Git extension names `command.git.push` for these pushes as exactly
+    // as for the bare form, so neither its default nor an allowed push
+    // permission turns the proof into a review.
+    let fixture = fixture();
+    install_git_push_verdict(verdict);
+    for controls in [extensions(None), extensions(Some("enabled"))] {
+        for command in [
+            format!("git -c credential.helper= {HELPER} push origin topic"),
+            "git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u origin topic".to_owned(),
+        ] {
+            let decision = classify_with(
+                &fixture,
+                &fixture.with_gh,
+                "ready",
+                "omp",
+                &command,
+                &[],
+                Some(&controls),
+            );
+            assert!(decision.starts_with("allow "), "{decision}: {command}");
+        }
+    }
+}
+
+#[test]
 fn other_helpers_and_an_untrusted_gh_keep_the_review() {
     let fixture = fixture();
     install_git_push_verdict(verdict);
@@ -166,7 +228,8 @@ fn other_helpers_and_an_untrusted_gh_keep_the_review() {
                 "ready",
                 "omp",
                 &command,
-                &[variable]
+                &[variable],
+                None
             ),
             "allow native_exact_safe_git_push",
             "{variable}"
