@@ -4,7 +4,7 @@
 //! The sandbox cannot run Git on the user's repository, so the sink runs each
 //! Git step outside it, and only after Guard proves that step again on its own
 //! with the directory it runs in. The list is admitted only when the
-//! sandboxed part passes as the workspace sandbox and every Git step passes
+//! sandboxed part passes as a contained run and every Git step passes
 //! as an allowed command, so the list admits nothing its parts would not
 //! admit separately.
 use super::contained_publish::{allowed, clean_evidence};
@@ -13,6 +13,32 @@ use crate::pretool::workspace_contained::{mark_contained, REASON};
 use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
+
+/// What the sandboxed part may be judged as on its own: the workspace sandbox,
+/// or the read-only route a lone test run takes (`node node_modules/jest/bin/jest.js`
+/// judges as the Vitest/Jest route, `.venv/bin/pytest -q` as the pytest one).
+/// Either way the part is a run Guard already contains, and the list itself
+/// still runs as the steps the planner read, in the workspace sandbox.
+const SANDBOXED: [&str; 5] = [
+    REASON,
+    "native_node_test_readonly_containment_required",
+    "native_package_test_readonly_containment_required",
+    "native_pytest_readonly_containment_required",
+    "native_vitest_readonly_containment_required",
+];
+
+/// The Git execution-context floor: a Git read whose configuration Guard
+/// could not prove unchanged by the steps before it, or could not prove at
+/// all. Here every Git step is judged again on its own below, with the
+/// directory it runs in, and the sink judges it once more right before it
+/// runs, after the earlier steps have finished. The sandboxed steps run on a
+/// copy that withholds `.git` and never copy a change back into it. So the
+/// order the floor asks about is settled by those two proofs, and a helper
+/// either proof finds keeps the list in review.
+fn git_order_floor(raw: &PreToolResultV1) -> bool {
+    raw.reason_code == "native_git_execution_context_review"
+        && raw.minimum_action == "require-reapproval"
+}
 
 /// The list as a sandboxed run with proven Git steps beside it, or `raw`
 /// unchanged when any part would not pass on its own.
@@ -23,7 +49,7 @@ pub(crate) fn rejudge(
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     if !cfg!(windows)
-        || raw.minimum_action != "review"
+        || !(raw.minimum_action == "review" || git_order_floor(&raw))
         || raw.action.sensitive_target
         || !clean_evidence(&raw)
     {
@@ -62,7 +88,8 @@ pub(crate) fn rejudge(
         (projected != *payload).then(|| evaluate(&projected))
     };
     let contained = judged(&sandboxed).is_some_and(|first| {
-        first.minimum_action == "sandbox-required" && first.reason_code == REASON
+        first.minimum_action == "sandbox-required"
+            && SANDBOXED.contains(&first.reason_code.as_str())
     });
     if !contained
         || !hosts
