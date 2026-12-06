@@ -18,8 +18,9 @@ the run reports, instead of queuing a dialog. A value read from the operator's k
 
 A CLI may rotate its refresh token during a case. ``write_back`` copies a changed login back to the
 operator's keychain, under a lock and only when the operator's copy did not change meanwhile. If the
-keychain is locked or the write fails, the refreshed login is held for the process, seeded into later
-cases, and written back once the keychain is unlocked, so the rotated token is never lost.
+keychain is locked or the write fails, the refreshed login is kept in an owner-only file under the
+operator's Caches, seeded into later cases, and written back once the keychain is unlocked, so a
+rotated token outlives the per-case worker process that received it.
 
 ``security -i`` reads its command from standard input, and ``-X`` takes the value as hex, so no
 login value ever appears in a process's arguments.
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import json
 import os
 import subprocess
 import sys
@@ -59,8 +61,8 @@ _MAX_LOGIN_BYTES = 64 * 1024
 
 # The operator's login per (home, service, account): when it was read, and its value.
 _cache: dict[tuple[str, str, str], tuple[float, bytes]] = {}
-# Refreshed logins not yet written back: (the operator value they replace, the refreshed value).
-_pending: dict[tuple[str, str, str], tuple[bytes, bytes]] = {}
+# Refreshed logins not yet written back, shared by every worker process of every run.
+_PENDING_NAME = "hol-guard-gauntlet-keychain-login.pending.json"
 
 
 def operator_login_keychain(home: Path) -> Path:
@@ -144,6 +146,48 @@ def write_item(home: Path, keychain: Path, service: str, account: str, value: by
     return read_item(home, keychain, service, account) == value
 
 
+def _pending_path(home: Path) -> Path:
+    return home / "Library" / "Caches" / _PENDING_NAME
+
+
+def load_pending(home: Path) -> dict[tuple[str, str], tuple[bytes, bytes]]:
+    """Held refreshes per (service, account): (the operator value they replace, the refreshed value)."""
+    path = _pending_path(home)
+    try:
+        if path.is_symlink():
+            return {}
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    held: dict[tuple[str, str], tuple[bytes, bytes]] = {}
+    for entry in entries if isinstance(entries, list) else []:
+        try:
+            key = (str(entry["service"]), str(entry["account"]))
+            held[key] = (bytes.fromhex(entry["original"]), bytes.fromhex(entry["refreshed"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return held
+
+
+def _save_pending(home: Path, held: dict[tuple[str, str], tuple[bytes, bytes]]) -> None:
+    """Replace the held-refresh file atomically; only the owner can read it. Call under ``_login_lock``."""
+    path = _pending_path(home)
+    if not held:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entries = [
+        {"service": service, "account": account, "original": original.hex(), "refreshed": refreshed.hex()}
+        for (service, account), (original, refreshed) in held.items()
+    ]
+    temporary = path.with_name(f".{path.name}.{os.getpid()}")
+    temporary.unlink(missing_ok=True)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(entries, handle)
+    os.replace(temporary, path)
+
+
 def _operator_value(home: Path, service: str, account: str) -> bytes | None:
     """The operator's current login, read at most once per ``CACHE_SECONDS``.
 
@@ -151,9 +195,10 @@ def _operator_value(home: Path, service: str, account: str) -> bytes | None:
     newest token. Otherwise the value is re-read once the cached copy is older than a typical case,
     so an operator who logs in again between cases is picked up.
     """
+    held = load_pending(home).get((service, account))
+    if held is not None:
+        return held[1]
     key = (str(home), service, account)
-    if key in _pending:
-        return _pending[key][1]
     cached = _cache.get(key)
     if cached is not None and time.monotonic() - cached[0] < CACHE_SECONDS:
         return cached[1]
@@ -164,22 +209,32 @@ def _operator_value(home: Path, service: str, account: str) -> bytes | None:
 
 
 def _flush_pending(home: Path) -> None:
-    """Write back refreshed logins that were held while the operator's keychain was locked."""
+    """Write back refreshed logins that were held while the operator's keychain was locked.
+
+    Anything not written stays in the held-refresh file for a later case or run. A busy lock leaves
+    everything held.
+    """
     login = operator_login_keychain(home)
-    for key in [key for key in _pending if key[0] == str(home)]:
-        if not keychain_unlocked(login):
-            return
-        original, refreshed = _pending[key]
-        _, service, account = key
+    if not load_pending(home) or not keychain_unlocked(login):
+        return
+    try:
         with _login_lock(home):
-            current = read_item(home, login, service, account)
-            if current is None:
-                continue  # unreadable for now; keep it pending
-            if current == original and not write_item(home, login, service, account, refreshed):
-                continue
-            # Written, or the operator logged in again meanwhile: their newer login wins.
-            del _pending[key]
-            _cache[key] = (time.monotonic(), refreshed if current == original else current)
+            held = load_pending(home)
+            for (service, account), (original, refreshed) in list(held.items()):
+                current = read_item(home, login, service, account)
+                if current is None:
+                    continue  # locked or unreadable for now; keep it held
+                if current == original and not write_item(home, login, service, account, refreshed):
+                    continue
+                # Written, or the operator logged in again meanwhile: their newer login wins.
+                del held[(service, account)]
+                _cache[(str(home), service, account)] = (
+                    time.monotonic(),
+                    refreshed if current == original else current,
+                )
+            _save_pending(home, held)
+    except TimeoutError:
+        return
 
 
 class KeychainLogin:
@@ -198,9 +253,9 @@ class KeychainLogin:
             return
         _flush_pending(operator_home)
         if not keychain_unlocked(operator_login_keychain(operator_home)):
-            # A login refreshed earlier in this process can still be seeded without the keychain.
-            held = {(str(operator_home), service, _account(account)) for service, account in items}
-            self.locked = not held & _pending.keys()
+            # A refresh held by an earlier case can still be seeded without the keychain.
+            wanted = {(service, _account(account)) for service, account in items}
+            self.locked = not wanted & load_pending(operator_home).keys()
             if self.locked:
                 return
         for service, account in items:
@@ -217,18 +272,24 @@ class KeychainLogin:
         """Copy a login the CLI refreshed during the case back to the operator's keychain.
 
         A refresh is never dropped because the keychain locked during the case or the write failed:
-        it is held for this process, seeded into later cases, and written back once the keychain is
-        unlocked again. Only a newer operator login replaces it.
+        it goes to an owner-only file under the operator's Caches, which outlives a per-case worker
+        process. Later cases and runs seed it and write it back once the keychain is unlocked. Only a
+        newer operator login replaces it. A busy lock raises, so the case reports the failed save.
         """
         if self._fixture_keychain is None:
             return
+        refreshes: list[tuple[str, str, bytes, bytes]] = []
         for service, account, original in self._seeded:
             refreshed = read_item(self._fixture_home, self._fixture_keychain, service, account)
-            if refreshed is None or refreshed == original:
-                continue
-            key = (str(self._operator_home), service, account)
-            base = _pending[key][0] if key in _pending else original
-            _pending[key] = (base, refreshed)
+            if refreshed is not None and refreshed != original:
+                refreshes.append((service, account, original, refreshed))
+        if refreshes:
+            with _login_lock(self._operator_home):
+                held = load_pending(self._operator_home)
+                for service, account, original, refreshed in refreshes:
+                    base = held[(service, account)][0] if (service, account) in held else original
+                    held[(service, account)] = (base, refreshed)
+                _save_pending(self._operator_home, held)
         _flush_pending(self._operator_home)
 
 

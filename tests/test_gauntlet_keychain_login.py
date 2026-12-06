@@ -35,7 +35,6 @@ def _homes(tmp_path: Path) -> tuple[Path, Path, Path]:
 @pytest.fixture(autouse=True)
 def _fresh_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(keychain_login, "_cache", {})
-    monkeypatch.setattr(keychain_login, "_pending", {})
     # macOS unlocks any keychain file named login.keychain-db against the account password, so the
     # stand-in operator keychain takes another name to stay lockable and unlockable in tests.
     monkeypatch.setattr(
@@ -120,7 +119,13 @@ def test_a_refresh_survives_a_locked_keychain_and_is_written_back_after_unlock(t
 
     _set_lock(operator, login, locked=True)
     seed.write_back()
-    # The rotated login is held, and the next case gets it even while the keychain stays locked.
+    # The rotated login is held in an owner-only file, not in this process: with --jobs above 1 each
+    # case runs in its own worker, which exits when the case ends.
+    held_file = keychain_login._pending_path(operator)
+    assert held_file.stat().st_mode & 0o777 == 0o600
+    assert b"fixture-login-v2".hex() in held_file.read_text()
+    keychain_login._cache.clear()
+    # The next case gets the held login even while the keychain stays locked.
     later_home = tmp_path / "later"
     later_keychain = _keychain(later_home, later_home / ".guard-fixture-keychain" / "fixture.keychain-db")
     later = keychain_login.KeychainLogin("claude-code", operator, later_home, later_keychain)
@@ -131,7 +136,8 @@ def test_a_refresh_survives_a_locked_keychain_and_is_written_back_after_unlock(t
     _set_lock(operator, login, locked=False)
     later.write_back()
     assert keychain_login.read_item(operator, login, "Claude Code-credentials", account) == b"fixture-login-v2"
-    assert keychain_login._pending == {}
+    assert keychain_login.load_pending(operator) == {}
+    assert not held_file.exists()
 
 
 @macos
@@ -146,6 +152,20 @@ def test_an_operator_relogin_between_cases_is_picked_up(tmp_path: Path, monkeypa
     keychain_login.KeychainLogin("claude-code", operator, fixture, fixture_keychain)
     current = keychain_login.read_item(fixture, fixture_keychain, "Claude Code-credentials", account)
     assert current == b"fixture-login-v3"
+
+
+def test_a_damaged_held_refresh_file_is_ignored(tmp_path: Path) -> None:
+    path = keychain_login._pending_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("not json")
+    assert keychain_login.load_pending(tmp_path) == {}
+    path.write_text('[{"service": "s", "account": "a", "original": "zz", "refreshed": "00"}, 3]')
+    assert keychain_login.load_pending(tmp_path) == {}
+    path.unlink()
+    target = tmp_path / "elsewhere.json"
+    target.write_text('[{"service": "s", "account": "a", "original": "00", "refreshed": "01"}]')
+    path.symlink_to(target)
+    assert keychain_login.load_pending(tmp_path) == {}
 
 
 def test_a_security_call_that_waits_is_killed_and_counts_as_failed(
