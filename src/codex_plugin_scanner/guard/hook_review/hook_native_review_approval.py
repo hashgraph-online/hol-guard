@@ -136,6 +136,12 @@ def pause_native_pre_tool_for_approval(
         home_dir=home_dir,
     )
     if saved is not None:
+        # A claimed saved approval must be spent before its witness is
+        # admitted. The worker settles that claim after this function returns.
+        # Recording here would let an ungranted retry publish an accepted
+        # admission before the resident rejects the claim.
+        if claimed_saved_allow_hash is not None:
+            return saved
         return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
     if custom is not None:
         return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
