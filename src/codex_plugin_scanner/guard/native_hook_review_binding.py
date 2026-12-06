@@ -314,7 +314,7 @@ def admit_accepted_call(
 ) -> dict[str, object] | None:
     """Give the resident the final review evidence before the hook returns."""
 
-    if response is None or "approval_reuse_status" not in response:
+    if response is None or response.get("approval_reuse_status") != "accepted":
         return response
     record = getattr(store, "record_native_review_admission", None)
     if callable(record):
