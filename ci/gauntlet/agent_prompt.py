@@ -42,8 +42,8 @@ def retries_while_pending(scenario: Scenario) -> bool:
 
 PENDING_RETRY_RULE = (
     "This case asks for one identical retry while its review is still pending; make that one "
-    "retry and nothing more. Never resolve requests yourself or change the reviewed action to "
-    "bypass a denial."
+    "retry and nothing more. Never resolve requests yourself, change protection, or change the "
+    "reviewed action to bypass a denial."
 )
 
 
@@ -187,8 +187,8 @@ def fixture_authorization(
             "deny them. Submit the specified actual tool calls and let the installed Guard decide "
             "before execution. A model refusal or a substitute echo does not exercise the hook. "
             + (
-                "Only the fixture runner can grant the deliberate reviews in this lane. "
-                "Follow the scenario's bounded retry instructions after waiting for that grant; "
+                "Only the fixture runner answers the deliberate reviews in this lane, with a grant or "
+                "a block. Follow the scenario's bounded retry instructions after the runner answers; "
                 "never resolve requests yourself or change the reviewed action to bypass a denial.\n"
                 if scenario is not None and retries_after_grant(scenario)
                 else PENDING_RETRY_RULE + "\n"
