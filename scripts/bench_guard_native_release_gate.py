@@ -36,6 +36,13 @@ from codex_plugin_scanner.guard.native_resident_client import (  # noqa: E402
 )
 from codex_plugin_scanner.guard.native_route_receipt import native_hook_route, reset_native_hook_route  # noqa: E402
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status  # noqa: E402
+from scripts.native_bench_requests import (  # noqa: E402
+    _BROWSER_TOOL,
+    _PLAIN_MCP_TOOL,
+    _payload,
+    _pretool_wire_request,
+    _wire_request,
+)
 from scripts.native_resident_stop_bound import RESIDENT_STOP_TIMEOUT_SECONDS  # noqa: E402
 from scripts.native_slo_contract import (  # noqa: E402
     MAX_BROWSER_ADDED_P95_MS,
@@ -85,16 +92,6 @@ def _summary(values: list[float]) -> dict[str, float]:
     }
 
 
-def _payload(sample: int | None = None) -> dict[str, object]:
-    sample_marker = "" if sample is None else f"// benchmark sample {sample}\n"
-    return {
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Read",
-        "tool_input": {"file_path": "src/example.ts"},
-        "tool_response": [{"type": "text", "text": ("export const value = 1;\n" * 40) + sample_marker}],
-    }
-
-
 def _request(
     *,
     workspace: Path,
@@ -115,99 +112,6 @@ def _request(
         request_id=request_id,
         deadline_monotonic=time.monotonic() + 5.0,
     )
-
-
-def _wire_request(
-    *,
-    workspace: Path,
-    guard_home: Path,
-    request_id: str = "native-benchmark-oneshot",
-    sample: int | None = None,
-    policy_snapshot: Mapping[str, object] | None = None,
-) -> str:
-    if policy_snapshot is None:
-        request = {
-            "protocol_version": 1,
-            "request_id": request_id,
-            "harness": "claude-code",
-            "event_name": "PostToolUse",
-            "payload": _payload(sample),
-            "cwd": str(workspace),
-            "home_dir": str(workspace),
-            "guard_home": str(guard_home),
-            "source_ref_external_allowed": False,
-            "observe_mode": False,
-            "deadline_budget_ms": 5_000,
-        }
-    else:
-        generation = policy_snapshot.get("generation")
-        request = {
-            "schema": "guard-hook-envelope.v2",
-            "request_id": request_id,
-            "harness": "claude-code",
-            "event": "PostToolUse",
-            "raw_payload": _payload(sample),
-            "deadline_budget_ms": 5_000,
-            "policy_generation": generation,
-            "policy_snapshot": {
-                "generation": generation,
-                "policy_digest": policy_snapshot.get("policy_digest"),
-                "runtime_identity": policy_snapshot.get("runtime_identity"),
-            },
-            "source": {
-                "cwd": str(workspace),
-                "home_dir": str(workspace),
-                "guard_home": str(guard_home),
-                "source_ref_external_allowed": False,
-            },
-        }
-    return json.dumps(request, separators=(",", ":"))
-
-
-# A browser driver call and an ordinary MCP call of the same shape. Both use
-# synthetic names; the browser call exercises driver matching, the session store
-# and the browser overlays that an ordinary MCP call skips.
-_BROWSER_TOOL = ("mcp__playwright__browser_navigate", {"url": "https://shop.example.test/"})
-_PLAIN_MCP_TOOL = ("mcp__example-docs__search_docs", {"query": "release notes"})
-_BENCH_SESSION = "native-benchmark-session"
-
-
-def _pretool_wire_request(
-    *,
-    workspace: Path,
-    guard_home: Path,
-    request_id: str,
-    tool: tuple[str, Mapping[str, object]],
-    policy_snapshot: Mapping[str, object],
-) -> str:
-    tool_name, tool_input = tool
-    generation = policy_snapshot.get("generation")
-    request = {
-        "schema": "guard-hook-envelope.v2",
-        "request_id": request_id,
-        "harness": "claude-code",
-        "event": "PreToolUse",
-        "raw_payload": {
-            "session_id": _BENCH_SESSION,
-            "hook_event_name": "PreToolUse",
-            "tool_name": tool_name,
-            "tool_input": dict(tool_input),
-        },
-        "deadline_budget_ms": 5_000,
-        "policy_generation": generation,
-        "policy_snapshot": {
-            "generation": generation,
-            "policy_digest": policy_snapshot.get("policy_digest"),
-            "runtime_identity": policy_snapshot.get("runtime_identity"),
-        },
-        "source": {
-            "cwd": str(workspace),
-            "home_dir": str(workspace),
-            "guard_home": str(guard_home),
-            "source_ref_external_allowed": False,
-        },
-    }
-    return json.dumps(request, separators=(",", ":"))
 
 
 def _native_environment(workspace: Path) -> dict[str, str]:
