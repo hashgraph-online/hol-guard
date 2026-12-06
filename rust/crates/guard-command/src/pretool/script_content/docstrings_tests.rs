@@ -35,6 +35,10 @@ fn storing_into_a_namespace_is_not_a_read() {
     ]));
     assert!(read_any(&["print(C.__dict__[k or '] = x'])\n"]));
     assert!(read_any(&["C.__dict__[k or 1] = x\n"]));
+    assert!(read_any(&[
+        "d = C.__dict__\n[k] = [0]\nprint(open(d['__doc__'].split()[-1]).read())\n"
+    ]));
+    assert!(read_any(&["d = C.__dict__ \\\n[k] = 1\n"]));
     assert!(read_any(&["v = obj.__dict__['k']\n"]));
     assert!(read_any(&["obj.__dict__['k'] = other.__dict__['j']\n"]));
     assert!(read_any(&["obj.__dict__['k'] += 1\n"]));

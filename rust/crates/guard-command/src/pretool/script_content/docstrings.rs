@@ -66,9 +66,11 @@ static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
 /// could hide a `]` or an `=` inside a string and pass a real read off as a
 /// store, so it still counts. Only the target is set aside; the stored value
 /// is still scanned, and a compound assignment (`+=`), a comparison or any
-/// other mention of `__dict__` still counts.
+/// other mention of `__dict__` still counts. The whole target sits on one
+/// line, so a read that ends one line cannot pair with a list store that
+/// starts the next.
 static DICT_STORE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)\b__dict__(\s*\[[ \t]*[\w.]+[ \t]*\][ \t]*=)([^=]|$)").unwrap()
+    Regex::new(r"(?m)\b__dict__([ \t]*\[[ \t]*[\w.]+[ \t]*\][ \t]*=)([^=]|$)").unwrap()
 });
 
 static GETATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bgetattr(?:_static)?\b").unwrap());
