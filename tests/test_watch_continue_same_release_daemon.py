@@ -241,7 +241,10 @@ def test_watch_unavailable_pretool_records_command_activity(
         "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
-    writer = MagicMock()
+    # This outage path still exercises the split pre-tool operation. Restrict
+    # the mock so its dynamic attributes do not masquerade as the combined
+    # resident edge handoff.
+    writer = MagicMock(spec=["submit_pre_tool_activity"])
     worker = HookWorker(store=GuardStore(guard_home), activity_writer=writer)
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
     # The resident reads a Watch snapshot as recording only; no resident runs here.
