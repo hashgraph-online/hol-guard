@@ -367,9 +367,7 @@ def admit_accepted_call(
         record_args = {
             "harness": harness,
             "payload": {
-                key: payload[key]
-                for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
-                if key in payload
+                key: payload[key] for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId") if key in payload
             },
             "now": datetime.now(tz=timezone.utc).isoformat(),
             "approval_reuse_status": response["approval_reuse_status"],
