@@ -5,6 +5,16 @@ use super::*;
 use std::process::Command;
 use std::time::Duration;
 
+// Dedicated native Git CI must not count missing prerequisites as passing tests.
+// Local developers can still run the suite without the optional installed tools.
+fn skip_unavailable(reason: &str) {
+    assert!(
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        "required native Git regression could not execute: {reason}"
+    );
+    eprintln!("skipped: {reason}");
+}
+
 /// `HEAD`, the index, refs, objects and `info` only, as the runtime admits.
 fn kept(relative: &Path) -> bool {
     let first = relative
@@ -53,7 +63,7 @@ fn repository() -> Option<(tempfile::TempDir, PathBuf)> {
             ],
         );
     if !ready {
-        eprintln!("skipped: git is not available");
+        skip_unavailable("git repository fixture setup failed");
         return None;
     }
     fs::write(workspace.join("visible.txt"), "changed").unwrap();
@@ -72,7 +82,7 @@ fn run(
     git_metadata: Option<GitMetadata<'_>>,
 ) -> Option<CapturedOutput> {
     let python = installed_python().or_else(|| {
-        eprintln!("skipped: no Python installed under Program Files");
+        skip_unavailable("no Python installed under Program Files");
         None
     })?;
     let cancel = AtomicBool::new(false);
@@ -223,7 +233,7 @@ fn linked_worktree(main: &Path, parent: &Path) -> Option<PathBuf> {
             &linked.to_string_lossy(),
         ],
     ) {
-        eprintln!("skipped: git worktree add failed");
+        skip_unavailable("git worktree add failed");
         return None;
     }
     fs::write(linked.join("visible.txt"), "linked change").unwrap();
