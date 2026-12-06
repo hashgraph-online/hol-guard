@@ -53,11 +53,14 @@ fn a_pytest_launcher_carries_one_workspace_relative_pythonpath() {
             "{command}"
         );
     }
-    // From a folder below the root the value is read from that folder.
+    // From a folder below the root the value is read from that folder, as the
+    // run's own directory is the same folder in the copy.
+    write(&root.join("sub/.venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join("sub/.venv/bin/pytest"), "launcher");
     write(&root.join("sub/lib/x.py"), "");
     assert_eq!(
-        pytest_run(&root, "sub", "PYTHONPATH=lib ../.venv/bin/pytest -q"),
-        Some(("../.venv/bin/pytest".to_owned(), Some("lib".to_owned())))
+        pytest_run(&root, "sub", "PYTHONPATH=lib .venv/bin/pytest -q"),
+        Some((".venv/bin/pytest".to_owned(), Some("lib".to_owned())))
     );
 }
 
