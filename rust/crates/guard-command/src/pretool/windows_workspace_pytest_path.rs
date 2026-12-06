@@ -70,6 +70,7 @@ fn copied(folder: &str, launcher: &str, current: &Path) -> bool {
         .iter()
         .skip(lower(current).len())
         .any(|part| WITHHELD.contains(&part.as_str()))
+        || credential_path(&entry, current)
         || !plain_directory(&entry, current)
     {
         return false;
@@ -83,6 +84,26 @@ fn copied(folder: &str, launcher: &str, current: &Path) -> bool {
         (Err(_), _) => true,
         (Ok(_), Err(_)) => false,
     }
+}
+
+/// Whether the folder's path below `current` matches a credential pattern:
+/// the snapshot withholds those too, with the same patterns. A pattern set
+/// that fails to compile counts as a match, as the runner refuses then.
+fn credential_path(entry: &Path, current: &Path) -> bool {
+    let Ok(below) = entry.strip_prefix(current) else {
+        return true;
+    };
+    let text = below
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    crate::credential_patterns::patterns()
+        .iter()
+        .any(|pattern| match regex::Regex::new(pattern) {
+            Ok(found) => found.is_match(&text),
+            Err(_) => true,
+        })
 }
 
 /// Whether `entry` exists and every part of it below `current` is a real

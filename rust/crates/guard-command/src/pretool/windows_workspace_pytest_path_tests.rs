@@ -143,6 +143,10 @@ fn a_pythonpath_folder_the_snapshot_leaves_out_keeps_its_review() {
         "vendor/__pycache__",
         "tools/.git/hooks",
         "vendor/Node_Modules/lib",
+        ".aws/lib",
+        "tools/.ssh/x",
+        "config/.env.d",
+        "keys/private_key_store",
     ] {
         write(&root.join(folder).join("x.py"), "");
         let command = format!("PYTHONPATH={folder} .venv/bin/pytest -q");
