@@ -91,6 +91,7 @@ runs:
         }
         $target = Join-Path $env:ProgramFiles 'Python314'
         $installer = Join-Path $env:RUNNER_TEMP 'python-3.14.10-amd64.exe'
+        $installLog = Join-Path $env:RUNNER_TEMP 'hol-native-python-install.log'
         # SHA-256 from https://www.python.org/downloads/release/python-31410/
         $expected = '92480239264744fe0386a1bd8275786fefa126e3129e56a68e22b52c73329965'
         try {
@@ -98,7 +99,9 @@ runs:
           if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expected) {
             throw 'Python installer checksum mismatch'
           }
-          $arguments = '/quiet InstallAllUsers=1 TargetDir="{0}" PrependPath=0 Include_launcher=0 Include_pip=0 Include_test=0 Include_doc=0 Include_tcltk=0 Shortcuts=0' -f $target
+          # Explicitly select the interpreter and standard library, not just
+          # the launcher; retain a bounded installer plan on failure.
+          $arguments = '/quiet /log "{0}" InstallAllUsers=1 TargetDir="{1}" DefaultAllUsersTargetDir="{1}" LauncherOnly=0 Include_exe=1 Include_lib=1 PrependPath=0 Include_launcher=0 Include_pip=0 Include_test=0 Include_doc=0 Include_tcltk=0 Shortcuts=0' -f $installLog, $target
           $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
           if ($process.ExitCode -ne 0) {
             throw "All-users Python installer failed: $($process.ExitCode)"
@@ -107,7 +110,13 @@ runs:
           if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
             throw 'Expected Python executable is absent from Program Files'
           }
-          & $python -I -c "import sys; assert sys.version_info[:3] == (3, 14, 10); print(sys.executable, sys.version)"
+          & $python -I -c "import subprocess, sys; assert sys.version_info[:3] == (3, 14, 10); print(sys.executable, sys.version)"
+        } catch {
+          if (Test-Path -LiteralPath $installLog -PathType Leaf) {
+            Select-String -LiteralPath $installLog -Pattern 'Planned package:|Applied execute package:|Plan complete|Apply complete|Error 0x' |
+              Select-Object -Last 40 | ForEach-Object { Write-Output $_.Line }
+          }
+          throw
         } finally {
           if (Test-Path -LiteralPath $installer) {
             Remove-Item -LiteralPath $installer -Force
