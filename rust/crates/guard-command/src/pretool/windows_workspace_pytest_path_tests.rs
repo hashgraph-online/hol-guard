@@ -1,0 +1,130 @@
+//! `PYTHONPATH=<folder>` in front of a virtual environment's pytest launcher.
+use super::super::{split, Action, Program};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn root() -> (tempfile::TempDir, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap().join("app");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    (temp, root)
+}
+
+fn plan(root: &Path, directory: &str, command: &str) -> Option<Vec<Action>> {
+    let home = root.parent()?.to_str()?;
+    let cwd = root.join(directory);
+    let chain = split(command, &cwd, Some(home))?;
+    Some(chain.steps.into_iter().map(|step| step.action).collect())
+}
+
+fn pytest_run(root: &Path, directory: &str, command: &str) -> Option<(String, Option<String>)> {
+    match plan(root, directory, command)?.as_slice() {
+        [Action::Run(run)] => match &run.program {
+            Program::Pytest {
+                launcher,
+                python_path,
+            } => Some((launcher.clone(), python_path.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn a_pytest_launcher_carries_one_workspace_relative_pythonpath() {
+    let (_temp, root) = root();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    write(&root.join("src/pkg.py"), "");
+    for (command, expected) in [
+        ("PYTHONPATH=. .venv/bin/pytest -q", "."),
+        ("PYTHONPATH=src .venv/bin/pytest -q", "src"),
+        ("PYTHONPATH=./src .venv/bin/pytest -q tests", "./src"),
+        ("PYTHONPATH=src/ .venv/bin/pytest", "src/"),
+    ] {
+        assert_eq!(
+            pytest_run(&root, "", command),
+            Some((".venv/bin/pytest".to_owned(), Some(expected.to_owned()))),
+            "{command}"
+        );
+    }
+    // From a folder below the root the value is read from that folder.
+    write(&root.join("sub/lib/x.py"), "");
+    assert_eq!(
+        pytest_run(&root, "sub", "PYTHONPATH=lib ../.venv/bin/pytest -q"),
+        Some(("../.venv/bin/pytest".to_owned(), Some("lib".to_owned())))
+    );
+}
+
+#[test]
+fn a_pytest_launcher_keeps_its_review_behind_any_other_setting() {
+    let (_temp, root) = root();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    write(&root.join(".venv/lib/site-packages/x.py"), "");
+    for command in [
+        // Not a folder of the workspace.
+        "PYTHONPATH=/tmp/x .venv/bin/pytest -q",
+        "PYTHONPATH=C:/tmp/x .venv/bin/pytest -q",
+        "PYTHONPATH=C:\\tmp\\x .venv/bin/pytest -q",
+        "PYTHONPATH=.. .venv/bin/pytest -q",
+        "PYTHONPATH=src/../.. .venv/bin/pytest -q",
+        "PYTHONPATH=~/lib .venv/bin/pytest -q",
+        "PYTHONPATH=$HOME/lib .venv/bin/pytest -q",
+        "PYTHONPATH=$PYTHONPATH .venv/bin/pytest -q",
+        "PYTHONPATH= .venv/bin/pytest -q",
+        // More than one entry, or more than one setting.
+        "PYTHONPATH=src:/usr/lib .venv/bin/pytest -q",
+        "PYTHONPATH=src:lib .venv/bin/pytest -q",
+        "PYTHONPATH=src PYTHONPATH=lib .venv/bin/pytest -q",
+        // Into the virtual environment's own packages.
+        "PYTHONPATH=.venv .venv/bin/pytest -q",
+        "PYTHONPATH=.venv/lib/site-packages .venv/bin/pytest -q",
+        "PYTHONPATH=./.VENV/lib .venv/bin/pytest -q",
+        // Any other setting in front of the launcher.
+        "FOO=1 .venv/bin/pytest -q",
+        "PYTHONPATH=src FOO=1 .venv/bin/pytest -q",
+        "PYTHONSTARTUP=x.py .venv/bin/pytest -q",
+        "PYTHONPATH=src PYTHONHOME=x .venv/bin/pytest -q",
+        // A setting in front of anything but a virtual environment's pytest.
+        "PYTHONPATH=src tools/pytest -q",
+    ] {
+        assert_eq!(pytest_run(&root, "", command), None, "{command}");
+    }
+}
+
+/// Makes `link` a folder link to `target`; false when the machine will not
+/// let this account make one.
+fn link_folder(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, link).is_ok();
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_dir(target, link).is_ok();
+    #[cfg(not(any(unix, windows)))]
+    return false;
+}
+
+#[test]
+fn a_pythonpath_folder_reached_through_a_link_keeps_its_review() {
+    let (_temp, root) = root();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    write(&root.join("real/x.py"), "");
+    write(&root.join("real/inner/x.py"), "");
+    if !link_folder(&root.join("real"), &root.join("linked")) {
+        return;
+    }
+    // The snapshot leaves links out, so the contained run would not find them.
+    for command in [
+        "PYTHONPATH=linked .venv/bin/pytest -q",
+        "PYTHONPATH=linked/inner .venv/bin/pytest -q",
+    ] {
+        assert_eq!(pytest_run(&root, "", command), None, "{command}");
+    }
+    assert!(pytest_run(&root, "", "PYTHONPATH=real/inner .venv/bin/pytest -q").is_some());
+}

@@ -1241,6 +1241,8 @@ mod home_bun;
 mod npm;
 #[path = "windows_workspace_package.rs"]
 mod package;
+#[path = "windows_workspace_pytest_path.rs"]
+mod pytest_path;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
 

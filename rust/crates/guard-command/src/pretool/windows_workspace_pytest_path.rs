@@ -1,0 +1,92 @@
+//! A `PYTHONPATH=<folder>` in front of a virtual environment's pytest launcher.
+//!
+//! The setting only adds a place the contained run imports from. The run is
+//! the read-only pytest profile on a private copy of the workspace, which takes
+//! the folder as its own option, so the folder must be one the copy holds: a
+//! plain relative name inside the workspace, outside the virtual environment
+//! the launcher belongs to, with no link anywhere in its path (the snapshot
+//! leaves links out, so such a folder would be missing from the copy).
+use super::{workspace_relative, Program};
+use std::path::{Path, PathBuf};
+
+/// `read` is the program the words after the setting make. It carries the
+/// folder only when that is one pytest launcher with no setting of its own.
+pub(super) fn carried<'a>(
+    value: &str,
+    read: Option<(Program, &'a [&'a str])>,
+    current: &Path,
+) -> Option<(Program, &'a [&'a str])> {
+    let (
+        Program::Pytest {
+            launcher,
+            python_path: None,
+        },
+        tail,
+    ) = read?
+    else {
+        return None;
+    };
+    if !workspace_relative(value) || !copied(value, &launcher, current) {
+        return None;
+    }
+    Some((
+        Program::Pytest {
+            launcher,
+            python_path: Some(value.to_owned()),
+        },
+        tail,
+    ))
+}
+
+fn lower(path: &Path) -> Vec<String> {
+    path.components()
+        .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect()
+}
+
+/// Whether `folder`, read from `current`, lies outside the virtual
+/// environment `launcher` belongs to and is reached through no link.
+fn copied(folder: &str, launcher: &str, current: &Path) -> bool {
+    let Some(environment) = current
+        .join(launcher)
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+    else {
+        return false;
+    };
+    let entry = current.join(folder);
+    // A folder inside the environment would put its packages ahead of the
+    // ones the run was installed with, which this setting is not for.
+    if lower(&entry).starts_with(&lower(&environment)) {
+        return false;
+    }
+    if linked(&entry, current) {
+        return false;
+    }
+    // A link or junction elsewhere that leads into the environment.
+    match (
+        std::fs::canonicalize(&entry),
+        std::fs::canonicalize(&environment),
+    ) {
+        (Ok(entry), Ok(environment)) => !lower(&entry).starts_with(&lower(&environment)),
+        (Err(_), _) => true,
+        (Ok(_), Err(_)) => false,
+    }
+}
+
+/// Whether any part of `entry` below `current` is a link or junction.
+fn linked(entry: &Path, current: &Path) -> bool {
+    let Ok(below) = entry.strip_prefix(current) else {
+        return true;
+    };
+    let mut path: PathBuf = current.to_path_buf();
+    below.components().any(|part| {
+        path.push(part);
+        std::fs::symlink_metadata(&path).is_ok_and(|data| data.file_type().is_symlink())
+    })
+}
+
+#[cfg(test)]
+#[path = "windows_workspace_pytest_path_tests.rs"]
+mod tests;
