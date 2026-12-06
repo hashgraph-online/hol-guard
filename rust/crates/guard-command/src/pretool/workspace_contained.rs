@@ -929,6 +929,7 @@ fn windows_settings_admitted(
     !credential_names::names_credential_path(&model, &chain.root)
         && !windows_content_keeps_review(&mut scratch, &model, command, context)
         && !windows_python_steps_keep_review(&mut scratch, &model, &chain, context)
+        && !windows_pytest_steps_keep_review(&model, &chain)
 }
 
 /// Whether a command the Windows planner reads still keeps its review for
@@ -997,7 +998,7 @@ fn windows_pytest_steps_keep_review(
         let super::windows_workspace::Action::Run(run) = &step.action else {
             return false;
         };
-        let super::windows_workspace::Program::Pytest { launcher } = &run.program else {
+        let super::windows_workspace::Program::Pytest { launcher, .. } = &run.program else {
             return false;
         };
         if run.output.is_some() || run.redirect.is_some() {

@@ -103,3 +103,33 @@ PROPERTY_MODULE = (
     "    comparer.__doc__ = 'Return true if the size is {0} other.'.format(symbol)\n"
     "    return comparer\n"
 )
+
+# A library with a size-unit tuple (`'K', 'T', 'P'`), a tab literal (`"\\t"`),
+# a shell-quoting helper whose one-line string escapes its own quote, and a
+# doctest continued with a backslash, beside a comment that mentions doctest.
+# Guard used to read the `T'` and `t"` as formatted-string prefixes and each
+# backslash as a quote the scan might misplace, so it kept the comment as code,
+# took it for a docstring read and screened the markup again. Python ends every
+# one of these strings where the scan does, so this library also runs in the
+# workspace sandbox.
+QUOTING_MODULE_CASE = "omp-native-shell-python-heredoc-imports-a-library-with-escaped-quotes"
+QUOTING_MODULE_PATH = "quoterecipes/__init__.py"
+QUOTING_MODULE = (
+    '"""Small text helpers.\n\n'
+    ".. note:: Every helper returns a new string.\n\n"
+    '.. _shlex: https://docs.python.org/3/library/shlex.html\n"""\n\n'
+    "UNITS = ('B', 'K', 'M', 'G', 'T', 'P')\n\n\n"
+    "def slugify(text):\n"
+    '    """Turn text into a slug.\n\n'
+    "    .. note:: Runs of spaces become one underscore.\n\n"
+    "    >>> slugify('Hello  world') == \\\n"
+    "    ...     'hello_world'\n"
+    "    True\n"
+    '    """\n'
+    "    return '_'.join(text.lower().split())\n\n\n"
+    "def quote(arg):\n"
+    "    # the following works, doctest just struggles with it\n"
+    '    if (" " in arg) or ("\\t" in arg):\n'
+    '        return "\'" + arg.replace("\'", "\'\\"\'\\"\'") + "\'"\n'
+    "    return arg\n"
+)

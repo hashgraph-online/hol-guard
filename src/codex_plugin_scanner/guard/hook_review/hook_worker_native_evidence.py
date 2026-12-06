@@ -14,7 +14,6 @@ from ..native_hook_render import (
 )
 from ..native_resident_client import native_resident_client_failure_code
 from ..native_resident_revival import native_unavailable_reason
-from ..resident_evidence_client import ResidentEvidenceUnavailableError
 from ..resident_evidence_dispatch import run_resident_evidence
 
 if TYPE_CHECKING:
@@ -51,50 +50,19 @@ def _handoff(
     if writer is None or not (receipt_owed or activity_owed):
         return
 
-    def dispatch() -> None:
-        edge_submit = getattr(writer, "submit_hook_edge_evidence", None)
-        if getattr(type(writer), "supports_hook_edge_evidence", False) is True and callable(edge_submit):
-            try:
-                edge_submit(
-                    receipt=receipt,
-                    receipt_recorded=receipt_recorded,
-                    activity=activity,
-                    activity_recorded=activity_recorded,
-                )
-                return
-            except ResidentEvidenceUnavailableError as error:
-                if error.reason != "resident_evidence_client_hook_edge_evidence_feature_missing":
-                    raise
-        # Writers predating the edge handoff accept a final operation or two
-        # separate submissions. Only an explicitly missing feature permits replay.
-        queue_receipt = getattr(writer, "submit_native_decision_receipt", None)
-        outstanding_receipt = None if receipt_recorded else receipt
-        if activity is None or activity_recorded:
-            if outstanding_receipt is not None and callable(queue_receipt):
-                queue_receipt(receipt=outstanding_receipt)
-            return
-        receipt_id = receipt.get("decision_id") if receipt is not None else None
-        final = getattr(writer, "submit_final_pre_tool_activity", None)
-        if final_pre_tool_handoff_supported(host) and callable(final) and activity["settled"]:
-            try:
-                final(**activity, receipt=outstanding_receipt, receipt_id=receipt_id)
-                return
-            except ResidentEvidenceUnavailableError as error:
-                if error.reason != "resident_evidence_client_final_pre_tool_feature_missing":
-                    raise
-        if (
-            outstanding_receipt is not None
-            and callable(queue_receipt)
-            and queue_receipt(receipt=outstanding_receipt) is False
-        ):
-            return
-        submit = getattr(writer, "submit_pre_tool_activity", None)
-        if callable(submit) and not activity["settled"]:
-            submit(**activity)
-        elif callable(submit):
-            submit(**activity, receipt_id=receipt_id)
+    edge_submit = getattr(writer, "submit_hook_edge_evidence", None)
+    if not callable(edge_submit):
+        return
 
-    run_resident_evidence(host, dispatch)
+    run_resident_evidence(
+        host,
+        lambda: edge_submit(
+            receipt=receipt,
+            receipt_recorded=receipt_recorded,
+            activity=activity,
+            activity_recorded=activity_recorded,
+        ),
+    )
 
 
 def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, object] | None, *, recorded: bool) -> None:

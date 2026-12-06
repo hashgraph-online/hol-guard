@@ -205,6 +205,8 @@ mod git_ls_remote;
 mod git_output_target;
 mod git_probe;
 mod git_push;
+mod git_push_helper;
+pub(crate) use git_push_helper::inline_setting as git_push_inline_setting;
 mod git_read_after_allow;
 mod git_remote_config;
 mod git_remote_ops;
