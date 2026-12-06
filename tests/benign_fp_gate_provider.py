@@ -39,6 +39,7 @@ LEAD_ORIGINS = tuple(f"https://lead-{index}.example.com" for index in range(1, 9
 _RUST = Path(__file__).resolve().parents[1] / "rust" / "crates"
 _MANIFEST = re.compile(r'pub\(crate\) const VERIFIED_FIXTURE_MANIFEST: &str = r#"(.*?)"#;', re.S)
 _CAP = re.compile(r"pub const PROVIDER_CAUTION_REVIEWS_PER_SESSION: u32 = (\d+);")
+_STATEMENTS = re.compile(r"const STATEMENTS: \[&str; \d+\] = \[(.*?)\];", re.S)
 _ROW_SECONDS = 10.0
 _HOUR_MS = 3_600_000
 
@@ -82,7 +83,26 @@ def provider_leads(case: Any) -> list[Any]:
     return [replace(case, arguments={**case.arguments, "url": f"{origin}/"}) for origin in origins[: caution_cap()]]
 
 
+def _ensure_tables(connection: sqlite3.Connection) -> None:
+    """Create the provider tables with the native store's own statements when no route has made them yet.
+
+    The resident creates them the first time a provider route or lookup pass opens the store, which a
+    fresh gate home may not have reached. The native check compares the stored SQL with these exact
+    statements, so the tables it later finds are the ones it would have made.
+    """
+    exists = "select 1 from sqlite_master where type = 'table' and name = 'provider_connections'"
+    if connection.execute(exists).fetchone():
+        return
+    source = (_RUST / "guard-runtime" / "src" / "provider_integration_store.rs").read_text(encoding="utf-8")
+    match = _STATEMENTS.search(source)
+    if match is None:
+        raise RuntimeError("the provider store statements are not in the runtime source")
+    for statement in re.findall(r'"(.*?)"', match.group(1), re.S):
+        connection.execute(statement)
+
+
 def _seed(connection: sqlite3.Connection, urls: list[str]) -> None:
+    _ensure_tables(connection)
     now = int(time.time() * 1000)
     connection.execute(
         "insert into provider_connections (provider_id, manifest_digest, state, opt_in_facts, "
