@@ -173,3 +173,42 @@ fn only_a_policy_or_heuristic_decision_with_no_signal_is_unexplained() {
     // A browser call's row carries its intent and risk categories, so it is queued with a link.
     assert!(!unexplained(&with("policy", Vec::new()), Some(&browser)));
 }
+
+#[test]
+fn the_center_falls_back_to_the_port_the_authenticated_daemon_state_records() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::daemon_edge::standalone::{publish, LaunchConfig};
+    use crate::mcp_relay_decide::settlement::live_approval_center_origin;
+
+    let dir = tempfile::Builder::new()
+        .prefix("ask-center")
+        .tempdir_in("/tmp")
+        .unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let home = dir.path().to_str().unwrap();
+    // A binding published before the daemon recorded its port binds no origin.
+    assert_eq!(live_approval_center_origin(home, None), None);
+    assert_eq!(live_approval_center_origin(home, Some(" ")), None);
+    let launch = json!({
+        "schema": "guard-daemon-serve-launch.v1",
+        "guard_home": home,
+        "port": 0,
+        "store_path": dir.path().join("guard.db").to_str().unwrap(),
+        "source": "daemon",
+        "busy_timeout_ms": 5000,
+        "cli_command": ["/usr/bin/false"],
+        "state": {"compatibility_version": 2, "package_version": "9.9.9"},
+    });
+    let config = LaunchConfig::parse(&serde_json::to_vec(&launch).unwrap()).unwrap();
+    publish(dir.path(), &config, 4793, std::process::id()).unwrap();
+    assert_eq!(
+        live_approval_center_origin(home, None).as_deref(),
+        Some("http://127.0.0.1:4793")
+    );
+    let bound = "http://localhost:4794";
+    assert_eq!(
+        live_approval_center_origin(home, Some(bound)).as_deref(),
+        Some(bound)
+    );
+}
