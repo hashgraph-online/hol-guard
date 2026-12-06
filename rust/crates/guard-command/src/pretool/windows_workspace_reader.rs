@@ -16,6 +16,10 @@ use super::{Program, Run, Stderr};
 use crate::pretool::sink_peel::{filter_chain, operator, python_resolved, stderr_redirect, Token};
 use std::path::{Component, Path};
 
+#[path = "windows_workspace_reader_pattern.rs"]
+mod pattern;
+pub use pattern::inside_or_pattern;
+
 /// The most stages a reader pipeline may hold before its output filter.
 const MAX_STAGES: usize = 4;
 
@@ -180,22 +184,6 @@ pub fn inside(word: &str, depth: usize) -> bool {
         }
     }
     true
-}
-
-/// [`inside`], or a pattern such as `handlers_*.ts` with `*` or `?` only in
-/// its last part. The reader takes such a word as the literal name the shell
-/// hands over when the pattern matches nothing, and no Windows file name
-/// holds `*` or `?`, so it names a missing file and reads nothing. The
-/// planner admits an unquoted pattern only once it has seen it match nothing.
-pub fn inside_or_pattern(word: &str, depth: usize) -> bool {
-    let (directory, last) = word.rsplit_once('/').unwrap_or(("", word));
-    if inside(word, depth) {
-        return true;
-    }
-    !directory.contains(['*', '?'])
-        && last.contains(['*', '?'])
-        && !last.contains(['[', ']'])
-        && inside(&word.replace(['*', '?'], "x"), depth)
 }
 
 /// Whether every stage of a reader pipeline keeps to the read-only grammar,
