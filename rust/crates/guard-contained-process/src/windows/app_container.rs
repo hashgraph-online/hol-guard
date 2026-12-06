@@ -5,6 +5,10 @@ pub struct AppContainer {
     pub(super) sid: PSID,
     /// The `registryRead` capability SID, once requested.
     pub(super) registry_read: PSID,
+    /// A per-run SID that only this run's restricted token carries. Staged
+    /// objects grant it beside the container SID, so the token's restricting
+    /// pass admits them while still refusing HKCU and other user-only objects.
+    pub(super) run_sid: PSID,
     closed: bool,
 }
 
@@ -41,19 +45,36 @@ impl AppContainer {
                 format!("AppContainer creation failed: {status:#x}"),
             ));
         }
-        Ok(Self {
+        let mut container = Self {
             name,
             sid,
             registry_read: null_mut(),
+            run_sid: null_mut(),
             closed: false,
-        })
+        };
+        // Same sub-authorities as the AppContainer SID under the resource
+        // manager authority (9): unique per run and named by no other ACL.
+        let text = super::desktop::sid_string(sid)?;
+        let Some(rest) = text.strip_prefix("S-1-15-2-") else {
+            return Err(io::Error::other("unexpected AppContainer SID"));
+        };
+        let run = wide(OsStr::new(&format!("S-1-9-{rest}")))?;
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn ConvertStringSidToSidW(text: *const u16, sid: *mut PSID) -> i32;
+        }
+        if unsafe { ConvertStringSidToSidW(run.as_ptr(), &mut container.run_sid) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(container)
     }
 
     /// Lets the container read registry keys that grant `registryRead`. Node
-    /// cannot start without it: libuv aborts when Winsock fails to start, and
-    /// the Winsock catalog is readable only by that capability or by every
-    /// AppContainer. It also exposes HKCU, so only Node runs request it; the
-    /// container still has no network capability.
+    /// cannot start without it (libuv aborts when Winsock fails to start), and
+    /// the loader needs it for a manifest-bearing DLL such as Python's. It also
+    /// grants HKCU, so a run that requests it starts under the restricted token
+    /// built from `run_sid`, which HKCU does not admit; the container still has
+    /// no network capability.
     pub fn allow_registry_read(&mut self) -> io::Result<()> {
         // The well-known SID Windows derives for the `registryRead` capability.
         const REGISTRY_READ: &str = "S-1-15-3-1024-1065365936-1281604716-3511738428-1654721687-432734479-3232135806-4053264122-3456934681";
@@ -112,17 +133,16 @@ impl AppContainer {
             }
         }
         let _old = Local(old_descriptor);
-        let mut entries: [EXPLICIT_ACCESS_W; 2] = unsafe { zeroed() };
+        let rights = if writable {
+            FILE_READ_WRITE_EXECUTE
+        } else {
+            FILE_READ_EXECUTE
+        };
+        let mut entries: [EXPLICIT_ACCESS_W; 3] = unsafe { zeroed() };
         for (entry, (sid, rights)) in entries.iter_mut().zip([
             (owner, 0x001f_01ff),
-            (
-                self.sid,
-                if writable {
-                    FILE_READ_WRITE_EXECUTE
-                } else {
-                    FILE_READ_EXECUTE
-                },
-            ),
+            (self.sid, rights),
+            (self.run_sid, rights),
         ]) {
             entry.grfAccessPermissions = rights;
             entry.grfAccessMode = SET_ACCESS;
@@ -134,7 +154,7 @@ impl AppContainer {
             entry.Trustee.ptstrName = sid.cast();
         }
         let mut acl: PACL = null_mut();
-        let status = unsafe { SetEntriesInAclW(2, entries.as_mut_ptr(), null_mut(), &mut acl) };
+        let status = unsafe { SetEntriesInAclW(3, entries.as_mut_ptr(), null_mut(), &mut acl) };
         if status != 0 {
             return Err(io::Error::from_raw_os_error(status as i32));
         }
@@ -239,6 +259,9 @@ impl Drop for AppContainer {
             FreeSid(self.sid);
             if !self.registry_read.is_null() {
                 LocalFree(self.registry_read);
+            }
+            if !self.run_sid.is_null() {
+                LocalFree(self.run_sid);
             }
         }
     }

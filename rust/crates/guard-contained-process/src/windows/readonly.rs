@@ -14,13 +14,16 @@
 //! handle-bound writes that never follow a link.
 //!
 //! An LPAC process cannot read the registry policy the loader consults when it
-//! first builds a module's activation context, so a manifest-bearing DLL fails
-//! to load until one exists. The runner builds those contexts beforehand for
-//! the installation's and the snapshot's binaries; this parses manifests only
-//! and runs no module code. Granting `registryRead` instead would also expose
-//! the user's HKCU hive, including persisted environment variables, so only a
-//! Node run, build or read-only, or a cargo run, which cannot start Winsock
-//! without it, requests it.
+//! builds a module's activation context. The runner builds those contexts
+//! beforehand for the installation's and the snapshot's binaries (this parses
+//! manifests only and runs no module code), but recent Windows releases no
+//! longer reuse them inside the container: Python's interpreter DLL then fails
+//! with STATUS_ACCESS_DENIED. Every run therefore requests `registryRead`, which
+//! Winsock (and so Node) needs as well. That capability also opens the user's
+//! HKCU hive, including persisted environment variables, so the run starts under
+//! a restricted token whose second access check admits only Users, Everyone and
+//! a per-run SID: HKCU grants none of them, while machine keys, installed files
+//! and the run's own staged objects do.
 use super::AppContainer;
 use crate::bound_fs::{self, Directory};
 use crate::{CapturedOutput, Isolation, PinnedCommand};
@@ -67,8 +70,7 @@ pub struct ReadonlySnapshotRun<'a> {
     pub job_limits: guard_runtime_windows_process::ResourceLimits,
     pub build: Option<BuildRun<'a>>,
     /// Run Node as a build does: copy the executable next to the snapshot, so
-    /// a per-user install the LPAC token cannot read still starts, and request
-    /// `registryRead`, without which Winsock and so Node fail to start.
+    /// a per-user install the LPAC token cannot read still starts.
     pub stage_executable: bool,
     /// A virtual environment outside the workspace that the run imports from,
     /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
@@ -195,16 +197,13 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
-    // Only Node and a staged toolchain program need `registryRead` (Winsock
-    // will not start without it, and Node and cargo both start it). A
-    // workspace Python build shares the build path but must not see HKCU.
+    // The loader and Winsock need `registryRead`; the restricted token the run
+    // starts under keeps HKCU closed (see the module notes).
+    container.allow_registry_read()?;
     let staged_program = run
         .staged_environment
         .as_ref()
         .is_some_and(|environment| environment.executable.is_some());
-    if run.stage_executable || staged_program {
-        container.allow_registry_read()?;
-    }
     if run.build.is_some() {
         // Granted while empty, so every copied object inherits write access.
         container.grant(&snapshot, true, true)?;
