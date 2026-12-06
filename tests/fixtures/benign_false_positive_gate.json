@@ -41770,6 +41770,42 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-browser-headless-dump-into-globbed-awk",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "~/.local/bin/chromium --headless --dump-dom \"file://$PWD/site/index.html\" | awk ?f a=1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-browser-headless-dump-piped-into-its-own-page",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p docs && ~/.local/bin/chromium --headless --dump-dom \"file://$PWD/site/index.html\" | printf '<title>x</title>' > site/index.html"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-browser-headless-peer-errors-into-page",
       "fix_area": "negative",
       "harnesses": [

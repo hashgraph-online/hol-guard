@@ -61,6 +61,13 @@ fn a_filter_that_runs_or_writes_and_a_workspace_browser_keep_review() {
         format!("for f in index; do {planted} --headless --dump-dom \"file://$PWD/public/$f.html\" | grep -o '<title>.*</title>'; done"),
         format!("mkdir -p docs\nfor f in index; do {planted} --headless --dump-dom \"file://$PWD/public/$f.html\" | grep -o '<title>.*</title>'; done"),
         "mkdir -p ~/.ssh/pages && for f in index; do chromium --headless --dump-dom \"file://$PWD/public/$f.html\"; done".to_owned(),
+        // A glob or expansion can hand awk `-f` and a program file.
+        "chromium --headless --dump-dom file://$PWD/public/index.html | awk ?f a=1".to_owned(),
+        "chromium --headless --dump-dom file://$PWD/public/index.html | awk \"$prog\"".to_owned(),
+        "chromium --headless --dump-dom file://$PWD/public/index.html | awk '{print}' $name=1".to_owned(),
+        // A write in the dump's own pipeline rewrites the page it loads.
+        "mkdir -p docs && chromium --headless --dump-dom \"file://$PWD/public/index.html\" | printf 'x' > public/index.html".to_owned(),
+        "mkdir -p docs && chromium --headless --dump-dom \"file://$PWD/public/index.html\" | awk '/<title>/' > docs/title.md".to_owned(),
     ] {
         assert_ne!(shell(&home, &command), "allow", "{command}");
     }

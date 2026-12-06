@@ -318,7 +318,7 @@ pub(super) fn echoed(
         // The value is never the format, which comes first and names no
         // option (`-v` would make the next word a variable name).
         [program, format, ..] if program == "printf" => {
-            own_word(masked, start)
+            super::own_word(masked, begin, start)
                 && !format.starts_with('-')
                 && !format.contains(['$', '`'])
                 && super::display::plain_format(format)
@@ -328,14 +328,6 @@ pub(super) fn echoed(
     printed
         && !masked[begin..start].iter().any(|c| matches!(c, '<' | '>'))
         && !piped(masked, spans, begin)
-}
-
-/// Whether the expansion at `start` begins a word of its own, bare or as the
-/// opening of a double-quoted word, so it is never part of the format.
-fn own_word(masked: &[char], start: usize) -> bool {
-    let before = &masked[..start];
-    let before = before.strip_suffix(&['"']).unwrap_or(before);
-    before.last().is_some_and(|c| matches!(c, ' ' | '\t'))
 }
 
 /// Whether the simple command holding `from` hands its output to a pipe,

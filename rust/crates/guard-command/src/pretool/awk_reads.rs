@@ -62,9 +62,26 @@ pub(super) fn safe_awk_arguments(
         })
 }
 
+/// A later pipeline stage that runs awk on standard input with literal words.
+pub(super) fn safe_awk_stdin_segment(segment: &crate::CommandSegmentV1) -> bool {
+    words_literal(segment) && safe_awk_stdin_arguments(&segment.arguments)
+}
+
+/// Every awk word must reach awk as written. An unquoted glob such as `?f`
+/// can expand to `-f`, and awk then reads its program from the next word, a
+/// workspace file that may be named like an assignment; a `$` is substituted
+/// before the program screen ever sees it.
+fn words_literal(segment: &crate::CommandSegmentV1) -> bool {
+    let literal = super::listing_reads::literal_words(&segment.text);
+    segment
+        .arguments
+        .iter()
+        .all(|argument| literal.contains(argument))
+}
+
 /// A later pipeline stage whose awk program reads only standard input: every
 /// operand is a variable assignment, so no file is named.
-pub(super) fn safe_awk_stdin_arguments(arguments: &[String]) -> bool {
+fn safe_awk_stdin_arguments(arguments: &[String]) -> bool {
     split_arguments(arguments).is_some_and(|(program, assignments, targets)| {
         targets.is_empty() && assignments <= MAX_FILE_TARGETS && safe_program(program)
     })

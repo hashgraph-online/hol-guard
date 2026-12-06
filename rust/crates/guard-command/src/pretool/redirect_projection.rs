@@ -307,8 +307,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     let peer_write = chain
         && bounded_writes
         && (super::super::chain_temporary::peers_only(&model)
-            || (!followed_write
-                && super::super::headless_browser_peers::dump_beside_directory_makes(&model)));
+            || (!followed_write && super::super::headless_browser_peers::write_after_dump(&model)));
     // `gh api ... | base64 -d > /tmp/a.json` saves a pipeline's output the
     // way the same redirect on one command does. See `final_pipeline_write`.
     let pipe_write = chain

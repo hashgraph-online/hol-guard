@@ -32,6 +32,28 @@ pub(super) fn dump_beside_directory_makes(model: &CanonicalCommandV1) -> bool {
         })
 }
 
+/// A [`dump_beside_directory_makes`] chain whose file write runs after the
+/// dump. The pipeline that ends the line, where the removed redirect
+/// writes, must hold no browser. Pipeline stages start together, so a `>` in the
+/// dump's own pipeline truncates and rewrites the page while the browser
+/// loads it: `chromium --dump-dom file://.../index.html | printf ... >
+/// public/index.html`.
+pub(super) fn write_after_dump(model: &CanonicalCommandV1) -> bool {
+    dump_beside_directory_makes(model) && write_outside_dump_pipeline(model)
+}
+
+fn write_outside_dump_pipeline(model: &CanonicalCommandV1) -> bool {
+    let start = model
+        .segments
+        .iter()
+        .rposition(|segment| segment.pipeline_index == 0)
+        .unwrap_or(0);
+    !model.segments[start..]
+        .iter()
+        .filter_map(|segment| segment.executable.as_deref())
+        .any(browser)
+}
+
 fn browser(executable: &str) -> bool {
     let basename = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
     super::headless_browser_reads::BROWSERS.contains(&basename)
