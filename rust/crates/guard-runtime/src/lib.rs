@@ -963,6 +963,7 @@ mod hook_process_spawn;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;
+mod hook_review_pause_op;
 mod insights_share_payload;
 mod installation_continuity;
 mod integrations_providers_cli;

@@ -675,6 +675,12 @@ Current material gaps include:
   (`artifact_reuse_step`) answers a plan of effects (claim, revalidate,
   settled). The CLI executor that ran this plan, and its package fallback
   floor, are gone: the CLI hook answers through the daemon review path.
+- Rust owns the ordered disposition of a paused native PreToolUse review through
+  `hook_review_pause`. The typed plan preserves custom blocks, policy-binding
+  failure, exact-command blocks, saved decisions, custom responses, reuse and
+  deadline peeks, containment receipts, package settlements, and queueing in
+  that order. Python transports the bound plan and executes the selected
+  store or queue operation, with an unavailable plan remaining fail closed.
 - The CLI hook answers Claude Code's permission dialog through the daemon
   review path, as the bridge does. No Python caller asks the resident's
   `claude_permission_verdict` or `hook_route` any more.

@@ -21,6 +21,7 @@ from ..native_hook_render import (
     native_saved_decision_response,
 )
 from ..native_hook_review_binding import native_review_policy_binding, native_review_settle
+from ..native_hook_review_pause import NativeHookReviewPauseError, native_hook_review_pause
 from ..native_hook_review_input import native_review_input
 from ..native_package_review_plan import native_package_review_response
 from ..native_payload_facts import native_connector_lookup, native_hook_facts
@@ -98,7 +99,27 @@ def pause_native_pre_tool_for_approval(
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
     custom = custom_value if isinstance(custom_value, dict) else None
     if local_cli_rule_blocked:
-        return custom or _policy_binding_failed(harness, native_result, guard_home)
+        try:
+            disposition = native_hook_review_pause(
+                {
+                    "custom_blocked": True,
+                    "policy_binding_valid": True,
+                    "exact_command_blocked": False,
+                    "saved_decision": False,
+                    "custom_response": custom is not None,
+                    "reuse": None,
+                    "containment_receipt_only": False,
+                    "package_response": False,
+                    "retry_peek": False,
+                },
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+        except NativeHookReviewPauseError:
+            disposition = "policy_binding"
+        if disposition == "custom_block":
+            return custom or _policy_binding_failed(harness, native_result, guard_home)
+        return _policy_binding_failed(harness, native_result, guard_home)
     facts = native_hook_facts(payload, guard_home, deadline=deadline, harness=harness)
     if facts is None:
         return _policy_binding_failed(harness, native_result, guard_home)
@@ -116,6 +137,26 @@ def pause_native_pre_tool_for_approval(
         return _policy_binding_failed(harness, native_result, guard_home)
     valid, identity, exact_token, once_only_reason = evidence
     if not valid:
+        try:
+            disposition = native_hook_review_pause(
+                {
+                    "custom_blocked": False,
+                    "policy_binding_valid": False,
+                    "exact_command_blocked": False,
+                    "saved_decision": False,
+                    "custom_response": False,
+                    "reuse": None,
+                    "containment_receipt_only": False,
+                    "package_response": False,
+                    "retry_peek": False,
+                },
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+        except NativeHookReviewPauseError:
+            disposition = "policy_binding"
+        if disposition == "policy_binding":
+            return _policy_binding_failed(harness, native_result, guard_home)
         return _policy_binding_failed(harness, native_result, guard_home)
     # A saved block on the exact command, such as a Guard Cloud policy rule,
     # wins over an exact-action allow or a pending once approval.
