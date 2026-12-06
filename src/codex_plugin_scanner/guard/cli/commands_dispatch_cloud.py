@@ -548,12 +548,11 @@ def _run_guard_supply_chain_command(
                     )
                 except RuntimeError:
                     retry_payload = None
-                if isinstance(retry_payload, dict):
-                    if not _sync_has_failed_audits(retry_payload):
-                        retry_payload["automatic_repair"] = True
-                        retry_payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
-                        _emit("supply-chain-sync", retry_payload, getattr(args, "json", False))
-                        return 0
+                if isinstance(retry_payload, dict) and not _sync_has_failed_audits(retry_payload):
+                    retry_payload["automatic_repair"] = True
+                    retry_payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
+                    _emit("supply-chain-sync", retry_payload, getattr(args, "json", False))
+                    return 0
             message = (
                 f"{error}\n"
                 "Repair path: run `hol-guard supply-chain repair`. "
