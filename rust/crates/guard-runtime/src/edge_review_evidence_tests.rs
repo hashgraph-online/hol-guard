@@ -48,6 +48,7 @@ fn envelope(digest: Option<&str>, recording_only: bool) -> GuardHookEnvelopeV2 {
                 .into_iter()
                 .collect(),
             exact_action_control_digest: digest.map(str::to_owned),
+            review_payload_facts: false,
         }),
         observe_local_cli: false,
         record_receipt: false,
@@ -121,11 +122,13 @@ fn asks_the_hook_review_the_daemon_sent() {
         environment,
         extension_control_digest,
         budget_ms,
+        review_payload_facts,
     }) = query(&asked, "PreToolUse", &review("review"))
     else {
         panic!("a review asks a HookReview query");
     };
     assert_eq!(harness, "claude-code");
+    assert!(!review_payload_facts);
     // The daemon's payload kept the hook's stamp, which the envelope carries apart.
     let mut expected = asked.raw_payload.as_object().unwrap().clone();
     expected.insert(
@@ -172,6 +175,7 @@ fn evidence_is_the_resident_hook_review_answer() {
         binding,
         token,
         once_only_reason,
+        payload_facts,
     }) = answer.payload
     else {
         panic!("the resident answers a HookReview");
@@ -184,6 +188,7 @@ fn evidence_is_the_resident_hook_review_answer() {
             binding,
             token,
             once_only_reason,
+            payload_facts,
         }
     );
 }
@@ -202,4 +207,72 @@ fn a_rejected_query_offers_no_token() {
     );
     // The verdict claims no extension policy, so its binding still holds.
     assert!(evidence.policy_binding_valid);
+}
+
+#[test]
+fn the_edge_returns_the_legacy_launch_identity_and_selects_connector_reviews() {
+    let mut asked = envelope(Some(DIGEST), false);
+    asked.local_cli_rules.as_mut().unwrap().review_payload_facts = true;
+    asked.raw_payload =
+        json!({"toolName": "Shell", "arguments": {"shellCommand": "  catalog list  "}});
+    for (code, candidate) in [
+        ("native_command_review_required", true),
+        (
+            "native_workspace_containment_executable_outside_roots",
+            true,
+        ),
+        ("native_network_review", false),
+    ] {
+        let mut result = review("review");
+        result["reason_code"] = json!(code);
+        let query = query(&asked, "PreToolUse", &result).unwrap();
+        let facts = crate::native_exact_action_op::hook_review_evidence(&query, None)
+            .payload_facts
+            .unwrap();
+        assert!(facts.is_command);
+        assert_eq!(facts.launch_target, "  catalog list  ");
+        assert_eq!(facts.artifact_id, "claude-code:native-pretool:Shell");
+        assert_eq!(facts.connector_candidate, candidate);
+        assert!(facts.package_review_reason.is_none());
+    }
+    asked.raw_payload = json!({"tool": "Read", "toolInput": {"path": "notes.txt"}});
+    let query = query(&asked, "PreToolUse", &review("review")).unwrap();
+    let facts = crate::native_exact_action_op::hook_review_evidence(&query, None)
+        .payload_facts
+        .unwrap();
+    assert!(!facts.is_command);
+    assert_eq!(facts.launch_target, "notes.txt");
+    assert_eq!(facts.artifact_id, "claude-code:native-pretool:Read");
+    assert!(!facts.connector_candidate);
+}
+
+#[test]
+fn only_a_supported_package_review_can_reach_the_evaluator() {
+    let mut asked = envelope(Some(DIGEST), false);
+    asked.local_cli_rules.as_mut().unwrap().review_payload_facts = true;
+    for (reason, command, expected) in [
+        ("native_package_review", "npm install example-package", true),
+        (
+            "native_command_review_required",
+            "npx example-package",
+            true,
+        ),
+        ("native_command_review_required", "catalog list", false),
+        ("native_network_review", "npx example-package", false),
+    ] {
+        let mut result = review("review");
+        result["reason_code"] = json!(reason);
+        for receipt_only in [json!(true), json!("true"), Value::Null] {
+            asked.raw_payload = json!({"tool_name": "Bash", "tool_input": {"command": command}, "guard_containment_receipt_only": receipt_only});
+            let query = query(&asked, "PreToolUse", &result).unwrap();
+            let facts = crate::native_exact_action_op::hook_review_evidence(&query, None)
+                .payload_facts
+                .unwrap();
+            assert_eq!(
+                facts.package_review_reason.as_deref(),
+                expected.then_some(reason)
+            );
+            assert_eq!(facts.receipt_only, receipt_only == Value::Bool(true));
+        }
+    }
 }

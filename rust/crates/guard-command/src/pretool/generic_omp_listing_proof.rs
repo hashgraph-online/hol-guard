@@ -208,6 +208,14 @@ fn listing_target_proven(
         )
         || home_dot_directory_listing(target, has_glob_selector, recursive, context)
         || (!has_glob_selector && project_skill_listing(target, context))
+        // A metadata folder such as `.github`, whose names the shell's `ls`
+        // already gets; a recursive one is held to the walk below.
+        || (!recursive
+            && crate::pretool::search::metadata_directory_target(
+                target,
+                context.path.home_dir,
+                context.path.cwd,
+            ))
         // Names below a folder a content search may start in, with nothing
         // sensitive reachable: less than that search prints.
         || crate::pretool::search_scope::omp_glob_scope_proven(

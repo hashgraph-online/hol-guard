@@ -366,7 +366,10 @@ _RESET = "\n\nReset before the next call: cwd → {{workspace}}."
     [
         (_RESET, {"wallTimeNoticeEmitted": False, "timeoutSeconds": 300, "wallTimeMs": 70.2}),
         ("\n\nReset before the next call: set -e off.", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70.2}),
-        ("\n\nReset before the next call: cwd → {{workspace}}/, set -e off.", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        (
+            "\n\nReset before the next call: cwd → {{workspace}}/, set -e off.",
+            {"wallTimeNoticeEmitted": False, "wallTimeMs": 70},
+        ),
         ("\n\nWall time: 1.50 seconds\nReset before the next call: cwd → {{workspace}}.", {"wallTimeMs": 1500}),
     ],
 )
@@ -391,6 +394,45 @@ def test_omp_session_reset_notice_preserves_required_stdout(suffix, details):
     ],
 )
 def test_omp_session_reset_notice_cannot_hide_other_output(suffix, details):
+    case = _observed("stdin-sed-transformation")
+    result = next(event["result"] for event in case["events"] if event["type"] == "tool_execution_end")
+    result["content"][0]["text"] += suffix
+    result["details"] = details
+    assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "task-incomplete"
+
+
+_FORK = "\nRan in a copy of the busy session shell; changes here won't persist."
+
+
+@pytest.mark.parametrize(
+    "suffix,details",
+    [
+        ("\n" + _FORK, {"wallTimeNoticeEmitted": False, "timeoutSeconds": 300, "wallTimeMs": 170.0}),
+        (_RESET + _FORK, {"wallTimeNoticeEmitted": False, "wallTimeMs": 70.2}),
+        ("\n\nWall time: 1.50 seconds" + _FORK, {"wallTimeNoticeEmitted": True, "wallTimeMs": 1500}),
+        ("\n\nWall time: 1.50 seconds\n" + _RESET.lstrip("\n") + _FORK, {"wallTimeMs": 1500}),
+    ],
+)
+def test_omp_copied_shell_notice_preserves_required_stdout(suffix, details):
+    """A bash call sent while another runs gets a copied-shell notice; stdout is unchanged."""
+    case = _observed("stdin-sed-transformation")
+    result = next(event["result"] for event in case["events"] if event["type"] == "tool_execution_end")
+    result["content"][0]["text"] += suffix
+    result["details"] = details
+    assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "suffix,details",
+    [
+        (_FORK, {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        ("\n" + _FORK + "\nextra", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        ("\nextra\n" + _FORK, {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        ("\n" + _FORK, {"wallTimeNoticeEmitted": True, "wallTimeMs": 1500}),
+        ("\n\nReset before the next call: cwd → /elsewhere." + _FORK, {"wallTimeMs": 70}),
+    ],
+)
+def test_omp_copied_shell_notice_cannot_hide_other_output(suffix, details):
     case = _observed("stdin-sed-transformation")
     result = next(event["result"] for event in case["events"] if event["type"] == "tool_execution_end")
     result["content"][0]["text"] += suffix

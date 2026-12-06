@@ -167,6 +167,9 @@ fn evaluate_mode(
     // names, so everything below sees that method.
     let started = Instant::now();
     let method = request.method.as_str();
+    if crate::native_admitted_call::declines(method, &request.args) {
+        return Ok((Value::Bool(false), None));
+    }
     let delegated = [
         native_review_queue::METHOD,
         native_review_queue::BOUND_BASH_METHOD,
@@ -180,11 +183,7 @@ fn evaluate_mode(
             owner,
             budget_ms,
             Some(&request.request_id),
-            |ask| {
-                crate::hook_direct::saved_decision::review_queue::connector::queued_lookup(
-                    &ask.request(request),
-                )
-            },
+            |ask, budget_ms| ask.lookup(request, budget_ms),
         )
     })
     .transpose()?;

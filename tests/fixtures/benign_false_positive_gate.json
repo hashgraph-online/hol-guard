@@ -7483,6 +7483,42 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-with-f-strings-and-rest-docstrings",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport textlabels\nprint(textlabels.label('apples', 3))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-imports-a-library-with-a-cached-attribute",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport cacherecipes\nprint(cacherecipes.cached_attribute.__name__)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-version-filter-after-interpreter-lookup-across-lines",
       "fix_area": "shell",
       "harnesses": [
@@ -46268,6 +46304,54 @@
       "expect": "allow_or_review"
     },
     {
+      "id": "heredoc-into-a-temporary-file-after-entering-the-project",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT} && cat > /tmp/hg-gate-cd-heredoc-check.py <<'EOF'\nimport sys\nprint(sys.version_info[0])\nEOF"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "heredoc-written-script-then-run-after-entering-the-project",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && cat > /tmp/hg-gate-summary-check/context_check.py <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\n\npython3 /tmp/hg-gate-summary-check/context_check.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-heredoc-written-script-after-a-cd-whose-operand-runs-a-copy",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd \"$(cp other.py /tmp/hg-gate-summary-check/context_check.py)\" && cat > /tmp/hg-gate-summary-check/context_check.py <<'PY'\nprint(1)\nPY\npython3 /tmp/hg-gate-summary-check/context_check.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "heredoc-written-script-and-then-run",
       "fix_area": "shell",
       "harnesses": [
@@ -46673,6 +46757,139 @@
       },
       "cwd": "org_app",
       "expect": "allow"
+    },
+    {
+      "id": "grep-repository-github-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "setup",
+        "path": ".github"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-repository-github-actions-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "composite",
+        "path": "${ORG}/app-portal/.github/actions"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-repository-github-issue-forms",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "Bug",
+        "path": ".github/ISSUE_TEMPLATE"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-repository-github-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.yml",
+        "path": ".github"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-repository-github-actions-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/action.yml",
+        "path": "${ORG}/app-portal/.github/actions"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-repository-git-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "exit",
+        "path": ".git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-repository-plugin-folder-with-credentials",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "name",
+        "path": ".codex-plugin"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-repository-git-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": ".git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
     },
     {
       "id": "linked-worktree-private-notes-read",

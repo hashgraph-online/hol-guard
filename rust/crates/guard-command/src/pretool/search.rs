@@ -5,6 +5,7 @@ use std::collections::{HashSet, VecDeque};
 mod agent_root;
 mod brace;
 mod fd;
+mod git_admin;
 mod git_metadata;
 mod glob_class;
 pub(super) mod grep;
@@ -60,27 +61,43 @@ pub(super) fn command_creates_nothing(model: &crate::CanonicalCommandV1) -> bool
 
 /// A names-only walk (`find`) rooted at a project-metadata directory such as
 /// `.github` inside a repository work tree, the session's own or a sibling
-/// checkout. The root must be one a hidden-directory listing may name, every
-/// hidden component of its canonical path a benign metadata name, and every
-/// descendant must clear the recursive-listing screen.
+/// checkout, per [`metadata_directory_root`]. Every descendant must clear the
+/// recursive-listing screen.
 pub(super) fn metadata_directory_walk(value: &str, context: ReadContext<'_>) -> bool {
-    if value.split(['/', '\\']).any(|part| part == "..")
+    metadata_directory_root(value, context)
+        .is_some_and(|root| tree::walk(root, &[], &[], false, false))
+}
+
+/// The canonical directory `value` names when it is a project-metadata
+/// directory such as `.github` or `.github/actions` inside a repository work
+/// tree. The root must be one a hidden-directory listing may name, and every
+/// hidden component of its canonical path a benign metadata name. A walk
+/// rooted there still screens every descendant on its own.
+pub(super) fn metadata_directory_root(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<std::path::PathBuf> {
+    // `~` expands to home here, but the search joins it to the working folder.
+    if value.starts_with('~')
+        || value.split(['/', '\\']).any(|part| part == "..")
         || !super::read_paths::repository_hidden_directory(value, context.home_dir, context.cwd)
     {
-        return false;
+        return None;
     }
-    let Some(root) = tree::expanded_operand(value, context)
+    let root = tree::expanded_operand(value, context)
         .and_then(|root| std::fs::canonicalize(root).ok())
-        .filter(|root| root.is_dir())
-    else {
-        return false;
-    };
-    root.components().all(|component| match component {
-        std::path::Component::Normal(name) => name
-            .to_str()
-            .is_some_and(|name| !name.starts_with('.') || tree::hidden_allowed(name)),
-        _ => true,
-    }) && tree::walk(root, &[], &[], false, false)
+        .filter(|root| root.is_dir())?;
+    if git_admin::administrative_overlap(&root) {
+        return None;
+    }
+    root.components()
+        .all(|component| match component {
+            std::path::Component::Normal(name) => name
+                .to_str()
+                .is_some_and(|name| !name.starts_with('.') || tree::hidden_allowed(name)),
+            _ => true,
+        })
+        .then_some(root)
 }
 fn glob_matches(pattern: &[u8], value: &[u8]) -> bool {
     let mut previous = vec![false; value.len() + 1];
@@ -421,3 +438,24 @@ pub(super) fn safe_grep_stdin_arguments(arguments: &[String], literal_words: &[S
 #[cfg(test)]
 #[path = "search_tests.rs"]
 mod tests;
+
+/// Whether `target` names a repository metadata folder such as `.github`,
+/// `.github/actions` or `.vscode`. The folder is hidden, so the read screen
+/// refuses it as a search root, though a recursive shell search of it is
+/// admitted. A structured search rooted there still walks and screens every
+/// entry below it the same way it does under the repository root.
+pub(super) fn metadata_directory_target(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    metadata_directory_root(
+        target,
+        super::PathContext {
+            home_dir,
+            cwd,
+            ..Default::default()
+        },
+    )
+    .is_some()
+}

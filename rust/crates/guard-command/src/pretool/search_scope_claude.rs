@@ -320,6 +320,10 @@ mod dot_tests;
 mod program_folder_grep_tests;
 
 #[cfg(test)]
+#[path = "metadata_root_grep_tests.rs"]
+mod metadata_root_grep_tests;
+
+#[cfg(test)]
 #[path = "listing_root_follows_grep_tests.rs"]
 mod listing_root_follows_grep_tests;
 

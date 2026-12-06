@@ -94,6 +94,10 @@ pub(crate) fn apply(
     }
     let harness_session = harness_session_digest(harness, payload);
     let command = command_text(payload);
+    // Cursor's MCP hook carries the server's launch line as its command. That line starts the
+    // server; it is not what this call runs, so only the tool's own arguments say where it goes.
+    let mcp_launch = is_cursor_mcp_call(payload);
+    let shell_command = command.as_deref().filter(|_| !mcp_launch);
     let (launched, overflowed) = command
         .as_deref()
         .map(debugging_ports_in)
@@ -106,12 +110,19 @@ pub(crate) fn apply(
     if result.minimum_action == "block" {
         return result;
     }
+    let tool_arguments;
+    let targets_from = if mcp_launch {
+        tool_arguments = serde_json::json!({"tool_input": payload.get("tool_input")});
+        &tool_arguments
+    } else {
+        payload
+    };
     let mut reached: Vec<u16> =
-        guard_command::pretool::generic::network_targets(payload, MAX_TARGETS)
+        guard_command::pretool::generic::network_targets(targets_from, MAX_TARGETS)
             .iter()
             .filter_map(|target| loopback_port(target))
             .collect();
-    if let Some(command) = command.as_deref() {
+    if let Some(command) = shell_command {
         reached.extend(schemeless_loopback_ports(command));
     }
     if reached.is_empty() {
@@ -143,7 +154,7 @@ pub(crate) fn apply(
         }
         return raise(result, DEBUG_PORT_REASON);
     }
-    if command.is_none()
+    if shell_command.is_none()
         && reached
             .iter()
             .any(|port| CONVENTIONAL_DEBUG_PORTS.contains(port))
@@ -151,6 +162,13 @@ pub(crate) fn apply(
         return raise(result, CONVENTIONAL_PORT_REASON);
     }
     result
+}
+
+/// Whether the payload is Cursor's `beforeMCPExecution`, as sent or as the bridge relabels it.
+fn is_cursor_mcp_call(payload: &Value) -> bool {
+    ["hook_event_name", "cursor_source_hook_event"]
+        .iter()
+        .any(|key| payload.get(*key).and_then(Value::as_str) == Some("beforeMCPExecution"))
 }
 
 /// The harness session the call belongs to, read from the keys that harness

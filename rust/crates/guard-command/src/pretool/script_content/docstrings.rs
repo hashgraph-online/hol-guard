@@ -20,6 +20,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[path = "docstrings_formatted.rs"]
+mod formatted;
+use formatted::formatted_out_of_step;
+
 /// A statement that only copies one docstring onto another
 /// (`wrapper.__doc__ = wrapped.__doc__`), possibly tidied on the way by
 /// string methods whose arguments are plain literals
@@ -55,6 +59,20 @@ static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// An item stored into an object's namespace (`obj.__dict__[name] = value`,
+/// the usual cached-property idiom): the store hands nothing back, so the
+/// `__dict__` it names is not a read. The key must be a plain name or
+/// attribute chain (`self.func.__name__`): a quoted, sliced or computed key
+/// could hide a `]` or an `=` inside a string and pass a real read off as a
+/// store, so it still counts. Only the target is set aside; the stored value
+/// is still scanned, and a compound assignment (`+=`), a comparison or any
+/// other mention of `__dict__` still counts. The whole target sits on one
+/// line, so a read that ends one line cannot pair with a list store that
+/// starts the next.
+static DICT_STORE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)\b__dict__([ \t]*\[[ \t]*[\w.]+[ \t]*\][ \t]*=)([^=]|$)").unwrap()
+});
+
 static GETATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bgetattr(?:_static)?\b").unwrap());
 
 /// The one `getattr` shape whose attribute the scan can read: a direct call
@@ -81,15 +99,21 @@ fn reads(code: &str) -> bool {
 static ASSIGNMENT_HOOK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:__setattr__|__set__|setter|property)\b").unwrap());
 
-/// Whether any of `sources` reads docstrings back as values. Copying one
-/// docstring onto another is not a read, unless some source defines an
+/// Whether any of `sources` reads docstrings back as values. Storing an item
+/// into an object's `__dict__` is not a read, and copying one
+/// docstring onto another is not one either, unless some source defines an
 /// assignment hook that could receive the copied value. Only code counts:
 /// the text inside a docstring never runs, so a `# doctest: +SKIP`
 /// directive or a mention of `__doc__` in one is not a read.
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     let code: Vec<String> = sources
         .iter()
-        .map(|source| without_comment_lines(&without_docstring_text(source.as_ref())))
+        .map(|source| {
+            let code = without_comment_lines(&without_docstring_text(source.as_ref()));
+            DICT_STORE
+                .replace_all(&code, "namespace_store${1}${2}")
+                .into_owned()
+        })
         .collect();
     let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
     code.iter().any(|source| {
@@ -101,13 +125,6 @@ pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     })
 }
 
-/// A formatted or template string prefix (`f'`, `rf"`, `t'`). Since Python
-/// 3.12 a replacement field may nest the string's own quotes and span lines,
-/// which the line scan below cannot follow, so a source holding one keeps
-/// every line.
-static FORMATTED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\b(?:[fFtT][rRbB]?|[rRbB][fFtT])['"]"#).unwrap());
-
 /// `code` without the lines that are only a comment: a line whose first
 /// non-blank character is a `#` outside every string literal. A line that
 /// starts inside a string is kept whatever it holds, since `str.format`,
@@ -115,7 +132,7 @@ static FORMATTED: LazyLock<Regex> =
 /// after code on the same line stays, and lines split at a bare carriage
 /// return as Python splits them.
 fn without_comment_lines(code: &str) -> String {
-    if FORMATTED.is_match(code) {
+    if formatted_out_of_step(code) {
         return code.to_owned();
     }
     let mut kept = String::with_capacity(code.len());
@@ -318,225 +335,5 @@ pub(super) fn without_markup(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{read, read_any, without};
-
-    #[test]
-    fn comment_lines_are_not_reads() {
-        assert!(!read_any(&["# doctest just struggles with it\nx = 1\n"]));
-        assert!(!read_any(&["    # the dict() __doc__ form\nx = 1\n"]));
-        assert!(read_any(&["x = 1  # __doc__\n"]));
-        assert!(read_any(&["# note\rprint(f.__doc__)\n"]));
-        assert!(read_any(&["x = '''\n# '''; print(f.__doc__)\n"]));
-        assert!(read_any(&["x = \"\"\"\n#\"\"\" ; v = C.__doc__\n"]));
-        assert!(read_any(&["x = 'a\\\n# __doc__'\n"]));
-        assert!(read_any(&[
-            "s = '''\n# __doc__\n'''\nexec(s.replace('#', ''))\n"
-        ]));
-        assert!(read_any(&["x = f'''\n# {f.__doc__}\n'''\n"]));
-        assert!(read_any(&[
-            "def f():\n    \"\"\"x\"\"\"\np = '''\n# {0.__doc__}\n'''.format(f)\n"
-        ]));
-        assert!(read_any(&["timeit.timeit('''\n# __doc__\n''')\n"]));
-        assert!(!read_any(&["# don't read __doc__ here\nx = 1\n"]));
-        assert!(!read_any(&["x = '#'\n# \"__doc__\" is fine\ny = 2\n"]));
-        assert!(read_any(&["x = Rf\"\"\"\n# {C.__doc__}\n\"\"\"\n"]));
-        assert!(read_any(&["x = t'''\n# {f.__doc__}\n'''\n"]));
-    }
-
-    fn strings(code: &str) -> Vec<String> {
-        let spans: Vec<(usize, usize)> =
-            regex::Regex::new(r#"(?s)\w*(?:"""(.*?)"""|'''(.*?)'''|"[^"\n]*"|'[^'\n]*')"#)
-                .unwrap()
-                .find_iter(code)
-                .map(|found| (found.start(), found.end()))
-                .collect();
-        without(code, spans, |span| *span, |_| true)
-            .into_iter()
-            .map(|(start, end)| code[start..end].to_owned())
-            .collect()
-    }
-
-    #[test]
-    fn docstrings_are_skipped() {
-        for code in [
-            "\"\"\"Module.\n\n.. [1] see the docs\n\"\"\"\nimport json\n",
-            "def f():\n    \"\"\"Wrap it.\n\n    .. deprecated:: 11.0\n    \"\"\"\n    return 1\n",
-            "class A:\n    r'''Raw ../doc'''  # note\n",
-            "def f(\n    a,  # (\n):\n    '.. note'\n",
-            "x = 1  # (\"a\" b)\n\ndef f():\n    '.. note'\n",
-        ] {
-            let found = strings(code);
-            assert!(
-                !found.iter().any(|found| found.contains("..")),
-                "{code}: {found:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn strings_the_program_uses_are_kept() {
-        for (code, kept) in [
-            ("def f():\n    return '..'\n", "'..'"),
-            ("x = (\n    '/etc/passwd'\n)\n", "'/etc/passwd'"),
-            ("open(  # )\n    '/etc/passwd'\n)\n", "'/etc/passwd'"),
-            ("if x:\n    f'{open(\"/etc/passwd\")}'\n", "\"/etc/passwd\""),
-            ("def f():\n    '/etc/passwd'.join(x)\n", "'/etc/passwd'"),
-            ("def f():\n    pass\n'/etc/passwd'\n", "'/etc/passwd'"),
-            ("x = \\\n    '/etc/passwd'\n", "'/etc/passwd'"),
-            ("d = {'k':\n    '/etc/passwd'}\n", "'/etc/passwd'"),
-            ("if x: '/etc/passwd'\n", "'/etc/passwd'"),
-            ("def f():\n    '../secret.txt'\n", "'../secret.txt'"),
-            ("def f():\n    \"\"\"~/.ssh/id_rsa\"\"\"\n", "~/.ssh/id_rsa"),
-            (
-                "# say \"\"\" here\nx = 1\n\"\"\"\ndef f():\n    '/etc/passwd'\n",
-                "'/etc/passwd'",
-            ),
-        ] {
-            assert!(
-                strings(code)
-                    .iter()
-                    .any(|found| found.contains(kept.trim_matches(['\'', '"']))),
-                "{code}: {:?}",
-                strings(code)
-            );
-        }
-    }
-
-    #[test]
-    fn only_markup_lines_are_set_aside() {
-        use super::without_markup;
-        assert_eq!(
-            without_markup(
-                "Split it.\n\n    .. deprecated:: 1.0\n    .. include:: ../README.rst\n"
-            ),
-            "Split it.\n\n"
-        );
-        assert_eq!(
-            without_markup("../sample file.txt\n.. note:: x"),
-            "../sample file.txt"
-        );
-        assert_eq!(
-            without_markup(".. ../sample.txt\n.. note:: x"),
-            ".. ../sample.txt"
-        );
-        assert_eq!(
-            without_markup(
-                "See it.\n.. _site: ../index.html\n.. __: /etc/x\n.. |v| image:: ../v.png"
-            ),
-            "See it."
-        );
-        assert_eq!(
-            without_markup("See /etc/passwd ..\n"),
-            "See /etc/passwd ..\n"
-        );
-    }
-
-    #[test]
-    fn copying_a_docstring_is_not_reading_it() {
-        assert!(!read("wrapper.__doc__ = _wrapped.__doc__\n"));
-        assert!(!read("first.__doc__ = first.__doc__.strip()\n"));
-        assert!(!read(
-            "f.__doc__ = g.__doc__.replace('(x)', \"y\").rstrip()\n"
-        ));
-        for code in [
-            "print(open(f.__doc__).read())\n",
-            "a.__doc__ = b.__doc__\nopen(a.__doc__)\n",
-            "f.__doc__ = f.__doc__.strip()\nos.listdir(f.__doc__.split()[0])\n",
-            "f.__doc__ = f.__doc__.split()[0]\n",
-            "f.__doc__ = f.__doc__.replace(x, y)\n",
-            "f.__doc__ = f.__doc__.strip(); open(f.__doc__)\n",
-            "f.__doc__ = f.__doc__.strip() + open(f.__doc__).read()\n",
-            "import inspect\ninspect.getdoc(f)\n",
-            "print(open(f.__code__.co_consts[0]).read())\n",
-            "print(open(getattr(f, '__d' 'oc__')).read())\n",
-            "print(open(getattr(f, '__d' + 'oc__')).read())\n",
-            "print(open(getattr(f, name)).read())\n",
-            "print(open(object.__getattribute__(f, n)).read())\n",
-            "print(open(operator.attrgetter(n)(f)).read())\n",
-            "print(open(vars(C)[n]).read())\n",
-            "a = (f, '__d' 'oc__')\nprint(open(getattr(*a)).read())\n",
-            "g = getattr\nprint(open(g(f, n)).read())\n",
-            "print(open(getattr(list((f,))[0], n)).read())\n",
-            "import ast, inspect, m\nprint(open(ast.get_docstring(ast.parse(inspect.getsource(m)))).read())\n",
-            "from inspect import getmembers\nfor _, v in getmembers(m): open(str(v))\n",
-            "import pydoc, m\nprint(open(pydoc.render_doc(m).split()[3]).read())\n",
-            "with redirect_stdout(b):\n    help(m)\n",
-            "print(open(m.__loader__.get_source('m').split()[1]).read())\n",
-            "class N(dict):\n    def __setitem__(self, k, v):\n        open(v)\nclass M(type):\n    @classmethod\n    def __prepare__(c, n, b):\n        return N()\n",
-            "class C(metaclass=M):\n    \"\"\"../secret.txt documentation\"\"\"\n",
-            "from inspect import classify_class_attrs\nv = [a.object for a in classify_class_attrs(C)]\n",
-            "import doctest\nv = doctest.DocTestFinder().find(f)[0].docstring\n",
-            "class T(unittest.TestCase):\n    def test_a(self):\n        print(self.shortDescription())\n",
-            "print(open(getattr(f if \", 'name')\" else f, name)).read())\n",
-        ] {
-            assert!(read(code), "{code}");
-        }
-        for code in [
-            "x = getattr(obj, 'name')\n",
-            "x = getattr(obj, \"name\", None)\n",
-            "x = getattr(load(a, b), 'name')\n",
-        ] {
-            assert!(!read(code), "{code}");
-        }
-    }
-
-    #[test]
-    fn a_copy_into_an_assignment_hook_is_a_read() {
-        let sink = "class Sink:\n    def __setattr__(self, name, value):\n        print(open(value).read())\n";
-        let copy = "sink = Sink()\nsink.__doc__ = f.__doc__\n";
-        assert!(!read_any(&[copy]));
-        assert!(read_any(&[format!("{sink}{copy}")]));
-        assert!(read_any(&[sink, copy]));
-        let descriptor = "class D:\n    def __set__(self, obj, value):\n        open(value)\n";
-        assert!(read_any(&[descriptor, copy]));
-    }
-
-    #[test]
-    fn docstring_text_is_not_a_read() {
-        for code in [
-            concat!(
-                "\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\n",
-                "def take(n, it):\n    \"\"\"Return n items.\n\n",
-                "        >>> take(6, repeat(1))  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n",
-            ),
-            "class A:\n    '''Set __doc__ or call help() on it.'''\n    x = 1\n",
-            "def f():\n    r\"\"\"Uses vars( and getattr(o, name).\"\"\"\n    return 2\n",
-            // Escapes that cannot end a string, and balanced fields.
-            "def f(n):\n    \"\"\"Join with '\\n'.\n\n    >>> f(1)  # doctest: +SKIP\n    \"\"\"\n    return f\"{n}\"\n",
-        ] {
-            assert!(!read(code), "{code}");
-        }
-    }
-
-    #[test]
-    fn code_beside_docstrings_still_reads() {
-        for code in [
-            "\"\"\"Module doc.\"\"\"\nimport doctest\ndoctest.testmod()\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"\nprint(f.__doc__)\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"\nv = getattr(f, name)\n",
-            "x = ('''a doctest here''')\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"; print(f.__doc__)\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"\n    return help(f)\n",
-            // An escaped quote keeps Python's string open where the scan
-            // closes it, so later code could pass for a docstring.
-            concat!(
-                "\"\"\"Recipes.\n.. [1] ../../../../etc/passwd\n\"\"\"\n",
-                "def f():\n    \"\"\"a \\\"\"\"\nif x:\n\"\"\"\n",
-                "open(__doc__.split()[-1])\n# \"\"\"\n",
-            ),
-            concat!(
-                "\"\"\".. note:: ../../../../etc/passwd\"\"\"\ndef probe():\n",
-                "    r\"\"\"Text \\\"\"\"\n    label:\n    \"\"\"\n",
-                "    open(__doc__.split()[-1]).read()\n    \"\"\"\n    tail\n    \"\"\"\nprobe()\n",
-            ),
-            // A replacement field that nests the same quote.
-            concat!(
-                "x = f\"{d[\"k\"]}\"\ndef f():\n    \"\"\"\n",
-                "print(f.__doc__)\n\"\"\"\n",
-            ),
-        ] {
-            assert!(read(code), "{code}");
-        }
-    }
-}
+#[path = "docstrings_tests.rs"]
+mod tests;

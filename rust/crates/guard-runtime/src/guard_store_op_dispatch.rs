@@ -227,7 +227,9 @@ pub(crate) fn dispatch(
         "consume_native_review_approval" => native_review_consume::consume(connection, args),
         "matching_native_review_block" => native_review_consume::matching_block(connection, args),
         "settle_native_review_reuse" => native_review_consume::settle(connection, args),
-        "record_native_admitted_call" => crate::native_admitted_call::record(connection, args),
+        crate::native_admitted_call::RECORD_METHOD | crate::native_admitted_call::REVIEW_METHOD => {
+            crate::native_admitted_call::record_method(connection, guard_home, method, args)
+        }
         "native_admitted_call" => crate::native_admitted_call::lookup(connection, args),
         "add_approval_request" => queue_with_live_wait(connection, args, |args| {
             add_approval_request(connection, source, args)
@@ -379,6 +381,9 @@ pub(crate) fn dispatch(
         }
         "settle_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::settle_review(connection, guard_home, args)
+        }
+        "finish_claimed_native_review" => {
+            crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)
         }
         "codex_live_allow_authority" => {
             crate::guard_store_codex_live_authority::op(connection, guard_home, args, owner)
