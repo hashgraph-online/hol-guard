@@ -280,7 +280,7 @@ fn live_resume_request_ids(args: &Args) -> StoreResult<Vec<String>> {
             return Ok(ids);
         }
     }
-    Ok(vec![args.str("request_id")?])
+    Ok(vec![args.str("request_id")?.to_owned()])
 }
 
 /// Spends the retry authority of `request_id`'s Allow once on behalf of a
