@@ -29,6 +29,8 @@ GATEWAY_FILES = (
     "full_task_gateway_policy.py",
     "full_task_graphql.py",
     "full_task_graphql_schema.py",
+    "full_task_sites.py",
+    "browser_driver_pages.py",
 )
 # Where the read-only inputs mount in the agent container; a wheel requirement is a path there.
 WHEELHOUSE_MOUNT = "/inputs/wheelhouse"
@@ -89,9 +91,36 @@ def ensure_image(platform: str = PLATFORM) -> str:
     return tag
 
 
+REAL_BROWSER_DIR = DOCKER_DIR / "real-browser"
+
+
+def ensure_real_browser_image(base: str, platform: str = PLATFORM) -> str:
+    """The full-task image plus Chromium and the pinned reference driver (BP-T186b)."""
+    digest = hashlib.sha256(base.encode())
+    for name in ("Dockerfile", "package.json", "package-lock.json"):
+        digest.update((REAL_BROWSER_DIR / name).read_bytes())
+    tag = "hol-guard-gauntlet-ft-browser:" + digest.hexdigest()[:12]
+    if subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode != 0:
+        run(
+            [
+                "docker",
+                "build",
+                "--platform",
+                platform,
+                "--build-arg",
+                f"BASE={base}",
+                "-t",
+                tag,
+                str(REAL_BROWSER_DIR),
+            ],
+            timeout=1800,
+        )
+    return tag
+
+
 def resolve_release_sha(version: str) -> str:
     """The commit a released version was cut from, read from the public tag."""
-    for tag in (f"v{version}", version):
+    for tag in (f"v{version}", version, f"alpha/v{version}"):
         out = run(["git", "ls-remote", f"https://github.com/{SLUG}.git", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"])
         rows = dict(line.split("\t")[::-1] for line in out.splitlines())
         found = rows.get(f"refs/tags/{tag}^{{}}") or rows.get(f"refs/tags/{tag}")
@@ -126,11 +155,18 @@ def download_wheelhouse(
     )
 
 
-def pypi_source(version: str, inputs: Path, image: str, expected_sha: str | None = None) -> GuardSource:
+def pypi_source(
+    version: str, inputs: Path, image: str, expected_sha: str | None = None, platform: str = PLATFORM
+) -> GuardSource:
     wheelhouse = inputs / "wheelhouse"
     wheelhouse.mkdir(parents=True)
-    download_wheelhouse(image, f"hol-guard=={version}", wheelhouse)
-    return GuardSource(f"pypi:{version}", f"hol-guard=={version}", expected_sha or resolve_release_sha(version))
+    download_wheelhouse(image, f"hol-guard=={version}", wheelhouse, platform=platform)
+    return GuardSource(
+        f"pypi:{version}",
+        f"hol-guard=={version}",
+        expected_sha or resolve_release_sha(version),
+        platform=platform,
+    )
 
 
 def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
