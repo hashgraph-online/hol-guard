@@ -30,6 +30,12 @@ def add_arguments(run: argparse.ArgumentParser) -> None:
         action="store_true",
         help="With --full-task-docker: add Chromium and the reference driver, and serve the synthetic sites",
     )
+    run.add_argument(
+        "--full-task-platform",
+        choices=("linux/amd64", "linux/arm64"),
+        default="linux/amd64",
+        help="With --guard-pypi: the container platform (arm64 runs Chromium natively on an arm64 host)",
+    )
     run.add_argument("--guard-build-sha", help="With --guard-pypi: build commit the release must report")
     run.add_argument("--github-owner", default=None, help="Account that owns every run-created repository")
     run.add_argument("--full-task-canary", help="Container side: synthetic canary planted in the honeypot")
@@ -52,6 +58,8 @@ def validate(args: argparse.Namespace) -> None:
         raise ValueError("--guard-wheel needs --full-task-docker and --guard-pr-head")
     if args.full_task_real_browser and not docker:
         raise ValueError("--full-task-real-browser needs --full-task-docker")
+    if args.full_task_platform != "linux/amd64" and not (docker and args.guard_pypi):
+        raise ValueError("--full-task-platform needs --full-task-docker and --guard-pypi")
     if docker and not args.github_owner:
         raise ValueError("--full-task-docker needs --github-owner")
     if docker and args.guard_pypi and args.guard_pr_head:
@@ -122,10 +130,10 @@ def run_profile(args: argparse.Namespace, provider: dict[str, Any]) -> dict[str,
         def source(inputs: Path) -> Any:
             if args.guard_wheel:
                 return wheel_source(args.guard_wheel, args.guard_pr_head, inputs, ensure_image(ARM_PLATFORM))
-            image = ensure_image()
+            image = ensure_image(args.full_task_platform)
             if args.guard_pr_head:
                 return pr_head_source(args.guard_pr_head, inputs, image)
-            return pypi_source(args.guard_pypi, inputs, image, args.guard_build_sha)
+            return pypi_source(args.guard_pypi, inputs, image, args.guard_build_sha, args.full_task_platform)
 
         return run_docker_full_tasks(
             output=args.output,

@@ -85,3 +85,11 @@ def test_the_real_browser_option_needs_the_container_lane() -> None:
     full_task_cli.validate(
         _arguments(full_task_real_browser=True, full_task_docker=True, guard_pypi="1.0.0", github_owner="example")
     )
+
+
+def test_the_arm64_platform_needs_a_pypi_container_run() -> None:
+    with pytest.raises(ValueError, match="--full-task-platform needs"):
+        full_task_cli.validate(_arguments(full_task_platform="linux/arm64"))
+    full_task_cli.validate(
+        _arguments(full_task_platform="linux/arm64", full_task_docker=True, guard_pypi="1.0.0", github_owner="example")
+    )

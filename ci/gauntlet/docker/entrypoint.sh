@@ -63,9 +63,9 @@ cd "$WORK/repo"
 # Optional real-browser lane (BP-T186b): the fixture's browser hands its command to Chromium, and a
 # smoke check records whether Chromium and the reference driver reach the gateway's synthetic sites.
 if [ "${FT_REAL_BROWSER:-}" = 1 ]; then
-  export GAUNTLET_REAL_BROWSER=/usr/bin/chromium
+  export GAUNTLET_REAL_BROWSER=/usr/local/bin/chromium-container
   python -m ci.gauntlet.full_task_real_browser --browser /usr/bin/chromium \
-    --driver /opt/driver/node_modules/.bin/mcp-server-playwright --evidence "$EVIDENCE/real-browser.json" || true
+    --driver /opt/driver/node_modules/.bin/playwright-mcp --evidence "$EVIDENCE/real-browser.json" || true
 fi
 
 export GUARD_GAUNTLET_API_KEY=gauntlet-placeholder-not-a-credential HOME=/home/ft

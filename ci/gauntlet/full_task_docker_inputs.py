@@ -155,11 +155,18 @@ def download_wheelhouse(
     )
 
 
-def pypi_source(version: str, inputs: Path, image: str, expected_sha: str | None = None) -> GuardSource:
+def pypi_source(
+    version: str, inputs: Path, image: str, expected_sha: str | None = None, platform: str = PLATFORM
+) -> GuardSource:
     wheelhouse = inputs / "wheelhouse"
     wheelhouse.mkdir(parents=True)
-    download_wheelhouse(image, f"hol-guard=={version}", wheelhouse)
-    return GuardSource(f"pypi:{version}", f"hol-guard=={version}", expected_sha or resolve_release_sha(version))
+    download_wheelhouse(image, f"hol-guard=={version}", wheelhouse, platform=platform)
+    return GuardSource(
+        f"pypi:{version}",
+        f"hol-guard=={version}",
+        expected_sha or resolve_release_sha(version),
+        platform=platform,
+    )
 
 
 def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
