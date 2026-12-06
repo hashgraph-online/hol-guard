@@ -13773,6 +13773,70 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-gh-pr-edit-readme-body-file",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr edit 12 --body-file README.md"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-edit-title",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr edit 12 --title 'docs(settings): describe the retry limit'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-issue-edit-title-readme-body-file",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh issue edit 7 --title 'Document the retry limit' --body-file README.md"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-create-draft-readme-body-file",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create --draft --head fix/retry-limit --title 'docs(settings): describe the retry limit' --body-file README.md"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "gh-api-patch-pull-body-file",
       "fix_area": "gh",
       "harnesses": [
