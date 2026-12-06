@@ -15,6 +15,12 @@ const REQUEST_LIMIT: u64 = 16 * 1024 * 1024;
 const OUTPUT_LIMIT: usize = 1024 * 1024;
 const UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 const TRUNCATED: &str = "\n[HOL Guard truncated restricted pytest output]\n";
+const DENIAL_MARKERS: [&str; 4] = [
+    "eperm",
+    "erofs",
+    "operation not permitted",
+    "read-only file system",
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +74,15 @@ fn decode(bytes: &[u8]) -> Result<Request, String> {
     Ok(request)
 }
 
+fn denies_writes(streams: [&[u8]; 2]) -> bool {
+    streams.iter().any(|raw| {
+        let lower = raw.to_ascii_lowercase();
+        DENIAL_MARKERS
+            .iter()
+            .any(|marker| lower.windows(marker.len()).any(|part| part == marker.as_bytes()))
+    })
+}
+
 fn execute(request: &Request, input: BufReader<io::Stdin>) -> io::Result<Value> {
     let stdout = tempfile::tempfile()?;
     let stderr = tempfile::tempfile()?;
@@ -76,21 +91,7 @@ fn execute(request: &Request, input: BufReader<io::Stdin>) -> io::Result<Value> 
     let code = u32::from_ne_bytes(code.to_ne_bytes());
     let stdout = captured(stdout)?;
     let stderr = captured(stderr)?;
-    let write_denied = [&stdout.0, &stderr.0].iter().any(|raw| {
-        let lower = raw.to_ascii_lowercase();
-        [
-            "eperm",
-            "erofs",
-            "operation not permitted",
-            "read-only file system",
-        ]
-        .iter()
-        .any(|marker| {
-            lower
-                .windows(marker.len())
-                .any(|part| part == marker.as_bytes())
-        })
-    });
+    let write_denied = denies_writes([stdout.0.as_slice(), stderr.0.as_slice()]);
     Ok(json!({
         "schema": "guard-restricted-backend-result.v1",
         "exit_code": code,

@@ -95,3 +95,36 @@ fn output_is_bounded_per_stream_without_a_false_truncation_notice() {
         );
     }
 }
+
+#[test]
+fn denial_markers_are_detected_in_either_stream_regardless_of_case() {
+    for marker in DENIAL_MARKERS {
+        for text in [marker.to_ascii_lowercase(), marker.to_ascii_uppercase()] {
+            assert!(denies_writes([text.as_bytes(), b""]), "{text}");
+            assert!(denies_writes([b"", text.as_bytes()]), "{text}");
+        }
+    }
+}
+
+#[test]
+fn denial_markers_match_anywhere_in_a_line() {
+    assert!(denies_writes([b"prefix EROFS suffix", b""]));
+    assert!(denies_writes([b"", b"OSError: [Errno 1] Operation not permitted"]));
+    // Matching is substring based, so a longer token carrying a marker also matches.
+    assert!(denies_writes([b"EPERMISSION", b""]));
+}
+
+#[test]
+fn ordinary_output_never_reports_a_write_denial() {
+    assert!(!denies_writes([b"", b""]));
+    assert!(!denies_writes([b"all tests passed", b"ok"]));
+    assert!(!denies_writes([b"3 passed, 1 skipped", b"warning: slow test"]));
+}
+
+#[test]
+fn refusal_payload_carries_only_the_pinned_reason_code_and_message() {
+    let value = unavailable("Invalid native restricted execution request.");
+    assert_eq!(value["reason_code"], "pytest_restricted_sandbox_unavailable");
+    assert_eq!(value["message"], "Invalid native restricted execution request.");
+    assert_eq!(value.as_object().unwrap().len(), 2);
+}
