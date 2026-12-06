@@ -338,6 +338,7 @@ def run_harness_case(
                 case["watch_binding_before"] = _watch_binding(worker.store)
             seed = CredentialSeed(spec, Path.home(), fixture.home)
             case["credentials_seeded"] = seed.seeded
+            case["operator_keychain_locked"] = seed.keychain_locked
             login_environment = credential_environment(spec, login_seeded=seed.login_usable)
             case["credential_env"] = sorted(login_environment)
             add_credential_redactions(replacements, login_environment)

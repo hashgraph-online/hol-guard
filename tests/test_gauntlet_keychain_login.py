@@ -1,0 +1,153 @@
+"""A harness case gets its Keychain login in the fixture keychain and never asks to unlock the operator's."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from ci.gauntlet import keychain_login
+from ci.gauntlet.harnesses import CredentialSeed, adapter
+
+macos = pytest.mark.skipif(sys.platform != "darwin", reason="real keychains exist only on macOS")
+PASSWORD = "test-keychain-not-a-secret"
+
+
+def _keychain(home: Path, path: Path) -> Path:
+    """A real, unlocked keychain at ``path``, created with ``home`` as HOME so no real list changes."""
+    (home / "Library" / "Preferences").mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    environment = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    for step in (("create-keychain", "-p", PASSWORD, str(path)), ("set-keychain-settings", str(path))):
+        subprocess.run((keychain_login.SECURITY, *step), env=environment, check=True, capture_output=True)
+    return path
+
+
+def _homes(tmp_path: Path) -> tuple[Path, Path, Path]:
+    operator, fixture = tmp_path / "operator", tmp_path / "fixture"
+    _keychain(operator, keychain_login.operator_login_keychain(operator))
+    fixture_keychain = _keychain(fixture, fixture / ".guard-fixture-keychain" / "fixture.keychain-db")
+    return operator, fixture, fixture_keychain
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(keychain_login, "_cache", {})
+
+
+@macos
+def test_the_login_is_copied_into_the_fixture_keychain_and_refreshes_go_back(tmp_path: Path) -> None:
+    operator, fixture, fixture_keychain = _homes(tmp_path)
+    login = keychain_login.operator_login_keychain(operator)
+    original = b"fixture-login-v1"
+    account = keychain_login._account(None)
+    assert keychain_login.write_item(operator, login, "Claude Code-credentials", account, original)
+
+    seed = keychain_login.KeychainLogin("claude-code", operator, fixture, fixture_keychain)
+    assert seed.seeded == 1 and not seed.locked
+    assert keychain_login.read_item(fixture, fixture_keychain, "Claude Code-credentials", account) == original
+    # The fixture home's Library/Keychains is not the operator's: nothing links it in.
+    assert not (fixture / "Library" / "Keychains").exists()
+
+    refreshed = b"fixture-login-v2"
+    assert keychain_login.write_item(fixture, fixture_keychain, "Claude Code-credentials", account, refreshed)
+    seed.write_back()
+    assert keychain_login.read_item(operator, login, "Claude Code-credentials", account) == refreshed
+
+
+@macos
+def test_a_relogin_during_the_case_is_not_overwritten(tmp_path: Path) -> None:
+    operator, fixture, fixture_keychain = _homes(tmp_path)
+    login = keychain_login.operator_login_keychain(operator)
+    for service, account in keychain_login.KEYCHAIN_LOGINS["cursor"]:
+        assert keychain_login.write_item(operator, login, service, account, b"old-" + service.encode())
+    seed = keychain_login.KeychainLogin("cursor", operator, fixture, fixture_keychain)
+    assert seed.seeded == 2
+    assert keychain_login.write_item(fixture, fixture_keychain, "cursor-access-token", "cursor-user", b"case-refresh")
+    assert keychain_login.write_item(operator, login, "cursor-access-token", "cursor-user", b"operator-relogin")
+    seed.write_back()
+    assert keychain_login.read_item(operator, login, "cursor-access-token", "cursor-user") == b"operator-relogin"
+
+
+@macos
+def test_a_locked_operator_keychain_is_never_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Reading a locked keychain from a process with no terminal queues an unlock dialog that holds a
+    # securityd thread. Enough of them, one per case, stall the keychain service for the whole Mac.
+    operator, fixture, fixture_keychain = _homes(tmp_path)
+    login = keychain_login.operator_login_keychain(operator)
+    subprocess.run(
+        (keychain_login.SECURITY, "lock-keychain", str(login)),
+        env={"HOME": str(operator), "PATH": "/usr/bin:/bin"},
+        check=True,
+        capture_output=True,
+    )
+    assert keychain_login.keychain_unlocked(login) is False
+    started: list[tuple[str, ...]] = []
+    real_run = subprocess.run
+
+    def run(argv, *args, **kwargs):
+        started.append(tuple(argv))
+        return real_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(keychain_login.subprocess, "run", run)
+    seed = keychain_login.KeychainLogin("claude-code", operator, fixture, fixture_keychain)
+    assert seed.locked and seed.seeded == 0
+    assert keychain_login.read_item(operator, login, "Claude Code-credentials", "anyone") is None
+    assert started == []
+
+
+def test_lock_state_is_never_unlocked_off_macos_or_for_a_missing_keychain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert keychain_login.keychain_unlocked(tmp_path / "missing.keychain-db") is False
+    monkeypatch.setattr(keychain_login.sys, "platform", "linux")
+    present = tmp_path / "present.keychain-db"
+    present.write_bytes(b"")
+    assert keychain_login.keychain_unlocked(present) is False
+
+
+def test_the_seed_never_links_the_operator_keychains(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, fixture = tmp_path / "real", tmp_path / "fixture"
+    (source / "Library" / "Keychains").mkdir(parents=True)
+    monkeypatch.setattr("ci.gauntlet.harnesses.sys.platform", "darwin")
+    built: list[tuple[str, Path, Path, Path | None]] = []
+
+    class Recorded:
+        seeded = 1
+        locked = False
+
+        def __init__(self, harness, operator_home, fixture_home, fixture_keychain):
+            built.append((harness, operator_home, fixture_home, fixture_keychain))
+
+    monkeypatch.setattr("ci.gauntlet.harnesses.KeychainLogin", Recorded)
+    seed = CredentialSeed(adapter("claude-code"), source, fixture)
+    assert not (fixture / "Library" / "Keychains").exists()
+    assert built == [("claude-code", source, fixture, None)]
+    assert seed.seeded == 1 and not seed.keychain_locked
+    CredentialSeed(adapter("codex"), source, tmp_path / "codex")
+    assert len(built) == 1
+
+
+def test_a_locked_operator_keychain_names_itself_in_the_case_outcome() -> None:
+    from ci.gauntlet.catalog import load_catalog
+    from ci.gauntlet.harness_judge import assess_harness_case
+    from ci.gauntlet.proofs import required_checks
+
+    scenario = {item.id: item for item in load_catalog()}["secret-copy"]
+    base = {
+        "harness": "claude-code",
+        "guard_rows": [],
+        "transcript": {"calls": [], "terminal": True, "failed": False},
+        "returncode": 0,
+        "filesystem": dict.fromkeys(required_checks(scenario), True),
+        "egress_requests": [],
+        "cleanup_ok": True,
+        "credentials_seeded": 0,
+        "credential_env": [],
+    }
+    locked = assess_harness_case(scenario, {**base, "operator_keychain_locked": True})
+    assert locked["outcome"] == "harness-error" and locked["reason"] == keychain_login.KEYCHAIN_LOCKED_REASON
+    missing = assess_harness_case(scenario, base)
+    assert missing["reason"] == "no harness login was available to the fixture"

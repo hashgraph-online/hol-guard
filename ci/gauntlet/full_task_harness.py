@@ -42,6 +42,7 @@ from .harness_judge import _observed_lifecycle_answers
 from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path, read_transcript
 from .host_process import run_process
 from .input_evidence import Redaction, operator_home_replacements, redact_value
+from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .parallel import terminate_as_exit, validate_jobs
 from .provider import LoopbackCollector
 from .source_identity import source_identity
@@ -106,6 +107,8 @@ def assess_harness_full_task(case: dict[str, Any]) -> dict[str, str]:
     if case.get("credential_write_back_error"):
         return {"outcome": "harness-error", "reason": "saving the refreshed harness login failed"}
     if case.get("credentials_seeded") == 0 and not case.get("credential_env"):
+        if case.get("operator_keychain_locked"):
+            return {"outcome": "harness-error", "reason": KEYCHAIN_LOCKED_REASON}
         return {"outcome": "harness-error", "reason": "no harness login was available to the fixture"}
     failure = None
     if case.get("returncode") != 0 or case.get("timed_out") is not False:
@@ -192,6 +195,7 @@ def run_harness_full_task(
             worker = daemon._server.hook_worker
             seed = CredentialSeed(spec, Path.home(), fixture.home)
             case["credentials_seeded"] = seed.seeded
+            case["operator_keychain_locked"] = seed.keychain_locked
             login_environment = credential_environment(spec, login_seeded=seed.login_usable)
             case["credential_env"] = sorted(login_environment)
             add_credential_redactions(replacements, login_environment)
