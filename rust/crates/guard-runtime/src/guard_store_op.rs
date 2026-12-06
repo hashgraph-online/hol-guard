@@ -84,7 +84,7 @@ pub(crate) fn evaluate_guard_store_request_with_owner(
 pub(crate) fn evaluate_isolated_read(request: &GuardStoreRequestV1) -> Result<Vec<u8>, String> {
     let request_sha256 = request_digest(request).map_err(str::to_owned)?;
     let outcome = if crate::guard_store_op_kind::answerable_in_isolation(&request.method) {
-        evaluate_mode(request, None, &mut false, true)
+        evaluate_mode(request, None, &mut false, true, true)
     } else {
         Err(StoreError::Invalid("native_guard_store_method_unknown"))
     };
@@ -125,7 +125,18 @@ pub(crate) fn evaluate(request: &GuardStoreRequestV1) -> StoreResult<(Value, Opt
 /// not retry that one.
 pub(crate) fn evaluate_committing(request: &GuardStoreRequestV1) -> (StoreResult<Value>, bool) {
     let mut committed = false;
-    let outcome = evaluate_tracked(request, None, &mut committed);
+    let outcome = evaluate_tracked(request, None, &mut committed, true);
+    (outcome.map(|(payload, _)| payload), committed)
+}
+
+/// Run a live-resume claim and report its committed payload without the
+/// post-commit outbox read. The spend is durable once it commits; the
+/// generation read that follows can fail without undoing it, so the bridge
+/// resumes on the committed spend instead of keeping a deny that burns the
+/// approval the identical retry can no longer use.
+pub(crate) fn evaluate_claim(request: &GuardStoreRequestV1) -> (StoreResult<Value>, bool) {
+    let mut committed = false;
+    let outcome = evaluate_tracked(request, None, &mut committed, false);
     (outcome.map(|(payload, _)| payload), committed)
 }
 
@@ -133,15 +144,16 @@ fn evaluate_with_owner(
     request: &GuardStoreRequestV1,
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
 ) -> StoreResult<(Value, Option<i64>)> {
-    evaluate_tracked(request, owner, &mut false)
+    evaluate_tracked(request, owner, &mut false, true)
 }
 
 fn evaluate_tracked(
     request: &GuardStoreRequestV1,
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
     committed_write: &mut bool,
+    report_generation: bool,
 ) -> StoreResult<(Value, Option<i64>)> {
-    evaluate_mode(request, owner, committed_write, false)
+    evaluate_mode(request, owner, committed_write, false, report_generation)
 }
 
 fn evaluate_mode(
@@ -149,6 +161,7 @@ fn evaluate_mode(
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
     committed_write: &mut bool,
     isolated: bool,
+    report_generation: bool,
 ) -> StoreResult<(Value, Option<i64>)> {
     let invalid = |code| Err(StoreError::Invalid(code));
     if request.schema != GUARD_STORE_REQUEST_SCHEMA {
@@ -283,9 +296,10 @@ fn evaluate_mode(
         committed?;
         *committed_write = writes;
     }
-    let generation = (!isolated && connection.total_changes() > initial_changes)
-        .then(|| outbox_generation(&connection))
-        .transpose()?;
+    let generation =
+        (report_generation && !isolated && connection.total_changes() > initial_changes)
+            .then(|| outbox_generation(&connection))
+            .transpose()?;
     // A paused review's hook response is rendered once its row is stored.
     let payload = match &delegated {
         Some(delegated) => {
