@@ -704,6 +704,8 @@ function EnvPathBrowser({
       );
       if (!mountedRef.current || picked.cancelled) return;
       if (mode === "file") {
+        requestIdRef.current += 1;
+        setLoadingDir(false);
         setPathInput(picked.path);
         onPreviewPathRef.current(picked.path);
         return;
@@ -726,7 +728,7 @@ function EnvPathBrowser({
     const trimmed = pathInput.trim();
     if (!trimmed || busy || pickingMode !== null) return;
     const base = trimmed.split(/[\\/]/).filter(Boolean).pop() ?? "";
-    if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
+    if (base === ".env" || base.startsWith(".env.")) {
       requestIdRef.current += 1;
       setLoadingDir(false);
       onPreviewPathRef.current(trimmed);

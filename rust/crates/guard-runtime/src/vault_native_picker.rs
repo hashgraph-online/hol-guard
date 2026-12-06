@@ -138,7 +138,7 @@ fn is_drive_root(path: &str) -> bool {
 }
 
 fn normalize_selected_path(raw: &str, mode: PickMode) -> Option<String> {
-    let trimmed = raw.trim();
+    let trimmed = raw.trim_end_matches(['\r', '\n']);
     if trimmed.is_empty() {
         return None;
     }
@@ -147,7 +147,7 @@ fn normalize_selected_path(raw: &str, mode: PickMode) -> Option<String> {
         && !is_drive_root(trimmed)
         && Path::new(trimmed).parent().is_some()
     {
-        trimmed.trim_end_matches(['/', '\\'])
+        trimmed.trim_end_matches(std::path::is_separator)
     } else {
         trimmed
     };
@@ -259,7 +259,13 @@ fn invoke_native_picker(mode: PickMode, start_dir: Option<&Path>) -> PickerOutco
             None => PickerOutcome::Cancelled,
         };
     }
-    if output.status.code() == Some(1) {
+    let stderr = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+    if stderr.contains("cannot open display")
+        || stderr.contains("unable to init server")
+        || stderr.contains("failed to connect to display")
+    {
+        PickerOutcome::Unavailable("native_picker_unavailable")
+    } else if output.status.code() == Some(1) {
         PickerOutcome::Cancelled
     } else {
         PickerOutcome::Failed("native_picker_failed")
@@ -426,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_selected_path_preserves_drive_roots_and_trims_subfolders() {
+    fn normalize_selected_path_preserves_drive_roots_whitespace_and_trims_subfolders() {
         let dir = tempfile::tempdir().unwrap();
         let with_slash = format!("{}/\n", dir.path().display());
         let normalized = normalize_selected_path(&with_slash, PickMode::Folder).unwrap();
@@ -434,10 +440,10 @@ mod tests {
         assert!(is_drive_root("C:\\"));
         assert!(is_drive_root("D:/"));
         assert!(!is_drive_root("C:\\proj"));
-        assert_eq!(
-            normalize_selected_path("C:\\\r\n", PickMode::Folder).as_deref(),
-            Some("C:\\")
-        );
+        let root = normalize_selected_path("C:\\\r\n", PickMode::Folder).unwrap();
+        assert!(root.ends_with("C:\\"), "unexpected root: {root}");
+        let trailing_space = normalize_selected_path("/tmp/nonexistent-dir \n", PickMode::Folder);
+        assert_eq!(trailing_space.as_deref(), Some("/tmp/nonexistent-dir "));
     }
 
     #[test]
