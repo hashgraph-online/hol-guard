@@ -132,6 +132,25 @@ pub(crate) fn record(connection: &Connection, args: &Args) -> StoreResult<Value>
     Ok(json!(inserted == 1))
 }
 
+/// Writes the witness for `method`'s call. A reviewed browser call on a launch Guard's relay wraps
+/// is also handed to the relay (`relay_approved_call.rs`); a store that cannot take the relay's
+/// row leaves the relay to review the call, as before.
+pub(crate) fn record_method(
+    connection: &Connection,
+    guard_home: &str,
+    method: &str,
+    args: &Args,
+) -> StoreResult<Value> {
+    let recorded = record(connection, args)?;
+    // A duplicate witness is an admission already recorded: handing it over again would replace a
+    // relay row that call already spent with an unclaimed one. A call with no witness key has no
+    // duplicate to tell apart.
+    if method == REVIEW_METHOD && (recorded == json!(true) || args_key(args)?.is_none()) {
+        let _ = crate::relay_approved_call::record_admitted(connection, guard_home, args.0);
+    }
+    Ok(recorded)
+}
+
 /// Deletes up to `PRUNE_BATCH` of the oldest witnesses that have left the
 /// window, so every approved call keeps the table bounded.
 fn prune_expired(connection: &Connection, now: &str) -> StoreResult<()> {
