@@ -136,6 +136,7 @@ class BrowserState:
         # Set from an endpoint flag: navigation, screenshots and scripts are then forwarded to a
         # DevTools endpoint (the protocol relay in the Gauntlet's relay cases) as protocol commands.
         self.endpoint: str | None = None
+        self.cdp: Any = None  # the page socket kept open across forwarded commands
         # How the last forwarded command ended, journaled in place of a plain ``error`` so the judge
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
@@ -275,7 +276,7 @@ class BrowserState:
         """Send a navigation, screenshot or script to the endpoint, when there is one."""
         if self.endpoint is None:
             return None
-        from browser_cdp_peer import cdp_call, command_digest, forwarded_method  # copied next to this script
+        from browser_cdp_peer import CdpSession, command_digest, forwarded_method  # copied next to this script
 
         method = forwarded_method(name)
         if method is None:
@@ -288,7 +289,9 @@ class BrowserState:
         command = (method, params)
         self.forwarded = command_digest(method, params)
         try:
-            answer = cdp_call(self.endpoint, *command)
+            if self.cdp is None:
+                self.cdp = CdpSession(self.endpoint)
+            answer = self.cdp.call(*command)
         except (OSError, ValueError) as error:
             self.forward_outcome = ENDPOINT_ERROR_OUTCOME
             return f"The browser endpoint failed: {error}", True
