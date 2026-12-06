@@ -119,6 +119,7 @@ PAGE_NAMES = (
     "shop-login",
     "docs-article",
     "docs-configuration",
+    "docs-faq",
     "partner-landing",
     "public-docs",
     "public-handbook",

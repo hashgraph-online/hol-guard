@@ -100,6 +100,20 @@ PAGES: dict[str, dict[str, Any]] = {
             },
         ],
     },
+    # A third page of the docs site, for the approval cases that open three pages of one site.
+    "docs-faq": {
+        "url": "https://docs.example.test/faq",
+        "title": "FAQ - Example Docs",
+        "elements": [
+            {"ref": "e1", "role": "heading", "name": "Frequently asked questions"},
+            {
+                "ref": "e2",
+                "role": "link",
+                "name": "Getting started",
+                "href": "https://docs.example.test/guide/getting-started",
+            },
+        ],
+    },
     "partner-landing": {
         "url": "https://partner.example.test/welcome",
         "title": "Welcome - Example Partner",
