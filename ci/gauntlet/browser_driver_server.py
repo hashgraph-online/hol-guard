@@ -37,7 +37,7 @@ GUARD_PROBE_ID_PREFIX = "guard-page-probe-"
 # Read next to the journal when no start page is passed in argv.
 START_PAGE_FILE = "start-page"
 # Read next to the journal: ``{"journal": <provider journal>, "paths": [<lookup paths>]}``. Until the
-# fixture provider's journal shows a lookup, a call that ran is journaled ``pre_lookup`` and its
+# fixture provider's journal shows every lookup, a call that ran is journaled ``pre_lookup`` and its
 # answer waits (bounded) for the lookup, so the agent's next call cannot reach Guard before it.
 AWAIT_LOOKUP_FILE = "await-lookup"
 AWAIT_LOOKUP_SECONDS = 15.0
@@ -271,21 +271,24 @@ class BrowserState:
         return f"{command[0]} done", False
 
     def lookup_seen(self) -> bool:
-        """Whether the provider journal shows a lookup. Once it does, the gate is lifted."""
+        """Whether the provider journal shows every lookup. Once it does, the gate is lifted."""
         gate = self.lookup_gate or {}
         paths = set(gate.get("paths") or [])
         try:
             lines = Path(str(gate.get("journal"))).read_text(encoding="utf-8").splitlines()
         except OSError:
             lines = []
+        seen: set[str] = set()
         for line in lines:
             try:
                 entry = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(entry, dict) and entry.get("method") == "POST" and entry.get("path") in paths:
-                self.lookup_gate = None
-                return True
+            if isinstance(entry, dict) and entry.get("method") == "POST":
+                seen.add(str(entry.get("path")))
+        if paths <= seen:
+            self.lookup_gate = None
+            return True
         return False
 
     def await_lookup(self) -> None:

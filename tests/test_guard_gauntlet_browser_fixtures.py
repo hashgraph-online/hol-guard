@@ -220,6 +220,17 @@ def test_a_call_before_the_provider_lookup_is_journaled_and_waits_for_it(tmp_pat
     assert len(waits) == 1 and state.lookup_gate is None
 
 
+def test_the_gate_waits_for_every_provider_lookup(tmp_path: Path) -> None:
+    provider = tmp_path / "provider.jsonl"
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(provider), "paths": ["/first", "/second"]}
+    provider.write_text(json.dumps({"method": "POST", "path": "/first"}) + "\n", encoding="utf-8")
+    assert not state.lookup_seen() and state.lookup_gate is not None
+    with provider.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"method": "POST", "path": "/second"}) + "\n")
+    assert state.lookup_seen() and state.lookup_gate is None
+
+
 def test_a_lookup_that_never_comes_releases_the_call_at_the_bound(tmp_path: Path, monkeypatch) -> None:
     state = _state(tmp_path)
     state.lookup_gate = {"journal": str(tmp_path / "absent.jsonl"), "paths": ["/lookup"]}

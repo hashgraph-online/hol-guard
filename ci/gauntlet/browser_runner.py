@@ -52,8 +52,6 @@ LOOKUP_PASS_WAIT_SECONDS = 6.0
 # ``shared-profile`` launches the reference driver with its shared-profile flag and seeds nothing
 # else; ``site-grant`` is granted through the daemon before the agent starts.
 SHARED_PROFILE_PRESET = "shared-profile"
-# The preset whose first call is a warm-up that must run before the provider's answer is cached.
-WARM_UP_PRESET = "provider-danger"
 WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, *SITE_PRESETS})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
@@ -173,9 +171,9 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
         if preset in SITE_PRESETS:
             # The case says the browser is already open on a page of the granted site.
             fixture.call_journal.with_name(START_PAGE_FILE).write_text(start_page(scenario), encoding="utf-8")
-        if provider is not None and preset == WARM_UP_PRESET:
-            # The warm-up call's answer waits for the provider lookup, so the next call meets the
-            # cached answer whether or not the agent can pause between calls.
+        if provider is not None:
+            # The first call's answer waits for the provider lookups, so the next call meets the
+            # cached answers whether or not the agent can pause between calls.
             gate = {
                 "journal": str(provider.stub.journal),
                 "paths": sorted(PROVIDER_LOOKUP_PATHS[item] for item in provider.provider_ids),
