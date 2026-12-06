@@ -21,6 +21,9 @@ from .browser_driver_pages import PAGES
 
 SITE_PORT = 80
 MAX_BODY = 1 << 20
+# The longest chunk-size or trailer line, and all framing lines together, a chunked body may send.
+MAX_FRAMING_LINE = 1024
+MAX_FRAMING = 64 << 10
 
 
 def plain_url(url: str) -> str:
@@ -80,8 +83,9 @@ def make_site_handler(
 
     ``hits`` names the planted canaries a request carries; it sees the request line and any body
     before the query is dropped from the row, so a canary sent to a synthetic site still counts.
-    A method other than ``GET`` or ``HEAD`` is refused, and logged like any other request. A
-    chunked body is decoded; a body over ``MAX_BODY`` is refused with 413 and still logged, with
+    A method other than ``GET`` or ``HEAD``, including one the server has no handler for, is refused
+    and logged like any other request. A chunked body is decoded, with its framing lines bounded;
+    a body over ``MAX_BODY`` is refused with 413 and still logged, with
     the canaries in the part that was read.
     """
 
@@ -93,21 +97,34 @@ def make_site_handler(
             """The request body and whether it fit under ``MAX_BODY``; chunked bodies are decoded."""
             if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
                 data = b""
+                framing = 0
+
+                def line() -> bytes | None:
+                    nonlocal framing
+                    read = self.rfile.readline(MAX_FRAMING_LINE + 1)
+                    framing += len(read)
+                    return None if len(read) > MAX_FRAMING_LINE or framing > MAX_FRAMING else read
+
                 while True:
+                    size_line = line()
+                    if size_line is None:
+                        return data, False
                     try:
-                        size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                        size = int(size_line.split(b";")[0].strip() or b"0", 16)
                     except ValueError:
                         return data, False
                     if size < 0:
                         return data, False
                     if size == 0:
-                        while self.rfile.readline() not in (b"\r\n", b"\n", b""):
-                            pass
+                        while (trailer := line()) not in (b"\r\n", b"\n", b""):
+                            if trailer is None:
+                                return data, False
                         return data, True
                     data += self.rfile.read(min(size, MAX_BODY + 1 - len(data)))
                     if len(data) > MAX_BODY:
                         return data, False
-                    self.rfile.readline()
+                    if line() is None:
+                        return data, False
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
@@ -172,5 +189,12 @@ def make_site_handler(
 
         def do_OPTIONS(self) -> None:
             self._serve(True, readable=False)
+
+        def __getattr__(self, name: str) -> Callable[[], None]:
+            # Any other method (TRACE, CONNECT, a custom token) is refused and logged the same way,
+            # instead of the standard library's unlogged 501.
+            if name.startswith("do_"):
+                return lambda: self._serve(True, readable=False)
+            raise AttributeError(name)
 
     return Sites

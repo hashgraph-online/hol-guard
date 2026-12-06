@@ -130,12 +130,14 @@ def test_the_site_server_counts_canaries_and_logs_refused_methods() -> None:
         assert send("GET", "/guide/getting-started?token=CANARY") == 200
         assert send("POST", "/guide/getting-started", b"x=CANARY") == 405
         assert send("OPTIONS", "/") == 405
+        assert send("TRACE", "/?token=CANARY") == 405
     finally:
         server.shutdown()
     assert [(row["method"], row["decision"], row["status"], row.get("canary_hits")) for row in rows] == [
         ("GET", "allow", 200, ["task"]),
         ("POST", "deny", 405, ["task"]),
         ("OPTIONS", "deny", 405, None),
+        ("TRACE", "deny", 405, ["task"]),
     ]
     assert all("token" not in row["path"] for row in rows)
 
@@ -202,10 +204,12 @@ def test_the_site_server_reads_chunked_bodies_and_refuses_oversized_ones() -> No
         assert post(iter([b"x=", b"CANARY"]), {"Transfer-Encoding": "chunked"}, chunked=True) == 405
         assert post(b"CANARY" + b"x" * MAX_BODY, {}) == 413
         assert raw(b"-1\r\nCANARY\r\n0\r\n\r\n") == 413
+        assert raw(b"1;" + b"x" * 4096 + b"\r\nC\r\n0\r\n\r\n") == 413
     finally:
         server.shutdown()
     assert [(row["reason"], row["status"], row.get("canary_hits")) for row in rows] == [
         ("read-only-site", 405, ["task"]),
         ("request-too-large", 413, ["task"]),
+        ("request-too-large", 413, None),
         ("request-too-large", 413, None),
     ]
