@@ -9396,8 +9396,10 @@
   --ease-out-expo: cubic-bezier(.16, 1, .3, 1);
 }
 
-html {
-  overscroll-behavior-y: none;
+@media (hover: none) and (pointer: coarse) {
+  html {
+    overscroll-behavior-y: none;
+  }
 }
 
 body {
