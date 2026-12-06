@@ -285,6 +285,28 @@ fn the_hand_off_marker_is_never_stamped_as_a_harness_variable() {
 }
 
 #[test]
+fn cursor_transcript_path_is_never_stamped_as_a_harness_variable() {
+    let variables = [
+        (OsString::from("PATH"), OsString::from("/bin")),
+        (
+            OsString::from("CURSOR_TRANSCRIPT_PATH"),
+            OsString::from("/home/dev/.cursor/transcripts/conversation-one.jsonl"),
+        ),
+        (OsString::from("CURSOR_VERSION"), OsString::from("1.0.0")),
+    ];
+
+    let kept: Vec<_> = harness_variables(variables).collect();
+
+    assert_eq!(
+        kept,
+        [
+            (OsString::from("PATH"), OsString::from("/bin")),
+            (OsString::from("CURSOR_VERSION"), OsString::from("1.0.0")),
+        ]
+    );
+}
+
+#[test]
 fn only_a_default_cargo_home_is_marked() {
     let marked = |home: &str, cargo_home: &str| {
         let environment =

@@ -61,8 +61,15 @@ fn home() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn action(home: &Path, command: &str) -> (String, String) {
+    action_with(home, command, &[])
+}
+
+fn action_with(home: &Path, command: &str, names: &[&str]) -> (String, String) {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap_or_default(),
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        git_config_no_system: names.contains(&"GIT_CONFIG_NOSYSTEM"),
+        git_pager_disabled: names.contains(&"GIT_PAGER"),
         environment_digest: "0".repeat(64),
         home: Some(home.to_str().unwrap().to_owned()),
         ..Default::default()
@@ -121,4 +128,50 @@ fn a_git_list_with_a_file_redirect_or_an_unproven_step_keeps_its_review() {
             "{decided}: {command}"
         );
     }
+}
+
+/// The variables Oh My Pi exports into every shell it starts. The contained
+/// run asks Guard again from inside that shell, so its stamp carries them
+/// where the hook's did not; `GIT_SEQUENCE_EDITOR` among them made the second
+/// answer a review and the contained run fail.
+const AGENT_SHELL_GIT_VARIABLES: &[&str] = &[
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_EDITOR",
+    "GIT_PAGER",
+    "GIT_SEQUENCE_EDITOR",
+    "GIT_TERMINAL_PROMPT",
+];
+
+#[test]
+fn the_agent_shell_git_variables_keep_a_quiet_git_list_contained() {
+    let (_owner, home) = home();
+    let (decided, reason) = action_with(
+        &home,
+        "git add -A 2>/dev/null; git log -1 --oneline",
+        AGENT_SHELL_GIT_VARIABLES,
+    );
+    assert!(
+        decided == "sandbox-required" || decided == "allow",
+        "{decided}: {reason}"
+    );
+}
+
+#[test]
+fn a_git_variable_that_steers_a_program_still_keeps_the_review() {
+    let (_owner, home) = home();
+    for extra in ["GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EXEC_PATH"] {
+        let mut names = AGENT_SHELL_GIT_VARIABLES.to_vec();
+        names.push(extra);
+        let (decided, _) = action_with(
+            &home,
+            "git add -A 2>/dev/null; git log -1 --oneline",
+            &names,
+        );
+        assert!(
+            decided != "allow" && decided != "sandbox-required",
+            "{decided}: {extra}"
+        );
+    }
+    let (decided, _) = action_with(&home, "git rebase -i HEAD", AGENT_SHELL_GIT_VARIABLES);
+    assert_ne!(decided, "allow", "git rebase -i");
 }
