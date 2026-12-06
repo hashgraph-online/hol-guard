@@ -116,7 +116,7 @@ def pause_native_pre_tool_for_approval(
                 deadline=deadline,
             )
         except NativeHookReviewPauseError:
-            disposition = "policy_binding"
+            disposition = "custom_block" if custom is not None else "policy_binding"
         if disposition == "custom_block":
             return custom or _policy_binding_failed(harness, native_result, guard_home)
         return _policy_binding_failed(harness, native_result, guard_home)
@@ -199,9 +199,9 @@ def pause_native_pre_tool_for_approval(
         if deadline is None or peek or not claim_saved_approval
         else int((time.time() + (deadline - time.monotonic())) * 1000)
     )
-    # Peek without spending so the resident can order reuse against the
-    # containment, package, and queue branches before Python performs any
-    # state-changing settle.
+    # The non-spending lookup supplies the resident with the same approval
+    # state used by the later atomic settle. It must happen before the plan so
+    # the resident can distinguish reuse from containment and queueing.
     reuse_hint = native_review_settle(
         store,
         harness=harness,
@@ -214,7 +214,7 @@ def pause_native_pre_tool_for_approval(
         claimed_saved_allow_hash=claimed_saved_allow_hash,
         claimed_approval_request_id=claimed_approval_request_id,
         peek=True,
-        spend_before_ms=None,
+        spend_before_ms=spend_before_ms,
     )
     package_candidate = (
         workspace is not None
@@ -260,6 +260,25 @@ def pause_native_pre_tool_for_approval(
             peek=peek,
             spend_before_ms=spend_before_ms,
         )
+        if reuse is None:
+            try:
+                disposition = native_hook_review_pause(
+                    {
+                        "custom_blocked": False,
+                        "policy_binding_valid": True,
+                        "exact_command_blocked": command_blocked,
+                        "saved_decision": saved_decision,
+                        "custom_response": custom is not None,
+                        "reuse": None,
+                        "containment_receipt_only": payload.get("guard_containment_receipt_only") is True,
+                        "package_response": package_candidate,
+                        "retry_peek": False,
+                    },
+                    guard_home=guard_home,
+                    deadline=deadline,
+                )
+            except NativeHookReviewPauseError:
+                return _policy_binding_failed(harness, native_result, guard_home)
     else:
         reuse = None
     if reuse == "pending":
