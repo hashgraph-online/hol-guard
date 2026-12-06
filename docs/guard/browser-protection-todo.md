@@ -1143,8 +1143,14 @@ transcript in the pull request (after BP-T052).
     that reaches a provider or the worker; the decide step names no network, thread, channel,
     process or sleep primitive; decide p95 for a cached subject stays inside
     `MAX_PROVIDER_DECIDE_P95_MS` (2 ms), mirrored by `provider_decide_gate` in the SLO contract.
-  - [ ] Feed a decide p95 from the installed SLO benchmark into `provider_decide_gate` once decide
+  - [x] Feed a decide p95 from the installed SLO benchmark into `provider_decide_gate` once decide
     is wired into the hook and relay paths.
+    - Landed: the runtime's `provider-decide-bench --iterations N`
+      (`provider_integration_decide_bench.rs`) decides one cached subject against three connected
+      providers in a private in-memory store and reports the p95. The release benchmark
+      (`scripts/bench_guard_native_release_gate.py`) runs it against the built runtime, records
+      `provider_decide.p95_ms` and fails the enforced gate through `provider_decide_gate`. The Rust
+      latency test runs the same bench.
 - [x] **BP-T125** Settings "Enforce provider blocks" and "Require a fresh check", per provider and
   capability, off by default, protected mutation, settable by managed policy
   (`managed_policy_floor.rs`), never settable by a provider.
