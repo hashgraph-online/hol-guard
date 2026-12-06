@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard.cli import commands_dispatch_contained as contained
 from codex_plugin_scanner.guard.cli import commands_dispatch_local as cli
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
@@ -103,7 +104,16 @@ def test_each_sink_authority_ask_gets_more_than_the_hook_default(tmp_path, monke
     for asked_at, deadline in deadlines:
         assert deadline is not None
         assert deadline - asked_at > 1.0
-    assert deadlines[1][1] >= deadlines[0][1]
+
+
+def test_a_later_ask_gets_its_own_budget_not_the_first_asks(tmp_path, monkeypatch):
+    # Host steps are asked about after earlier steps ran, so a deadline taken
+    # once for the whole run would leave the later asks with whatever was left.
+    clock = iter([100.0, 140.0])
+    monkeypatch.setattr(contained, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    deadlines = [deadline for _, deadline in _dispatch_asks(tmp_path, monkeypatch, asks=2)]
+    budget = contained.CONTAINED_SINK_AUTHORITY_SECONDS
+    assert deadlines == [100.0 + budget, 140.0 + budget]
 
 
 def test_sink_authority_ask_stays_bounded(tmp_path, monkeypatch):
@@ -113,4 +123,4 @@ def test_sink_authority_ask_stays_bounded(tmp_path, monkeypatch):
     asked_at, deadline = deadlines[0]
     assert deadline is not None
     assert deadline - asked_at <= 9.0
-    assert cli.CONTAINED_SINK_AUTHORITY_SECONDS <= 9.0
+    assert contained.CONTAINED_SINK_AUTHORITY_SECONDS <= 9.0

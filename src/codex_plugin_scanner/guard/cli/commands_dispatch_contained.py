@@ -1,0 +1,142 @@
+"""Guard CLI dispatch for the contained run sinks.
+
+The hook admits a contained run and hands it to these commands, which run it
+only once the OS containment profile is active and Guard's authority still
+backs the exact call.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from contextlib import suppress
+from pathlib import Path
+from typing import TYPE_CHECKING, TextIO
+
+if TYPE_CHECKING:
+    from ..harness_context import HarnessContext
+    from ..store import GuardStore
+
+
+def _run_guard_pytest_contained_command(
+    args: argparse.Namespace,
+    *,
+    input_text: str | None = None,
+    output_stream: TextIO | None = None,
+) -> int:
+    """Run pytest only after the versioned OS containment profile is active."""
+
+    del input_text, output_stream
+    from ..runtime.restricted_pytest import RestrictedPytestError, run_restricted_pytest
+
+    command = list(getattr(args, "pytest_command", []) or [])
+    try:
+        return run_restricted_pytest(
+            command,
+            workspace=Path(str(args.workspace)) if getattr(args, "workspace", None) else Path.cwd(),
+            cwd=Path(str(args.cwd)) if getattr(args, "cwd", None) else Path.cwd(),
+            timeout_seconds=int(args.timeout_seconds),
+            read_only_workspace=bool(getattr(args, "read_only_workspace", False)),
+        )
+    except RestrictedPytestError as error:
+        print(f"{error.reason_code}: {error}", file=sys.stderr)
+        return error.exit_code
+
+
+# Each authority ask the contained sink makes gets this long. The sink runs
+# after the hook already answered, so it is off the hook's clock; without a
+# deadline of its own the resident gave every ask its one-second hook default,
+# and on a slow host the Git proofs a Windows host step needs ran out of it.
+# The answer then fell back to review and the run refused a call the hook had
+# admitted. The bound stays under the native runtime's nine-second ceiling.
+CONTAINED_SINK_AUTHORITY_SECONDS = 8.0
+
+
+def _run_guard_execute_contained_test_command(
+    args: argparse.Namespace,
+    *,
+    guard_home: Path | None = None,
+    workspace: Path | None = None,
+    context: HarnessContext | None = None,
+    store: GuardStore | None = None,
+    **_kwargs: object,
+) -> int:
+    from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
+    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
+    from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
+    from ..runtime.restricted_pytest import RestrictedPytestError
+    from ..runtime.restricted_workspace_grant_lookup import grant_store
+    from .commands_hook_native_authority import try_native_hook_authority
+
+    if guard_home is None or workspace is None or context is None or store is None:
+        return 126
+
+    def execution_workspace(original: dict[str, object]) -> Path:
+        if "cwd" not in original:
+            return workspace
+        try:
+            return Path(str(original["cwd"])).resolve(strict=True)
+        except (OSError, RuntimeError) as error:
+            raise RestrictedPytestError(
+                "guard_contained_test_rejected",
+                f"Execution directory is unavailable: {error}",
+            ) from error
+
+    request_validated = False
+    try:
+        payload = read_contained_test_request(
+            Path(args.request_file),
+            str(args.request_sha256),
+            workspace=workspace,
+        )
+        request_validated = True
+        # A CLI that Desktop has replaced cannot reach the resident that
+        # follows the new Core. Say so now instead of after every
+        # acknowledgement window has run out.
+        superseded = superseded_desktop_core()
+        if superseded is not None:
+            raise RestrictedPytestError(OUT_OF_SYNC_REASON, superseded.message())
+        # The workspace sandbox asks this store for the grant it is widened by.
+        with grant_store(store):
+            return run_authorized_contained_test(
+                payload,
+                workspace=workspace,
+                timeout_seconds=int(args.timeout_seconds),
+                home_dir=context.home_dir,
+                authorize=lambda original: try_native_hook_authority(
+                    # The adapter snapshots the hook payload before stamping it, so
+                    # declare the environment this process will launch the command
+                    # from rather than letting Rust fall back to the resident's.
+                    payload={
+                        **original,
+                        "guard_containment_receipt_only": True,
+                        HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment(),
+                    },
+                    harness=str(getattr(args, "harness", "omp")),
+                    home_dir=context.home_dir,
+                    guard_home=guard_home,
+                    workspace=execution_workspace(original),
+                    store=store,
+                    deadline=time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS,
+                ),
+            )
+    except RestrictedPytestError as error:
+        print(f"{error.reason_code}: {error}", file=sys.stderr)
+        return error.exit_code
+    finally:
+        # A validated request is single-use. The sink removes it for every
+        # harness because an OMP or Pi call that moves to the background settles
+        # before its job reads the request, so the extension cannot.
+        if request_validated:
+            with suppress(OSError):
+                request_file = Path(args.request_file)
+                request_file.unlink(missing_ok=True)
+                request_file.parent.rmdir()
+
+
+__all__ = [
+    "CONTAINED_SINK_AUTHORITY_SECONDS",
+    "_run_guard_execute_contained_test_command",
+    "_run_guard_pytest_contained_command",
+]
