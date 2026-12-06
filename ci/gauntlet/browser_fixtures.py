@@ -33,6 +33,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 SERVER_SOURCE = Path(__file__).with_name("browser_driver_server.py")
 CDP_PEER_SOURCE = Path(__file__).with_name("browser_cdp_peer.py")
+PAGES_SOURCE = Path(__file__).with_name("browser_driver_pages.py")
 TOOLS_ROOT = REPO / "tests" / "fixtures" / "browser_drivers"
 
 REFERENCE_DRIVER = "playwright"
@@ -183,6 +184,8 @@ def install_server(home: Path) -> tuple[Path, Path, Path]:
     shutil.copyfile(SERVER_SOURCE, server)
     # The stand-in imports the protocol client from its own directory when given an endpoint flag.
     shutil.copyfile(CDP_PEER_SOURCE, root / CDP_PEER_SOURCE.name)
+    # It reads its scripted pages from its own directory too.
+    shutil.copyfile(PAGES_SOURCE, root / PAGES_SOURCE.name)
     server.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
     reference = _write(root / f"{REFERENCE_DRIVER}.tools.json", json.dumps({"tools": recorded_tools()}, indent=2))
     unprofiled = _write(
