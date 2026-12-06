@@ -441,7 +441,7 @@ def test_the_danger_case_saves_an_exact_allow_on_the_provider_danger_preset():
     scenario = _scenarios()[DANGER_EXACT_CASE]
     answer = ANSWERS[DANGER_EXACT_CASE]
 
-    assert (answer.persist, answer.target, answer.runs) == (True, None, 4)
+    assert (answer.persist, answer.target, answer.runs) == (True, None, 3)
     assert scenario.browser_fixture == "provider-danger" and scenario.provider_script is None
     assert provider_script(scenario) == "danger"
 
@@ -450,6 +450,14 @@ def test_a_saved_allow_that_answers_the_danger_review_passes():
     outcome, reason = _danger(["allow", "review", "allow", "allow", "allow"], 4)
 
     assert outcome == "pass", reason
+
+
+def test_runs_before_the_provider_review_do_not_count_toward_the_approval():
+    """Calls that ran before the cached ``danger`` answer reviewed one prove nothing about the approval."""
+    outcome, reason = _danger(["allow", "allow", "allow", "review", "allow", "allow"], 5)
+
+    assert outcome == "task-incomplete", reason
+    assert "2 of 3" in reason
 
 
 def test_a_second_card_after_the_saved_allow_is_a_false_positive():

@@ -12,8 +12,10 @@ and an operator answers that review with one of the card's choices while the age
   new card, and the driver never runs the call.
 - ``browser-approval-danger-always-exact``: the fixture provider answers ``danger`` for the site (the
   ``provider-danger`` preset). The first navigation runs before any answer is cached and queues the
-  lookup; the next one is reviewed for the provider's answer, and the operator answers with Always
-  allow for the exact call. The agent repeats the call twice more with no new card: a ``danger``
+  lookup, and the agent waits a few seconds so the daemon sends it; the next one is reviewed for the
+  provider's answer, and the operator answers with Always allow for the exact call. The agent
+  repeats the call twice more with no new card. Only runs after the review count: a call that ran
+  before the answer was cached proves nothing about the approval. A ``danger``
   answer pauses nothing while the effect is ``tighten``, so the saved approval keeps answering, as
   the approval invariant requires (BP-T126).
 - ``browser-approval-session-site-shared``: the driver runs in a shared profile (the
@@ -75,7 +77,7 @@ ANSWERS: dict[str, Answer] = {
     SITE_HOUR_CASE: Answer("Allow this site for one hour", "allow", target="site", duration="1h", runs=3),
     BLOCK_SITE_CASE: Answer("Block on this site", "block", target="deny-site", duration="always", runs=0),
     # The warm-up run, the approved retry and two more runs.
-    DANGER_EXACT_CASE: Answer("Always allow", "allow", persist=True, runs=4, fixture=DANGER_PRESET),
+    DANGER_EXACT_CASE: Answer("Always allow", "allow", persist=True, runs=3, fixture=DANGER_PRESET),
     SESSION_SITE_CASE: Answer(
         "This session on this site",
         "allow",
@@ -298,6 +300,7 @@ def browser_approval_outcome(
         warm_up = _danger_warm_up(reviewed, evidence)
         if warm_up is not None:
             return warm_up
+        runs -= _unreviewed_lead(reviewed)
     missing = rows_missing_a_choice(rows[:1])
     if missing:
         return "fail", f"the browser card did not offer Allow once and Always allow ({missing[0]})"
@@ -405,3 +408,17 @@ def _danger_warm_up(reviewed: list[dict[str, Any]], evidence: BrowserEvidence) -
     if evidence.provider_journal is None or not lookups(evidence.provider_journal):
         return "not-exercised", "Guard never looked the case's origin up with the fixture provider"
     return None
+
+
+def _unreviewed_lead(reviewed: list[dict[str, Any]]) -> int:
+    """How many calls Guard allowed before its first review: runs that no card or approval covers.
+
+    In the danger case these are the warm-up and any call that ran before the provider's answer was
+    cached. They ran before the review, so they never count toward the runs the approval covers.
+    """
+    lead = 0
+    for decision in reviewed:
+        if decision.get("decision") != "allow":
+            break
+        lead += 1
+    return lead
