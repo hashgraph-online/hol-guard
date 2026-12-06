@@ -20,6 +20,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[path = "docstrings_formatted.rs"]
+mod formatted;
+use formatted::formatted_out_of_step;
+
 /// A statement that only copies one docstring onto another
 /// (`wrapper.__doc__ = wrapped.__doc__`), possibly tidied on the way by
 /// string methods whose arguments are plain literals
@@ -101,13 +105,6 @@ pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     })
 }
 
-/// A formatted or template string prefix (`f'`, `rf"`, `t'`). Since Python
-/// 3.12 a replacement field may nest the string's own quotes and span lines,
-/// which the line scan below cannot follow, so a source holding one keeps
-/// every line.
-static FORMATTED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\b(?:[fFtT][rRbB]?|[rRbB][fFtT])['"]"#).unwrap());
-
 /// `code` without the lines that are only a comment: a line whose first
 /// non-blank character is a `#` outside every string literal. A line that
 /// starts inside a string is kept whatever it holds, since `str.format`,
@@ -115,7 +112,7 @@ static FORMATTED: LazyLock<Regex> =
 /// after code on the same line stays, and lines split at a bare carriage
 /// return as Python splits them.
 fn without_comment_lines(code: &str) -> String {
-    if FORMATTED.is_match(code) {
+    if formatted_out_of_step(code) {
         return code.to_owned();
     }
     let mut kept = String::with_capacity(code.len());
