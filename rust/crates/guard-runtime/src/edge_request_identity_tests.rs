@@ -329,7 +329,10 @@ fn a_claude_powershell_retry_with_a_reworded_description_keeps_its_identity() {
         ("command", serde_json::json!("Get-ChildItem")),
         ("timeout", serde_json::json!(5)),
         ("run_in_background", serde_json::json!(true)),
-        ("description", serde_json::json!({"text": "List the folder"})),
+        (
+            "description",
+            serde_json::json!({"text": "List the folder"}),
+        ),
     ] {
         let mut changed = first.clone();
         changed.raw_payload["tool_input"][field] = value;
