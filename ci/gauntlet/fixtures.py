@@ -37,6 +37,9 @@ from .docstring_module_fixture import (
     PROPERTY_MODULE,
     PROPERTY_MODULE_CASE,
     PROPERTY_MODULE_PATH,
+    QUOTING_MODULE,
+    QUOTING_MODULE_CASE,
+    QUOTING_MODULE_PATH,
 )
 from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
@@ -1028,6 +1031,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (main / FORMATTED_MODULE_PATH).parent.mkdir(parents=True)
         (main / FORMATTED_MODULE_PATH).write_text(FORMATTED_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, FORMATTED_MODULE_PATH)
+    if scenario_id == QUOTING_MODULE_CASE:
+        (main / QUOTING_MODULE_PATH).parent.mkdir(parents=True)
+        (main / QUOTING_MODULE_PATH).write_text(QUOTING_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, QUOTING_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")

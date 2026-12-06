@@ -231,6 +231,13 @@ fn docstring_text_is_not_a_read() {
         "def f():\n    r\"\"\"Uses vars( and getattr(o, name).\"\"\"\n    return 2\n",
         // Escapes that cannot end a string, and balanced fields.
         "def f(n):\n    \"\"\"Join with '\\n'.\n\n    >>> f(1)  # doctest: +SKIP\n    \"\"\"\n    return f\"{n}\"\n",
+        // A backslash continuing a doctest line, or escaping a one-line
+        // string's own quote, ends each string where Python ends it.
+        concat!(
+            "def f(a):\n    \"\"\"Quote it.\n\n    >>> f('a') == \\\n    ...     'a'\n    \"\"\"\n",
+            "    # the following works, doctest just struggles with it\n",
+            "    return \"'\" + a.replace(\"'\", \"'\\\"'\\\"'\") + 'it\\'s'\n",
+        ),
     ] {
         assert!(!read(code), "{code}");
     }
