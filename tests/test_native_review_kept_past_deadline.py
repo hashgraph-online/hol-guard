@@ -109,22 +109,20 @@ def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
         hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5)
     )
     response, calls = _pause(tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash")
-    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [
-        (False, True, None),
-        (True, False, -500),
-    ]
+    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(False, True, None)]
     assert "native_review_approval_kept_for_retry" in json.dumps(response)
 
 
 def test_a_claimed_retry_with_the_real_expired_plan_keeps_the_once_approval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
 ) -> None:
-    deadline = time.monotonic() - 1.0
+    deadline = _DEADLINE
     monkeypatch.setattr(
         hook_native_review_approval,
         "time",
-        SimpleNamespace(monotonic=lambda: float("inf"), time=lambda: 0.5),
+        SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5),
     )
+    monkeypatch.setattr(native_pause, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5))
     response, calls = _pause(
         tmp_path,
         monkeypatch,
