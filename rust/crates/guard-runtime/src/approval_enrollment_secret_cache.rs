@@ -11,10 +11,16 @@
 //!
 //! Only Guard writes these items. Each write posts a Darwin notification that
 //! every Guard process watches, and a process drops its copies when it sees
-//! one. So a copy is current unless something outside Guard edited the item,
-//! and an age limit bounds that case. A read that fails drops the copy and
-//! fails closed, as it did before: a missing notice is not proof that nothing
-//! changed, so a copy never stands in for an item the keychain will not return.
+//! one. So a copy is current unless something outside Guard edited or deleted
+//! the item, or took away this process's access to it. No notice covers that,
+//! so it is the one case where a copy can outlive the item: for at most
+//! `MAX_COPY_AGE`, after which the next read asks the keychain again. That is
+//! a deliberate trade. Asking the keychain on every evaluation is what wedged
+//! it, and a change made outside Guard needs keychain access already.
+//!
+//! A read that reaches the keychain and fails drops the copy and fails closed,
+//! as it did before: the copy is never served in place of an item the keychain
+//! has just refused to return.
 //!
 //! Writes never trust a copy. Callers update these items read-modify-write
 //! inside the approval transition lock, so before storing, the cache reads the
@@ -107,8 +113,8 @@ impl<S: ChangeSignal> SecretCache<S> {
         self.read_in(None, account, max_bytes, now, load)
     }
 
-    /// Reads `account`, recording what it returned in `operation`'s record,
-    /// or in the process-wide one when no locked operation is running.
+    /// Reads `account`, recording what it returned in the process-wide record
+    /// and, inside a locked operation, in that operation's record too.
     pub(crate) fn read_in(
         &mut self,
         operation: Option<&mut Seen>,
@@ -120,9 +126,12 @@ impl<S: ChangeSignal> SecretCache<S> {
         let key = (account.to_owned(), max_bytes);
         let result = self.read_copy_or_load(&key, now, load);
         if let Ok(value) = &result {
-            self.with_seen(operation, |_, seen| {
-                seen.insert(key, value.clone());
-            });
+            if let Some(seen) = operation {
+                seen.insert(key.clone(), value.clone());
+            }
+            // Writes made outside any operation, such as the sign-count
+            // advance, are checked against the latest read, locked or not.
+            self.served.insert(key, value.clone());
         }
         result
     }
@@ -181,9 +190,21 @@ impl<S: ChangeSignal> SecretCache<S> {
         load: impl FnMut(usize) -> Result<Option<String>, String>,
         store: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
-        self.with_seen(operation, |cache, seen| {
+        let in_operation = operation.is_some();
+        let result = self.with_seen(operation, |cache, seen| {
             cache.write_checked(seen, account, value, max_bytes, load, store)
-        })
+        });
+        if in_operation {
+            // Keep the process-wide record in step with what this write left
+            // behind, so the next write outside an operation is checked too.
+            self.served
+                .retain(|(seen_account, _), _| seen_account != account);
+            if result.is_ok() {
+                let stored = Some(value.trim().to_owned());
+                self.served.insert((account.to_owned(), max_bytes), stored);
+            }
+        }
+        result
     }
 
     fn write_checked(
@@ -363,7 +384,8 @@ pub(crate) fn within_operation<T>(operation: impl FnOnce() -> T) -> T {
         *current = Some(Seen::new());
         true
     });
-    let _scope = started.then_some(platform::OperationScope);
+    // Only the call that started the operation may end it.
+    let _scope = started.then(|| platform::OperationScope);
     operation()
 }
 
