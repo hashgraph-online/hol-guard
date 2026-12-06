@@ -117,6 +117,35 @@ pub(crate) fn within_republish(code: &str) -> bool {
     republishing(code) || matches!(code, "direct_lane_ack_missing" | "direct_lane_unbound")
 }
 
+/// The deadline a call's retries share. It starts at one retry budget and
+/// moves to the whole republish once any defer falls within it, then stays
+/// there: a republish withdraws the lane's ACK and rebinds it, so the codes
+/// change as it goes, and a later code outside the window does not shorten
+/// a wait the republish already earned.
+pub(crate) struct RetryWindow {
+    started: Instant,
+    republishing: bool,
+}
+
+impl RetryWindow {
+    pub(crate) fn starting(started: Instant) -> Self {
+        Self {
+            started,
+            republishing: false,
+        }
+    }
+
+    pub(crate) fn deadline(&mut self, code: Option<&str>) -> Instant {
+        self.republishing |= code.is_some_and(within_republish);
+        self.started
+            + if self.republishing {
+                REPUBLISH_BUDGET
+            } else {
+                RETRY_BUDGET
+            }
+    }
+}
+
 /// How the session starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Gate {

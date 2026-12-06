@@ -69,23 +69,13 @@ impl RelayAuthority for ResidentRelayAuthority {
         // A defer the daemon's republish clears is waited on for longer: an
         // approval re-signs the store and the daemon republishes it unasked,
         // closing the lane meanwhile, and the call then reads it.
-        let retried = Instant::now();
-        let retry_until = |output: Option<&[u8]>| {
-            let republishing = output
-                .and_then(defer::defer_code)
-                .is_some_and(|code| crate::mcp_relay_lane::within_republish(&code));
-            retried
-                + if republishing {
-                    crate::mcp_relay_lane::REPUBLISH_BUDGET
-                } else {
-                    RETRY_BUDGET
-                }
-        };
-        while reply_of(output.as_deref()).is_none()
-            && self.rekick(output.as_deref(), retry_until(output.as_deref()))
-            && remaining(retry_until(output.as_deref())) >= MINIMUM_TIMEOUT
-        {
-            let deadline = retry_until(output.as_deref());
+        let mut window = crate::mcp_relay_lane::RetryWindow::starting(Instant::now());
+        while reply_of(output.as_deref()).is_none() {
+            let code = output.as_deref().and_then(defer::defer_code);
+            let deadline = window.deadline(code.as_deref());
+            if !self.rekick(output.as_deref(), deadline) || remaining(deadline) < MINIMUM_TIMEOUT {
+                break;
+            }
             output = self.exchange_until(&guard_home, &payload, deadline);
         }
         // A package call is decided from an evaluation whose archive and

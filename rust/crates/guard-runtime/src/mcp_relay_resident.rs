@@ -42,7 +42,6 @@ use crate::mcp_relay_authority::{
 };
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
 use crate::mcp_relay_decide::inline::Reply as InlineReply;
-use crate::mcp_relay_lane::RETRY_BUDGET;
 use crate::mcp_relay_launch::Launch;
 use crate::mcp_relay_package_eval::{evaluate_package_request, PackageEvalFacts};
 use crate::mcp_relay_pending::COMMIT_RESULT_SCHEMA;

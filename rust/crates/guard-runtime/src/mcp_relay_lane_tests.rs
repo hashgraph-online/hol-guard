@@ -1,6 +1,6 @@
 use super::{
     ensure_argv, gate_line, kickable, startup, within_republish, DaemonKick, Gate, Kick, LaneKick,
-    DAEMON_REFUSED, DAEMON_UNREACHABLE, KICK_INTERVAL,
+    RetryWindow, DAEMON_REFUSED, DAEMON_UNREACHABLE, KICK_INTERVAL, REPUBLISH_BUDGET, RETRY_BUDGET,
 };
 use crate::mcp_relay_args::parse;
 use std::cell::Cell;
@@ -279,4 +279,30 @@ fn only_what_a_republish_clears_waits_for_the_whole_republish() {
     ] {
         assert!(!within_republish(code), "{code}");
     }
+}
+
+#[test]
+fn a_republish_wait_holds_when_the_defer_code_changes() {
+    let started = Instant::now();
+    let mut window = RetryWindow::starting(started);
+    assert_eq!(window.deadline(None), started + RETRY_BUDGET);
+    assert_eq!(
+        window.deadline(Some("mcp_relay_route_unsupported")),
+        started + RETRY_BUDGET
+    );
+    assert_eq!(
+        window.deadline(Some("mcp_relay_saved_policy_republishing")),
+        started + REPUBLISH_BUDGET
+    );
+    // The daemon withdraws the ACK while it rebinds, and then answers with a
+    // code outside the window; neither shortens the republish wait.
+    assert_eq!(
+        window.deadline(Some("direct_lane_ack_missing")),
+        started + REPUBLISH_BUDGET
+    );
+    assert_eq!(
+        window.deadline(Some("direct_lane_ack_mismatch")),
+        started + REPUBLISH_BUDGET
+    );
+    assert_eq!(window.deadline(None), started + REPUBLISH_BUDGET);
 }
