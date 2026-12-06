@@ -262,23 +262,38 @@ fn without_docstring_text(code: &str) -> String {
 }
 
 /// Whether `STRING` may have closed or opened `literal` where Python does
-/// not. The scan ends a literal at the first matching quote, but Python
-/// skips a quote or line end after a backslash, raw strings included
-/// (`r"""a \""" b"""` is one string), and a formatted string may nest its
-/// own quote inside a replacement field (`f"{d["k"]}"`). Either can shift
-/// every later literal, so code could pass for a docstring.
+/// not. A backslash can keep Python's string open where the scan closes it
+/// (`r"""a \""" b"""` is one string, raw or not), and a formatted string may
+/// nest its own quote inside a replacement field (`f"{d["k"]}"`). Either can
+/// shift every later literal, so code could pass for a docstring.
 fn out_of_step(literal: &str) -> bool {
-    let escaped = literal
-        .as_bytes()
-        .windows(2)
-        .any(|pair| pair[0] == b'\\' && matches!(pair[1], b'"' | b'\'' | b'\n' | b'\r'));
     let body_start = literal.find(['"', '\'']).unwrap_or(0);
     let formatted = literal[..body_start].contains(['f', 'F']);
-    escaped
+    escape_moves_end(&literal.as_bytes()[body_start..])
         || (formatted && {
             let body = literal[body_start..].replace("{{", "").replace("}}", "");
             body.matches('{').count() != body.matches('}').count()
         })
+}
+
+/// Whether a backslash makes Python end `body`, a literal from its opening
+/// quote, somewhere other than where `STRING` ends it. In a one-line literal
+/// `STRING` reads each backslash escape as Python does, quotes and line ends
+/// included, so the two agree. A triple-quoted literal ends at the first three
+/// quotes the scan meets; Python ends it there too unless an odd run of
+/// backslashes comes just before them, which escapes the first quote.
+/// Elsewhere in a triple-quoted string a backslash, before a line end
+/// (`== \` in a doctest) or before a lone quote, cannot move its end.
+fn escape_moves_end(body: &[u8]) -> bool {
+    let Some(&quote) = body.first() else {
+        return false;
+    };
+    let delimiter = [quote; 3];
+    if body.len() < 6 || !body.starts_with(&delimiter) || !body.ends_with(&delimiter) {
+        return false;
+    }
+    let text = &body[3..body.len() - 3];
+    text.iter().rev().take_while(|&&byte| byte == b'\\').count() % 2 == 1
 }
 
 /// Whether `code`, a program with no other source, reads docstrings back.
