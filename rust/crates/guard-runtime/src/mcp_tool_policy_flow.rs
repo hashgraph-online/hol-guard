@@ -316,7 +316,21 @@ pub(crate) fn evaluate_pass(
     let intent = browser_intent(subject)?;
     let current = memo::current(ctx.memo, subject)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
+    // What the relay decided before a provider floor: the hook's approval may lift only that.
+    // A floor that raises or upholds a review adds its signal, so an unchanged action, source and
+    // signal list is a floor that kept out of it.
+    let unfloored = (
+        current.action,
+        current.source.clone(),
+        current.signals.len(),
+    );
     let current = with_provider_floor(ctx, subject, intent.as_ref(), current);
+    let floor_kept = unfloored
+        == (
+            current.action,
+            current.source.clone(),
+            current.signals.len(),
+        );
     let command = subject.artifact.command.as_deref().unwrap_or("");
     let composio = requires_action_review(command);
     let finish = |decision: Decision| Ok(Pass::Final(Box::new(decision)));
@@ -338,11 +352,13 @@ pub(crate) fn evaluate_pass(
     let saved = saved_evidence(ctx, phase, subject, intent.as_ref())?;
     // The harness's hook already settled this exact call with the user's approval, saved under
     // the hook's own identity for it (`relay_approved_call.rs`). Only a review it settled is
-    // lifted: a block, a floor or a row the relay saved itself still decides.
+    // lifted: a block, a review a provider floor raised or upheld, or a row the relay saved itself
+    // still decides.
     if matches!(
         current.action,
         GuardAction::Review | GuardAction::RequireReapproval
-    ) && saved::holds_no_row(saved.as_ref())
+    ) && floor_kept
+        && saved::holds_no_row(saved.as_ref())
         && crate::browser_grant_scope::hook_approved_call(ctx, subject, intent.as_ref())?
     {
         return finish(Decision::plain(replaced(

@@ -142,7 +142,10 @@ pub(crate) fn record_method(
     args: &Args,
 ) -> StoreResult<Value> {
     let recorded = record(connection, args)?;
-    if method == REVIEW_METHOD {
+    // A duplicate witness is an admission already recorded: handing it over again would replace a
+    // relay row that call already spent with an unclaimed one. A call with no witness key has no
+    // duplicate to tell apart.
+    if method == REVIEW_METHOD && (recorded == json!(true) || args_key(args)?.is_none()) {
         let _ = crate::relay_approved_call::record_admitted(connection, guard_home, args.0);
     }
     Ok(recorded)

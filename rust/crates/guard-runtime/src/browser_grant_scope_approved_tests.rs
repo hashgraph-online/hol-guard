@@ -18,6 +18,7 @@ fn subject(harness: &str, session: Option<&str>) -> McpToolPolicySubjectV1 {
 
 /// Records the hook's approval of the fixture's call made through `harness`.
 fn approve(home: &Path, harness: &str, subject: &McpToolPolicySubjectV1) {
+    crate::relay_approved_call::seed_resident_key(home);
     let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
         .expect("normalizes")
         .expect("browser intent");

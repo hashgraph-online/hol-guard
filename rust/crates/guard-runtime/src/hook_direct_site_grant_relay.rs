@@ -140,6 +140,32 @@ pub(crate) fn approved_call(
     })
 }
 
+/// [`approved_call`] for a call the resident admitted on an accepted status alone, which may be
+/// the hook leaving a read that names no page to the relay rather than the user's approval: such a
+/// read is never handed over this way.
+pub(crate) fn approved_call_admitted(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<crate::relay_approved_call::Approved> {
+    let intent = super::super::review_request::browser::browser_intent(
+        harness, payload, guard_home, launch,
+    )?;
+    let fields = intent.as_object()?;
+    let named = |key| {
+        fields
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    };
+    let inspection = fields.get("intent").and_then(Value::as_str) == Some(INSPECT_INTENT);
+    if inspection && !named("target_origin") && !named("target_url") {
+        return None;
+    }
+    approved_call(harness, payload, guard_home, launch)
+}
+
 pub(super) fn untargeted_read<'a>(intent: &'a Value, risks: &[String]) -> Option<&'a str> {
     let fields = intent.as_object()?;
     let text = |key| {

@@ -125,6 +125,7 @@ fn a_relayed_call_the_hook_approved_is_allowed_once() {
     let text = |key: &str| hooked[key].as_str().expect("named").to_owned();
     let arguments = crate::browser_grant_scope::arguments_map(&subject.arguments);
     let server = text("mcp_server_identity_hash");
+    crate::relay_approved_call::seed_resident_key(home.path());
     crate::relay_approved_call::Approved {
         guard_home: home.path().to_path_buf(),
         call_digest: crate::relay_session_handoff::call_digest(

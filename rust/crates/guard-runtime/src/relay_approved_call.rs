@@ -26,14 +26,20 @@
 //!   review the hook already settled with the user's approval.
 //!
 //! Only the resident writes and claims rows, under the Guard home store the hook and the relay
-//! already trust for saved decisions.
+//! already trust for saved decisions. Each row carries a MAC under the policy-integrity key the
+//! resident's vault holds, the key saved decisions are signed with, so a row another process
+//! inserts or edits never verifies and the relay reviews the call as before.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use hmac::{Hmac, Mac};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
+use sha2::Sha256;
+use zeroize::Zeroizing;
 
+use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use crate::local_store_read::STORE_FILE_NAME;
 
 /// How long an approved-call row stays live.
@@ -47,8 +53,10 @@ const CREATE: &str = "create table if not exists guard_relay_approved_calls (
     server_identity_hash text not null,
     expires_unix integer not null,
     claimed_by text,
+    row_mac text not null,
     primary key (call_digest, server_identity_hash)
 )";
+const MAC_DOMAIN: &[u8] = b"hol-guard:relay-approved-call:v1";
 
 /// The need for `call_digest`'s approval, asked by the relay whose session is `relay_session`.
 pub(crate) fn need(
@@ -78,14 +86,17 @@ pub(crate) struct Approved {
 }
 
 impl Approved {
-    /// Records the row. A store that cannot be opened or written records nothing, and the relay
-    /// then reviews the call as before.
+    /// Records the row. A store that cannot be opened or written, or a vault with no integrity
+    /// key, records nothing, and the relay then reviews the call as before.
     pub(crate) fn record(&self) {
+        let Some(key) = resident_key(&self.guard_home) else {
+            return;
+        };
         let Ok(connection) = Connection::open(self.guard_home.join(STORE_FILE_NAME)) else {
             return;
         };
         if connection.busy_timeout(BUSY_TIMEOUT).is_ok() {
-            let _ = record_in(&connection, self, now_unix());
+            let _ = record_in(&connection, self, now_unix(), &key);
         }
     }
 }
@@ -96,7 +107,15 @@ pub(crate) fn record_in(
     connection: &Connection,
     approved: &Approved,
     now_unix: i64,
+    key: &[u8],
 ) -> rusqlite::Result<()> {
+    let expires = now_unix + HANDOFF_SECONDS;
+    let row_mac = row_mac(
+        key,
+        &approved.call_digest,
+        &approved.server_identity_hash,
+        expires,
+    );
     connection.execute_batch(CREATE)?;
     connection.execute(
         "delete from guard_relay_approved_calls where expires_unix <= ?1",
@@ -104,31 +123,82 @@ pub(crate) fn record_in(
     )?;
     connection.execute(
         "insert or replace into guard_relay_approved_calls \
-         (call_digest, server_identity_hash, expires_unix, claimed_by) values (?1, ?2, ?3, null)",
+         (call_digest, server_identity_hash, expires_unix, claimed_by, row_mac) \
+         values (?1, ?2, ?3, null, ?4)",
         params![
             approved.call_digest,
             approved.server_identity_hash,
-            now_unix + HANDOFF_SECONDS
+            expires,
+            row_mac
         ],
     )?;
     Ok(())
 }
 
 /// Spends the live row for `call` and `server` for `relay`, once. A row already spent, an expired
-/// row or no row answers `false`, so one approval lets one relayed call through. One relay
-/// decision asks once: its rounds carry the answer forward as an observation.
+/// row, a row whose MAC does not verify under `key`, or no row answers `false`, so one approval
+/// lets one relayed call through. One relay decision asks once: its rounds carry the answer
+/// forward as an observation.
 pub(crate) fn claim_in(
     connection: &Connection,
     call: &str,
     relay: &str,
     server: &str,
     now_unix: i64,
+    key: &[u8],
 ) -> rusqlite::Result<bool> {
+    let row: Option<(i64, String)> = connection
+        .query_row(
+            "select expires_unix, row_mac from guard_relay_approved_calls where call_digest = ?1 \
+             and server_identity_hash = ?2 and claimed_by is null and expires_unix > ?3",
+            params![call, server, now_unix],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((expires, mac)) = row else {
+        return Ok(false);
+    };
+    if !mac_verifies(key, call, server, expires, &mac) {
+        return Ok(false);
+    }
     Ok(connection.execute(
         "update guard_relay_approved_calls set claimed_by = ?3 where call_digest = ?1 \
-         and server_identity_hash = ?2 and claimed_by is null and expires_unix > ?4",
-        params![call, server, relay, now_unix],
+         and server_identity_hash = ?2 and claimed_by is null and expires_unix = ?4 \
+         and row_mac = ?5",
+        params![call, server, relay, expires, mac],
     )? == 1)
+}
+
+/// The row's MAC: HMAC-SHA256 under `key` over the domain, the call, the server and the expiry.
+fn row_mac(key: &[u8], call: &str, server: &str, expires: i64) -> String {
+    hex::encode(mac_for(key, call, server, expires).finalize().into_bytes())
+}
+
+fn mac_verifies(key: &[u8], call: &str, server: &str, expires: i64, mac: &str) -> bool {
+    hex::decode(mac).is_ok_and(|tag| {
+        mac_for(key, call, server, expires)
+            .verify_slice(&tag)
+            .is_ok()
+    })
+}
+
+fn mac_for(key: &[u8], call: &str, server: &str, expires: i64) -> Hmac<Sha256> {
+    let mut mac = <Hmac<Sha256>>::new_from_slice(key).expect("hmac accepts any key length");
+    for part in [MAC_DOMAIN, call.as_bytes(), server.as_bytes()] {
+        mac.update(&(part.len() as u64).to_be_bytes());
+        mac.update(part);
+    }
+    mac.update(&expires.to_be_bytes());
+    mac
+}
+
+/// The policy-integrity key the resident's vault holds for `guard_home`, or `None` with no home
+/// or no stored key.
+fn resident_key(guard_home: &Path) -> Option<Zeroizing<Vec<u8>>> {
+    let home = crate::grok_executable_paths::strip_verbatim(guard_home.canonicalize().ok()?);
+    let mut secrets = EncryptedFileSecretStore::new(&home);
+    crate::policy_integrity_resolver::policy_integrity_secret_material(&mut secrets, &home)
+        .map(|material| Zeroizing::new(material.raw_key.to_vec()))
 }
 
 /// The resident's answer to an approved-call need, or `None` for any other need. It claims the row
@@ -149,16 +219,21 @@ pub(crate) fn answer(guard_home: Option<&Path>, need: &Value) -> Option<Value> {
         text("relay_session"),
         text("server_identity_hash"),
     ) {
-        (Some(home), Some(call), Some(relay), Some(server)) => Connection::open_with_flags(
-            home.join(STORE_FILE_NAME),
-            OpenFlags::SQLITE_OPEN_READ_WRITE,
-        )
-        .ok()
-        .filter(|connection| connection.busy_timeout(BUSY_TIMEOUT).is_ok())
-        .is_some_and(|connection| {
-            has_table(&connection)
-                && claim_in(&connection, call, relay, server, now_unix()).unwrap_or(false)
-        }),
+        (Some(home), Some(call), Some(relay), Some(server)) => {
+            resident_key(home).is_some_and(|key| {
+                Connection::open_with_flags(
+                    home.join(STORE_FILE_NAME),
+                    OpenFlags::SQLITE_OPEN_READ_WRITE,
+                )
+                .ok()
+                .filter(|connection| connection.busy_timeout(BUSY_TIMEOUT).is_ok())
+                .is_some_and(|connection| {
+                    has_table(&connection)
+                        && claim_in(&connection, call, relay, server, now_unix(), &key)
+                            .unwrap_or(false)
+                })
+            })
+        }
         _ => false,
     };
     Some(json!({ "approved": approved }))
@@ -169,6 +244,13 @@ pub(crate) fn answer(guard_home: Option<&Path>, need: &Value) -> Option<Value> {
 /// call meets the relay next just as a hook-allowed one does. `args` carries the accepted status,
 /// the harness and `relay_call` (the reviewed hook payload with the launch's workspace and home);
 /// anything else records nothing.
+///
+/// An accepted status here does not say why the hook allowed the call: the hook also answers
+/// `accepted` when it leaves a read that names no page to the relay, which then checks the open
+/// page itself (`hook_direct_site_grant_relay::relay_decides`). A row for such a read would let it
+/// through on a page no grant covers, so `approved_call_admitted` records none for it. The hook's
+/// own exact-approval path (`hook_direct_saved_decision::hand_approval_to_relay`) still hands an
+/// exact allow or a spent Allow once of such a read to the relay.
 pub(crate) fn record_admitted(
     connection: &Connection,
     guard_home: &str,
@@ -191,11 +273,12 @@ pub(crate) fn record_admitted(
         workspace: text("workspace"),
         home_dir: text("home_dir"),
     };
-    match crate::hook_direct::saved_decision::site_grant::relay::approved_call(
+    let approved = crate::hook_direct::saved_decision::site_grant::relay::approved_call_admitted(
         harness, payload, guard_home, launch,
-    ) {
-        Some(approved) => record_in(connection, &approved, now_unix()),
-        None => Ok(()),
+    );
+    match (approved, resident_key(Path::new(guard_home))) {
+        (Some(approved), Some(key)) => record_in(connection, &approved, now_unix(), &key),
+        _ => Ok(()),
     }
 }
 
@@ -217,6 +300,21 @@ fn now_unix() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
         .unwrap_or(0)
+}
+
+/// Stores a policy-integrity key in the vault the resident reads for `home`, as Python's
+/// encrypted-file store writes it.
+#[cfg(test)]
+pub(crate) fn seed_resident_key(home: &Path) {
+    use base64ct::{Base64UrlUnpadded, Encoding};
+    let home = crate::grok_executable_paths::strip_verbatim(home.canonicalize().unwrap());
+    let key_ref = crate::policy_integrity_resolver::build_scoped_secret_ref(
+        crate::policy_integrity_resolver::POLICY_INTEGRITY_KEY_REF,
+        &home,
+    );
+    EncryptedFileSecretStore::new(&home)
+        .set_secret(&key_ref, &Base64UrlUnpadded::encode_string(&[7_u8; 32]))
+        .unwrap();
 }
 
 #[cfg(test)]

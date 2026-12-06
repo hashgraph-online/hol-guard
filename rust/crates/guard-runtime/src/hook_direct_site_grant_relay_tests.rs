@@ -280,6 +280,7 @@ fn an_approved_call_on_a_relayed_launch_is_handed_to_the_relay_for_that_call_onl
     let home = path.parent().unwrap().to_str().unwrap().to_owned();
     let workspace = workspace("relay-approved-call");
     declare_relayed(Path::new(&home), &home);
+    crate::relay_approved_call::seed_resident_key(Path::new(&home));
     let input = json!({"element": "Save button", "ref": "e12"});
     let click = Call {
         payload: call("browser_click", input.clone()),
@@ -327,6 +328,7 @@ fn a_live_decision_admission_hands_the_approved_call_to_the_relay() {
     let home = path.parent().unwrap().to_str().unwrap().to_owned();
     let workspace = workspace("relay-live-admission");
     declare_relayed(Path::new(&home), &home);
+    crate::relay_approved_call::seed_resident_key(Path::new(&home));
     let payload = call(
         "browser_click",
         json!({"element": "Save button", "ref": "e12"}),
@@ -359,5 +361,25 @@ fn a_live_decision_admission_hands_the_approved_call_to_the_relay() {
     assert_eq!(
         Some(json!({"approved": true})),
         crate::relay_approved_call::answer(Some(Path::new(&home)), &need)
+    );
+
+    // An accepted read that names no page may be the hook leaving the read to the relay, which
+    // checks the open page itself: it hands no approval over.
+    let snapshot = call("browser_take_screenshot", json!({}));
+    let shot = approved_call(HARNESS, &snapshot, &home, launch)
+        .expect("a relayed launch")
+        .call_digest;
+    let args = json!({
+        "harness": HARNESS,
+        "approval_reuse_status": "accepted",
+        "relay_call": {"payload": snapshot, "workspace": workspace, "home_dir": home},
+    });
+    crate::relay_approved_call::record_admitted(&connection, &home, args.as_object().unwrap())
+        .expect("records");
+    let need = crate::relay_approved_call::need(&shot, "relay-a", &server);
+    assert_eq!(
+        Some(json!({"approved": false})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need),
+        "a relay deferral is not an approval"
     );
 }
