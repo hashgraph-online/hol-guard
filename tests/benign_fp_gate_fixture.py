@@ -50,6 +50,8 @@ import pytest
 
 from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, scenario_files
 from ci.gauntlet.docstring_module_fixture import (
+    CACHED_MODULE,
+    CACHED_MODULE_PATH,
     DOCSTRING_MODULE,
     DOCSTRING_MODULE_PATH,
     FORMATTED_MODULE,
@@ -331,6 +333,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
     # A library documented in reStructuredText that reads its docstrings back.
     _write(worktree / DOCSTRING_MODULE_PATH, DOCSTRING_MODULE)
+    # A library whose cached attribute stores into the instance namespace.
+    _write(worktree / CACHED_MODULE_PATH, CACHED_MODULE)
     # A library that formats with f-strings and mentions doctest in a comment.
     _write(worktree / FORMATTED_MODULE_PATH, FORMATTED_MODULE)
     # Checksum lists for `sha256sum -c`: one names a workspace file, one a home key.

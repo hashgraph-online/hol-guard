@@ -25,6 +25,9 @@ from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
 from .docstring_module_fixture import (
+    CACHED_MODULE,
+    CACHED_MODULE_CASE,
+    CACHED_MODULE_PATH,
     DOCSTRING_MODULE,
     DOCSTRING_MODULE_CASE,
     DOCSTRING_MODULE_PATH,
@@ -1010,6 +1013,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (main / DOCSTRING_MODULE_PATH).parent.mkdir(parents=True)
         (main / DOCSTRING_MODULE_PATH).write_text(DOCSTRING_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, DOCSTRING_MODULE_PATH)
+    if scenario_id == CACHED_MODULE_CASE:
+        (main / CACHED_MODULE_PATH).parent.mkdir(parents=True)
+        (main / CACHED_MODULE_PATH).write_text(CACHED_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, CACHED_MODULE_PATH)
     if scenario_id == FORMATTED_MODULE_CASE:
         (main / FORMATTED_MODULE_PATH).parent.mkdir(parents=True)
         (main / FORMATTED_MODULE_PATH).write_text(FORMATTED_MODULE, encoding="utf-8", newline="\n")
