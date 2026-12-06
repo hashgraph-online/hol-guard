@@ -1,0 +1,102 @@
+"""Rust-first routing for one native hook edge's outstanding evidence."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .resident_evidence_client import ResidentEvidenceClient
+
+
+def submit_hook_edge_evidence(
+    client: ResidentEvidenceClient,
+    *,
+    receipt: Mapping[str, object] | None,
+    receipt_recorded: bool,
+    activity: Mapping[str, object] | None,
+    activity_recorded: bool,
+) -> bool:
+    """Queue the edge's outstanding evidence in Rust order.
+
+    The combined operation is the resident's normal path. A resident whose
+    advertised writer predates that operation gets the same receipt-before-
+    activity ordering through its older operations. This compatibility belongs
+    to the client protocol boundary, so hook workers do not select writer
+    generations or replay individual parts.
+    """
+    from .resident_evidence_client import (
+        _EDGE_EVIDENCE_FEATURE,
+        ResidentEvidenceUnavailableError,
+        _activity_response,
+    )
+
+    activity_harness: str | None = None
+    activity_payload: Mapping[str, object] | None = None
+    activity_response: Mapping[str, object] | None = None
+    activity_settled = False
+    if activity is not None:
+        harness = activity.get("harness")
+        payload = activity.get("payload")
+        response = activity.get("response")
+        settled = activity.get("settled")
+        if not isinstance(harness, str) or not isinstance(payload, Mapping):
+            raise TypeError("A hook activity requires a harness and payload mapping.")
+        if not isinstance(response, Mapping) or not isinstance(settled, bool):
+            raise TypeError("A hook activity requires a response mapping and settled flag.")
+        activity_harness = harness
+        activity_payload = payload
+        activity_response = _activity_response(response)
+        activity_settled = settled
+        activity = {
+            **activity,
+            "response": activity_response,
+        }
+    try:
+        return client._queued(
+            {
+                "action": "submit_hook_edge_evidence",
+                "receipt": receipt,
+                "receipt_recorded": receipt_recorded,
+                "activity": activity,
+                "activity_recorded": activity_recorded,
+            },
+            required_feature=_EDGE_EVIDENCE_FEATURE,
+        )
+    except ResidentEvidenceUnavailableError as error:
+        if error.reason != "resident_evidence_client_hook_edge_evidence_feature_missing":
+            raise
+
+    outstanding_receipt = None if receipt_recorded else receipt
+    if activity is None or activity_recorded:
+        if outstanding_receipt is None:
+            return False
+        return client.submit_native_decision_receipt(receipt=outstanding_receipt)
+
+    assert activity_harness is not None
+    assert activity_payload is not None
+    assert activity_response is not None
+    receipt_id = receipt.get("decision_id") if receipt is not None else None
+    if activity_settled:
+        try:
+            return client.submit_final_pre_tool_activity(
+                harness=activity_harness,
+                payload=activity_payload,
+                response=activity_response,
+                settled=True,
+                receipt=outstanding_receipt,
+                receipt_id=receipt_id,
+            )
+        except ResidentEvidenceUnavailableError as error:
+            if error.reason != "resident_evidence_client_final_pre_tool_feature_missing":
+                raise
+
+    if outstanding_receipt is not None and not client.submit_native_decision_receipt(receipt=outstanding_receipt):
+        return False
+    return client.submit_pre_tool_activity(
+        harness=activity_harness,
+        payload=activity_payload,
+        response=activity_response,
+        settled=activity_settled,
+        receipt_id=receipt_id,
+    )

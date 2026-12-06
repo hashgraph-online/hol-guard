@@ -227,6 +227,63 @@ def test_final_pre_tool_submission_binds_receipt_before_activity(
     assert request["settled"] is True
 
 
+def test_edge_submission_falls_back_only_for_missing_writer_features(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+
+    def queued(action: dict[str, object], *, required_feature: str = "hook-evidence-writer-v1") -> bool:
+        calls.append((required_feature, action["action"]))
+        if required_feature == "hook-edge-evidence-v1":
+            error = ResidentEvidenceUnavailableError()
+            error.reason = "resident_evidence_client_hook_edge_evidence_feature_missing"
+            raise error
+        if required_feature == "hook-evidence-final-pre-tool-v1":
+            error = ResidentEvidenceUnavailableError()
+            error.reason = "resident_evidence_client_final_pre_tool_feature_missing"
+            raise error
+        return True
+
+    monkeypatch.setattr(writer, "_queued", queued)
+    assert writer.submit_hook_edge_evidence(
+        receipt={"decision_id": "decision-1"},
+        receipt_recorded=False,
+        activity={
+            "harness": "codex",
+            "payload": {"tool_name": "Bash"},
+            "response": {"policy_action": "warn"},
+            "settled": True,
+        },
+        activity_recorded=False,
+    )
+    assert calls == [
+        ("hook-edge-evidence-v1", "submit_hook_edge_evidence"),
+        ("hook-evidence-final-pre-tool-v1", "submit_final_pre_tool_activity"),
+        ("hook-evidence-writer-v1", "submit_native_decision_receipt"),
+        ("hook-evidence-pre-tool-v1", "submit_pre_tool_activity"),
+    ]
+
+
+def test_edge_submission_does_not_replay_a_non_feature_failure(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def queued(_action: dict[str, object], *, required_feature: str = "hook-evidence-writer-v1") -> bool:
+        assert required_feature == "hook-edge-evidence-v1"
+        error = ResidentEvidenceUnavailableError()
+        error.reason = "resident_evidence_client_unavailable"
+        raise error
+
+    monkeypatch.setattr(writer, "_queued", queued)
+    with pytest.raises(ResidentEvidenceUnavailableError) as caught:
+        writer.submit_hook_edge_evidence(
+            receipt={"decision_id": "decision-1"},
+            receipt_recorded=False,
+            activity=None,
+            activity_recorded=False,
+        )
+    assert caught.value.reason == "resident_evidence_client_unavailable"
+
+
 def test_post_tool_submission_reports_a_missing_runtime_feature(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
