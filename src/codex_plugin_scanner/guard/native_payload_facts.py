@@ -175,8 +175,6 @@ def native_cli_hook_admission(payload: Mapping[str, object], *, started_at: floa
 __all__ = [
     "NativePayloadFacts",
     "native_cli_hook_admission",
-    "native_hook_event",
-    "native_connector_lookup",
     "native_hook_facts",
     "native_hook_facts_payload",
 ]
