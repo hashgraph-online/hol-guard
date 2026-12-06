@@ -82,10 +82,12 @@ def _identify(name: str, home: Path, guard_home: Path) -> UnlistedCliIdentity | 
                     "native_client_deadline_exceeded",
                 }:
                     reason = "other"
-                category = (
-                    "malformed" if "native_local_cli_identity_malformed" in failures else
-                    "unavailable" if failures else "not_identified"
-                )
+                if "native_local_cli_identity_malformed" in failures:
+                    category = "malformed"
+                elif failures:
+                    category = "unavailable"
+                else:
+                    category = "not_identified"
                 pytest.fail(f"{name} must identify as a local CLI (identity={category}, transport={reason})")
             return identity
 
