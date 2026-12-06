@@ -91,10 +91,15 @@ pub(crate) fn seal_validated_entries(
             }
         };
         if native_exists && !overwrite {
-            if !indexed_before
-                && vault_upsert_record(&mut store, parsed, digest, "env-import", &now).is_ok()
-            {
-                dirty = true;
+            if !indexed_before {
+                match vault_upsert_record(&mut store, parsed, digest, "env-import", &now) {
+                    Ok(_) => dirty = true,
+                    Err(error) => {
+                        failed += 1;
+                        results.push(item_result(parsed, field, digest, "error", Some(&error)));
+                        continue;
+                    }
+                }
             }
             skipped += 1;
             results.push(item_result(parsed, field, digest, "skipped_existing", None));

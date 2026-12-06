@@ -113,7 +113,7 @@ pub(crate) fn list_direct_env_files(dir: &Path) -> (Vec<(String, PathBuf, u64)>,
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if !env_basename(&name) {
+        if !is_env_filename(&name) {
             continue;
         }
         let path = entry.path();
@@ -142,7 +142,7 @@ fn dir_directly_has_env(dir: &Path) -> bool {
     };
     for entry in entries.take(64).flatten() {
         if let Some(name) = entry.file_name().to_str() {
-            if env_basename(name) && entry.path().is_file() {
+            if is_env_filename(name) && entry.path().is_file() {
                 return true;
             }
         }
@@ -202,7 +202,7 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
 
     let current = fs::canonicalize(&target).unwrap_or(target);
     let parent_path = current.parent().map(|p| p.to_string_lossy().into_owned());
-    let needle = request.query.trim().to_ascii_lowercase();
+    let needle = request.query.trim().to_lowercase();
     let (raw_env_files, env_files_truncated) = list_direct_env_files(&current);
     let env_files: Vec<Value> = raw_env_files
         .into_iter()
@@ -230,7 +230,7 @@ pub(crate) fn browse(body: &[u8]) -> (u16, Value) {
                 continue;
             }
             total_directories += 1;
-            if !needle.is_empty() && !name.to_ascii_lowercase().contains(&needle) {
+            if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
                 continue;
             }
             dirs.push((name, path, false));
