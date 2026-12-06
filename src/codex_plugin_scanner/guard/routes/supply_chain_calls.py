@@ -72,7 +72,7 @@ def supply_chain_context(
     """The harness context for the project folder a request names."""
 
     return HarnessContext(
-        home_dir=Path.home().resolve(),
+        home_dir=Path(str(payload.get("home_dir") or Path.home())).expanduser().resolve(),
         workspace_dir=_workspace_dir(store, payload, reject_invalid_explicit=reject_invalid_explicit),
         guard_home=store.guard_home,
     )
