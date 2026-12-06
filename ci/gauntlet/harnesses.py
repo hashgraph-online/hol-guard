@@ -345,8 +345,14 @@ class CredentialSeed:
         Parallel workers share the operator's file, so the compare and replace run
         under a lock. Each attempt writes its own owner-only (0600) temporary file.
         """
-        if self.keychain is not None:
-            self.keychain.write_back()
+        try:
+            if self.keychain is not None:
+                self.keychain.write_back()
+        finally:
+            # A failed Keychain save still raises for the case, but never skips the login files.
+            self._write_back_files()
+
+    def _write_back_files(self) -> None:
         for source, target, original in self._pairs:
             try:
                 refreshed = target.read_bytes()

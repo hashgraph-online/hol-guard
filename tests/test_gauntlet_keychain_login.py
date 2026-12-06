@@ -154,6 +154,55 @@ def test_an_operator_relogin_between_cases_is_picked_up(tmp_path: Path, monkeypa
     assert current == b"fixture-login-v3"
 
 
+@macos
+def test_a_refresh_is_saved_past_a_stale_lock(tmp_path: Path) -> None:
+    import os
+    import time
+
+    operator, fixture, fixture_keychain = _homes(tmp_path)
+    login = keychain_login.operator_login_keychain(operator)
+    account = keychain_login._account(None)
+    assert keychain_login.write_item(operator, login, "Claude Code-credentials", account, b"fixture-login-v1")
+    seed = keychain_login.KeychainLogin("claude-code", operator, fixture, fixture_keychain)
+    assert keychain_login.write_item(fixture, fixture_keychain, "Claude Code-credentials", account, b"fixture-login-v2")
+    # A worker that died holding the lock left it behind.
+    lock = operator / "Library" / "Caches" / "hol-guard-gauntlet-keychain-login.lock"
+    lock.mkdir(parents=True)
+    old = time.time() - keychain_login._STALE_LOCK_SECONDS - 10
+    os.utime(lock, (old, old))
+    seed.write_back()
+    assert keychain_login.read_item(operator, login, "Claude Code-credentials", account) == b"fixture-login-v2"
+    assert not lock.exists()
+
+
+def test_a_failed_keychain_save_still_writes_the_login_files_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ci.gauntlet.harnesses.sys.platform", "darwin")
+
+    class Busy:
+        seeded = 1
+        locked = False
+
+        def __init__(self, *args):
+            pass
+
+        def write_back(self):
+            raise TimeoutError("another Gauntlet worker holds the keychain login lock")
+
+    monkeypatch.setattr("ci.gauntlet.harnesses.KeychainLogin", Busy)
+    harness = adapter("claude-code")
+    source, fixture = tmp_path / "real", tmp_path / "fixture"
+    relative = harness.credential_files[0]
+    (source / relative).parent.mkdir(parents=True)
+    (source / relative).write_bytes(b'{"login": "fixture-login-v1"}')
+    seed = CredentialSeed(harness, source, fixture)
+    (fixture / relative).write_bytes(b'{"login": "fixture-login-v2"}')
+    with pytest.raises(TimeoutError):
+        seed.write_back()
+    assert (source / relative).read_bytes() == b'{"login": "fixture-login-v2"}'
+
+
 def test_a_damaged_held_refresh_file_is_ignored(tmp_path: Path) -> None:
     path = keychain_login._pending_path(tmp_path)
     path.parent.mkdir(parents=True)

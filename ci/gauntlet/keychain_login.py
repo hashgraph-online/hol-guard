@@ -57,6 +57,7 @@ KEYCHAIN_LOCKED_REASON = (
     "the operator's login keychain was locked, so the harness login was not copied; unlock it and rerun"
 )
 _STALE_LOCK_SECONDS = 120.0
+_SAVE_WAIT_SECONDS = _STALE_LOCK_SECONDS + _LOCK_WAIT_SECONDS
 _MAX_LOGIN_BYTES = 64 * 1024
 
 # The operator's login per (home, service, account): when it was read, and its value.
@@ -274,7 +275,8 @@ class KeychainLogin:
         A refresh is never dropped because the keychain locked during the case or the write failed:
         it goes to an owner-only file under the operator's Caches, which outlives a per-case worker
         process. Later cases and runs seed it and write it back once the keychain is unlocked. Only a
-        newer operator login replaces it. A busy lock raises, so the case reports the failed save.
+        newer operator login replaces it. The save waits out a stale lock; if it still cannot get the lock it
+        raises, so the case reports the failed save.
         """
         if self._fixture_keychain is None:
             return
@@ -284,7 +286,9 @@ class KeychainLogin:
             if refreshed is not None and refreshed != original:
                 refreshes.append((service, account, original, refreshed))
         if refreshes:
-            with _login_lock(self._operator_home):
+            # Wait past the stale-lock age: a live holder finishes within a few bounded ``security``
+            # calls, and a dead one's lock is removed, so the refresh is saved rather than dropped.
+            with _login_lock(self._operator_home, wait=_SAVE_WAIT_SECONDS):
                 held = load_pending(self._operator_home)
                 for service, account, original, refreshed in refreshes:
                     base = held[(service, account)][0] if (service, account) in held else original
@@ -294,11 +298,11 @@ class KeychainLogin:
 
 
 @contextmanager
-def _login_lock(operator_home: Path) -> Iterator[None]:
+def _login_lock(operator_home: Path, wait: float = _LOCK_WAIT_SECONDS) -> Iterator[None]:
     """One writer at a time across parallel workers; mkdir is atomic."""
     lock = operator_home / "Library" / "Caches" / "hol-guard-gauntlet-keychain-login.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + _LOCK_WAIT_SECONDS
+    deadline = time.monotonic() + wait
     while True:
         try:
             lock.mkdir(mode=0o700)
