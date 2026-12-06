@@ -58,13 +58,15 @@ pub(super) fn observe(
             if capabilities == ["content_remote"] {
                 if crate::pretool::github_conversation::current_repository_write(segment, probe) {
                     capabilities = vec!["routine_review_thread_remote"];
-                } else if options::file_proposal(&segment.arguments).is_some_and(
-                    |(selector, file)| {
-                        crate::pretool::github_conversation::current_repository_proposal(
-                            segment, selector, file, probe,
-                        )
-                    },
-                ) {
+                } else if options::file_proposal(&segment.arguments).is_some_and(|proposal| {
+                    crate::pretool::github_conversation::current_repository_proposal(
+                        segment,
+                        proposal.selector,
+                        proposal.file,
+                        &proposal.titles,
+                        probe,
+                    )
+                }) {
                     capabilities = vec!["propose_remote"];
                 }
             }

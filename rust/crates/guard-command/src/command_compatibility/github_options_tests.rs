@@ -50,8 +50,12 @@ fn a_draft_flag_given_a_value_is_not_read_as_the_flag() {
 fn a_pull_request_with_one_body_file_and_inline_title_names_the_file() {
     let parse = |arguments: &[&str]| {
         let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
-        file_proposal(&arguments)
-            .map(|(selector, file)| (selector.map(str::to_owned), file.to_owned()))
+        file_proposal(&arguments).map(|proposal| {
+            (
+                proposal.selector.map(str::to_owned),
+                proposal.file.to_owned(),
+            )
+        })
     };
     for (arguments, selector) in [
         (
@@ -125,5 +129,38 @@ fn a_pull_request_with_one_body_file_and_inline_title_names_the_file() {
         &["pr", "edit", "--title", "x", "-F", "a.md"][..],
     ] {
         assert_eq!(parse(arguments), None, "{arguments:?}");
+    }
+}
+
+#[test]
+fn a_body_file_proposal_reads_every_title_past_other_option_values() {
+    let titles = |arguments: &[&str]| {
+        let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
+        file_proposal(&arguments).map(|proposal| {
+            proposal
+                .titles
+                .iter()
+                .map(|title| (*title).to_owned())
+                .collect::<Vec<_>>()
+        })
+    };
+    for (arguments, expected) in [
+        (
+            &["pr", "create", "--body-file", "--title", "--title", "H"][..],
+            vec!["H"],
+        ),
+        (
+            &[
+                "pr", "create", "--head", "--title", "--title", "H", "-F", "a.md",
+            ][..],
+            vec!["H"],
+        ),
+        (&["pr", "create", "--title=H", "-F", "a.md"][..], vec!["H"]),
+    ] {
+        assert_eq!(
+            titles(arguments),
+            Some(expected.iter().map(|t| (*t).to_owned()).collect()),
+            "{arguments:?}"
+        );
     }
 }

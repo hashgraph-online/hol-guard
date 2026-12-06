@@ -314,13 +314,25 @@ pub(super) fn inline_proposal(arguments: &[String]) -> Option<bool> {
 /// `pr create` whose only derived option is one `--body-file <path>` (or
 /// `-F <path>`), and that would be an inline proposal with that body written
 /// out. Returns the `--repo` selector, if any, and the body file.
-pub(super) fn file_proposal(arguments: &[String]) -> Option<(Option<&str>, &str)> {
+/// A `gh pr create` whose body comes from one file.
+pub(super) struct FileProposal<'a> {
+    /// The `--repo` selector, if any.
+    pub(super) selector: Option<&'a str>,
+    /// The body file.
+    pub(super) file: &'a str,
+    /// Every title value, read with the same option walk, so another
+    /// option's value can never hide one.
+    pub(super) titles: Vec<&'a str>,
+}
+
+pub(super) fn file_proposal(arguments: &[String]) -> Option<FileProposal<'_>> {
     let tail = match arguments {
         [top, subcommand, tail @ ..] if top == "pr" && subcommand == "create" => tail,
         _ => return None,
     };
     let mut file = None;
     let mut selector = None;
+    let mut titles = Vec::new();
     let mut inline = Vec::with_capacity(tail.len() + 1);
     let mut index = 0;
     while let Some(argument) = tail.get(index) {
@@ -332,6 +344,14 @@ pub(super) fn file_proposal(arguments: &[String]) -> Option<(Option<&str>, &str)
             Some(value) => Some(value),
             None => tail.get(index + 1).map(String::as_str),
         };
+        if matches!(name, "--title" | "-t") {
+            titles.push(value()?);
+        } else if let Some(title) = name
+            .strip_prefix("-t")
+            .filter(|title| !title.is_empty() && !name.starts_with("--"))
+        {
+            titles.push(title);
+        }
         match name {
             "--body-file" | "-F" => {
                 if file.replace(value()?).is_some() {
@@ -366,7 +386,11 @@ pub(super) fn file_proposal(arguments: &[String]) -> Option<(Option<&str>, &str)
         }
         index += if attached.is_some() { 1 } else { 2 };
     }
-    (inline_proposal(&inline) == Some(true)).then_some((selector, file?))
+    (inline_proposal(&inline) == Some(true)).then_some(FileProposal {
+        selector,
+        file: file?,
+        titles,
+    })
 }
 
 #[cfg(test)]

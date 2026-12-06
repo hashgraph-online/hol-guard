@@ -75,28 +75,19 @@ pub(crate) fn current_repository_write(
 }
 
 /// Whether a `gh pr create` whose body comes from `file` proposes to the work
-/// tree's own repository with a body that passes the same file and secret
-/// checks as a comment. The caller has proven every other option inline.
+/// tree's own repository with a body and `titles` that pass the same file and
+/// secret checks as a comment. The caller has proven every other option inline
+/// and read every title with the same option walk.
 pub(crate) fn current_repository_proposal(
     segment: &CommandSegmentV1,
     selector: Option<&str>,
     file: &str,
+    titles: &[&str],
     probe: ProbeContext<'_>,
 ) -> bool {
-    // The inline title is published too, so it passes the same secret scan.
-    let mut bodies = vec![Body::File(file)];
-    let mut arguments = segment.arguments.iter();
-    while let Some(argument) = arguments.next() {
-        let title = match argument.as_str() {
-            "--title" | "-t" => arguments.next().map(String::as_str),
-            other => other
-                .strip_prefix("--title=")
-                .or_else(|| other.strip_prefix("-t").filter(|rest| !rest.is_empty())),
-        };
-        if let Some(title) = title {
-            bodies.push(Body::Text(title));
-        }
-    }
+    let bodies = std::iter::once(Body::File(file))
+        .chain(titles.iter().map(|title| Body::Text(title)))
+        .collect();
     match selector.map(repository_selector) {
         Some(None) => false,
         Some(Some(pair)) => proven(segment, Some(pair), bodies, probe),
