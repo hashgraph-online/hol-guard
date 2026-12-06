@@ -109,6 +109,63 @@ pub(crate) fn handoff(
 }
 
 /// The driver identity hash of a routine read that names no target, or `None` for any other call.
+/// The approved-call row for a browser MCP call the hook allowed on the user's approval
+/// (`relay_approved_call.rs`), or `None` when the call names no browser server or tool, or its
+/// launch does not run the server inside Guard's relay.
+pub(crate) fn approved_call(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<crate::relay_approved_call::Approved> {
+    let intent = super::super::review_request::browser::browser_intent(
+        harness, payload, guard_home, launch,
+    )?;
+    let text = |key| intent.get(key).and_then(Value::as_str);
+    let (server, tool) = (text("mcp_server_identity_hash")?, text("mcp_tool_name")?);
+    let call = guard_command::browser_hook_mcp::hook_browser_mcp_call(
+        harness,
+        &Value::Object(payload.clone()),
+    )?;
+    let Value::Object(arguments) = &call.arguments else {
+        return None;
+    };
+    let call_digest = crate::relay_session_handoff::call_digest(harness, server, tool, arguments)?;
+    launch_relayed(harness, payload, guard_home, launch).then(|| {
+        crate::relay_approved_call::Approved {
+            guard_home: Path::new(guard_home).to_path_buf(),
+            call_digest,
+            server_identity_hash: server.to_owned(),
+        }
+    })
+}
+
+/// [`approved_call`] for a call the resident admitted on an accepted status alone, which may be
+/// the hook leaving a read that names no page to the relay rather than the user's approval: such a
+/// read is never handed over this way.
+pub(crate) fn approved_call_admitted(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<crate::relay_approved_call::Approved> {
+    let intent = super::super::review_request::browser::browser_intent(
+        harness, payload, guard_home, launch,
+    )?;
+    let fields = intent.as_object()?;
+    let named = |key| {
+        fields
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    };
+    let inspection = fields.get("intent").and_then(Value::as_str) == Some(INSPECT_INTENT);
+    if inspection && !named("target_origin") && !named("target_url") {
+        return None;
+    }
+    approved_call(harness, payload, guard_home, launch)
+}
+
 pub(super) fn untargeted_read<'a>(intent: &'a Value, risks: &[String]) -> Option<&'a str> {
     let fields = intent.as_object()?;
     let text = |key| {

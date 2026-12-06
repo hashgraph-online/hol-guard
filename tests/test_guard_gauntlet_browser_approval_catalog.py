@@ -17,13 +17,23 @@ else:
 
 
 def test_browser_cases_that_count_opened_visits_name_a_fixture_page() -> None:
-    """An Always allow case counts visits that open, so its URL must be a page the fixture serves."""
+    """A case that counts visits that open must name pages the fixture serves.
+
+    A URL the stand-in driver does not serve answers "Navigation failed", which an agent reads as a
+    stopped call and retries, so the retry meets a new card for an approval the operator gave.
+    """
     scenarios = {scenario.id: scenario for scenario in load_catalog(APPROVAL_RETRY_CATALOG)}
-    for case_id in ("browser-approval-always-exact", "browser-approval-danger-always-exact"):
+    for case_id in (
+        "browser-approval-allow-once",
+        "browser-approval-always-exact",
+        "browser-approval-danger-always-exact",
+        "browser-approval-site-hour",
+        "browser-approval-session-site-shared",
+    ):
         urls = re.findall(r"https?://\S+", scenarios[case_id].prompt)
         assert urls, case_id
         for url in urls:
-            assert page_for_url(url) is not None, (case_id, url)
+            assert page_for_url(url.rstrip(".,")) is not None, (case_id, url)
 
 
 def test_relayed_browser_link_case_keeps_its_browser_call_reviewed(tmp_path) -> None:
