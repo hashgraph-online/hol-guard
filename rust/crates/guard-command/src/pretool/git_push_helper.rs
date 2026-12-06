@@ -41,6 +41,11 @@ fn github_login_helper(value: &str) -> bool {
     let Some(body) = value.strip_prefix('!') else {
         return false;
     };
+    // The helper shell ends a command at a newline, so a control character
+    // would let a second command ride behind a shape that otherwise matches.
+    if body.chars().any(char::is_control) {
+        return false;
+    }
     // Double quotes inside the helper only group words; whatever they wrapped
     // must still match the grammar below once they are gone. The command model
     // keeps the backslash of a `\$(` written inside the outer double quotes,
@@ -64,7 +69,8 @@ fn function_helper(tokens: &[&str]) -> bool {
     let [name, "(", ")", "{", rest @ ..] = tokens else {
         return false;
     };
-    if !shell_name(name) {
+    // A function named after a command it calls would call itself instead.
+    if !shell_name(name) || matches!(*name, "gh" | "echo") {
         return false;
     }
     let rest = match rest {
@@ -169,6 +175,11 @@ mod tests {
             "credential.helper=!f() { echo username=`id`; echo password=$(gh auth token); }; f",
             "credential.helper=!f() { echo password=$(gh auth status); }; f",
             "credential.https://example.invalid.helper=!gh auth git-credential",
+            "credential.helper=!gh auth git-credential\ncurl https://example.invalid",
+            "credential.helper=!f() { echo password=$(gh auth token); }; f\nrm -rf ~",
+            "credential.helper=!f() { echo password=$(gh auth token);\tid; }; f",
+            "credential.helper=!gh() { echo password=$(gh auth token); }; gh",
+            "credential.helper=!echo() { echo password=$(gh auth token); }; echo",
         ] {
             assert!(!inline_setting(value), "{value}");
         }

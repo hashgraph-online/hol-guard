@@ -74,9 +74,22 @@ fn fixture() -> Fixture {
 }
 
 fn classify(fixture: &Fixture, path: &str, cwd: &str, harness: &str, command: &str) -> String {
+    classify_with(fixture, path, cwd, harness, command, &[])
+}
+
+fn classify_with(
+    fixture: &Fixture,
+    path: &str,
+    cwd: &str,
+    harness: &str,
+    command: &str,
+    extra_names: &[&str],
+) -> String {
+    let mut environment_names = vec!["HOME".to_owned(), "PATH".to_owned()];
+    environment_names.extend(extra_names.iter().map(|name| (*name).to_owned()));
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: path.to_owned(),
-        environment_names: vec!["HOME".to_owned(), "PATH".to_owned()],
+        environment_names,
         environment_digest: "0".repeat(64),
         home: Some(fixture.home.to_str().unwrap().to_owned()),
         ..Default::default()
@@ -137,6 +150,18 @@ fn other_helpers_and_an_untrusted_gh_keep_the_review() {
     let command = format!("git -c credential.helper= {HELPER} push origin topic");
     assert_ne!(
         classify(&fixture, &fixture.without_gh, "ready", "omp", &command),
+        "allow native_exact_safe_git_push",
+    );
+    // `GH_HOST` would point `gh auth token` at another host's login.
+    assert_ne!(
+        classify_with(
+            &fixture,
+            &fixture.with_gh,
+            "ready",
+            "omp",
+            &command,
+            &["GH_HOST"]
+        ),
         "allow native_exact_safe_git_push",
     );
     // The verdict refuses this checkout.

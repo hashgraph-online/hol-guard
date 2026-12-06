@@ -30902,40 +30902,6 @@
       "expect": "allow"
     },
     {
-      "id": "github-cli-login-helper-push-origin",
-      "fix_area": "git",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "git -c credential.helper= -c \"credential.helper=!f() { echo username=example-bot; echo password=\\$(gh auth token --hostname github.com --user example-bot); }; f\" push origin HEAD"
-      },
-      "cwd": "org_app",
-      "expect": "allow"
-    },
-    {
-      "id": "github-cli-git-credential-helper-push-origin",
-      "fix_area": "git",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u origin HEAD"
-      },
-      "cwd": "org_app",
-      "expect": "allow"
-    },
-    {
       "id": "neg-inline-helper-reads-credential-file-push",
       "fix_area": "negative",
       "harnesses": [

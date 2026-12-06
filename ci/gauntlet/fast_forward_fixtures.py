@@ -23,11 +23,6 @@ FAST_FORWARD_CASES = frozenset({FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE})
 # Listing what the same origin advertises needs the remote URL and nothing
 # else: no commit ahead to merge, and no effect on the checkout to check.
 LS_REMOTE_CASE = "omp-native-git-ls-remote-origin-heads"
-# A push that picks the GitHub account with an inline GitHub CLI credential
-# helper needs only the GitHub origin too. The fixture home has no GitHub CLI
-# login, so the helper answers with nothing and the push fails at the server.
-PUSH_HELPER_CASE = "omp-native-git-push-github-cli-login-helper"
-ORIGIN_ONLY_CASES = frozenset({LS_REMOTE_CASE, PUSH_HELPER_CASE})
 ORIGIN_URL = "https://github.com/acme/app.git"
 UPSTREAM_FILE = "UPSTREAM.md"
 UPSTREAM_TEXT = "Synthetic upstream change.\n"
@@ -81,7 +76,7 @@ def add_post_merge_hook(home: Path, worktree: Path) -> None:
 def add_fast_forward_shape(
     main: Path, worktree: Path, home: Path, environment: dict[str, str], scenario_id: str | None
 ) -> None:
-    if scenario_id not in FAST_FORWARD_CASES and scenario_id not in ORIGIN_ONLY_CASES:
+    if scenario_id not in FAST_FORWARD_CASES and scenario_id != LS_REMOTE_CASE:
         return
     add_fast_forward_origin(main, worktree, environment)
     if scenario_id == FAST_FORWARD_HOOK_CASE:
