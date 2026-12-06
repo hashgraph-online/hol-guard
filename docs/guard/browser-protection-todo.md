@@ -1610,7 +1610,7 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T205** Fatigue evidence: approvals per completed task and quiet-case rate per driver id
   from the browser lane, next to the BP-T008 baseline. Target: single-site task 1, two-site task 2,
   granted-site and local-page tasks 0.
-- [ ] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
+- [x] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.
   - Landed: `docs/guard/browser-false-positive-ledger.json` lists the seven classes fixed during
@@ -1621,8 +1621,12 @@ transcript in the pull request (after BP-T052).
     `ci/gauntlet/known_gaps.json` has no entries.
   - Landed: an eighth class, a Codex relay-wrapped server that never read the hook's site grant
     (#9321), shares the same gate row and live case. Its Rust tests cover the cross-route lookup.
-  - Open: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has no gate
-    row, because the benign gate's MCP rows cannot seed a provider answer yet.
+  - Landed: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has the
+    gate row `browser-playwright-navigate-provider-caution-over-cap`. Its `provider-caution-verified`
+    state connects the verified fixture provider in the gate's store with a `caution` answer for
+    each origin, makes as many held navigations as the session cap allows, and then expects the
+    next cautioned navigation to pass quietly. Every ledger class now has a fix pull request, a
+    gate row and a live case.
 - [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
   manifest from the released CLI, and the calibration report is attached for every provider marked
   `verified`.

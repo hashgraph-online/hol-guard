@@ -88957,6 +88957,16 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-navigate-provider-caution-over-cap",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://status.example.com/"
+      },
+      "expect": "allow",
+      "state": "provider-caution-verified"
+    },
+    {
       "id": "neg-browser-playwright-click-saved-verb-site",
       "server": "playwright",
       "tool": "browser_click",
