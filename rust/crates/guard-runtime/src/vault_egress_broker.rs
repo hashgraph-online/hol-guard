@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -30,11 +30,12 @@ use zeroize::Zeroizing;
 pub(crate) mod http;
 
 use http::{
-    host_matches, parse_target, read_http_request, redact_bytes, substitute_bytes_and_verify,
-    write_json_reply, ParsedTarget,
+    host_matches, parse_target, read_http_request, redact_bytes, redact_intervals,
+    substitute_bytes_and_verify, write_json_reply, ParsedTarget,
 };
 
 const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_CONCURRENT_CONNS: usize = 32;
 const UPSTREAM_TIMEOUT_SECS: f64 = 120.0;
 const HOP_BY_HOP_HEADERS: &[&str] = &[
     "host",
@@ -68,6 +69,8 @@ struct BrokerState {
     forwarded: AtomicUsize,
     blocked: AtomicUsize,
     redacted_responses: AtomicUsize,
+    active_conns: AtomicUsize,
+    workers: Mutex<Vec<JoinHandle<()>>>,
     shutdown: AtomicBool,
 }
 
@@ -125,6 +128,8 @@ impl VaultEgressBroker {
             forwarded: AtomicUsize::new(0),
             blocked: AtomicUsize::new(0),
             redacted_responses: AtomicUsize::new(0),
+            active_conns: AtomicUsize::new(0),
+            workers: Mutex::new(Vec::new()),
             shutdown: AtomicBool::new(false),
         });
         let worker_state = Arc::clone(&state);
@@ -143,12 +148,26 @@ impl VaultEgressBroker {
         format!("http://127.0.0.1:{}", self.addr.port())
     }
 
-    pub(crate) fn stop(mut self) -> BrokerStats {
+    fn shutdown_workers(&mut self) {
         self.state.shutdown.store(true, Ordering::Release);
         let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(200));
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+        let handles: Vec<JoinHandle<()>> = self
+            .state
+            .workers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .drain(..)
+            .collect();
+        for handle in handles {
+            let _ = handle.join();
+        }
+    }
+
+    pub(crate) fn stop(mut self) -> BrokerStats {
+        self.shutdown_workers();
         BrokerStats {
             forwarded: self.state.forwarded.load(Ordering::Acquire),
             blocked: self.state.blocked.load(Ordering::Acquire),
@@ -159,11 +178,7 @@ impl VaultEgressBroker {
 
 impl Drop for VaultEgressBroker {
     fn drop(&mut self) {
-        self.state.shutdown.store(true, Ordering::Release);
-        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(100));
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.shutdown_workers();
     }
 }
 
@@ -172,13 +187,34 @@ fn accept_loop(listener: TcpListener, state: Arc<BrokerState>) {
         if state.shutdown.load(Ordering::Acquire) {
             break;
         }
-        let Ok(stream) = stream else {
+        let Ok(mut stream) = stream else {
             continue;
         };
+        let prev = state.active_conns.fetch_add(1, Ordering::AcqRel);
+        if prev >= MAX_CONCURRENT_CONNS {
+            state.active_conns.fetch_sub(1, Ordering::AcqRel);
+            write_json_reply(
+                &mut stream,
+                503,
+                "Service Unavailable",
+                json!({"ok": false, "error": "vault_egress_broker_busy"}),
+            );
+            continue;
+        }
         let conn_state = Arc::clone(&state);
-        let _ = thread::Builder::new()
+        if let Ok(handle) = thread::Builder::new()
             .name("vault-egress-conn".to_owned())
-            .spawn(move || handle_connection(stream, &conn_state));
+            .spawn(move || {
+                handle_connection(stream, &conn_state);
+                conn_state.active_conns.fetch_sub(1, Ordering::AcqRel);
+            })
+        {
+            let mut list = state.workers.lock().unwrap_or_else(|p| p.into_inner());
+            list.retain(|h| !h.is_finished());
+            list.push(handle);
+        } else {
+            state.active_conns.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 
@@ -372,20 +408,25 @@ fn handle_connection(mut stream: TcpStream, state: &BrokerState) {
     } else {
         redact_bytes(resp_body, &state.secrets)
     };
+    let needles: Vec<&[u8]> = state.secrets.iter().map(|s| s.value.as_bytes()).collect();
     let mut header_redacted = false;
     let mut head = format!("HTTP/1.1 {status} OK\r\n");
     for (name, value) in resp_headers {
         if HOP_BY_HOP_HEADERS.contains(&name.as_str()) {
             continue;
         }
-        let mut clean_val = value;
-        for secret in &state.secrets {
-            if !secret.value.is_empty() && clean_val.contains(secret.value.as_str()) {
-                clean_val = clean_val.replace(secret.value.as_str(), "[REDACTED]");
-                header_redacted = true;
-            }
+        let (clean_name_bytes, name_hit) = redact_intervals(name.as_bytes(), &needles, None);
+        if name_hit {
+            header_redacted = true;
+            continue;
         }
-        head.push_str(&format!("{name}: {clean_val}\r\n"));
+        let (clean_val_bytes, val_hit) = redact_intervals(value.as_bytes(), &needles, None);
+        if val_hit {
+            header_redacted = true;
+        }
+        let clean_name = String::from_utf8_lossy(&clean_name_bytes);
+        let clean_val = String::from_utf8_lossy(&clean_val_bytes);
+        head.push_str(&format!("{clean_name}: {clean_val}\r\n"));
     }
     let content_length = if is_head {
         upstream_content_length.unwrap_or_else(|| "0".to_owned())

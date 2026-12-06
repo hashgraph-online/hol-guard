@@ -230,21 +230,72 @@ pub(crate) fn replace_bytes_once(
     (out, changed)
 }
 
-pub(crate) fn redact_bytes(bytes: Vec<u8>, secrets: &[BrokerSecret]) -> (Vec<u8>, bool) {
-    let mut current = bytes;
-    let mut redacted = false;
-    for secret in secrets {
-        let needle = secret.value.as_bytes();
-        if needle.is_empty() {
+/// Finds all match spans across all `needles` on the original input, merges
+/// overlapping spans, and replaces every merged span in a single forward pass.
+/// When `truncated_tail_drop` is `Some(raw_cut)`, all original bytes at or
+/// beyond `raw_cut` are omitted (after redacting any secret spanning `raw_cut`)
+/// so shrinking replacements can never pull an unredacted tail prefix into view.
+pub(crate) fn redact_intervals(
+    input: &[u8],
+    needles: &[&[u8]],
+    truncated_cut: Option<usize>,
+) -> (Vec<u8>, bool) {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for needle in needles {
+        if needle.is_empty() || needle.len() > input.len() {
             continue;
         }
-        let (next, hit) = replace_bytes_once(&current, needle, b"[REDACTED]");
-        if hit {
-            current = next;
-            redacted = true;
+        let mut idx = 0;
+        while idx + needle.len() <= input.len() {
+            if &input[idx..idx + needle.len()] == *needle {
+                spans.push((idx, idx + needle.len()));
+                idx += 1;
+            } else {
+                idx += 1;
+            }
         }
     }
-    (current, redacted)
+    spans.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+    for (start, end) in spans {
+        if let Some(last) = merged.last_mut() {
+            if start <= last.1 {
+                last.1 = last.1.max(end);
+                continue;
+            }
+        }
+        merged.push((start, end));
+    }
+
+    let limit = truncated_cut
+        .map(|c| c.min(input.len()))
+        .unwrap_or(input.len());
+    let mut out = Vec::with_capacity(limit);
+    let mut cursor = 0usize;
+    let mut redacted = false;
+    for (start, end) in merged {
+        if start >= limit {
+            break;
+        }
+        if start > cursor {
+            out.extend_from_slice(&input[cursor..start]);
+        }
+        out.extend_from_slice(b"[REDACTED]");
+        redacted = true;
+        cursor = end;
+        if cursor >= limit {
+            break;
+        }
+    }
+    if cursor < limit {
+        out.extend_from_slice(&input[cursor..limit]);
+    }
+    (out, redacted)
+}
+
+pub(crate) fn redact_bytes(bytes: Vec<u8>, secrets: &[BrokerSecret]) -> (Vec<u8>, bool) {
+    let needles: Vec<&[u8]> = secrets.iter().map(|s| s.value.as_bytes()).collect();
+    redact_intervals(&bytes, &needles, None)
 }
 
 pub(crate) fn substitute_bytes_and_verify(

@@ -359,9 +359,7 @@ fn execute(command: &Command, terminal: bool) -> Value {
             secret_exec::unavailable()
         }
         Action::Run(options) => {
-            let guard_home = std::env::var_os("HOL_GUARD_HOME")
-                .filter(|v| !v.is_empty())
-                .map(std::path::PathBuf::from)
+            let guard_home = crate::runtime_output::failure_guard_home(&[])
                 .or_else(|| crate::vault_path_browse::user_home_dir().map(|h| h.join(".hol-guard")))
                 .unwrap_or_else(|| std::path::PathBuf::from(".hol-guard"));
             vault_run::run_with_reader(&guard_home, &vault_run::PlatformSecretReader, options)

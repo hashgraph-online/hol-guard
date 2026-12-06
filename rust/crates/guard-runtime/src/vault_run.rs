@@ -465,26 +465,16 @@ fn wait_bounded(child: &mut Child, deadline: Instant) -> Result<i32, String> {
 /// can escape as a partial prefix.
 pub(crate) fn redact_stream(raw: (Vec<u8>, bool), secrets: &[&str]) -> (String, bool) {
     let (bytes, truncated) = raw;
-    let mut full = String::from_utf8_lossy(&bytes).into_owned();
-    let mut redacted = false;
-    for secret in secrets {
-        if !secret.is_empty() && full.contains(secret) {
-            full = full.replace(secret, "[REDACTED]");
-            redacted = true;
-        }
-    }
+    let needles: Vec<&[u8]> = secrets.iter().map(|s| s.as_bytes()).collect();
+    let cut =
+        truncated.then(|| MAX_OUTPUT_BYTES.saturating_sub(MAX_SECRET_BYTES.saturating_sub(1)));
+    let (scrubbed, redacted) =
+        crate::vault_egress_broker::http::redact_intervals(&bytes, &needles, cut);
+    let mut output = String::from_utf8_lossy(&scrubbed).into_owned();
     if truncated {
-        let safe_bytes = MAX_OUTPUT_BYTES.saturating_sub(MAX_SECRET_BYTES.saturating_sub(1));
-        if full.len() > safe_bytes {
-            let mut cut = safe_bytes;
-            while cut > 0 && !full.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            full.truncate(cut);
-        }
-        full.push_str("\n[OUTPUT_TRUNCATED]");
+        output.push_str("\n[OUTPUT_TRUNCATED]");
     }
-    (full, redacted)
+    (output, redacted)
 }
 
 pub(crate) fn default_timeout_secs() -> u64 {
