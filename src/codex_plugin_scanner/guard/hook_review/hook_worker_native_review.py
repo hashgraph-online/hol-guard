@@ -341,7 +341,14 @@ def _review_native_edge_once(
             worker.metrics.record_route("native_resident")
         if delivery.reviewed_harness is not None and claim_saved_approval:
             return admit_accepted_call(
-                worker.store, harness=delivery.reviewed_harness, payload=payload, response=response
+                worker.store,
+                harness=delivery.reviewed_harness,
+                payload=payload,
+                response=response,
+                relay_launch={
+                    "workspace": None if workspace is None else str(workspace),
+                    "home_dir": str(home_dir),
+                },
             )
         return response
     except TimeoutError:
