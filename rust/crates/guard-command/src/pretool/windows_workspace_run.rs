@@ -155,6 +155,11 @@ fn program<'a>(
     home: Option<&str>,
 ) -> Option<(Program, &'a [&'a str])> {
     let (first, rest) = words.split_first()?;
+    // One `PYTHONPATH=<folder>` in front of a virtual environment's pytest
+    // launcher is carried to the contained run.
+    if let Some(value) = first.strip_prefix("PYTHONPATH=") {
+        return super::pytest_path::carried(value, program(rest, current, root, home), current);
+    }
     // `python3 -c <source>`, with only the flags a heredoc run may carry, for
     // [`run`] to read when its output goes to a file. The hook judges the
     // source as it judges a heredoc's and keeps the review of a run that does
@@ -270,7 +275,13 @@ fn program<'a>(
         return None;
     }
     if let Some(launcher) = pytest_launcher(first, current, root) {
-        return Some((Program::Pytest { launcher }, rest));
+        return Some((
+            Program::Pytest {
+                launcher,
+                python_path: None,
+            },
+            rest,
+        ));
     }
     installed_file(first, current, root)?;
     let spelled = Path::new(first);

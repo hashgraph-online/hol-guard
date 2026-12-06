@@ -421,16 +421,17 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         Path::new(cwd.ok_or_else(invalid)?),
     )?;
     let (executable, rest) = command.split_first().ok_or_else(invalid)?;
-    // Only a workspace-contained Python launch takes an import path.
+    // Only a workspace-contained Python launch or a contained pytest launch
+    // takes an import path.
     let python_path = match python_path {
         None => None,
-        Some(value) if workspace_writes && python_name(executable) => {
+        Some(value) if (workspace_writes && python_name(executable)) || pytest => {
             Some(copy_relative(value).ok_or_else(invalid)?)
         }
         Some(_) => return Err(invalid()),
     };
     if pytest {
-        return pytest::launch(workspace, cwd, timeout, executable, rest);
+        return pytest::launch(workspace, cwd, timeout, executable, rest, python_path);
     }
     if node && !build {
         // Node's JavaScript realpath lstats the drive root, which an LPAC
@@ -881,6 +882,8 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
 mod bun;
 #[path = "windows_readonly_git.rs"]
 mod git;
+#[path = "windows_readonly_import_folder.rs"]
+mod import_folder;
 #[path = "windows_readonly_pytest.rs"]
 mod pytest;
 

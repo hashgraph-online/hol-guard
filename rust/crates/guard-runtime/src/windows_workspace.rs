@@ -98,17 +98,27 @@ fn run_plan(
     // A virtual environment's pytest launcher: the read-only pytest profile's
     // own planner decides it, as for the same command on its own, so the step
     // runs exactly as `<launcher> <arguments>` would by itself.
-    if let Program::Pytest { launcher } = &run.program {
+    if let Program::Pytest {
+        launcher,
+        python_path,
+    } = &run.program
+    {
         let command: Vec<&str> = std::iter::once(launcher.as_str())
             .chain(run.arguments.iter().map(String::as_str))
             .collect();
-        return crate::windows_pytest::plan(&json!({
+        let mut input = json!({
             "read_only_workspace": true,
             "command": command,
             "workspace": workspace,
             "cwd": cwd,
             "search_path": search_path,
-        }));
+        });
+        // The runner takes the import path as its own option and checks it
+        // names a folder of the private copy, as for a Python run.
+        if let Some(python_path) = python_path {
+            input["python_path"] = Value::from(python_path.as_str());
+        }
+        return crate::windows_pytest::plan(&input);
     }
     // A script of the workspace: the same all-users Python on the private
     // copy, started on the path the planner read from the run's directory.

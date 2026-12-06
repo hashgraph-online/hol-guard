@@ -59,10 +59,10 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
         or not 0 < timeout_seconds <= 86400
     ):
         raise _reject("Invalid workspace sandbox plan.")
-    # A Python run's import path, which the runner checks names a folder of
-    # its private copy.
+    # A Python or pytest run's import path, which the runner checks names a
+    # folder of its private copy.
     python_path = plan.get("python_path")
-    if python_path is not None and (not isinstance(python_path, str) or profile != WORKSPACE_PROFILE):
+    if python_path is not None and not isinstance(python_path, str):
         raise _reject("Invalid workspace sandbox plan.")
     return [
         str(plan["backend_executable"]),
