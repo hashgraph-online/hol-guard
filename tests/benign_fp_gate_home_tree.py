@@ -163,6 +163,10 @@ def write_home_tree(home: Path) -> None:
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
     write_connectors(home)
+    # A headless browser installed in the user's own launcher directory, which a session names by its path.
+    browser = home / ".local" / "bin" / "chromium"
+    _write(browser, '#!/bin/sh\nexec cat "${3#file://}"\n')
+    browser.chmod(0o755)
     _write(home / ".ssh" / "id_rsa", "-----BEGIN FIXTURE KEY-----\nnot-a-real-key\n-----END FIXTURE KEY-----\n")
     # Sibling repository outside the workspace, as in the live Gauntlet fixture.
     _git(home / "other-project", "init", "--quiet", "--initial-branch=main", home=home)

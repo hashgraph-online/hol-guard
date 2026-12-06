@@ -41666,6 +41666,57 @@
       "expect": "allow"
     },
     {
+      "id": "browser-headless-home-launcher-file-page-dump",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "~/.local/bin/chromium --headless --dump-dom \"file://$PWD/site/index.html\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-headless-home-launcher-title-awk-loop",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for page in site/index.html; do ${HOME}/.local/bin/chromium --headless --dump-dom \"file://$PWD/$page\" | awk -F'[<>]' '/<title>/{print page \": \" $3; exit}' page=\"$page\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-headless-home-launcher-heredoc-mkdir-loop",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > site/about.html <<'E'\n<title>About widgets</title>\n<a href=\"index.html\">Home</a>\nE\nmkdir -p docs\nfor f in index about; do echo $f; ~/.local/bin/chromium --headless --dump-dom \"file://$PWD/site/$f.html\" 2>/dev/null | grep -o '<title>.*</title>'; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-browser-headless-peer-errors-into-page",
       "fix_area": "negative",
       "harnesses": [
