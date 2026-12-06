@@ -109,54 +109,9 @@ runs:
             throw 'Expected Python executable is absent from Program Files'
           }
           & $python -I -c "import os, subprocess, sys; assert sys.version_info[:3] == (3, 14, 10); subprocess.run([sys.executable, '-I', '-c', 'import os'], check=True); print(sys.executable, sys.version)"
-          # Inspect the fixture's package read/execute entries without changing ACLs.
+          # Inspect package read/execute entries without changing ACLs.
           # A successful host launch does not prove LPAC loader access.
-          $fixtureFiles = Get-ChildItem -LiteralPath $target -File | Where-Object { $_.Name -match '^(python.*\.(exe|dll|zip)|vcruntime.*\.dll) {
-            Remove-Item -LiteralPath $archive -Force
-          }
-        }
-    - name: Test Windows native Git containment
-      shell: pwsh
-      env:
-        HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS: '1'
-      run: |
-        $ErrorActionPreference = 'Stop'
-        $PSNativeCommandUseErrorActionPreference = $true
-        git --version
-        # A zero-test Cargo filter also exits successfully. Require the named
-        # positive and negative controls to appear in the native test output.
-        $runtime = cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_readonly::git::tests -- --nocapture
-        $runtime | Write-Output
-        foreach ($name in @('only_repository_state_is_kept', 'the_written_configuration_holds_only_read_settings', 'only_code_that_names_git_copies_the_repository', 'the_copied_history_names_files_but_holds_none_of_their_contents', 'a_repository_with_no_commit_gets_no_history')) {
-          if (($runtime -join "`n") -notmatch "(?m)^test .*::${name} \.\.\. ok\s*$") {
-            throw "Missing successful native Git runtime regression: $name"
-          }
-        }
-        $contained = cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-contained-process --lib windows::readonly::git_tests -- --nocapture
-        $contained | Write-Output
-        foreach ($name in @('python_fixture_starts_in_readonly_containment', 'git_status_in_a_contained_run_reads_the_copied_repository', 'git_without_the_copied_repository_reports_no_repository', 'a_repository_over_the_budget_is_left_out', 'git_status_in_a_linked_worktree_reads_that_worktree', 'a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed')) {
-          if (($contained -join "`n") -notmatch "(?m)^test .*::${name} \.\.\. ok\s*$") {
-            throw "Missing successful native Git containment regression: $name"
-          }
-        }
-    - name: Upload the Windows native runtime
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      with:
-        name: windows-native-runtime
-        path: rust/target/release/hol-guard-runtime.exe
-        if-no-files-found: error
-        retention-days: 1
-        overwrite: true
-    - name: Retain native compilation timings
-      if: always() && steps.runtime-cache.outputs.cache-hit != 'true'
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      with:
-        name: native-compilation-timings-windows
-        path: rust/target/cargo-timings/cargo-timing.html
-        if-no-files-found: ignore
-        retention-days: 1
-        overwrite: true
- }
+          $fixtureFiles = Get-ChildItem -LiteralPath $target -File | Where-Object { $_.Name -match '^(python.*\.(exe|dll|zip)|vcruntime.*\.dll)$' }
           $fixturePaths = @($env:ProgramFiles, $target) + @($fixtureFiles | ForEach-Object { $_.FullName })
           foreach ($fixturePath in $fixturePaths) {
             try {
@@ -194,7 +149,7 @@ runs:
         }
         $contained = cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-contained-process --lib windows::readonly::git_tests -- --nocapture
         $contained | Write-Output
-        foreach ($name in @('git_status_in_a_contained_run_reads_the_copied_repository', 'git_without_the_copied_repository_reports_no_repository', 'a_repository_over_the_budget_is_left_out', 'git_status_in_a_linked_worktree_reads_that_worktree', 'a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed')) {
+        foreach ($name in @('python_fixture_starts_in_readonly_containment', 'git_status_in_a_contained_run_reads_the_copied_repository', 'git_without_the_copied_repository_reports_no_repository', 'a_repository_over_the_budget_is_left_out', 'git_status_in_a_linked_worktree_reads_that_worktree', 'a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed')) {
           if (($contained -join "`n") -notmatch "(?m)^test .*::${name} \.\.\. ok\s*$") {
             throw "Missing successful native Git containment regression: $name"
           }
