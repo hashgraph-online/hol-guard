@@ -226,24 +226,61 @@ pub(crate) fn resume_with_clock(
     if deadline.is_some_and(|by| clock() >= by) {
         return Ok(json!(false));
     }
-    let one_time_observed = args.flag("one_time_observed")?;
-    let spent = spend_for_live_resume(
-        connection,
-        args.str("request_id")?,
-        args.str("now")?,
-        one_time_observed,
-    )?;
+    // Fail closed: an absent signal counts as an observed one-time allow, so a
+    // caller that forgets it cannot resume on a removed approval. Only an
+    // explicit `false` — the codex live completion, which never had a resolved
+    // row — lets a no-row claim proceed.
+    let one_time_observed = match args.raw("one_time_observed") {
+        None => true,
+        Some(_) => args.flag("one_time_observed")?,
+    };
+    let now = args.str("now")?;
+    // A wait can settle on several approvals for one call, and the retry keys
+    // on the latest resolved instant among them, so claim every waited request
+    // or an unspent one could run the call again. All claims share this write
+    // transaction: a claim that loses after another spent rolls the whole set
+    // back, leaving every approval for the retry rather than burning one on a
+    // deny.
+    let request_ids = live_resume_request_ids(args)?;
+    let mut wrote_any = false;
+    for request_id in &request_ids {
+        if !spend_for_live_resume(connection, request_id, now, one_time_observed)? {
+            if wrote_any {
+                return Err(StoreError::Invalid("native_review_live_resume_claim_lost"));
+            }
+            return Ok(json!(false));
+        }
+        wrote_any = true;
+    }
     // The op commits as soon as this returns, so the answer-by time is read
     // again after the write: a store call that outlasted the hook deadline
     // rolls its spend back instead of committing an approval the harness has
     // stopped waiting for. The error is the refusal the bridge keeps its deny
     // envelope for, and the approval stays unspent for the retry.
-    if spent && deadline.is_some_and(|by| clock() >= by) {
+    if deadline.is_some_and(|by| clock() >= by) {
         return Err(StoreError::Invalid(
             "native_review_live_resume_deadline_passed",
         ));
     }
-    Ok(json!(spent))
+    Ok(json!(true))
+}
+
+/// The requests a live-resume claim spends: the `request_ids` array the bridge
+/// sends for every approval its wait settled on, or the single `request_id` the
+/// recorded vectors and a one-approval wait use. An empty array falls back to
+/// the single id so a claim never resumes without naming an approval.
+fn live_resume_request_ids(args: &Args) -> StoreResult<Vec<String>> {
+    if let Some(Value::Array(items)) = args.raw("request_ids") {
+        let ids: Vec<String> = items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        if !ids.is_empty() {
+            return Ok(ids);
+        }
+    }
+    Ok(vec![args.str("request_id")?])
 }
 
 /// Spends the retry authority of `request_id`'s Allow once on behalf of a

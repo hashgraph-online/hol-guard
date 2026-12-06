@@ -75,7 +75,7 @@ pub(crate) fn qoder_waited(
     let Value::Object(parsed) = PyVal::Dict(entries.to_vec()).to_json()? else {
         return None;
     };
-    let (answer, settled, request_id) =
+    let (answer, settled, request_ids) =
         waited("qoder", &parsed, event_name, guard_home, daemon, deadline)?;
     if !settled || answer.get("decision").and_then(Value::as_str) != Some("allow") {
         return None;
@@ -88,10 +88,11 @@ pub(crate) fn qoder_waited(
         return None;
     };
     // The live resume and an identical retry are two uses of one Allow once.
-    // Claim it before the allow crosses back; a claim that loses, or a store
-    // the bridge cannot write, keeps the daemon's deny envelope so the call
-    // runs at most once and the saved approval still answers the retry.
-    if !spend_live_resume(guard_home, &request_id, deadline) {
+    // Claim every approval the wait settled on before the allow crosses back; a
+    // claim that loses, or a store the bridge cannot write, keeps the daemon's
+    // deny envelope so the call runs at most once and the saved approval still
+    // answers the retry.
+    if !spend_live_resume(guard_home, &request_ids, deadline) {
         return None;
     }
     Some(rewritten)
@@ -104,7 +105,7 @@ pub(crate) fn qoder_waited(
 /// claim carries the hook deadline as `spend_before_ms`, so a store call that
 /// outlasts it leaves the approval for the retry instead of spending it on an
 /// answer the harness has stopped waiting for.
-fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> bool {
+fn spend_live_resume(guard_home: &Path, request_ids: &[String], deadline: Instant) -> bool {
     let Ok(_gate) = crate::hook_direct::saved_decision::consume::storage_gate(guard_home) else {
         return false;
     };
@@ -114,7 +115,7 @@ fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> 
     let now_ms = crate::guard_store_native_review_consume::unix_millis();
     let answer_by = claim_answer_by(now_ms, deadline);
     let mut args = Map::new();
-    args.insert("request_id".to_owned(), json!(request_id));
+    args.insert("request_ids".to_owned(), json!(request_ids));
     args.insert("now".to_owned(), json!(now));
     args.insert("spend_before_ms".to_owned(), json!(answer_by));
     // The bridge waited on a resolved allow, so a row the store can no longer
@@ -203,9 +204,9 @@ fn ascii_json(document: &Map<String, Value>, unmap: bool) -> Option<String> {
 
 /// `apply_muse_pretool_approval_wait`: the answer rewritten to how the
 /// approvals it names were resolved, or `None` when it does not wait, whether
-/// the wait settled on an allow or a block, and the first request it waited
-/// on. A wait that runs out leaves the review as the daemon gave it, so the
-/// saved approval answers the retry.
+/// the wait settled on an allow or a block, and every request it waited on. A
+/// wait that runs out leaves the review as the daemon gave it, so the saved
+/// approval answers the retry.
 fn waited(
     harness: &str,
     response: &Map<String, Value>,
@@ -213,7 +214,7 @@ fn waited(
     guard_home: &Path,
     daemon: &DaemonTarget,
     deadline: Instant,
-) -> Option<(Map<String, Value>, bool, String)> {
+) -> Option<(Map<String, Value>, bool, Vec<String>)> {
     let configured = approval_wait_timeout_seconds(guard_home, None).ok()?;
     let left = remaining(deadline)
         .as_secs()
@@ -276,7 +277,11 @@ fn waited(
             answer.insert(key.clone(), value.clone());
         }
     }
-    Some((answer, decided, first.to_owned()))
+    Some((
+        answer,
+        decided,
+        request_ids.iter().map(|id| (*id).to_owned()).collect(),
+    ))
 }
 
 /// `wait_for_approval_requests`: whether every request was resolved before

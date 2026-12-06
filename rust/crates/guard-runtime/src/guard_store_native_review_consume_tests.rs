@@ -682,10 +682,11 @@ fn a_live_resume_whose_write_outlasts_the_deadline_rolls_back() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// A claim refuses a missing row only when the bridge signals it observed a
-/// one-time allow that clear-history removed. A live completion that never had
-/// a resolved row (the codex hook, signal absent) proceeds, and a durable
-/// Always allow resumes with no retry authority to spend.
+/// A claim refuses a missing row when the bridge signals it observed a
+/// one-time allow that clear-history removed, and fails closed when the signal
+/// is absent. Only an explicit `false` — a live completion that never had a
+/// resolved row, as the codex hook holds — proceeds, and a durable Always allow
+/// resumes with no retry authority to spend.
 #[test]
 fn a_live_resume_without_a_resolved_allow_refuses_and_a_durable_one_resumes() {
     let (home, args, allow) = live_resume_home("live-resume-missing-row");
@@ -698,8 +699,15 @@ fn a_live_resume_without_a_resolved_allow_refuses_and_a_durable_one_resumes() {
     let reply = call(&home, &removed, "spend_native_review_live_resume");
     assert_eq!(reply["status"], "ok", "{reply}");
     assert_eq!(reply["payload"], false, "a removed one-time allow refuses");
-    // No signal: a live completion that never had a resolved row proceeds.
-    let live = serde_json::json!({ "request_id": "req-absent", "now": now });
+    // No signal at all: fail closed, a removed row refuses rather than resumes.
+    let absent = serde_json::json!({ "request_id": "req-absent", "now": now });
+    let reply = call(&home, &absent, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], false, "an absent signal fails closed");
+    // An explicit false: a live completion that never had a resolved row proceeds.
+    let live = serde_json::json!({
+        "request_id": "req-absent", "now": now, "one_time_observed": false
+    });
     let reply = call(&home, &live, "spend_native_review_live_resume");
     assert_eq!(reply["status"], "ok", "{reply}");
     assert_eq!(
@@ -730,6 +738,47 @@ fn a_live_resume_without_a_resolved_allow_refuses_and_a_durable_one_resumes() {
             "effect_key"
         ),
         serde_json::json!([])
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A wait that settles on several approvals for one call claims every one of
+/// them, so the identical retry — which keys on the latest resolved instant
+/// among the matching rows — is refused. Spending only the first would leave
+/// the latest instant's capability free and run the call a second time on one
+/// set of Allow-once approvals.
+#[test]
+fn a_live_resume_claims_every_waited_approval_so_the_retry_is_refused() {
+    let (home, args, allow) = live_resume_home("live-resume-multi");
+    let db = home.join("guard.db");
+    let now = args["now"].as_str().unwrap();
+    let first_id = allow["request_id"].as_str().unwrap().to_owned();
+    // A second Allow once for the same call, resolved later than the first.
+    let mut second = allow.clone();
+    second["request_id"] = serde_json::json!("req-second");
+    second["resolved_at"] = serde_json::json!(now);
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &serde_json::json!([second]),
+    );
+    // The bridge claims every approval its wait settled on, in one transaction.
+    let claim = serde_json::json!({
+        "request_ids": [first_id, "req-second"],
+        "now": now,
+        "one_time_observed": true
+    });
+    let reply = call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(
+        reply["payload"], true,
+        "the live resume claims both approvals"
+    );
+    // The identical retry keys on the latest instant, now spent: refused.
+    assert_eq!(
+        consume(&home, &args)["payload"],
+        false,
+        "the identical retry is refused after a multi-approval live resume"
     );
     std::fs::remove_dir_all(home).unwrap();
 }
