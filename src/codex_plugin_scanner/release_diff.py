@@ -161,7 +161,7 @@ def build_release_diff(
     for key in sorted(set(current_findings) & set(baseline_findings)):
         current_severities = current_findings[key]
         baseline_severities = baseline_findings[key]
-        if current_severities == baseline_severities:
+        if set(current_severities) == set(baseline_severities):
             continue
         changed_findings.append(
             {

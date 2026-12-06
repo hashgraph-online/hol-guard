@@ -116,6 +116,7 @@ def test_release_diff_preserves_repeated_finding_instances() -> None:
     assert diff["findings"]["new"] == [
         {"ruleId": "REPEATED", "severity": "medium", "filePath": None, "lineNumber": None, "count": 1},
     ]
+    assert diff["findings"]["severityChanged"] == []
 
 
 def test_release_diff_rejects_an_incomplete_universal_result() -> None:
