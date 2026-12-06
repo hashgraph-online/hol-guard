@@ -9,7 +9,8 @@ fn store(home: &std::path::Path) -> Connection {
     connection
         .execute_batch(
             "create table approval_requests (request_id text primary key, harness text, \
-             action_envelope_json text, decision_v2_json text, risk_signals_json text)",
+             action_envelope_json text, decision_v2_json text, risk_signals_json text, \
+             browser_intent_json text)",
         )
         .unwrap();
     connection
@@ -18,7 +19,7 @@ fn store(home: &std::path::Path) -> Connection {
 fn insert(connection: &Connection, request_id: &str, envelope: Value, decision: Value) {
     connection
         .execute(
-            "insert into approval_requests values (?1, 'claude-code', ?2, ?3, ?4)",
+            "insert into approval_requests values (?1, 'claude-code', ?2, ?3, ?4, null)",
             params![
                 request_id,
                 envelope.to_string(),
@@ -319,7 +320,7 @@ fn a_cursor_call_is_reported_by_its_launched_package() {
     ] {
         connection
             .execute(
-                "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]')",
+                "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]', null)",
                 params![request_id, envelope(command).to_string()],
             )
             .unwrap();
@@ -340,9 +341,6 @@ fn a_cursor_call_is_reported_by_its_launched_package() {
 fn a_relayed_cursor_call_is_reported_by_its_filed_server() {
     let home = tempfile::tempdir().unwrap();
     let connection = store(home.path());
-    connection
-        .execute_batch("alter table approval_requests add column browser_intent_json text")
-        .unwrap();
     let envelope = json!({
         "action_type": "mcp_tool",
         "tool_name": "browser_navigate",

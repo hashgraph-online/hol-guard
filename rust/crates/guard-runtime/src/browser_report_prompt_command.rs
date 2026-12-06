@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -128,8 +128,8 @@ fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApp
     }
     let row = connection
         .query_row(
-            "select harness, action_envelope_json, decision_v2_json, risk_signals_json \
-             from approval_requests where request_id = ?1",
+            "select harness, action_envelope_json, decision_v2_json, risk_signals_json, \
+             browser_intent_json from approval_requests where request_id = ?1",
             params![request_id],
             |row| {
                 Ok((
@@ -137,12 +137,13 @@ fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApp
                     row.get::<_, Option<String>>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )
         .optional()
         .map_err(|_| ())?;
-    let Some((harness, envelope, decision, signals)) = row else {
+    let Some((harness, envelope, decision, signals, intent)) = row else {
         return Ok(None);
     };
     let parse = |cell: Option<String>| {
@@ -159,22 +160,9 @@ fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApp
     Ok(Some(StoredApproval {
         harness: harness.unwrap_or_default(),
         envelope: parse(envelope),
-        browser_intent: parse(filed_intent(&connection, request_id)),
+        browser_intent: parse(intent),
         reason_codes: codes.into_iter().collect(),
     }))
-}
-
-/// The browser intent the call was filed with, read on its own so a store without the column
-/// still reports by the launch command alone.
-fn filed_intent(connection: &Connection, request_id: &str) -> Option<String> {
-    connection
-        .query_row(
-            "select browser_intent_json from approval_requests where request_id = ?1",
-            params![request_id],
-            |row| row.get::<_, Option<String>>(0),
-        )
-        .ok()
-        .flatten()
 }
 
 /// The machine codes on the stored signals. Free text is never read, and a value that is not a
