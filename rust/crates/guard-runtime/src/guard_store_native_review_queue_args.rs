@@ -18,7 +18,7 @@ pub(super) struct HintAsk {
 }
 
 impl HintAsk {
-    pub(super) fn budget_ms(self, call_budget_ms: u64, spent: u64) -> u64 {
+    pub(super) fn budget_ms(&self, call_budget_ms: u64, spent: u64) -> u64 {
         let hook_budget_ms = self
             .deadline_left_ms
             .map_or(DEFAULT_HINT_BUDGET_MS, |remaining_ms| {
