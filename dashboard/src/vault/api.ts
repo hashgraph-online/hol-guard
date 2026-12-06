@@ -390,3 +390,27 @@ export function verifyVaultReference(
     signal,
   );
 }
+
+export function updateVaultReferencePolicy(
+  reference: string,
+  allowedHosts: ReadonlyArray<string>,
+  allowDirectEnv?: boolean,
+  signal?: AbortSignal,
+): Promise<{
+  ok: true;
+  backend: VaultListResponse["backend"];
+  record: VaultReferenceRecord;
+  references: VaultReferenceRecord[];
+}> {
+  return vaultRequest(
+    "/v1/vault/references/policy",
+    {
+      reference,
+      allowed_hosts: allowedHosts,
+      ...(allowDirectEnv !== undefined
+        ? { allow_direct_env: allowDirectEnv }
+        : {}),
+    },
+    signal,
+  );
+}

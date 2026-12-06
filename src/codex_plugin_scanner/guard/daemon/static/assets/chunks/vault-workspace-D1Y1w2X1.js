@@ -1,4 +1,4 @@
-import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, $ as HiMiniDocumentText, c1 as HiMiniFolderOpen, aG as HiMiniExclamationTriangle, b_ as HiMiniHome, cZ as HiMiniArrowUp, h as HiMiniMagnifyingGlass, a2 as HiMiniArrowRight, c as HiMiniFolder, B as Badge, x as HiMiniShieldCheck, X as HiMiniArrowUpTray, b as HiMiniCommandLine, ai as HiMiniClipboardDocument, a0 as HiMiniCheckCircle, w as HiMiniLockClosed, aB as HiMiniXMark, k as HiMiniArrowPath, c_ as HiMiniTrash, c$ as HiMiniKey, R as HiMiniChevronDown, W as WorkspacePageHeader } from "../guard-dashboard.js";
+import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, $ as HiMiniDocumentText, c1 as HiMiniFolderOpen, aG as HiMiniExclamationTriangle, b_ as HiMiniHome, cZ as HiMiniArrowUp, h as HiMiniMagnifyingGlass, a2 as HiMiniArrowRight, c as HiMiniFolder, B as Badge, x as HiMiniShieldCheck, X as HiMiniArrowUpTray, b as HiMiniCommandLine, ai as HiMiniClipboardDocument, a0 as HiMiniCheckCircle, w as HiMiniLockClosed, aB as HiMiniXMark, bB as HiMiniGlobeAlt, H as HiMiniPlus, k as HiMiniArrowPath, c_ as HiMiniTrash, c$ as HiMiniKey, R as HiMiniChevronDown, W as WorkspacePageHeader } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const MAX_ENV_FILE_BYTES = 512 * 1024;
 const MAX_SECRET_VALUE_BYTES = 16 * 1024;
@@ -326,6 +326,12 @@ function friendlyErrorMessage(code, status, detail) {
       return "Duplicate key names were found in the same import batch.";
     case "secret_reference_invalid":
       return "The scope or key name contains unsupported characters. Use letters, numbers, periods, underscores, or hyphens.";
+    case "vault_egress_host_invalid":
+      return "Enter a valid hostname such as api.openai.com (no wildcards, protocols, paths, or private IP addresses).";
+    case "vault_egress_host_limit_exceeded":
+      return "Each secret can allow at most 16 egress hosts.";
+    case "vault_reference_not_found":
+      return "That Vault reference was not found in the local index. Refresh Vault and try again.";
     default:
       if (status === 404) {
         return "Your local Guard daemon does not expose this Vault route yet. Update or restart HOL Guard to enable native .env import.";
@@ -635,6 +641,17 @@ function verifyVaultReference(reference, signal) {
   return vaultRequest(
     "/v1/vault/references/verify",
     { reference },
+    signal
+  );
+}
+function updateVaultReferencePolicy(reference, allowedHosts, allowDirectEnv, signal) {
+  return vaultRequest(
+    "/v1/vault/references/policy",
+    {
+      reference,
+      allowed_hosts: allowedHosts,
+      ...allowDirectEnv !== void 0 ? { allow_direct_env: allowDirectEnv } : {}
+    },
     signal
   );
 }
@@ -1234,6 +1251,8 @@ function EnvDoneStep({
   onDone
 }) {
   const [templateCopied, setTemplateCopied] = reactExports.useState(false);
+  const [runCopied, setRunCopied] = reactExports.useState(false);
+  const runCommand = "hol-guard secrets run --env-file .env.guard -- npm test";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-5 px-5 py-6 sm:px-7", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
@@ -1328,6 +1347,41 @@ function EnvDoneStep({
             /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".gitignore" }),
             ") so coding agents cannot read an old copy on disk."
           ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "py-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-brand-dark", children: "3. Run commands without exposing keys to agents or undeclared hosts" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1", children: [
+            "Set each secret's allowed HTTPS hosts via",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: "Egress" }),
+            ", then launch commands through the local Vault broker:"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "mt-2 block overflow-x-auto rounded-lg border border-brand-dark/10 bg-white p-2.5 font-mono text-[11px] text-brand-dark", children: runCommand }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: async () => {
+                try {
+                  await navigator.clipboard?.writeText(runCommand);
+                  setRunCopied(true);
+                } catch {
+                  setRunCopied(false);
+                }
+              },
+              className: "mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-brand-dark/15 bg-white px-3 text-xs font-semibold text-brand-dark hover:bg-surface-1",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  HiMiniClipboardDocument,
+                  {
+                    className: "h-4 w-4",
+                    "aria-hidden": "true"
+                  }
+                ),
+                runCopied ? "Copied run command" : "Copy run command"
+              ]
+            }
+          )
         ] })
       ] })
     ] }),
@@ -2529,6 +2583,190 @@ function ManualReferenceDialog({
     }
   );
 }
+const HOST_PRESETS = [
+  [/^OPENAI_/i, "api.openai.com"],
+  [/^ANTHROPIC_/i, "api.anthropic.com"],
+  [/^STRIPE_/i, "api.stripe.com"],
+  [/^(GITHUB|GH)_/i, "api.github.com"],
+  [/^OPENROUTER_/i, "openrouter.ai"],
+  [/^SLACK_/i, "slack.com"],
+  [/^RESEND_/i, "api.resend.com"],
+  [/^DISCORD_/i, "discord.com"],
+  [/^CLOUDFLARE_|^CF_/i, "api.cloudflare.com"],
+  [/^POSTHOG_/i, "us.i.posthog.com"],
+  [/^LINEAR_/i, "api.linear.app"],
+  [/^VERCEL_/i, "api.vercel.com"]
+];
+function suggestHostsForKey(name) {
+  const matches = [];
+  for (const [pattern, host] of HOST_PRESETS) {
+    if (pattern.test(name) && !matches.includes(host)) {
+      matches.push(host);
+    }
+  }
+  return matches;
+}
+function EgressPolicyEditor({
+  secretName,
+  initialHosts,
+  initialAllowDirectEnv,
+  saving,
+  onSave,
+  onCancel
+}) {
+  const [hosts, setHosts] = reactExports.useState(() => [...initialHosts]);
+  const [allowDirectEnv, setAllowDirectEnv] = reactExports.useState(initialAllowDirectEnv);
+  const [draft, setDraft] = reactExports.useState("");
+  const suggestions = suggestHostsForKey(secretName).filter(
+    (h) => !hosts.includes(h)
+  );
+  const addHost = (raw) => {
+    const cleaned = raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (!cleaned || hosts.includes(cleaned)) {
+      setDraft("");
+      return;
+    }
+    setHosts((prev) => [...prev, cleaned]);
+    setDraft("");
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 rounded-xl border border-brand-blue/25 bg-surface-1/80 p-3.5 text-xs", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      HiMiniGlobeAlt,
+      {
+        className: "mt-0.5 h-4 w-4 shrink-0 text-brand-blue",
+        "aria-hidden": "true"
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 space-y-2.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "leading-5 text-brand-dark/80", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: "Allowed egress hosts:" }),
+        " ",
+        "only these HTTPS hosts can receive this secret via",
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "hol-guard secrets run" }),
+        ". Requests to any other host return ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "403" }),
+        "."
+      ] }),
+      hosts.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-1.5", children: hosts.map((host) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "span",
+        {
+          className: "inline-flex items-center gap-1 rounded-full border border-brand-blue/30 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-brand-dark",
+          children: [
+            host,
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                disabled: saving,
+                onClick: () => setHosts((prev) => prev.filter((item) => item !== host)),
+                className: "rounded-full p-0.5 text-brand-dark/50 hover:text-red-700",
+                "aria-label": `Remove ${host}`,
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniXMark, { className: "h-3.5 w-3.5", "aria-hidden": "true" })
+              }
+            )
+          ]
+        },
+        host
+      )) }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            value: draft,
+            disabled: saving,
+            onChange: (event) => setDraft(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                addHost(draft);
+              }
+            },
+            placeholder: "api.openai.com",
+            "aria-label": `Add allowed host for ${secretName}`,
+            spellCheck: false,
+            className: "min-h-9 min-w-[180px] flex-1 rounded-lg border border-brand-dark/15 bg-white px-2.5 font-mono text-xs text-brand-dark outline-none focus:border-brand-blue"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            disabled: saving || !draft.trim(),
+            onClick: () => addHost(draft),
+            className: "inline-flex min-h-9 items-center gap-1 rounded-lg border border-brand-dark/15 bg-white px-3 font-semibold text-brand-dark hover:bg-surface-1 disabled:opacity-40",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPlus, { className: "h-3.5 w-3.5", "aria-hidden": "true" }),
+              "Add host"
+            ]
+          }
+        )
+      ] }),
+      suggestions.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-brand-dark/60", children: "Suggested:" }),
+        suggestions.map((host) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            disabled: saving,
+            onClick: () => addHost(host),
+            className: "inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-brand-blue/40 bg-white px-2.5 font-mono text-[11px] font-medium text-brand-blue hover:bg-brand-blue/[0.05]",
+            children: [
+              "+ ",
+              host
+            ]
+          },
+          host
+        ))
+      ] }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-2 rounded-lg border border-brand-dark/10 bg-white px-2.5 py-2 text-[11px] leading-4 text-brand-dark/75", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "checkbox",
+            checked: allowDirectEnv,
+            disabled: saving,
+            onChange: (event) => setAllowDirectEnv(event.target.checked),
+            className: "mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-brand-dark/30 text-brand-blue focus:ring-brand-blue"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: "Allow direct env injection" }),
+          " ",
+          "(only when no egress hosts are listed, e.g. for",
+          " ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "DATABASE_URL" }),
+          " with",
+          " ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "--direct-env" }),
+          ")."
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-end gap-2 pt-1", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            disabled: saving,
+            onClick: onCancel,
+            className: "min-h-9 rounded-lg px-3 font-semibold text-brand-dark/70 hover:bg-white disabled:opacity-40",
+            children: "Cancel"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            disabled: saving,
+            onClick: () => onSave(hosts, allowDirectEnv),
+            className: "min-h-9 rounded-lg bg-brand-blue px-3.5 font-semibold text-white hover:bg-brand-dark disabled:opacity-45",
+            children: saving ? "Saving…" : "Save hosts"
+          }
+        )
+      ] })
+    ] })
+  ] }) });
+}
 const formatDate = (value) => {
   const date = new Date(value);
   return Number.isNaN(date.valueOf()) ? "Recently added" : new Intl.DateTimeFormat(void 0, {
@@ -2545,15 +2783,18 @@ function VaultReferencesSection({
   actionError,
   verifyStates,
   deletingId,
+  savingPolicyId,
   onRefresh,
   onOpenImport,
   onVerify,
-  onDelete
+  onDelete,
+  onUpdatePolicy
 }) {
   const [query, setQuery] = reactExports.useState("");
   const [scopeFilter, setScopeFilter] = reactExports.useState("all");
   const [copiedId, setCopiedId] = reactExports.useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = reactExports.useState(null);
+  const [editingPolicyId, setEditingPolicyId] = reactExports.useState(null);
   const storeName = backendDisplayName(backend);
   const scopes = reactExports.useMemo(
     () => Array.from(new Set(references.map((item) => item.scope))).sort(),
@@ -2716,9 +2957,58 @@ function VaultReferencesSection({
                       " ",
                       formatDate(item.updated_at)
                     ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "mt-1.5 block max-w-full truncate rounded-md bg-surface-1 px-2 py-1 font-mono text-[11px] text-brand-dark/75", children: item.reference })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "mt-1.5 block max-w-full truncate rounded-md bg-surface-1 px-2 py-1 font-mono text-[11px] text-brand-dark/75", children: item.reference }),
+                    item.allowed_hosts && item.allowed_hosts.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1.5 flex flex-wrap items-center gap-1.5", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-medium text-brand-dark/60", children: "Allowed egress:" }),
+                      item.allowed_hosts.map((host) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          className: "rounded-full border border-brand-blue/25 bg-brand-blue/[0.05] px-2 py-0.5 font-mono text-[11px] text-brand-dark",
+                          children: host
+                        },
+                        host
+                      ))
+                    ] }) : null,
+                    editingPolicyId === item.id ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      EgressPolicyEditor,
+                      {
+                        secretName: item.name,
+                        initialHosts: item.allowed_hosts ?? [],
+                        initialAllowDirectEnv: Boolean(item.allow_direct_env),
+                        saving: savingPolicyId === item.id,
+                        onCancel: () => setEditingPolicyId(null),
+                        onSave: async (nextHosts, allowDirectEnv) => {
+                          const ok = await onUpdatePolicy(
+                            item,
+                            nextHosts,
+                            allowDirectEnv
+                          );
+                          if (ok) setEditingPolicyId(null);
+                        }
+                      }
+                    ) : null
                   ] }),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => setEditingPolicyId(
+                          (cur) => cur === item.id ? null : item.id
+                        ),
+                        className: "inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-brand-dark/15 bg-white px-3 text-xs font-semibold text-brand-dark hover:bg-surface-1",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            HiMiniGlobeAlt,
+                            {
+                              className: "h-4 w-4 text-brand-blue",
+                              "aria-hidden": "true"
+                            }
+                          ),
+                          "Egress"
+                        ]
+                      }
+                    ),
                     /* @__PURE__ */ jsxRuntimeExports.jsxs(
                       "button",
                       {
@@ -3030,13 +3320,18 @@ function VaultEducation({
                     "aria-hidden": "true"
                   }
                 ),
-                "3. Metadata-only hooks & redaction"
+                "3. Brokered egress & redaction"
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs leading-5 text-brand-dark/75", children: [
-                "Secret lifecycle hooks never carry secret bytes, and resident delivery redacts known values before output returns to an agent. Approved command-time injection via",
+                "Run commands with",
                 " ",
-                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "hol-guard secrets exec" }),
-                " is wired next."
+                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "hol-guard secrets run --env-file .env.guard -- …" }),
+                ". Children receive opaque",
+                " ",
+                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "gvt_" }),
+                " placeholders swapped in Rust only for each secret's allowlisted HTTPS hosts — undeclared hosts return ",
+                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "403" }),
+                ", and reflected output is redacted."
               ] })
             ] })
           ] }),
@@ -3082,6 +3377,7 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
   const [manualOpen, setManualOpen] = reactExports.useState(false);
   const [verifyStates, setVerifyStates] = reactExports.useState({});
   const [deletingId, setDeletingId] = reactExports.useState(null);
+  const [savingPolicyId, setSavingPolicyId] = reactExports.useState(null);
   const importTriggerRef = reactExports.useRef(null);
   const openerRef = reactExports.useRef(null);
   const refresh = reactExports.useCallback(async (signal) => {
@@ -3153,6 +3449,26 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
       );
     } finally {
       setDeletingId(null);
+    }
+  };
+  const handleUpdatePolicy = async (item, allowedHosts, allowDirectEnv) => {
+    setActionError(null);
+    setSavingPolicyId(item.id);
+    try {
+      const answer = await updateVaultReferencePolicy(
+        item.reference,
+        allowedHosts,
+        allowDirectEnv
+      );
+      setReferences(answer.references);
+      return true;
+    } catch (error) {
+      setActionError(
+        error instanceof VaultApiError ? error.message : "Guard could not save the allowed egress hosts for this secret."
+      );
+      return false;
+    } finally {
+      setSavingPolicyId(null);
     }
   };
   const storeName = backendDisplayName(backend);
@@ -3234,10 +3550,12 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
         actionError,
         verifyStates,
         deletingId,
+        savingPolicyId,
         onRefresh: () => void refresh(),
         onOpenImport: openImport,
         onVerify: (item) => void handleVerify(item),
-        onDelete: (item) => void handleDelete(item)
+        onDelete: (item) => void handleDelete(item),
+        onUpdatePolicy: handleUpdatePolicy
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(VaultEducation, { backend, backendAvailable }),

@@ -16,11 +16,14 @@ mod index;
 
 pub(crate) use index::{
     build_native_reference as index_build_native_reference, has_capacity_for as index_has_capacity,
-    index_lock as vault_index_lock, load_index as vault_load_index, save_index as vault_save_index,
+    index_lock as vault_index_lock, load_index as vault_load_index,
+    normalize_allowed_host as vault_normalize_allowed_host,
+    normalize_allowed_hosts as vault_normalize_allowed_hosts, save_index as vault_save_index,
     upsert_record as vault_upsert_record, utc_now_isoformat as vault_utc_now,
 };
 use index::{
-    build_native_reference, index_lock, load_index, save_index, upsert_record, utc_now_isoformat,
+    build_native_reference, index_lock, load_index, normalize_allowed_hosts, save_index,
+    update_allowed_hosts, upsert_record, utc_now_isoformat,
 };
 pub(crate) use index::{PlatformVaultBackend, VaultSecretBackend};
 
@@ -34,6 +37,7 @@ pub(crate) const PATH_IMPORT_ENV: &str = "/v1/vault/import-env";
 pub(crate) const PATH_REGISTER: &str = "/v1/vault/references/register";
 pub(crate) const PATH_DELETE: &str = "/v1/vault/references/delete";
 pub(crate) const PATH_VERIFY: &str = "/v1/vault/references/verify";
+pub(crate) const PATH_POLICY: &str = "/v1/vault/references/policy";
 
 pub(crate) fn owns(method: &str, path: &str) -> bool {
     matches!(
@@ -43,6 +47,7 @@ pub(crate) fn owns(method: &str, path: &str) -> bool {
             | ("POST", PATH_REGISTER)
             | ("POST", PATH_DELETE)
             | ("POST", PATH_VERIFY)
+            | ("POST", PATH_POLICY)
             | ("POST", crate::vault_native_picker::PATH_PICK_NATIVE)
             | ("POST", crate::vault_path_browse::PATH_BROWSE)
             | ("POST", crate::vault_path_import::PATH_PREVIEW)
@@ -122,6 +127,7 @@ pub(crate) fn serve(
         ("POST", PATH_REGISTER) => register_reference(guard_home, backend, body),
         ("POST", PATH_DELETE) => delete_reference(guard_home, backend, body),
         ("POST", PATH_VERIFY) => verify_reference(backend, body),
+        ("POST", PATH_POLICY) => update_reference_policy(guard_home, backend, body),
         _ => (404, json!({"ok": false, "error": "vault_route_not_found"})),
     }
 }
@@ -384,6 +390,76 @@ fn verify_reference(backend: &dyn VaultSecretBackend, body: &[u8]) -> (u16, Valu
             "reference": parsed.to_string(),
             "reference_digest": digest,
             "state": state,
+        }),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReferencePolicyRequest {
+    reference: String,
+    allowed_hosts: Vec<String>,
+    #[serde(default)]
+    allow_direct_env: Option<bool>,
+}
+
+fn update_reference_policy(
+    guard_home: &Path,
+    backend: &dyn VaultSecretBackend,
+    body: &[u8],
+) -> (u16, Value) {
+    let request: ReferencePolicyRequest = match serde_json::from_slice(body) {
+        Ok(request) => request,
+        Err(_) => {
+            return (
+                400,
+                json!({"ok": false, "error": "vault_policy_payload_invalid"}),
+            );
+        }
+    };
+    let parsed = match SecretReference::parse(&request.reference) {
+        Ok(parsed) if parsed.provider == "native" => parsed,
+        Ok(_) => {
+            return (
+                400,
+                json!({"ok": false, "error": "secret_provider_managed_by_connection"}),
+            );
+        }
+        Err(error) => return (400, json!({"ok": false, "error": error})),
+    };
+    let hosts = match normalize_allowed_hosts(&request.allowed_hosts) {
+        Ok(hosts) => hosts,
+        Err(error) => return (400, json!({"ok": false, "error": error})),
+    };
+    let digest = parsed.canonical_digest();
+    let _guard = index_lock();
+    let mut store = match load_index(guard_home) {
+        Ok(store) => store,
+        Err(error) => return (500, json!({"ok": false, "error": error})),
+    };
+    let now = utc_now_isoformat();
+    let record =
+        match update_allowed_hosts(&mut store, &digest, hosts, request.allow_direct_env, &now) {
+            Ok(record) => record,
+            Err(error) => {
+                let status = if error == "vault_reference_not_found" {
+                    404
+                } else {
+                    400
+                };
+                return (status, json!({"ok": false, "error": error}));
+            }
+        };
+    if let Err(error) = save_index(guard_home, &store) {
+        return (500, json!({"ok": false, "error": error}));
+    }
+    (
+        200,
+        json!({
+            "ok": true,
+            "backend": backend.backend_id(),
+            "record": record,
+            "references": store.references,
         }),
     )
 }
