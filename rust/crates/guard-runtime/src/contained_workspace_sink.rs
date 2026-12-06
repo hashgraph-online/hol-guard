@@ -74,7 +74,7 @@ pub(crate) use filters::matched;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
 pub(crate) use plan_check::entered_sibling;
-pub(crate) use process::launch;
+pub(crate) use process::{launch, supervise_backend};
 pub(crate) use readonly::readonly_shape;
 #[cfg(test)]
 pub(crate) use split::PUBLISH_REASON;

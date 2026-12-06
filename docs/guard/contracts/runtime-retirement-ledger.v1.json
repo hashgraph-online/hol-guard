@@ -159,6 +159,39 @@
  ],
  "retired_tests": [
   {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_required_resource_limit_respects_stricter_inherited_limits",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_limits_never_raise_inherited_bounds",
+    "rust/crates/guard-runtime/src/contained_workspace_sink_limits_tests.rs::required_limits_are_set_and_read_back_without_raising_inherited_limits"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
+  {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_required_limits_fail_closed_when_missing_unenforced_or_rejected",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::required_limits_reject_kernel_failure",
+    "rust/crates/guard-runtime/src/contained_workspace_sink_limits_tests.rs::required_limits_fail_closed_when_missing_rejected_or_unenforced"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
+  {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_failed_preexec_limits_report_no_execution_instead_of_raw_subprocess_failure",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_session_preserves_spawn_errors",
+    "tests/test_guard_restricted_resource_limits.py::test_native_resource_limit_refusal_is_propagated_without_execution"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
+  {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_linux_node_headroom_requires_data_limit_support_before_process_start",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_node_headroom_requires_both_memory_limits",
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_node_child_has_both_memory_limits",
+    "rust/crates/guard-contained-process/src/unix_resources.rs::required_limits_reject_kernel_failure"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
+  {
    "old_node": "tests/test_native_approval_extension_recommendation.py::test_the_client_sends_the_hint_and_the_control_view_and_returns_the_recommendation",
    "replacement_nodes": [
     "rust/crates/guard-runtime/src/approval_extension_recommendation_op_tests.rs::available_recommendation_for_git_add",
@@ -8832,9 +8865,9 @@
   },
   {
    "path": "src/codex_plugin_scanner/guard/runtime/restricted_pytest_sandbox.py",
-   "base_commit": "d75f7f7c590536b3116bd03643033e19ca4117f9",
-   "source_sha256": "b7fa65965fee0f3cb4e4bd10f64a2f9a42fc5fdd7065d6478c07b0364599faa6",
-   "remaining_role": "Native sandbox-policy projection plus environment and process orchestration; policy construction and process-budget measurement are native. Linux namespace and mount enforcement remain in Python.",
+   "base_commit": "7a1a154c2a5f2fbadab74bf0e5367904ed7201d9",
+   "source_sha256": "7b1a9750e8c473cd4b6b95810b7cd6b48bc657a9a0a68d435727a55842d7242a",
+   "remaining_role": "Sandbox-plan transport, private cache-link setup and terminal-codepage presentation only. Rust owns backend process limits, deadlines, signals, descendant cleanup, bounded output and denial-marker detection on Unix and Windows.",
    "native_replacements": [
     "rust/crates/guard-command/src/restricted_pytest/authority.rs",
     "rust/crates/guard-command/src/restricted_pytest/validation.rs",
@@ -8842,7 +8875,18 @@
     "rust/crates/guard-command/src/restricted_pytest/environment.rs",
     "rust/crates/guard-runtime/src/restricted_pytest_op.rs",
     "rust/crates/guard-command/src/restricted_pytest/profiles.rs",
-    "rust/crates/guard-runtime/src/restricted_process_ceiling.rs"
+    "rust/crates/guard-runtime/src/restricted_process_ceiling.rs",
+    "rust/crates/guard-runtime/src/restricted_backend.rs",
+    "rust/crates/guard-runtime/src/restricted_backend_unix.rs",
+    "rust/crates/guard-runtime/src/restricted_backend_windows.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/child_tree.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/job_guard.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/capture.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/capture_spawn.rs",
+    "rust/crates/guard-runtime/src/contained_workspace_sink_limits.rs",
+    "rust/crates/guard-contained-process/src/lib.rs",
+    "rust/crates/guard-contained-process/src/unix_resources.rs",
+    "rust/crates/guard-contained-process/src/unix/restricted.rs"
    ],
    "parity_fixture": "rust/crates/guard-command/tests/fixtures/restricted_pytest_parity.json"
   },

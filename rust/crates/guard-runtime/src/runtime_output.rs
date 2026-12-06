@@ -226,6 +226,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "resident-recover",
     "resident-reset-restart-budget",
     "resident-stop",
+    "restricted-backend",
     "restricted-linux-launch",
     "rule-contract",
     "runtime-identity-assess",

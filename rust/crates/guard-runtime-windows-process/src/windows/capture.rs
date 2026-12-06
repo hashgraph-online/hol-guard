@@ -83,16 +83,16 @@ fn pipe(write: bool, security: &mut SECURITY_ATTRIBUTES) -> io::Result<(OwnedHan
 
 static LAUNCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Marks the three child pipe ends inheritable and serializes capture launches
-/// for as long as it lives, so a concurrent capture's CreateProcessW cannot
-/// inherit another capture's pipes. Dropping it clears the flags again.
+/// Marks the three child standard handles inheritable and serializes capture
+/// launches for as long as it lives, so a concurrent capture's CreateProcessW
+/// cannot inherit another capture's handles. Dropping it clears the flags again.
 pub struct InheritWindow {
     handles: [HANDLE; 3],
     _launch: std::sync::MutexGuard<'static, ()>,
 }
 
-// SAFETY: The raw handles are only used for SetHandleInformation while the
-// owning CapturePipes (borrowed for this window) keeps them open.
+// SAFETY: The raw handles are only used for SetHandleInformation while their
+// owners (borrowed when opening this window) keep them open.
 unsafe impl Send for InheritWindow {}
 
 impl Drop for InheritWindow {
@@ -105,22 +105,19 @@ impl Drop for InheritWindow {
     }
 }
 
-impl CapturePipes {
-    /// Hold the returned guard only across the launching `CreateProcessW`.
-    pub fn inheritable_window(&self) -> io::Result<InheritWindow> {
+impl InheritWindow {
+    /// The owners must outlive the window; keep it only across `CreateProcessW`.
+    pub(super) fn new(handles: [&OwnedHandle; 3]) -> io::Result<Self> {
         let launch = LAUNCH_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let handles = [
-            self.child_stdin.as_raw_handle() as HANDLE,
-            self.child_stdout.as_raw_handle() as HANDLE,
-            self.child_stderr.as_raw_handle() as HANDLE,
-        ];
-        let window = InheritWindow {
+        let handles = handles.map(|handle| handle.as_raw_handle() as HANDLE);
+        let window = Self {
             handles,
             _launch: launch,
         };
         for handle in handles {
+            // SAFETY: The borrowed owners remain live until the window closes.
             if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) }
                 == FALSE
             {
@@ -128,6 +125,13 @@ impl CapturePipes {
             }
         }
         Ok(window)
+    }
+}
+
+impl CapturePipes {
+    /// Hold the returned guard only across the launching `CreateProcessW`.
+    pub fn inheritable_window(&self) -> io::Result<InheritWindow> {
+        InheritWindow::new([&self.child_stdin, &self.child_stdout, &self.child_stderr])
     }
 }
 
@@ -325,6 +329,7 @@ pub fn capture_owned_child(
 
 #[path = "capture_spawn.rs"]
 mod capture_spawn;
+pub(super) use capture_spawn::environment_block;
 pub use capture_spawn::{capture, CaptureCommand};
 
 #[cfg(test)]

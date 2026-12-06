@@ -26,6 +26,7 @@ pub(crate) mod hardened_spawn;
 mod launch;
 pub(crate) use launch::CaptureMode;
 mod owner;
+pub(crate) mod restricted;
 #[path = "unix/io.rs"]
 mod process_io;
 mod source_input;

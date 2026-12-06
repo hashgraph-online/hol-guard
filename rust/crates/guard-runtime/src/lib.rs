@@ -893,6 +893,7 @@ mod pack_preparation;
 mod provider_conformance_command;
 mod provider_draft_command;
 mod pyyaml_dump;
+mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
 #[allow(dead_code)]

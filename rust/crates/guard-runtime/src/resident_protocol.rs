@@ -149,6 +149,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     // The MCP stdio session child runs in a process group on unix and in a
     // kill-on-close JobObject on Windows.
     if cfg!(any(unix, windows)) {
+        features.push(crate::restricted_backend::FEATURE.into());
         features.push(guard_contracts::MCP_STDIO_SESSION_FEATURE.into());
     }
     if cfg!(unix) {
