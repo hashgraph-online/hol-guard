@@ -508,7 +508,9 @@
     ],
     "trust": {
       "classes": {
-        "external": [],
+        "external": [
+          "command.leaktap"
+        ],
         "first-party": [
           "command.container-runtime",
           "command.data-protection",
