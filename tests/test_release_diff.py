@@ -1,3 +1,8 @@
+import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
 from codex_plugin_scanner.release_diff import build_release_diff
 
 
@@ -19,6 +24,7 @@ def _payload(
                 "surfaces": ["mcp"],
             },
             "decision": {"securityScore": score},
+            "coverage": {"coveragePercent": 100},
             "findings": findings,
             "capabilitySnapshot": {
                 "declared": [],
@@ -49,21 +55,95 @@ def test_release_diff_reports_findings_score_and_capability_changes() -> None:
     assert diff["comparable"] is True
     assert diff["scoreChange"] == -6
     assert diff["findings"] == {
-        "new": ["NEW"],
-        "resolved": ["OLD"],
-        "severityChanged": ["CHANGED"],
+        "new": [
+            {"ruleId": "NEW", "severity": "high", "filePath": None, "lineNumber": None, "count": 1},
+        ],
+        "resolved": [
+            {"ruleId": "OLD", "severity": "medium", "filePath": None, "lineNumber": None, "count": 1},
+        ],
+        "severityChanged": [
+            {
+                "ruleId": "CHANGED",
+                "filePath": None,
+                "lineNumber": None,
+                "from": {"low": 1},
+                "to": {"high": 1},
+            },
+        ],
     }
     assert diff["capabilities"] == {
+        "status": "compared",
         "added": ["transport:streamable-http"],
         "removed": ["transport:stdio"],
     }
     assert "read" not in str(diff)
 
 
+def test_release_diff_keeps_missing_capabilities_unknown() -> None:
+    baseline = _payload(
+        revision="old",
+        score=80,
+        findings=[],
+        capabilities=["capability:read"],
+    )
+    current = _payload(revision="new", score=80, findings=[], capabilities=[])
+    current["universal"].pop("capabilitySnapshot")
+
+    diff = build_release_diff(current, baseline)
+
+    assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+
+
+def test_release_diff_preserves_repeated_finding_instances() -> None:
+    baseline = _payload(
+        revision="old",
+        score=80,
+        findings=[{"ruleId": "REPEATED", "severity": "medium"}],
+        capabilities=[],
+    )
+    current = _payload(
+        revision="new",
+        score=80,
+        findings=[
+            {"ruleId": "REPEATED", "severity": "medium"},
+            {"ruleId": "REPEATED", "severity": "medium"},
+        ],
+        capabilities=[],
+    )
+
+    diff = build_release_diff(current, baseline)
+
+    assert diff["findings"]["new"] == [
+        {"ruleId": "REPEATED", "severity": "medium", "filePath": None, "lineNumber": None, "count": 1},
+    ]
+
+
+def test_release_diff_rejects_an_incomplete_universal_result() -> None:
+    diff = build_release_diff(
+        {"universal": {"schemaVersion": "universal-scan-result.v1"}},
+        _payload(
+            revision="old",
+            score=80,
+            findings=[],
+            capabilities=[],
+        ),
+    )
+    assert diff["status"] == "unknown"
+    assert diff["reason"] == "invalid_universal_result"
+
+
+def test_release_diff_matches_the_published_schema() -> None:
+    baseline = _payload(revision="old", score=80, findings=[], capabilities=["transport:stdio"])
+    current = _payload(revision="new", score=81, findings=[], capabilities=["transport:stdio"])
+    diff = build_release_diff(current, baseline)
+    schema_path = Path(__file__).parents[1] / "schemas" / "scan-result.v1.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/releaseDiff"}).validate(diff)
+
+
 def test_release_diff_rejects_an_invalid_baseline_without_guessing() -> None:
     diff = build_release_diff({"universal": {}}, {"universal": {}})
-    assert diff == {
-        "schemaVersion": "release-diff.v1",
-        "status": "unknown",
-        "reason": "invalid_universal_result",
-    }
+    assert diff["schemaVersion"] == "release-diff.v1"
+    assert diff["status"] == "unknown"
+    assert diff["reason"] == "invalid_universal_result"
+    assert diff["capabilities"]["status"] == "unknown"

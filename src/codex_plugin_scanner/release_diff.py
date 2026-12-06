@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping
-from typing import Any
 
 SCHEMA_VERSION = "release-diff.v1"
 
@@ -22,6 +22,19 @@ def _universal(payload: Mapping[str, object]) -> Mapping[str, object] | None:
     value = _mapping(payload.get("universal"))
     if not value or value.get("schemaVersion") != "universal-scan-result.v1":
         return None
+    artifact = _mapping(value.get("artifact"))
+    decision = _mapping(value.get("decision"))
+    coverage = _mapping(value.get("coverage"))
+    if (
+        artifact is None
+        or decision is None
+        or coverage is None
+        or artifact.get("artifactKind") not in {"plugin", "repository"}
+        or not all(key in artifact for key in ("sourceRevision", "releaseVersion", "packageDigest", "surfaces"))
+        or not isinstance(decision.get("securityScore"), int)
+        or not isinstance(coverage.get("coveragePercent"), int)
+    ):
+        return None
     return value
 
 
@@ -30,7 +43,7 @@ def _artifact(payload: Mapping[str, object]) -> Mapping[str, object] | None:
     return _mapping(universal.get("artifact")) if universal else None
 
 
-def _findings(payload: Mapping[str, object]) -> dict[str, str]:
+def _findings(payload: Mapping[str, object]) -> dict[tuple[str, str | None, int | None], dict[str, int]]:
     universal = _universal(payload)
     if universal is None:
         return {}
@@ -39,7 +52,7 @@ def _findings(payload: Mapping[str, object]) -> dict[str, str]:
         findings = payload.get("findings")
     if not isinstance(findings, list):
         return {}
-    result: dict[str, str] = {}
+    result: dict[tuple[str, str | None, int | None], dict[str, int]] = defaultdict(dict)
     for finding in findings:
         item = _mapping(finding)
         if not item:
@@ -47,16 +60,27 @@ def _findings(payload: Mapping[str, object]) -> dict[str, str]:
         rule_id = item.get("ruleId")
         severity = item.get("severity")
         if isinstance(rule_id, str) and isinstance(severity, str):
-            result[rule_id] = severity
+            file_path = item.get("filePath")
+            line_number = item.get("lineNumber")
+            key = (
+                rule_id,
+                file_path if isinstance(file_path, str) else None,
+                line_number if isinstance(line_number, int) else None,
+            )
+            result[key][severity] = result[key].get(severity, 0) + 1
     return result
 
 
-def _capabilities(payload: Mapping[str, object]) -> set[str]:
+def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
     universal = _universal(payload)
     snapshot = _mapping(universal.get("capabilitySnapshot")) if universal else None
     if not snapshot:
-        return set()
-    return _string_set(snapshot.get("declared")) | _string_set(snapshot.get("observed"))
+        return None
+    declared = snapshot.get("declared")
+    observed = snapshot.get("observed")
+    if not isinstance(declared, list) or not isinstance(observed, list):
+        return None
+    return _string_set(declared) | _string_set(observed)
 
 
 def _score(payload: Mapping[str, object]) -> int | None:
@@ -69,7 +93,7 @@ def _score(payload: Mapping[str, object]) -> int | None:
 def build_release_diff(
     current: Mapping[str, object],
     baseline: Mapping[str, object],
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Compare two valid universal result envelopes without exposing source content."""
 
     current_universal = _universal(current)
@@ -78,6 +102,24 @@ def build_release_diff(
         return {
             "schemaVersion": SCHEMA_VERSION,
             "status": "unknown",
+            "comparable": False,
+            "current": {
+                "sourceRevision": None,
+                "releaseVersion": None,
+                "packageDigest": None,
+                "artifactKind": None,
+                "securityScore": None,
+            },
+            "baseline": {
+                "sourceRevision": None,
+                "releaseVersion": None,
+                "packageDigest": None,
+                "artifactKind": None,
+                "securityScore": None,
+            },
+            "scoreChange": None,
+            "findings": {"new": [], "resolved": [], "severityChanged": []},
+            "capabilities": {"status": "unknown", "added": [], "removed": []},
             "reason": "invalid_universal_result",
         }
 
@@ -89,18 +131,53 @@ def build_release_diff(
 
     current_findings = _findings(current)
     baseline_findings = _findings(baseline)
-    new_findings = sorted(set(current_findings) - set(baseline_findings))
-    resolved_findings = sorted(set(baseline_findings) - set(current_findings))
-    changed_findings = sorted(
-        rule_id
-        for rule_id in set(current_findings) & set(baseline_findings)
-        if current_findings[rule_id] != baseline_findings[rule_id]
-    )
+
+    def occurrence_items(
+        source: dict[tuple[str, str | None, int | None], dict[str, int]],
+        other: dict[tuple[str, str | None, int | None], dict[str, int]],
+    ) -> list[dict[str, object]]:
+        items: list[dict[str, object]] = []
+        for key in sorted(set(source) | set(other)):
+            rule_id, file_path, line_number = key
+            if key in source and key in other and set(source[key]) != set(other[key]):
+                continue
+            for severity in sorted(source.get(key, {})):
+                count = source[key][severity] - other.get(key, {}).get(severity, 0)
+                if count > 0:
+                    items.append(
+                        {
+                            "ruleId": rule_id,
+                            "severity": severity,
+                            "filePath": file_path,
+                            "lineNumber": line_number,
+                            "count": count,
+                        }
+                    )
+        return items
+
+    new_findings = occurrence_items(current_findings, baseline_findings)
+    resolved_findings = occurrence_items(baseline_findings, current_findings)
+    changed_findings: list[dict[str, object]] = []
+    for key in sorted(set(current_findings) & set(baseline_findings)):
+        current_severities = current_findings[key]
+        baseline_severities = baseline_findings[key]
+        if current_severities == baseline_severities:
+            continue
+        changed_findings.append(
+            {
+                "ruleId": key[0],
+                "filePath": key[1],
+                "lineNumber": key[2],
+                "from": baseline_severities,
+                "to": current_severities,
+            }
+        )
 
     current_capabilities = _capabilities(current)
     baseline_capabilities = _capabilities(baseline)
-    added_capabilities = sorted(current_capabilities - baseline_capabilities)
-    removed_capabilities = sorted(baseline_capabilities - current_capabilities)
+    capabilities_known = current_capabilities is not None and baseline_capabilities is not None
+    added_capabilities = sorted(current_capabilities - baseline_capabilities) if capabilities_known else []
+    removed_capabilities = sorted(baseline_capabilities - current_capabilities) if capabilities_known else []
     current_score = _score(current)
     baseline_score = _score(baseline)
 
@@ -142,6 +219,7 @@ def build_release_diff(
             "severityChanged": changed_findings,
         },
         "capabilities": {
+            "status": "compared" if capabilities_known else "unknown",
             "added": added_capabilities,
             "removed": removed_capabilities,
         },
