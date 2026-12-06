@@ -347,12 +347,35 @@ fn an_unpublished_mismatched_or_moved_integrity_state_defers() {
             Some("mcp_relay_saved_policy_unverifiable")
         );
     }
+    // A store re-signed ahead of the published generation is still never
+    // read; it defers with a code the relay waits on for the republish.
     let mut moved = integrity_state();
     moved.generation = Some(2);
     sync_state(
         &connection,
         "policy_integrity",
         &serde_json::to_string(&moved).unwrap(),
+    );
+    assert_eq!(
+        read(&home, &binding(), |_| ()).err(),
+        Some("mcp_relay_saved_policy_republishing")
+    );
+    // Any other difference, or a generation behind the published one, is
+    // not a republish in flight.
+    let mut behind = binding();
+    if let Some(state) = behind.policy_integrity_state.as_mut() {
+        state.generation = Some(3);
+    }
+    let mut ahead_elsewhere = moved.clone();
+    ahead_elsewhere.key_id = Some("another-key".to_owned());
+    assert_eq!(
+        read(&home, &behind, |_| ()).err(),
+        Some("mcp_relay_saved_policy_unverifiable")
+    );
+    sync_state(
+        &connection,
+        "policy_integrity",
+        &serde_json::to_string(&ahead_elsewhere).unwrap(),
     );
     assert_eq!(
         read(&home, &binding(), |_| ()).err(),

@@ -43,6 +43,9 @@ use crate::mcp_relay_args::RelayArgs;
 pub(crate) const STARTUP_BUDGET: Duration = Duration::from_millis(500);
 /// How long one deferred call may wait for the daemon before it is retried.
 pub(crate) const RETRY_BUDGET: Duration = Duration::from_millis(250);
+/// How long one call may wait for the daemon to republish a store an
+/// approval re-signed: the daemon follows the write within about a second.
+pub(crate) const REPUBLISH_BUDGET: Duration = Duration::from_millis(2_500);
 /// How long the first call of a session that started before its lane was
 /// ready waits for the daemon to bind it: past one kick interval, so a
 /// daemon the startup kick had to start is asked once more.
@@ -96,6 +99,13 @@ pub(crate) fn kickable(code: &str) -> bool {
                 | "mcp_relay_view_missing"
                 | "mcp_relay_resident_unreachable"
         )
+}
+
+/// The resident read a store signed at a generation the daemon has not
+/// published yet. The daemon republishes on its own, so the call waits for
+/// it without asking.
+pub(crate) fn republishing(code: &str) -> bool {
+    code == "mcp_relay_saved_policy_republishing"
 }
 
 /// How the session starts.
