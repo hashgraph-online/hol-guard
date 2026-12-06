@@ -32,7 +32,7 @@ const ROOT_STATIC_FILES: [&str; 4] = [
     "/favicon-32x32.png",
 ];
 /// `_is_dashboard_route`'s exact paths.
-const DASHBOARD_ROUTES: [&str; 20] = [
+const DASHBOARD_ROUTES: [&str; 21] = [
     "/",
     "/home",
     "/dashboard",
@@ -47,6 +47,7 @@ const DASHBOARD_ROUTES: [&str; 20] = [
     "/workspaces",
     "/releases",
     "/settings",
+    "/vault",
     "/cigar",
     "/swarm",
     "/about",
