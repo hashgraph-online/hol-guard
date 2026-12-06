@@ -14,7 +14,10 @@
 //! The hook that admits a chain and the planner that runs it call the same
 //! [`split`], so the runtime never plans a list the classifier did not read.
 use super::contained_wrapper_plan::ContainedOutput;
-use super::sink_peel::{lex, lex_globbed, operator, python_resolved, sibling_root, word, Token};
+use super::sink_peel::{
+    filter_chain, lex, lex_globbed, operator, python_resolved, sibling_root, stderr_redirect, word,
+    Token,
+};
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
@@ -134,6 +137,12 @@ pub struct Host {
     pub words: Vec<String>,
     /// The step as a command of its own, with the directory it runs in.
     pub text: String,
+    /// `2>/dev/null` or `2>&1` ending the step. Neither opens a file, so the
+    /// text Guard judges leaves it out and the sink applies it to the run.
+    pub stderr: Stderr,
+    /// The output filter chain after a Git step (`| tail -4`), which the sink
+    /// applies to the step's captured output, as it does for a run's.
+    pub output: Option<ContainedOutput>,
 }
 
 // A chain holds a handful of steps, built once per command, and almost every
@@ -210,8 +219,25 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
 
 /// [`split`], also reading the Git steps that run outside the sandbox. The
 /// hook admits such a step only after judging its [`Host::text`] on its own.
+///
+/// A list of Git steps alone, with the `cd`s between them, has nothing to run
+/// in the sandbox. It is read too: the hook judges each step on its own, and
+/// the sink judges each again right before it runs, after the steps before it
+/// have finished.
 pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
-    split_in(command, workspace, home, true, true)
+    split_in(command, workspace, home, true, true).or_else(|| {
+        split_in(command, workspace, home, true, false).filter(|chain| {
+            chain.steps.len() > 1
+                && chain
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step.action, Action::Host(_)))
+                && chain
+                    .steps
+                    .iter()
+                    .all(|step| matches!(step.action, Action::Host(_) | Action::Enter { .. }))
+        })
+    })
 }
 
 /// `command` without its Git steps, written as a command the hook can judge
@@ -1164,9 +1190,33 @@ fn host_directory(current: &Path) -> PathBuf {
     }
 }
 
+/// How a host step ends its standard error: a trailing `2>/dev/null` or
+/// `2>&1`, which open no file, and the words in front of it.
+fn host_stderr(tokens: &[Token]) -> (&[Token], Stderr) {
+    match stderr_redirect(tokens) {
+        (rest, Some("2>/dev/null")) => (rest, Stderr::Discard),
+        (rest, Some("2>&1")) => (rest, Stderr::Merge),
+        _ => (tokens, Stderr::Keep),
+    }
+}
+
 /// A Git step of plain words only: nothing the sandbox could not read back
-/// from its text, and no pipe or redirect.
+/// from its text, and no redirect other than a trailing `2>/dev/null` or
+/// `2>&1`. A pipe may follow it only into output filters the sink applies
+/// to the text the step printed.
 fn host(tokens: &[Token], current: &Path) -> Option<Host> {
+    let (tokens, filters) = match tokens.iter().position(|token| operator(token) == Some("|")) {
+        Some(index) => (&tokens[..index], Some(&tokens[index + 1..])),
+        None => (tokens, None),
+    };
+    let (tokens, stderr) = host_stderr(tokens);
+    let output = match filters {
+        Some(filters) => Some(run_step::output(
+            filter_chain(filters).ok()?,
+            stderr == Stderr::Merge,
+        )),
+        None => None,
+    };
     if tokens.len() < 2 || tokens.iter().any(|token| operator(token).is_some()) {
         return None;
     }
@@ -1185,14 +1235,17 @@ fn host(tokens: &[Token], current: &Path) -> Option<Host> {
         program: "git".to_owned(),
         words,
         text,
+        stderr,
+        output,
     })
 }
 
-/// A reader step: the program and its words, with no pipe, redirect or
-/// expansion. A word with other than plain characters is single-quoted in
-/// the text Guard judges, which a POSIX shell reads back as the same word the
-/// sink hands the program.
+/// A reader step: the program and its words, with no pipe, expansion or
+/// redirect other than a trailing `2>/dev/null` or `2>&1`. A word with other
+/// than plain characters is single-quoted in the text Guard judges, which a
+/// POSIX shell reads back as the same word the sink hands the program.
 fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
+    let (tokens, stderr) = host_stderr(tokens);
     if tokens.len() < 2
         || tokens
             .iter()
@@ -1216,6 +1269,8 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         program,
         words,
         text,
+        stderr,
+        output: None,
     })
 }
 

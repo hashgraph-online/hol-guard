@@ -80,17 +80,27 @@ pub(crate) fn rejudge(
     if hosts.is_empty() {
         return raw;
     }
-    let Some(sandboxed) = without_hosts(&command) else {
-        return raw;
-    };
     let judged = |text: &str| {
         let projected = super::payload_with_command(payload, &command, text);
         (projected != *payload).then(|| evaluate(&projected))
     };
-    let contained = judged(&sandboxed).is_some_and(|first| {
-        first.minimum_action == "sandbox-required"
-            && SANDBOXED.contains(&first.reason_code.as_str())
-    });
+    // A list of Git steps alone has no sandboxed part to judge; each step is
+    // judged below, and again by the sink right before it runs.
+    let only_hosts = chain
+        .steps
+        .iter()
+        .all(|step| matches!(step.action, Action::Host(_) | Action::Enter { .. }));
+    let contained = if only_hosts {
+        true
+    } else {
+        let Some(sandboxed) = without_hosts(&command) else {
+            return raw;
+        };
+        judged(&sandboxed).is_some_and(|first| {
+            first.minimum_action == "sandbox-required"
+                && SANDBOXED.contains(&first.reason_code.as_str())
+        })
+    };
     if !contained
         || !hosts
             .iter()

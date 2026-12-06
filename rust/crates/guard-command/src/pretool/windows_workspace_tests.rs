@@ -431,8 +431,16 @@ fn a_git_step_is_read_by_the_planner_and_never_by_the_hook() {
 fn a_git_step_with_a_pipe_a_redirect_or_a_quoted_word_is_not_read() {
     let f = fixture();
     for command in [
-        "git status | head -3 && node node_modules/jest/bin/jest.js",
+        "git status | tee out.txt && node node_modules/jest/bin/jest.js",
+        "git status | head -3 > out.txt && node node_modules/jest/bin/jest.js",
+        "git status | sh && node node_modules/jest/bin/jest.js",
+        "git status | grep -f patterns.txt && node node_modules/jest/bin/jest.js",
+        "git status 2>err.txt | head -3 && node node_modules/jest/bin/jest.js",
         "git status > out.txt && node node_modules/jest/bin/jest.js",
+        "git status 2>err.txt && node node_modules/jest/bin/jest.js",
+        "git status 2>/dev/null > out.txt && node node_modules/jest/bin/jest.js",
+        "git status &>/dev/null && node node_modules/jest/bin/jest.js",
+        "git add -A 2>../err.txt; git log -1 --oneline",
         "git log --format='%h %s' && node node_modules/jest/bin/jest.js",
         "git && node node_modules/jest/bin/jest.js",
         "git status",
@@ -443,6 +451,124 @@ fn a_git_step_with_a_pipe_a_redirect_or_a_quoted_word_is_not_read() {
         cfg!(windows)
             .then_some(r"git -C C:\Users\me\other status && node node_modules/jest/bin/jest.js"),
     ) {
+        assert!(
+            super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_git_step_ending_in_a_quiet_or_merged_stderr_is_read_without_it() {
+    let f = fixture();
+    for (command, expected) in [
+        (
+            "git add -A 2>/dev/null && node node_modules/jest/bin/jest.js",
+            Stderr::Discard,
+        ),
+        (
+            "git status --short 2>&1 && node node_modules/jest/bin/jest.js",
+            Stderr::Merge,
+        ),
+        (
+            "git status --short && node node_modules/jest/bin/jest.js",
+            Stderr::Keep,
+        ),
+    ] {
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        let Action::Host(host) = &read.steps[0].action else {
+            panic!("expected a Git step: {command}");
+        };
+        assert_eq!(host.stderr, expected, "{command}");
+        // Guard judges the step without the redirect, which opens no file.
+        assert!(!host.text.contains("2>"), "{}", host.text);
+        assert!(
+            !host.words.iter().any(|word| word.contains('>')),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_git_step_piped_into_output_filters_is_read_with_them() {
+    let f = fixture();
+    for (command, kind, count, merged) in [
+        (
+            "git status --short | tail -4 && node node_modules/jest/bin/jest.js",
+            "tail",
+            4,
+            false,
+        ),
+        (
+            "git status 2>/dev/null | head -3 && node node_modules/jest/bin/jest.js",
+            "head",
+            3,
+            false,
+        ),
+        (
+            "git log --oneline 2>&1 | head -5 && node node_modules/jest/bin/jest.js",
+            "head",
+            5,
+            true,
+        ),
+    ] {
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        let Action::Host(host) = &read.steps[0].action else {
+            panic!("expected a Git step: {command}");
+        };
+        let output = host.output.as_ref().expect(command);
+        assert_eq!(
+            (output.kind, output.count, output.merge_stderr),
+            (kind, count, merged),
+            "{command}"
+        );
+        // Guard judges the Git command alone; the sink filters what it printed.
+        assert!(!host.text.contains('|'), "{}", host.text);
+        assert!(
+            !host.words.iter().any(|word| word == "|" || word == kind),
+            "{command}"
+        );
+    }
+    let read = super::split_with_hosts(
+        "git status --short && node node_modules/jest/bin/jest.js",
+        &f.app,
+        f.home.to_str(),
+    )
+    .unwrap();
+    let Action::Host(host) = &read.steps[0].action else {
+        panic!("expected a Git step");
+    };
+    assert!(host.output.is_none());
+}
+
+#[test]
+fn a_list_of_git_steps_alone_is_read_as_host_steps() {
+    let f = fixture();
+    let read = super::split_with_hosts(
+        "git add -A 2>/dev/null; git log -1 --oneline",
+        &f.app,
+        f.home.to_str(),
+    )
+    .unwrap();
+    assert_eq!(read.steps.len(), 2);
+    let hosts: Vec<(&[String], Stderr)> = read
+        .steps
+        .iter()
+        .map(|step| match &step.action {
+            Action::Host(host) => (host.words.as_slice(), host.stderr),
+            other => panic!("expected a Git step, found {other:?}"),
+        })
+        .collect();
+    assert_eq!(hosts[0].0, ["add", "-A"]);
+    assert_eq!(hosts[0].1, Stderr::Discard);
+    assert_eq!(hosts[1].0, ["log", "-1", "--oneline"]);
+    assert_eq!(hosts[1].1, Stderr::Keep);
+    assert_eq!(read.steps[1].link, Link::Then);
+    // The hook's own reading still leaves the list alone, a single Git
+    // command is not a list, and a list with a step neither Git nor `cd`
+    // keeps the rules it had.
+    assert!(chain(&f, "git add -A 2>/dev/null; git log -1 --oneline").is_none());
+    for command in ["git log -1 --oneline", "git add -A; echo done"] {
         assert!(
             super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
             "{command}"

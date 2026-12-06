@@ -311,6 +311,8 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "cwd": host.cwd,
                 "arguments": host.words,
                 "text": host.text,
+                "stderr": stderr(host.stderr),
+                "output": host.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
             }),
             Action::Print { text } => json!({
                 "link": link(step.link),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -340,8 +341,8 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ran: list[dict[str, object]] = []
     judged: list[str] = []
 
-    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
-        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded, "program": program})
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
+        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded, "program": program, "stderr": stderr})
         return 0
 
     def settled(authorize, payload):
@@ -357,9 +358,99 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ]
     state["codes"] = [0]
     assert call() == 0
-    assert ran == [{"arguments": ["status", "--short"], "cwd": root, "excluded": (root,), "program": "git"}]
+    assert ran == [
+        {"arguments": ["status", "--short"], "cwd": root, "excluded": (root,), "program": "git", "stderr": "keep"}
+    ]
     assert judged[1] == f"cd '{root.as_posix()}' && git status --short"
     assert len(launches) == 1
+
+
+@pytest.mark.parametrize("stderr", ["discard", "merge"])
+def test_a_git_step_ending_in_a_quiet_or_merged_stderr_runs_with_it(windows_sink, monkeypatch, stderr):
+    state, _, call, root = windows_sink
+    ran: list[tuple[list[str], str]] = []
+    judged: list[str] = []
+
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
+        ran.append((arguments, stderr))
+        return 0
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", git)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        {**_host(root, "", "add", "-A", link="first"), "stderr": stderr},
+        _host(root, "", "log", "-1", "--oneline", link="then"),
+    ]
+    assert call() == 0
+    assert ran == [(["add", "-A"], stderr), (["log", "-1", "--oneline"], "keep")]
+    # Guard judges each step without the redirect, which opens no file.
+    assert judged[1:] == [f"cd '{root.as_posix()}' && git add -A", f"cd '{root.as_posix()}' && git log -1 --oneline"]
+
+
+def test_a_git_step_piped_into_a_filter_prints_only_what_the_filter_keeps(windows_sink, monkeypatch, capsys):
+    state, _, call, root = windows_sink
+    ran: list[bool] = []
+
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
+        ran.append(capture)
+        sys.stdout.write("one\ntwo\nthree\nfour\n")
+        return 0
+
+    judged: list[str] = []
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", git)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        {
+            **_host(root, "", "status", "--short", link="first"),
+            "output": {"kind": "tail", "count": 2, "merge_stderr": False},
+        }
+    ]
+    assert call() == 0
+    assert ran == [True]
+    out = capsys.readouterr().out
+    assert "three\nfour\n" in out
+    assert "one\n" not in out
+
+
+def test_a_git_step_whose_filter_merges_stderr_it_kept_is_refused(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    judged: list[str] = []
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        {
+            **_host(root, "", "status", link="first"),
+            "output": {"kind": "head", "count": 3, "merge_stderr": True},
+        }
+    ]
+    with pytest.raises(Exception, match="Invalid workspace sandbox plan"):
+        call()
+    assert ran == []
+
+
+def test_a_git_step_with_an_unknown_stderr_is_refused(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    state["steps"] = [{**_host(root, "", "add", "-A", link="first"), "stderr": "err.txt"}]
+    with pytest.raises(Exception, match="Invalid workspace sandbox plan"):
+        call()
+    assert ran == []
 
 
 def test_a_reader_step_runs_its_quoted_words_after_guard_proves_the_text(windows_sink, monkeypatch):
@@ -367,7 +458,7 @@ def test_a_reader_step_runs_its_quoted_words_after_guard_proves_the_text(windows
     ran: list[dict[str, object]] = []
     judged: list[str] = []
 
-    def host(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
+    def host(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
         ran.append({"program": program, "arguments": arguments})
         return 0
 

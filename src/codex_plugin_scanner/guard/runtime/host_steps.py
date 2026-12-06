@@ -78,10 +78,15 @@ def run_git_on_host(
     timeout_seconds: int,
     excluded: tuple[Path, ...] = (),
     program: str = "git",
+    stderr: str = "keep",
+    capture: bool = False,
 ) -> int:
     """Run `<program> <arguments>` in `cwd` without a shell and return its exit status.
 
-    `program` is `git` or a reader the hook planned as a host step.
+    `program` is `git` or a reader the hook planned as a host step. `stderr` is
+    `keep`, `discard` (`2>/dev/null`) or `merge` (`2>&1`), as the step ended.
+    With `capture`, the output goes to `sys.stdout` rather than the inherited
+    descriptor, so the step's output filters can read it.
 
     The Windows workspace sandbox has no shell for its Git steps. `git` is found
     on a search path that drops every entry inside `workspace`, as `run_on_host`
@@ -105,8 +110,15 @@ def run_git_on_host(
         cwd=cwd,
         env=environment,
         stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=_HOST_STDERR[stderr],
     )
     try:
+        if capture:
+            output, _ = process.communicate(timeout=timeout_seconds)
+            sys.stdout.write(output.decode("utf-8", errors="replace"))
+            sys.stdout.flush()
+            return process.returncode
         return process.wait(timeout=timeout_seconds)
     except subprocess.TimeoutExpired as error:
         process.kill()
@@ -116,6 +128,11 @@ def run_git_on_host(
             f"The Git steps exceeded the {timeout_seconds}-second execution deadline.",
             exit_code=124,
         ) from error
+
+
+# Where a host step's standard error goes: inherited, dropped, or into its
+# standard output.
+_HOST_STDERR: dict[str, int | None] = {"keep": None, "discard": subprocess.DEVNULL, "merge": subprocess.STDOUT}
 
 
 def _git_outside(search_path: str, program: str = "git") -> str | None:

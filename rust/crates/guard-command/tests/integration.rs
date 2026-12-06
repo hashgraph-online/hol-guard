@@ -435,6 +435,7 @@ pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
 pub mod pretool_windows_digest_check_list;
 pub mod pretool_windows_drive_cwd;
+pub mod pretool_windows_git_quiet_steps;
 pub mod pretool_windows_git_temp_home;
 pub mod pretool_windows_home_listing_glob;
 pub mod pretool_windows_home_program_peel_cases;
