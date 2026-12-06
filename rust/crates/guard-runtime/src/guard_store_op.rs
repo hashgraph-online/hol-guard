@@ -125,9 +125,17 @@ pub(crate) fn evaluate(request: &GuardStoreRequestV1) -> StoreResult<(Value, Opt
 /// not retry that one.
 pub(crate) fn evaluate_committing(request: &GuardStoreRequestV1) -> (StoreResult<Value>, bool) {
     let mut committed = false;
-    // The generation is discarded here, so the post-commit outbox read is
-    // skipped: a committed spend must not be reported as a failure because a
-    // read it never uses errored after the write was already durable.
+    let outcome = evaluate_tracked(request, None, &mut committed, true);
+    (outcome.map(|(payload, _)| payload), committed)
+}
+
+/// Run a live-resume claim and report its committed payload without the
+/// post-commit outbox read. The spend is durable once it commits; the
+/// generation read that follows can fail without undoing it, so the bridge
+/// resumes on the committed spend instead of keeping a deny that burns the
+/// approval the identical retry can no longer use.
+pub(crate) fn evaluate_claim(request: &GuardStoreRequestV1) -> (StoreResult<Value>, bool) {
+    let mut committed = false;
     let outcome = evaluate_tracked(request, None, &mut committed, false);
     (outcome.map(|(payload, _)| payload), committed)
 }
