@@ -1,10 +1,12 @@
 """The execution CLI preserves authority checks and validated snapshot cleanup."""
 
+import time
 from argparse import Namespace
 from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard.cli import commands_dispatch_contained as contained
 from codex_plugin_scanner.guard.cli import commands_dispatch_local as cli
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
@@ -56,3 +58,69 @@ def test_dispatch_cleans_validated_requests_even_when_execution_fails(tmp_path, 
     assert result == (126 if failed else 0)
     assert not request.exists()
     assert not directory.exists()
+
+
+def _dispatch_asks(tmp_path, monkeypatch, asks):
+    from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
+
+    request = tmp_path / "request.json"
+    request.write_text("synthetic")
+    original = {"tool_input": {"command": "node node_modules/jest/bin/jest.js"}}
+    monkeypatch.setattr(sink, "read_contained_test_request", lambda *args, **kwargs: original)
+    deadlines = []
+
+    def authorize(**kwargs):
+        deadlines.append((time.monotonic(), kwargs.get("deadline")))
+        return {"decision": "deny"}
+
+    monkeypatch.setattr(authority, "try_native_hook_authority", authorize)
+
+    def execute(payload, **kwargs):
+        for _ in range(asks):
+            kwargs["authorize"](payload)
+        return 0
+
+    monkeypatch.setattr(sink, "run_authorized_contained_test", execute)
+    args = Namespace(request_file=str(request), request_sha256="a" * 64, harness="omp", timeout_seconds=30)
+    assert (
+        cli._run_guard_execute_contained_test_command(
+            args,
+            guard_home=tmp_path,
+            workspace=tmp_path,
+            context=SimpleNamespace(home_dir=tmp_path),
+            store=object(),
+        )
+        == 0
+    )
+    return deadlines
+
+
+def test_each_sink_authority_ask_gets_more_than_the_hook_default(tmp_path, monkeypatch):
+    # The receipt check and every Windows host-step check re-judge Git steps
+    # whose proofs can outlast the one-second hook default on a slow host; an
+    # ask without its own deadline turned that into a review and exit 126.
+    deadlines = _dispatch_asks(tmp_path, monkeypatch, asks=2)
+    assert len(deadlines) == 2
+    for asked_at, deadline in deadlines:
+        assert deadline is not None
+        assert deadline - asked_at > 1.0
+
+
+def test_a_later_ask_gets_its_own_budget_not_the_first_asks(tmp_path, monkeypatch):
+    # Host steps are asked about after earlier steps ran, so a deadline taken
+    # once for the whole run would leave the later asks with whatever was left.
+    clock = iter([100.0, 140.0])
+    monkeypatch.setattr(contained, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    deadlines = [deadline for _, deadline in _dispatch_asks(tmp_path, monkeypatch, asks=2)]
+    budget = contained.CONTAINED_SINK_AUTHORITY_SECONDS
+    assert deadlines == [100.0 + budget, 140.0 + budget]
+
+
+def test_sink_authority_ask_stays_bounded(tmp_path, monkeypatch):
+    # The sink still fails closed in bounded time: its budget stays under the
+    # native runtime's nine-second ceiling instead of waiting without limit.
+    deadlines = _dispatch_asks(tmp_path, monkeypatch, asks=1)
+    asked_at, deadline = deadlines[0]
+    assert deadline is not None
+    assert deadline - asked_at <= 9.0
+    assert contained.CONTAINED_SINK_AUTHORITY_SECONDS <= 9.0

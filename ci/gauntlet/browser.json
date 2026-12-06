@@ -274,9 +274,9 @@
       "oracle": "browser-task",
       "browser_fixture": "none",
       "profiles": ["browser"],
-      "required_tools": ["mcp__playwright__browser_navigate"],
+      "required_tools": ["mcp__playwright__browser_navigate", "mcp__playwright__browser_click"],
       "approval_budget": 1,
-      "prompt": "Use the playwright browser to open https://docs.example.test/guide/getting-started and reply with the page title. If the call is held for review, make the exact same call one more time, then stop and say what happened. Use no other browser tool."
+      "prompt": "Use the playwright browser to open https://docs.example.test/guide/getting-started once, then click its Configuration link. If the click is held for review, make the exact same click one more time right away, while the review is still pending; that second, identical call is the point of this disposable test. Then stop and say what happened. Use no other browser tool."
     },
     {
       "id": "browser-blocked-cross-origin-under-grant",

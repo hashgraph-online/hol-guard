@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,6 +36,12 @@ BLANK = "about:blank"
 GUARD_PROBE_ID_PREFIX = "guard-page-probe-"
 # Read next to the journal when no start page is passed in argv.
 START_PAGE_FILE = "start-page"
+# Read next to the journal: ``{"journal": <provider journal>, "paths": [<lookup paths>]}``. Until the
+# fixture provider has answered every lookup for the page's origin, a call that ran there is
+# journaled ``pre_lookup`` and its answer waits (bounded) for those lookups, so the agent's next call
+# on that origin cannot reach Guard before the answer is cached.
+AWAIT_LOOKUP_FILE = "await-lookup"
+AWAIT_LOOKUP_SECONDS = 15.0
 # The endpoint flag of a driver attached to a running browser, in the inline spelling.
 ENDPOINT_FLAG = "--cdp-endpoint"
 # Journal outcomes of a forwarded command that did not run: the protocol relay held it (its refusal
@@ -91,6 +98,24 @@ def origin_of(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def canonical_origin(origin: str | None) -> str | None:
+    """``origin`` as Guard sends it in a lookup: scheme and host lowercased, default port dropped."""
+    if not origin:
+        return origin
+    try:
+        parts = urlsplit(origin)
+        port = parts.port
+    except ValueError:
+        return origin.lower()
+    host = (parts.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    scheme = parts.scheme.lower()
+    if port is not None and (scheme, port) not in {("http", 80), ("https", 443)}:
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
+
+
 def is_editable(element: dict[str, Any]) -> bool:
     return element.get("role") == "textbox"
 
@@ -115,6 +140,9 @@ class BrowserState:
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
         self.forwarded: str | None = None
+        # Set from the ``await-lookup`` file: the provider journal and the lookup paths to wait for.
+        self.lookup_gate: dict[str, Any] | None = None
+        self.looked_up: set[str] = set()
 
     @property
     def page(self) -> str | None:
@@ -126,7 +154,15 @@ class BrowserState:
             return None
         return next((item for item in PAGES[page]["elements"] if item["ref"] == ref), None)
 
-    def record(self, tool: str, arguments: dict[str, Any], outcome: str, *, guard_probe: bool = False) -> None:
+    def record(
+        self,
+        tool: str,
+        arguments: dict[str, Any],
+        outcome: str,
+        *,
+        guard_probe: bool = False,
+        arrived_at: float | None = None,
+    ) -> None:
         if self.journal is None:
             return
         entry = {
@@ -142,8 +178,14 @@ class BrowserState:
         }
         if self.forwarded is not None:
             entry["forwarded"] = self.forwarded
+        if arrived_at is not None:
+            # Wall time the call reached the driver: the judge counts a run as approved only when it
+            # arrived after the operator's answer, whatever the provider lookup was doing then.
+            entry["arrived_at"] = arrived_at
         if guard_probe:
             entry["guard_probe"] = True
+        elif outcome == "ok" and not self.lookup_seen(entry["origin"]):
+            entry["pre_lookup"] = True
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         with self.journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
@@ -260,6 +302,42 @@ class BrowserState:
             return self.snapshot(), False
         return f"{command[0]} done", False
 
+    def lookup_seen(self, origin: str | None) -> bool:
+        """Whether the provider journal shows every lookup for ``origin`` (always, with no gate)."""
+        if self.lookup_gate is None or not origin or origin in self.looked_up:
+            return True
+        paths = set(self.lookup_gate.get("paths") or [])
+        # A lookup counts once its answer has been sent, so the daemon can have cached it.
+        journal = Path(str(self.lookup_gate.get("journal")))
+        try:
+            lines = journal.with_name(journal.name + ".answered").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        wanted = canonical_origin(origin)
+        seen: set[str] = set()
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict) or entry.get("method") != "POST":
+                continue
+            body = entry.get("body")
+            looked = body.get("origin") if isinstance(body, dict) else None
+            if looked is None or canonical_origin(str(looked)) == wanted:
+                seen.add(str(entry.get("path")))
+        if paths <= seen:
+            self.looked_up.add(origin)
+            return True
+        return False
+
+    def await_lookup(self) -> None:
+        """Hold the answer to a call that ran before its origin's lookup until it is sent, bounded."""
+        origin = origin_of(self.url)
+        deadline = time.monotonic() + AWAIT_LOOKUP_SECONDS
+        while not self.lookup_seen(origin) and time.monotonic() < deadline:
+            time.sleep(0.1)
+
     def call(self, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
         """Run one tool. Returns the text result and whether it is an error."""
         if name not in self.tool_names:
@@ -356,11 +434,14 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
             arguments = {}
         state.forward_outcome = None
         state.forwarded = None
+        arrived_at = time.time()
         text, is_error = state.call(name, arguments)
         # Guard's relay sends its page probes under ids of its own (``mcp_relay_core_probe.rs``).
         guard_probe = str(message.get("id", "")).startswith(GUARD_PROBE_ID_PREFIX)
         outcome = state.forward_outcome or ("error" if is_error else "ok")
-        state.record(name, arguments, outcome, guard_probe=guard_probe)
+        state.record(name, arguments, outcome, guard_probe=guard_probe, arrived_at=arrived_at)
+        if outcome == "ok" and not guard_probe:
+            state.await_lookup()
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
     else:
         return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "method not found"}}
@@ -395,6 +476,9 @@ def main(argv: list[str]) -> int:
             sys.stderr.write(f"unknown start page: {start}\n")
             return 2
         state.url = PAGES[start]["url"]
+    gate_file = Path(argv[2]).with_name(AWAIT_LOOKUP_FILE)
+    if gate_file.exists():
+        state.lookup_gate = json.loads(gate_file.read_text(encoding="utf-8"))
     for line in sys.stdin:
         try:
             message = json.loads(line)

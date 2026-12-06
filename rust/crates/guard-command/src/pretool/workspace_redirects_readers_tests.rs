@@ -88,6 +88,11 @@ fn readers_after_the_program_are_taken() {
         "python3 - && wc -l pkg/a.py; cat pkg/b.py",
         "python3 -\nrg -n \"break_long|Wrapper\\(\" . --glob '!*.pyc'",
         "python3 -\ngrep -n \"a\\.b\" pkg/a.py",
+        "python3 -\npython -m pytest -q tests/test_a.py",
+        "python3 - && python3 -m unittest -q",
+        "python3 -\npython tests/test_a.py",
+        "python3 -\npytest -q && echo ok",
+        "python3 -\npython3.12 -m pytest",
     ] {
         assert!(readers_after_program(projected).is_some(), "{projected}");
     }
@@ -102,6 +107,13 @@ fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
         "python3 - || ls",
         "python3 -\nls > x",
         "python3 -\nbash x.sh",
+        "python3 -\npython -m pip install x",
+        "python3 -\npython -m http.server",
+        "python3 -\npython -c 'print(1)'",
+        "python3 -\npython -",
+        "python3 -\npython -S tests/test_a.py",
+        "python3 -\npython run.sh",
+        "python3 -\npython3x -m pytest",
         "python3 -\nls $HOME",
         "python3 -\nrg --pre ./run x",
         "python3 -\nfd .",

@@ -1150,3 +1150,6 @@ fn a_saved_status_other_than_the_one_exact_shape_is_not_read() {
         assert!(chain(&f, command).is_none(), "{command}");
     }
 }
+
+#[path = "windows_workspace_glob_tests.rs"]
+mod globs;

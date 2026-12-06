@@ -21,6 +21,7 @@ import os
 import shutil
 import sys
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +43,7 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_projects import host_tool_path
+from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     cursor_grep_input,
@@ -290,6 +292,10 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     # which this fixture has moved.
     patch.setenv("CARGO_HOME", str(fixture.home / ".cargo"))
     patch.setenv("HOL_GUARD_NATIVE", "force")
+    # The resident serves the fixture providers only when it starts with this set. They stay inert
+    # until a ``provider-caution-verified`` row writes their connection, and the decision path only
+    # reads cached answers, so the origin is never contacted.
+    patch.setenv(FIXTURE_ORIGIN_ENV, FIXTURE_ORIGIN)
     binary = os.environ.get("HOL_GUARD_NATIVE_BINARY")
     if not binary:
         pytest.fail("HOL_GUARD_NATIVE_BINARY must name the compiled native runtime")
@@ -733,7 +739,10 @@ def test_mcp_connectors_are_set_up_before_they_are_reviewed(
 ) -> None:
     """A stdio MCP server the admin never decided on is held as setup; one they decided on is not."""
     fixture, worker = gate_environment
-    with review_posture(worker), evidence_drained(worker):
+    # A provider row runs under the default posture, where an ordinary navigation is forwarded, so
+    # only the provider's own answer can hold it.
+    posture = nullcontext() if case.state == PROVIDER_CAUTION else review_posture(worker)
+    with posture, evidence_drained(worker):
         response, rows, identity = replay(case, fixture, worker)
         failure = mcp_failure(case, response, rows, identity)
         report = {**drain_report(worker), "error": response.get("error")} if failure else None

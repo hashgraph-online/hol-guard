@@ -19,7 +19,7 @@ use crate::CommandSegmentV1;
 use std::time::Instant;
 
 /// Variables that move gh to another host than the `github.com` origin names.
-const HOST_VARIABLES: [&str; 4] = [
+pub(super) const HOST_VARIABLES: [&str; 4] = [
     "GH_HOST",
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",

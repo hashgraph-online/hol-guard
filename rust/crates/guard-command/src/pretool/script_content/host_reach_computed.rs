@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::super::{code_lines, Language};
+use super::super::{code_line_views, Language};
 use super::signals::names_a_signal;
 use super::Graph;
 
@@ -35,8 +35,9 @@ pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
     graph: &Graph,
 ) -> bool {
     let source = super::workspace::localize(source, &graph.workspace);
-    let code = code_lines(Language::Python, &source);
-    super::reaches_beyond_dynamic_code(&code, graph)
+    let views = code_line_views(Language::Python, &source);
+    let code = views.join("\n");
+    super::reaches_beyond_dynamic_code(&code, &views, graph)
         || names_a_signal(&source)
         || names_a_signal(&code)
         || CODE_FROM_STRING.is_match(&super::super::constant_import::without_constant_imports(

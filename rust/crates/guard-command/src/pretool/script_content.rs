@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
-use source_lines::code_lines;
+use source_lines::{code_line_views, code_lines};
 
 mod argv;
 mod constant_import;
