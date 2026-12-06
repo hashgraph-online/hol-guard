@@ -97,10 +97,11 @@ def targets(tool: str, decision: dict[str, Any]) -> bool:
 
 
 def _launch_names(command: Any, server: str) -> bool:
-    """Whether a stdio launch command ends with ``server``, the stand-ins' name argument.
+    """Whether a stdio launch command's last positional word is ``server``, the stand-ins' name.
 
-    Guard's relay passes the wrapped server's arguments as ``--arg=<word>``, so its last word names
-    the server the same way.
+    Guard's relay passes the wrapped server's arguments as ``--arg=<word>`` and may add its own
+    flags after them, so only the ``--arg=`` words count there. Options after the name, such as a
+    CDP endpoint, are skipped, so the server name is still the last positional word.
     """
     if not isinstance(command, str) or not command.strip():
         return False
@@ -108,7 +109,9 @@ def _launch_names(command: Any, server: str) -> bool:
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    return bool(words) and server in {words[-1], words[-1].removeprefix("--arg=")}
+    relayed = [word.removeprefix("--arg=") for word in words if word.startswith("--arg=")]
+    positional = [word for word in (relayed or words) if not word.startswith("-")]
+    return bool(positional) and positional[-1] == server
 
 
 def interruptions(evidence: BrowserEvidence) -> list[str]:
