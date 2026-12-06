@@ -510,7 +510,7 @@ fn plan(input: &Value) -> Result<Output, String> {
     let root = canonical("root")?;
     let cwd = canonical("cwd")?;
     let depth = depth_below(&cwd, &root).ok_or_else(invalid)?;
-    if !reader_step::admits(&stages, |word| reader_step::inside(word, depth)) {
+    if !reader_step::admits(&stages, |word| reader_step::inside_or_pattern(word, depth)) {
         return Err(invalid());
     }
     run(&stages, &cwd, &root)
