@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Read-only test routes a Windows workspace run may stand in for when the
+/// planner writes the run's log itself.
+const WINDOWS_TEST_RUNS: [&str; 4] = [
+    "native_node_test_readonly_containment_required",
+    "native_package_test_readonly_containment_required",
+    "native_pytest_readonly_containment_required",
+    "native_vitest_readonly_containment_required",
+];
+
 pub(in crate::pretool) fn join(
     mut projected: PreToolResultV1,
     raw: PreToolResultV1,
@@ -26,13 +35,21 @@ pub(in crate::pretool) fn join(
     // route intact: the redirect is peeled before anything runs.
     // On Windows the workspace planner writes `> file` itself, so the
     // redirect leaves the projection's own workspace route in place.
-    let windows_log =
-        projection.windows_log && projected.reason_code == "native_workspace_containment_required";
+    // A test run alone can earn a read-only test route, which cannot write the
+    // log; the planner runs the whole text in the workspace sandbox instead.
+    let windows_test = projection.windows_log
+        && projected.minimum_action == "sandbox-required"
+        && WINDOWS_TEST_RUNS.contains(&projected.reason_code.as_str());
+    let windows_log = projection.windows_log
+        && (projected.reason_code == "native_workspace_containment_required" || windows_test);
     let sink_log = (projection.sink_log || windows_log)
         && projected.minimum_action == "sandbox-required"
         && !projected.action.sensitive_target
         && !raw.action.sensitive_target
         && !other_proof;
+    if windows_test && sink_log {
+        crate::pretool::workspace_contained::mark_contained(&mut projected);
+    }
     if writes_file
         && !scratch_body
         && !sink_log
