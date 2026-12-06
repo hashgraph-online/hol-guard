@@ -213,13 +213,11 @@ fn fork_pause_survives_encrypted_group_restart() {
     assert!(restored.self_update().is_err());
     assert!(restored.remove_first_other_member().is_err());
     assert!(decrypt(&mut restored, b"paused").is_err());
-    assert!(
-        !restored
-            .member
-            .encrypted_snapshot()
-            .expect("snapshot")
-            .is_empty()
-    );
+    assert!(!restored
+        .member
+        .encrypted_snapshot()
+        .expect("snapshot")
+        .is_empty());
 }
 
 #[test]

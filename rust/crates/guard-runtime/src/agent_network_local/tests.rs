@@ -18,6 +18,16 @@ fn state_is_encrypted_at_rest() {
     assert_eq!(load(dir.path()).device_key_id, state.device_key_id);
 }
 
+#[test]
+fn unreadable_existing_state_requires_recovery_instead_of_reset() {
+    let dir = tempdir().unwrap();
+    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(dir.path());
+    store
+        .set_secret("agent_network/local_state_v1", "not-json")
+        .unwrap();
+    assert!(load(dir.path()).recovery.required);
+}
+
 #[cfg(feature = "agent_network_mls")]
 #[test]
 fn owner_group_is_created_and_restored_from_encrypted_network_state() {

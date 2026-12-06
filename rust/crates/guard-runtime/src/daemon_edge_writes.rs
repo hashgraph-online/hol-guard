@@ -97,6 +97,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/recovery"
                 | "/v1/agent-network/key-package"
                 | "/v1/agent-network/members"
+                | "/v1/agent-network/commits"
                 | "/v1/agent-network/encrypt"
                 | "/v1/agent-network/decrypt"
         ) || request
@@ -122,6 +123,8 @@ pub(super) fn respond(
             crate::agent_network_local::key_package(config.guard_home())
         } else if request.path.ends_with("/members") {
             crate::agent_network_local::add_member(config.guard_home(), &payload)
+        } else if request.path.ends_with("/commits") {
+            crate::agent_network_local::apply_commit(config.guard_home(), &payload)
         } else if request.path.ends_with("/encrypt") {
             crate::agent_network_local::encrypt(config.guard_home(), &payload)
         } else if request.path.ends_with("/decrypt") {

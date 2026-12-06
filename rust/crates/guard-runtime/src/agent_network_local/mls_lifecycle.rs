@@ -44,6 +44,9 @@ pub(crate) fn key_package(home: &Path) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     let member = match state.mls_member_snapshot.as_deref() {
         Some(snapshot) => decode(Some(&json!(snapshot)), 8 * 1024 * 1024).and_then(|bytes| {
@@ -78,6 +81,9 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
@@ -93,7 +99,7 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
         Ok(key_package) => key_package,
         Err(_) => return (400, json!({"error":"network_mls_key_package_invalid"})),
     };
-    let Ok(welcome) = group.add_member(&key_package) else {
+    let Ok((commit, welcome)) = group.add_member_with_commit(&key_package) else {
         return (409, json!({"error":"network_mls_membership_change_failed"}));
     };
     let Ok(tree) = group.serialized_ratchet_tree() else {
@@ -112,7 +118,43 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         201,
-        json!({"network_id":network_id,"welcome":encode(&welcome),"ratchet_tree":encode(&tree),"plaintext":false}),
+        json!({"network_id":network_id,"commit":encode(&commit),"welcome":encode(&welcome),"ratchet_tree":encode(&tree),"plaintext":false}),
+    )
+}
+
+pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(commit) = decode(body.get("commit"), 128 * 1024) else {
+        return (400, json!({"error":"network_mls_commit_invalid"}));
+    };
+    let mut state = load(home);
+    let mut group = match restore_group(&state, &network_id) {
+        Ok(group) => group,
+        Err(answer) => return answer,
+    };
+    if group.apply_commit(&commit).is_err() {
+        return (409, json!({"error":"network_mls_commit_rejected"}));
+    }
+    let Ok(snapshot) = group.snapshot() else {
+        return (500, json!({"error":"network_mls_snapshot_failed"}));
+    };
+    if let Some(network) = network_mut(&mut state, &network_id) {
+        network.mls_snapshot = Some(encode(&snapshot));
+    }
+    if save(home, &state).is_err() {
+        return (500, json!({"error":"network_state_write_failed"}));
+    }
+    (
+        202,
+        json!({"network_id":network_id,"state":"committed","plaintext":false}),
     )
 }
 
@@ -145,6 +187,9 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
@@ -178,6 +223,9 @@ pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };

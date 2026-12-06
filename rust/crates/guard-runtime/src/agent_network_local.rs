@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+use std::sync::Mutex;
 #[cfg(feature = "agent_network_mls")]
 use zeroize::Zeroize;
 use zeroize::Zeroizing;
@@ -20,6 +21,8 @@ const MAX_CONTEXT_PROPOSALS: usize = 1000;
 const MAX_REPLAY_RECORDS: usize = 4096;
 const MAX_HOOK_EFFECTS: usize = 4096;
 const MAX_AUDIT_RECORDS: usize = 4096;
+
+pub(crate) static NETWORK_STATE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -162,7 +165,9 @@ pub(crate) use delivery::{
     propose_context, work_action, work_request,
 };
 #[cfg(feature = "agent_network_mls")]
-pub(crate) use mls_lifecycle::{add_member, decrypt_message, encrypt, join_material, key_package};
+pub(crate) use mls_lifecycle::{
+    add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
+};
 
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
@@ -170,6 +175,10 @@ pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn add_member(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn apply_commit(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

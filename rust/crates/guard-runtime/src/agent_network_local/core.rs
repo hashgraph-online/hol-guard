@@ -38,8 +38,13 @@ fn recovery_state(reason: &str) -> State {
 }
 pub(crate) fn load(home: &Path) -> State {
     let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
+    let state_file_exists = store.path_for(SECRET_ID).exists();
     let Some(value) = store.get_secret(SECRET_ID) else {
-        return fresh();
+        return if state_file_exists {
+            recovery_state("local_state_unreadable")
+        } else {
+            fresh()
+        };
     };
     let value = Zeroizing::new(value);
     serde_json::from_str(value.as_str())
@@ -59,6 +64,9 @@ pub(crate) fn load(home: &Path) -> State {
         .unwrap_or_else(|| recovery_state("local_state_invalid"))
 }
 pub(crate) fn save(home: &Path, state: &State) -> Result<(), &'static str> {
+    if state.recovery.required {
+        return Err("network_recovery_required");
+    }
     let encoded =
         Zeroizing::new(serde_json::to_string(state).map_err(|_| "network_state_encode_failed")?);
     let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
@@ -134,6 +142,9 @@ pub(crate) fn create(home: &Path, body: &Value) -> (u16, Value) {
 }
 
 pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(name) = body
         .get("display_name")
         .and_then(Value::as_str)
@@ -207,6 +218,9 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
@@ -219,7 +233,7 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
     let Some(expires_at) = bounded_ascii(body.get("expires_at"), 64) else {
         return (400, json!({"error":"validation_failed"}));
     };
-    let Some(signature) = bounded_ascii(body.get("signature"), 64) else {
+    let Some(signature) = bounded_ascii(body.get("signature"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
     let Some(owner_public_key) = bounded_ascii(body.get("owner_public_key"), 64) else {

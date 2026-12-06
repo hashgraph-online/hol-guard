@@ -255,9 +255,18 @@ impl LocalMlsGroup {
     /// Adds a member and returns the serialized Welcome. The caller must
     /// deliver the Welcome to the invited member over the broker as an opaque
     /// ciphertext envelope.
+    #[allow(dead_code)]
     pub fn add_member(&mut self, key_package: &KeyPackage) -> Result<Vec<u8>, String> {
+        self.add_member_with_commit(key_package)
+            .map(|(_, welcome)| welcome)
+    }
+
+    pub fn add_member_with_commit(
+        &mut self,
+        key_package: &KeyPackage,
+    ) -> Result<(Vec<u8>, Vec<u8>), String> {
         self.require_active()?;
-        let (_, welcome, _) = self
+        let (commit, welcome, _) = self
             .group
             .add_members(
                 &self.member.provider,
@@ -268,9 +277,13 @@ impl LocalMlsGroup {
         self.group
             .merge_pending_commit(&self.member.provider)
             .map_err(|error| format!("merge MLS add commit: {error:?}"))?;
-        welcome
+        let commit = commit
             .tls_serialize_detached()
-            .map_err(|error| format!("serialize MLS Welcome: {error:?}"))
+            .map_err(|error| format!("serialize MLS add commit: {error:?}"))?;
+        let welcome = welcome
+            .tls_serialize_detached()
+            .map_err(|error| format!("serialize MLS Welcome: {error:?}"))?;
+        Ok((commit, welcome))
     }
 
     pub fn validate_key_package(&self, bytes: &[u8]) -> Result<KeyPackage, String> {

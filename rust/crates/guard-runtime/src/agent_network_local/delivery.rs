@@ -384,8 +384,22 @@ pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
     let (next, result_digest) = {
         let work = &mut state.work[index];
         let next = match action {
-            "start" => {
+            "approve" => {
                 if work.state != "awaiting_approval" {
+                    return (409, json!({"error":"work_state_conflict"}));
+                }
+                let approval = body
+                    .get("approval_digest")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !is_digest(approval) {
+                    return (400, json!({"error":"validation_failed"}));
+                }
+                work.approval_digest = Some(approval.into());
+                "approved"
+            }
+            "start" => {
+                if work.state != "approved" {
                     return (409, json!({"error":"work_state_conflict"}));
                 }
                 let approval = body
@@ -396,7 +410,7 @@ pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
                     .get("handoff_digest")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                if !is_digest(approval) || !is_digest(handoff) {
+                if work.approval_digest.as_deref() != Some(approval) || !is_digest(handoff) {
                     return (400, json!({"error":"validation_failed"}));
                 }
                 work.approval_digest = Some(approval.into());
