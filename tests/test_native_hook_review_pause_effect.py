@@ -4,6 +4,7 @@ import pytest
 
 from codex_plugin_scanner.guard import store_approval_facade
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call, native_review_settle
 from codex_plugin_scanner.guard.store_approval_facade import StoreApprovalsMixin
 
@@ -156,6 +157,33 @@ def test_queue_pause_effect_uses_the_bridge_method(monkeypatch: pytest.MonkeyPat
     assert args["action"] == "queue"
     assert args["method"] == "queue_native_review"
     assert args["args"]["return_row"] is True  # type: ignore[index]
+
+
+class _QueueBridgeUnavailableFacade(_Facade):
+    def native_review_pause_effect(self, **_kwargs: object) -> object:
+        error = NativeGuardStoreUnavailable("older resident")
+        error.reason = "native_guard_store_method_unknown"
+        raise error
+
+    def _native_queue_call(self, method: str, args: dict[str, object]) -> object:
+        self.calls.append((method, args))
+        return {"request_id": "queued", "row": {"request_id": "queued"}}
+
+
+def test_queue_pause_effect_retries_the_legacy_method_when_bridge_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(store_approval_facade, "_with_approval_hints", lambda rows, _home: rows)
+    store = _QueueBridgeUnavailableFacade()
+
+    queued = store.queue_native_review_pause_effect(
+        None,
+        "2026-12-06T00:00:00+00:00",
+        review_input={"review": "shaped"},
+    )
+
+    assert queued == {"request_id": "queued"}
+    assert store.calls[0][0] == "queue_native_review"
 
 
 def test_legacy_queue_path_remains_available(monkeypatch: pytest.MonkeyPatch) -> None:

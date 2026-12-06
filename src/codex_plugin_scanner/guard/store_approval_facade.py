@@ -187,8 +187,13 @@ class StoreApprovalsMixin:
         if _pause_effect:
             try:
                 queued = self.native_review_pause_effect(action="queue", method=method, args=queue_args)
-            except NativeGuardStoreUnavailable as error:
-                raise NativeSignalProjectionUnavailableError(error.reason) from error
+            except (NativeGuardStoreUnavailable, NativeSignalProjectionUnavailableError) as error:
+                reason = getattr(error, "reason", str(error))
+                if reason != "native_guard_store_method_unknown":
+                    if isinstance(error, NativeGuardStoreUnavailable):
+                        raise NativeSignalProjectionUnavailableError(reason) from error
+                    raise
+                queued = self._native_queue_call(method, queue_args)
             except ValueError as error:
                 if str(error) == APPROVAL_QUEUE_IDENTITY_UNAVAILABLE:
                     raise ApprovalQueueIdentityUnavailableError(reason="rejected") from error
