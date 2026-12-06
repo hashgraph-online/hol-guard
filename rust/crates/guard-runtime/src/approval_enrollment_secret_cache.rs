@@ -13,8 +13,16 @@
 //! every Guard process watches, and a process drops its copies when it sees
 //! one. So a copy is current unless something outside Guard edited the item,
 //! and an age limit bounds that case. A read that fails while the process
-//! still holds a current copy returns the copy: the keychain service being
-//! busy or locked no longer stops approvals that need nothing new from it.
+//! holds a copy no older than `FALLBACK_GRACE` returns the copy: a keychain
+//! that is briefly busy or locked no longer stops approvals that need nothing
+//! new from it. After the grace period the read fails closed, as before.
+//!
+//! Writes never trust a copy. Callers update these items read-modify-write
+//! under their own lock, so before storing, the cache reads the item afresh
+//! and refuses the write when it differs from what this process was last
+//! served. A lost or late notification can therefore leave a reader on an old
+//! value for at most `MAX_COPY_AGE`, but it can never make a write replace
+//! newer state, such as consumed claims, with that old value.
 
 use std::collections::HashMap;
 #[cfg(target_os = "macos")]
@@ -23,10 +31,13 @@ use std::time::{Duration, Instant};
 
 /// Posted after every write; watched before every cached read.
 #[cfg(target_os = "macos")]
-const CHANGE_NOTICE: &str =
-    "org.hashgraphonline.hol-guard.native-approval-enrollment.changed";
+const CHANGE_NOTICE: &str = "org.hashgraphonline.hol-guard.native-approval-enrollment.changed";
 /// Longest a copy is used without a fresh read, for edits made outside Guard.
 const MAX_COPY_AGE: Duration = Duration::from_secs(60);
+/// Longest a copy stands in for an item the keychain will not return.
+const FALLBACK_GRACE: Duration = Duration::from_secs(15 * 60);
+/// Returned when a write was derived from a value that is no longer current.
+const STALE_WRITE: &str = "native_approval_secure_state_unavailable";
 
 /// What a cache needs from the platform: the change signal.
 pub(crate) trait ChangeSignal {
@@ -45,6 +56,9 @@ struct Copy {
 pub(crate) struct SecretCache<S> {
     signal: S,
     copies: HashMap<(String, usize), Copy>,
+    /// The last value each read returned, kept until the next write so a write
+    /// can check it was derived from the item's current value.
+    served: HashMap<(String, usize), Option<String>>,
 }
 
 impl<S: ChangeSignal> SecretCache<S> {
@@ -52,6 +66,7 @@ impl<S: ChangeSignal> SecretCache<S> {
         Self {
             signal,
             copies: HashMap::new(),
+            served: HashMap::new(),
         }
     }
 
@@ -68,9 +83,22 @@ impl<S: ChangeSignal> SecretCache<S> {
         now: Instant,
         load: impl FnOnce() -> Result<Option<String>, String>,
     ) -> Result<Option<String>, String> {
-        self.drop_copies_after_a_change();
         let key = (account.to_owned(), max_bytes);
-        if let Some(copy) = self.copies.get(&key) {
+        let result = self.read_copy_or_load(&key, now, load);
+        if let Ok(value) = &result {
+            self.served.insert(key, value.clone());
+        }
+        result
+    }
+
+    fn read_copy_or_load(
+        &mut self,
+        key: &(String, usize),
+        now: Instant,
+        load: impl FnOnce() -> Result<Option<String>, String>,
+    ) -> Result<Option<String>, String> {
+        self.drop_copies_after_a_change();
+        if let Some(copy) = self.copies.get(key) {
             if now.saturating_duration_since(copy.read_at) < MAX_COPY_AGE {
                 return Ok(copy.value.clone());
             }
@@ -78,7 +106,7 @@ impl<S: ChangeSignal> SecretCache<S> {
         match load() {
             Ok(value) => {
                 self.copies.insert(
-                    key,
+                    key.clone(),
                     Copy {
                         value: value.clone(),
                         read_at: now,
@@ -89,29 +117,67 @@ impl<S: ChangeSignal> SecretCache<S> {
             // An item that is present but unreadable as Guard's state is a real
             // answer, never covered by an older copy.
             Err(error) if error.ends_with("_invalid") => {
-                self.copies.remove(&key);
+                self.copies.remove(key);
                 Err(error)
             }
             // The keychain service is busy or locked. No Guard process wrote
-            // since this copy was read, so it is still the item's value.
-            Err(error) => match self.copies.get(&key) {
-                Some(copy) => Ok(copy.value.clone()),
-                None => Err(error),
+            // since this copy was read, so it is still the item's value, but
+            // only for a bounded time: past the grace period the read fails
+            // closed, so an edit made outside Guard cannot hide behind a lock.
+            Err(error) => match self.copies.get(key) {
+                Some(copy) if now.saturating_duration_since(copy.read_at) < FALLBACK_GRACE => {
+                    Ok(copy.value.clone())
+                }
+                _ => {
+                    self.copies.remove(key);
+                    Err(error)
+                }
             },
         }
     }
 
+    /// Writes `account` with `store`. `load` reads the item afresh, without a
+    /// copy, at the given size limit.
     pub(crate) fn write(
         &mut self,
+        account: &str,
+        mut load: impl FnMut(usize) -> Result<Option<String>, String>,
         store: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
+        let seen: Vec<(usize, Option<String>)> = self
+            .served
+            .iter()
+            .filter(|((served_account, _), _)| served_account == account)
+            .map(|((_, limit), value)| (*limit, value.clone()))
+            .collect();
+        for (limit, value) in seen {
+            let current = match load(limit) {
+                Ok(current) => current,
+                Err(error) => {
+                    self.forget();
+                    return Err(error);
+                }
+            };
+            if current != value {
+                // Another process wrote after this one read, and its notice
+                // has not arrived. The caller's new value was built on the old
+                // one, so storing it would undo that write.
+                self.forget();
+                return Err(STALE_WRITE.to_owned());
+            }
+        }
         let result = store();
         // Success or not, no copy is known to be current any more. The post
         // also reaches this process's own watch, so the next read here loads
         // the item afresh, and so does a read in every other Guard process.
-        self.copies.clear();
+        self.forget();
         self.signal.post();
         result
+    }
+
+    fn forget(&mut self) {
+        self.copies.clear();
+        self.served.clear();
     }
 }
 
@@ -179,8 +245,12 @@ pub(crate) fn cached_read(
 
 /// Writes with `store` and tells every Guard process that it wrote.
 #[cfg(target_os = "macos")]
-pub(crate) fn cached_write(store: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-    locked(platform::cache()).write(store)
+pub(crate) fn cached_write(
+    account: &str,
+    load: impl FnMut(usize) -> Result<Option<String>, String>,
+    store: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    locked(platform::cache()).write(account, load, store)
 }
 
 #[cfg(test)]

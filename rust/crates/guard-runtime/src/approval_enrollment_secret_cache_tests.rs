@@ -43,6 +43,11 @@ fn value(text: &str) -> Result<Option<String>, String> {
     Ok(Some(text.to_owned()))
 }
 
+/// The fresh read a write makes when this process never read the account.
+fn unread() -> Result<Option<String>, String> {
+    panic!("a process that never read the account has nothing to check")
+}
+
 #[test]
 fn repeated_reads_reach_the_keychain_once() {
     let center = Center::default();
@@ -82,7 +87,9 @@ fn a_write_in_another_process_is_seen_on_the_next_read() {
     let mut command = SecretCache::new(Watch::on(&center));
     let now = Instant::now();
     assert_eq!(resident.read("account", 64, now, || Ok(None)), Ok(None));
-    command.write(|| Ok(())).expect("write");
+    command
+        .write("account", |_| unread(), || Ok(()))
+        .expect("write");
     assert_eq!(
         resident.read("account", 64, now, || value("enrolled")),
         value("enrolled")
@@ -98,7 +105,9 @@ fn a_write_in_this_process_reloads_the_item() {
         cache.read("account", 64, now, || value("old")),
         value("old")
     );
-    cache.write(|| Ok(())).expect("write");
+    cache
+        .write("account", |_| value("old"), || Ok(()))
+        .expect("write");
     assert_eq!(
         cache.read("account", 64, now, || value("new")),
         value("new")
@@ -115,7 +124,7 @@ fn a_failed_write_drops_the_copy() {
         value("old")
     );
     assert_eq!(
-        cache.write(|| Err(UNAVAILABLE.to_owned())),
+        cache.write("account", |_| value("old"), || Err(UNAVAILABLE.to_owned())),
         Err(UNAVAILABLE.to_owned())
     );
     assert_eq!(
@@ -142,6 +151,97 @@ fn a_busy_keychain_falls_back_to_the_current_copy() {
 }
 
 #[test]
+fn a_long_locked_keychain_stops_using_the_copy() {
+    let center = Center::default();
+    let mut cache = SecretCache::new(Watch::on(&center));
+    let now = Instant::now();
+    assert_eq!(
+        cache.read("account", 64, now, || value("state")),
+        value("state")
+    );
+    let much_later = now + Duration::from_secs(16 * 60);
+    assert_eq!(
+        cache.read("account", 64, much_later, || Err(UNAVAILABLE.to_owned())),
+        Err(UNAVAILABLE.to_owned()),
+        "an edit made outside Guard cannot hide behind a locked keychain for long"
+    );
+}
+
+#[test]
+fn a_write_built_on_a_value_another_process_replaced_is_refused() {
+    // The other process's notice never arrives: separate centers.
+    let mut resident = SecretCache::new(Watch::on(&Center::default()));
+    let now = Instant::now();
+    assert_eq!(
+        resident.read("account", 64, now, || value("claims: one")),
+        value("claims: one")
+    );
+    let stored = Cell::new(false);
+    assert_eq!(
+        resident.write(
+            "account",
+            |_| value("claims: one, two"),
+            || {
+                stored.set(true);
+                Ok(())
+            }
+        ),
+        Err(UNAVAILABLE.to_owned())
+    );
+    assert!(!stored.get(), "the newer claims were not overwritten");
+    assert_eq!(
+        resident.read("account", 64, now, || value("claims: one, two")),
+        value("claims: one, two"),
+        "the refused write left no copy behind"
+    );
+}
+
+#[test]
+fn a_write_built_on_the_current_value_is_stored() {
+    let center = Center::default();
+    let mut cache = SecretCache::new(Watch::on(&center));
+    let now = Instant::now();
+    assert_eq!(
+        cache.read("account", 64, now, || value("claims: one")),
+        value("claims: one")
+    );
+    let stored = Cell::new(false);
+    cache
+        .write(
+            "account",
+            |limit| {
+                assert_eq!(limit, 64, "checked at the limit it was read with");
+                value("claims: one")
+            },
+            || {
+                stored.set(true);
+                Ok(())
+            },
+        )
+        .expect("write");
+    assert!(stored.get());
+}
+
+#[test]
+fn a_write_that_cannot_check_the_current_value_is_refused() {
+    let center = Center::default();
+    let mut cache = SecretCache::new(Watch::on(&center));
+    let now = Instant::now();
+    assert_eq!(
+        cache.read("account", 64, now, || value("state")),
+        value("state")
+    );
+    assert_eq!(
+        cache.write(
+            "account",
+            |_| Err(UNAVAILABLE.to_owned()),
+            || panic!("stored without checking")
+        ),
+        Err(UNAVAILABLE.to_owned())
+    );
+}
+
+#[test]
 fn a_busy_keychain_after_a_write_elsewhere_is_an_error() {
     let center = Center::default();
     let mut resident = SecretCache::new(Watch::on(&center));
@@ -151,7 +251,9 @@ fn a_busy_keychain_after_a_write_elsewhere_is_an_error() {
         resident.read("account", 64, now, || value("old")),
         value("old")
     );
-    command.write(|| Ok(())).expect("write");
+    command
+        .write("account", |_| unread(), || Ok(()))
+        .expect("write");
     assert_eq!(
         resident.read("account", 64, now, || Err(UNAVAILABLE.to_owned())),
         Err(UNAVAILABLE.to_owned()),

@@ -15,6 +15,7 @@ extern "C" {
     fn notify_post(name: *const c_char) -> u32;
     fn notify_register_check(name: *const c_char, out_token: *mut c_int) -> u32;
     fn notify_check(token: c_int, check: *mut c_int) -> u32;
+    fn notify_cancel(token: c_int) -> u32;
 }
 
 /// Tells every watcher of `name` that the state behind it changed. Returns
@@ -57,13 +58,15 @@ impl ChangeWatch {
 
     /// Posts `name` and waits up to `limit` for this watch to see a post.
     ///
-    /// `notify_post` returns before `notifyd` has published the change. Once
-    /// this watch sees it, every other watch of the name sees it too, so a
-    /// writer that returns after this cannot be followed by a reader that
-    /// missed the write. Returns whether a post was seen. This consumes the
-    /// watch's pending change, so a caller must already have dropped
-    /// anything that change would have made it drop.
+    /// `notify_post` returns before `notifyd` has published the change. Any
+    /// change pending on this watch is consumed first, so the post the wait
+    /// then sees was published after the caller's write finished. Once this
+    /// watch sees it, every other watch of the name sees it too, so a writer
+    /// that returns after this cannot be followed by a reader that missed the
+    /// write. Returns whether a post was seen. A caller must already have
+    /// dropped anything the consumed change would have made it drop.
     pub fn post_and_wait(&self, name: &str, limit: Duration) -> bool {
+        let _ = self.changed();
         if !post_change(name) {
             return false;
         }
@@ -76,6 +79,16 @@ impl ChangeWatch {
                 return false;
             }
             std::thread::sleep(Duration::from_micros(200));
+        }
+    }
+}
+
+impl Drop for ChangeWatch {
+    fn drop(&mut self) {
+        // SAFETY: `self.token` came from `notify_register_check` and is
+        // cancelled exactly once, here.
+        unsafe {
+            notify_cancel(self.token);
         }
     }
 }
@@ -98,5 +111,20 @@ mod tests {
         assert!(writer.post_and_wait(&name, Duration::from_secs(5)));
         assert!(reader.changed(), "the reader sees the write at once");
         assert!(!reader.changed(), "and only once");
+    }
+
+    #[test]
+    fn a_pending_change_does_not_end_the_wait_early() {
+        let name = format!(
+            "org.hol.guard.test.change-notice.pending.{}",
+            std::process::id()
+        );
+        let writer = ChangeWatch::register(&name).expect("register the writer");
+        let reader = ChangeWatch::register(&name).expect("register the reader");
+        let _ = reader.changed();
+        // A fresh registration reports a change before anything is posted.
+        assert!(writer.post_and_wait(&name, Duration::from_secs(5)));
+        assert!(reader.changed(), "the wait ended only after this post");
+        assert!(!writer.changed(), "the writer's own post was consumed");
     }
 }
