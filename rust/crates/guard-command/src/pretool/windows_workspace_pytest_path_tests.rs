@@ -131,3 +131,28 @@ fn a_pythonpath_folder_reached_through_a_link_keeps_its_review() {
     }
     assert!(pytest_run(&root, "", "PYTHONPATH=real/inner .venv/bin/pytest -q").is_some());
 }
+
+#[test]
+fn a_pythonpath_folder_the_snapshot_leaves_out_keeps_its_review() {
+    let (_temp, root) = root();
+    write(&root.join(".venv/pyvenv.cfg"), "home = C:\\Python312\n");
+    write(&root.join(".venv/bin/pytest"), "launcher");
+    for folder in [
+        "node_modules/python_lib",
+        "vendor/.venv/lib",
+        "vendor/__pycache__",
+        "tools/.git/hooks",
+        "vendor/Node_Modules/lib",
+    ] {
+        write(&root.join(folder).join("x.py"), "");
+        let command = format!("PYTHONPATH={folder} .venv/bin/pytest -q");
+        assert_eq!(pytest_run(&root, "", &command), None, "{command}");
+    }
+    // A folder that does not exist is not in the copy either, and a file is
+    // not a folder.
+    write(&root.join("a_file.py"), "");
+    for name in ["missing", "src/missing", "a_file.py"] {
+        let command = format!("PYTHONPATH={name} .venv/bin/pytest -q");
+        assert_eq!(pytest_run(&root, "", &command), None, "{command}");
+    }
+}

@@ -4,8 +4,9 @@
 //! the read-only pytest profile on a private copy of the workspace, which takes
 //! the folder as its own option, so the folder must be one the copy holds: a
 //! plain relative name inside the workspace, outside the virtual environment
-//! the launcher belongs to, with no link anywhere in its path (the snapshot
-//! leaves links out, so such a folder would be missing from the copy).
+//! the launcher belongs to, an existing directory with no link anywhere in its
+//! path and no folder the snapshot withholds (the copy leaves those out, so
+//! the run would import from a path that matches nothing).
 use super::{workspace_relative, Program};
 use std::path::{Path, PathBuf};
 
@@ -38,6 +39,10 @@ pub(super) fn carried<'a>(
     ))
 }
 
+/// Folders the snapshot never copies (see the runner's withheld list), in
+/// lower case.
+const WITHHELD: [&str; 4] = [".git", "node_modules", "__pycache__", ".venv"];
+
 fn lower(path: &Path) -> Vec<String> {
     path.components()
         .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
@@ -61,7 +66,12 @@ fn copied(folder: &str, launcher: &str, current: &Path) -> bool {
     if lower(&entry).starts_with(&lower(&environment)) {
         return false;
     }
-    if linked(&entry, current) {
+    if lower(&entry)
+        .iter()
+        .skip(lower(current).len())
+        .any(|part| WITHHELD.contains(&part.as_str()))
+        || !plain_directory(&entry, current)
+    {
         return false;
     }
     // A link or junction elsewhere that leads into the environment.
@@ -75,15 +85,17 @@ fn copied(folder: &str, launcher: &str, current: &Path) -> bool {
     }
 }
 
-/// Whether any part of `entry` below `current` is a link or junction.
-fn linked(entry: &Path, current: &Path) -> bool {
+/// Whether `entry` exists and every part of it below `current` is a real
+/// directory, not a link or junction.
+fn plain_directory(entry: &Path, current: &Path) -> bool {
     let Ok(below) = entry.strip_prefix(current) else {
-        return true;
+        return false;
     };
     let mut path: PathBuf = current.to_path_buf();
-    below.components().any(|part| {
+    below.components().all(|part| {
         path.push(part);
-        std::fs::symlink_metadata(&path).is_ok_and(|data| data.file_type().is_symlink())
+        std::fs::symlink_metadata(&path)
+            .is_ok_and(|data| !data.file_type().is_symlink() && data.is_dir())
     })
 }
 

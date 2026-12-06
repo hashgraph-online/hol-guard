@@ -882,6 +882,8 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
 mod bun;
 #[path = "windows_readonly_git.rs"]
 mod git;
+#[path = "windows_readonly_import_folder.rs"]
+mod import_folder;
 #[path = "windows_readonly_pytest.rs"]
 mod pytest;
 
