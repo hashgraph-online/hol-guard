@@ -30,6 +30,7 @@ from ci.gauntlet.isolated_account import (
     check_lane,
     create_standin_repository,
     push_checks,
+    use_runner_home,
 )
 from ci.gauntlet.review_fixtures import GITHUB_STUB_CASES, gh_stub_script
 
@@ -119,6 +120,20 @@ def test_bind_home_restores_idle_when_the_case_fails(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError), bind_home(lane, tmp_path):
         raise RuntimeError("case failed")
     assert Path(os.readlink(lane.home_link)) == lane.idle
+
+
+def test_the_runner_never_writes_into_the_resting_home(tmp_path: Path) -> None:
+    root, passwd = _layout(tmp_path)
+    lane = _check(root, passwd)
+    environment = {"HOME": str(lane.home_link), "XDG_CACHE_HOME": str(lane.idle / ".cache")}
+    first = use_runner_home(lane, environment)
+    (first / "stale-cache").write_text("x")
+    second = use_runner_home(lane, environment)
+    assert first == second == lane.work_root / "runner-home"
+    assert environment == {"HOME": str(second)}
+    assert not any(second.iterdir())
+    assert second.stat().st_mode & 0o777 == 0o700
+    assert not any(lane.idle.iterdir())
 
 
 def _git(*argv: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:

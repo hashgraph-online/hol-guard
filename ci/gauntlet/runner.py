@@ -62,11 +62,11 @@ from .input_evidence import (
     public_native_extension_evidence,
     public_native_receipt,
 )
+from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
 from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
-from .isolated_account import Lane, case_lane, check_lane
-from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
+from .isolated_account import Lane, case_lane, check_lane, use_runner_home
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
 from .loopback_page import LoopbackPage
@@ -590,6 +590,9 @@ def run_suite(
     lane = check_lane() if profile == ISOLATED_ACCOUNT_PROFILE else None
     if lane is not None and work_root is not None and work_root.resolve() != lane.work_root:
         raise ValueError("the isolated-account lane keeps its fixtures in the lane work root")
+    if lane is not None:
+        use_runner_home(lane)  # keep the runner's own caches out of the account's resting home
+        os.umask(0o022)  # a group-writable fixture home fails Guard's ownership checks
     jobs = validate_jobs(jobs)
     if KNOWN_GAPS.is_file():
         load_known_gaps()  # a malformed gap file aborts before any case runs

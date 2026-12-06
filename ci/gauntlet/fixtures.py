@@ -45,6 +45,7 @@ from .fixture_keychain import stage_fixture_keychain
 from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
 from .git_rules_cases import git_rules_checks
+from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .isolated_account import push_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
@@ -146,6 +147,7 @@ def _scenario_indices() -> dict[str, int]:
         + load_catalog(APPROVAL_RETRY_CATALOG)
         + load_catalog(CONNECTOR_CATALOG)
         + load_catalog(BROWSER_CATALOG)
+        + load_catalog(ISOLATED_ACCOUNT_CATALOG)
     )
     return {scenario.id: index for index, scenario in enumerate(scenarios, start=1)}
 

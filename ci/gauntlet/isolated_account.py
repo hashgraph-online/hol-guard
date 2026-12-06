@@ -142,6 +142,28 @@ def check_lane(
     return lane
 
 
+_XDG_KEYS = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR")
+
+
+def use_runner_home(lane: Lane, environment: dict[str, str] | None = None) -> Path:
+    """Give the runner's own helpers a private home instead of the account's resting one.
+
+    The runner itself runs as the lane account, so its preflight (``omp --version``,
+    the native probe) would otherwise write caches into the idle home that every
+    later login inherits. Only a case's fixture home may ever be the account home.
+    """
+    environment = os.environ if environment is None else environment
+    runner_home = lane.work_root / "runner-home"
+    if runner_home.is_symlink() or runner_home.exists():
+        _require(not runner_home.is_symlink() and runner_home.is_dir(), "runner home must be a plain directory")
+        subprocess.run(["rm", "-rf", "--", str(runner_home)], check=True)
+    runner_home.mkdir(mode=0o700)
+    environment["HOME"] = str(runner_home)
+    for key in _XDG_KEYS:
+        environment.pop(key, None)
+    return runner_home
+
+
 @contextlib.contextmanager
 def _account_lock(lane: Lane) -> Iterator[None]:
     import fcntl  # POSIX only, like `pwd` above.

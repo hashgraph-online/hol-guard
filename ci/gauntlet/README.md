@@ -549,24 +549,35 @@ store):
 
 The account owns no credential. Run the lane as that account with a provider it
 can reach on loopback (a relay or tunnel; the provider login stays with the
-operator), from a candidate checkout and SDK the account can read:
+operator), from a candidate checkout, virtual environment and SDK the account can
+read. Install those root-owned and not group- or world-writable (for example
+under `/opt`): Guard does not trust a `git`, `gh` or native runtime the running
+account could replace. The key is read from standard input, never an argument:
 
 ```sh
-sudo -u hol-gauntlet env GUARD_GAUNTLET_API_KEY="$KEY" \
-  /opt/candidate/.venv/bin/python -m ci.gauntlet run --profile isolated-account \
-  --omp "$SDK/node_modules/.bin/omp" --provider-url http://127.0.0.1:PORT/v1 \
-  --allow-loopback-provider --model MODEL --provider-identity NAME \
-  --api-key-env GUARD_GAUNTLET_API_KEY --expected-source-sha FULL_TESTED_SHA \
-  --output /var/lib/hol-guard-gauntlet-account/work/evidence
+printf '%s\n' "$KEY" | sudo -u hol-gauntlet env -i PATH=/usr/bin:/bin sh -c '
+  IFS= read -r GUARD_GAUNTLET_API_KEY; export GUARD_GAUNTLET_API_KEY
+  exec /opt/candidate/.venv/bin/python -m ci.gauntlet run --profile isolated-account \
+    --omp "$0" --provider-url http://127.0.0.1:PORT/v1 \
+    --allow-loopback-provider --model MODEL --provider-identity NAME \
+    --expected-source-sha FULL_TESTED_SHA \
+    --output /var/lib/hol-guard-gauntlet-account/work/evidence' "$SDK/node_modules/.bin/omp"
 ```
 
 The runner refuses the profile unless the layout checks out (owners, modes, the
 passwd home and the idle directory), runs cases one at a time, and keeps the
-fixtures in the lane `work` directory. Its cases live in `isolated_account.json`,
+fixtures in the lane `work` directory. It gives its own helpers a private
+`work/runner-home` so nothing it runs writes into the idle home, and it sets the
+file mode mask to `022`: a group-writable fixture home fails Guard's ownership
+checks, and a system account's default mask often leaves one. Its cases live in `isolated_account.json`,
 not the core catalog, and are exempt from the static benign gate because the
 gate's temporary home cannot be an account's passwd home. The push case passes
 only when the stand-in received the workspace `HEAD` through both GitHub CLI
-helpers and `-u` set the upstream.
+helpers and `-u` set the upstream. It needs a Guard build that settles both
+layers for that shape: the native push proof for an inline GitHub CLI credential
+helper, and the Git extension's `command.git.push` attribution, which otherwise
+reads the `-c credential.helper=...` prefix as uncertain and holds the push as
+`native_command_extension_uncertain`.
 
 ### Browser protection (`--profile browser`, never merge-qualifying)
 
