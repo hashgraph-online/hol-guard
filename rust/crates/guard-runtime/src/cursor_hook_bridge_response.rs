@@ -214,8 +214,10 @@ fn printed(fields: &[(&str, &str)], unmap: bool) -> String {
 /// `guard_home` its `GUARD_HOME` and `unmap` whether `response` held a lone
 /// surrogate, or `None` when the bridge cannot reproduce
 /// the client's answer. This is `_emit_cursor_response` with
-/// `_cursor_permission`: a review asks, which `beforeReadFile` and
-/// `preToolUse` turn into a denial.
+/// `_cursor_permission`: a review asks, which `beforeReadFile`,
+/// `preToolUse` and `beforeShellExecution` turn into a denial. Cursor runs
+/// an asked shell command without a prompt under `--force`, so a shell
+/// review is a denial the agent retries after approval in Guard.
 pub(crate) fn rendered(
     event: &str,
     response: &OMap,
@@ -234,7 +236,7 @@ pub(crate) fn rendered(
         let fields = [("permission", "deny"), ("user_message", reason.as_str())];
         return Some((printed(&fields, unmap), 2));
     }
-    let permission = if event == "pretooluse" {
+    let permission = if event == "pretooluse" || event == "beforeshellexecution" {
         "deny"
     } else {
         permission
