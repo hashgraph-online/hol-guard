@@ -28,7 +28,8 @@ import pytest
 from ci.gauntlet.approval_rows import CONNECTOR_GROUP_ID
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
-from codex_plugin_scanner.guard.native_context import bound_context_digest_home
+from codex_plugin_scanner.guard.native_context import bound_context_digest_home, native_context_failure_reason
+from codex_plugin_scanner.guard.native_local_cli_identity import track_local_cli_identity_failures
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity, identify_unlisted_cli
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_mcp import mcp_config, write_server
@@ -65,8 +66,28 @@ def _identify(name: str, home: Path, guard_home: Path) -> UnlistedCliIdentity | 
             if variable.upper().startswith(("LD_", "DYLD_")):
                 patch.delenv(variable)
         patch.setenv("PATH", os.pathsep.join([str(home / ".local" / "bin"), os.environ.get("PATH", "")]))
-        with bound_context_digest_home(guard_home):
-            return identify_unlisted_cli(name, cwd=home, home_dir=home)
+        with bound_context_digest_home(guard_home), track_local_cli_identity_failures() as failures:
+            identity = identify_unlisted_cli(name, cwd=home, home_dir=home)
+            if identity is None:
+                # Only expose bounded diagnostic categories; never dump native replies,
+                # launch material, environment values or identity hashes into CI logs.
+                reason = (native_context_failure_reason() or "none").split(":", 1)[0].split(" ", 1)[0]
+                if reason not in {
+                    "none",
+                    "native_context_digest_unsupported",
+                    "native_context_digest_prerequisite_unavailable",
+                    "native_context_digest_component_unencodable",
+                    "native_context_digest_result_invalid",
+                    "native_client_timed_out",
+                    "native_client_deadline_exceeded",
+                }:
+                    reason = "other"
+                category = (
+                    "malformed" if "native_local_cli_identity_malformed" in failures else
+                    "unavailable" if failures else "not_identified"
+                )
+                pytest.fail(f"{name} must identify as a local CLI (identity={category}, transport={reason})")
+            return identity
 
 
 def allow_ready_cli(store: GuardStore, home: Path) -> None:
