@@ -1,6 +1,8 @@
 use super::agents::transition_context;
+#[cfg(feature = "agent_network_mls")]
+use super::core::create_enabled;
 use super::core::{
-    create_enabled, fresh, invite_public_key, invite_public_key_fingerprint, invite_signature,
+    fresh, invite_public_key, invite_public_key_fingerprint, invite_signature,
     invite_signing_bytes, load, now, save,
 };
 use super::delivery::{audit_event, record_envelope, transition_hook_effect};
