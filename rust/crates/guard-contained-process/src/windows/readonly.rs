@@ -19,8 +19,8 @@
 //! the installation's and the snapshot's binaries; this parses manifests only
 //! and runs no module code. Granting `registryRead` instead would also expose
 //! the user's HKCU hive, including persisted environment variables, so only a
-//! Node run, build or read-only, which cannot start Winsock without it,
-//! requests it.
+//! Node run, build or read-only, or a cargo run, which cannot start Winsock
+//! without it, requests it.
 use super::AppContainer;
 use crate::bound_fs::{self, Directory};
 use crate::{CapturedOutput, Isolation, PinnedCommand};
@@ -98,12 +98,22 @@ pub struct GitMetadata<'a> {
 /// The directory beside the snapshot that holds a staged environment, so a run
 /// names it as `..\environment` from the snapshot root.
 pub const STAGED_ENVIRONMENT: &str = "environment";
+/// Stands in an environment value for the staged environment folder, which
+/// only exists once the run has begun.
+pub const ENVIRONMENT_FOLDER: &str = "{hol-guard-environment}";
+/// Stands in an environment value for the run's private temporary folder.
+pub const TEMPORARY_FOLDER: &str = "{hol-guard-temp}";
 
 /// A virtual environment the run imports from that does not sit in the
 /// workspace. It is copied whole, links included: it is an installed tree, not
 /// a checkout that could hold a second name for a withheld file.
 pub struct StagedEnvironment<'a> {
     pub source: &'a Path,
+    /// An environment-relative program the run starts from the copy instead
+    /// of the run's own `executable`, such as a toolchain's `bin\cargo.exe`.
+    /// The copy is not on the workspace, so the caller names it relative to
+    /// the environment and the runner anchors it once the copy exists.
+    pub executable: Option<&'a Path>,
     /// Environment-relative paths that never enter the copy.
     pub withhold: &'a dyn Fn(&Path) -> bool,
     pub max_entries: usize,
@@ -185,9 +195,14 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
-    // Only Node needs `registryRead` (Winsock will not start without it). A
+    // Only Node and a staged toolchain program need `registryRead` (Winsock
+    // will not start without it, and Node and cargo both start it). A
     // workspace Python build shares the build path but must not see HKCU.
-    if run.stage_executable {
+    let staged_program = run
+        .staged_environment
+        .as_ref()
+        .is_some_and(|environment| environment.executable.is_some());
+    if run.stage_executable || staged_program {
         container.allow_registry_read()?;
     }
     if run.build.is_some() {
@@ -253,6 +268,10 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             &mut Budget::default(),
         )?;
         grant_snapshot(&container, &target)?;
+        if let Some(program) = environment.executable {
+            bound_fs::relative_components(program)?;
+            executable = target.join(program);
+        }
     }
     if run.stage_executable
         || run
@@ -308,9 +327,14 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             ("GIT_CONFIG_VALUE_0".into(), "*".into()),
         ]);
     }
-    if run.build.is_some() {
+    if run.build.is_some() && !staged_program {
         staged_search_path(&mut environment, &executable);
     }
+    anchor_folders(
+        &mut environment,
+        &staging.path().join(STAGED_ENVIRONMENT),
+        &temp,
+    );
     anchored_launcher(&mut environment, &snapshot.join(&cwd));
     let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
     // Taken last, so the activation contexts built above are part of the
@@ -546,6 +570,22 @@ fn private_environment(
         environment.push((name.into(), temp.as_os_str().to_owned()));
     }
     environment
+}
+
+/// Fills the folder names a caller could not know before the staging folder
+/// existed into the values that spell them.
+fn anchor_folders(environment: &mut [(OsString, OsString)], staged: &Path, temp: &Path) {
+    for (_, value) in environment.iter_mut() {
+        let Some(text) = value.to_str() else {
+            continue;
+        };
+        if text.contains(ENVIRONMENT_FOLDER) || text.contains(TEMPORARY_FOLDER) {
+            *value = text
+                .replace(ENVIRONMENT_FOLDER, &staged.to_string_lossy())
+                .replace(TEMPORARY_FOLDER, &temp.to_string_lossy())
+                .into();
+        }
+    }
 }
 
 fn budget_exceeded() -> io::Error {

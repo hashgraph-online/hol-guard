@@ -109,6 +109,7 @@ fn stages_an_outside_environment_beside_the_snapshot() {
         stage_executable: false,
         staged_environment: Some(StagedEnvironment {
             source: &environment,
+            executable: None,
             withhold: &withhold,
             max_entries: 100,
             max_bytes: 1024 * 1024,
@@ -126,4 +127,35 @@ fn stages_an_outside_environment_beside_the_snapshot() {
     assert!(stdout.contains("staged-sentinel"), "{stdout}");
     assert!(stdout.contains("False"), "{stdout}");
     assert!(environment.join(".env").is_file());
+}
+
+/// A caller cannot know the staging folder before the run begins, so it names
+/// the staged environment and the private temp folder by marker; the runner
+/// fills them in, and leaves every other value alone.
+#[test]
+fn environment_markers_name_the_staged_folders_once_they_exist() {
+    let staged = Path::new(r"C:\stage\environment");
+    let temp = Path::new(r"C:\stage\tmp");
+    let mut environment = vec![
+        (
+            OsString::from("PATH"),
+            OsString::from(format!("{ENVIRONMENT_FOLDER}\\bin;C:\\Windows")),
+        ),
+        (
+            OsString::from("CARGO_TARGET_DIR"),
+            OsString::from(format!("{TEMPORARY_FOLDER}\\target")),
+        ),
+        (OsString::from("PLAIN"), OsString::from("value")),
+    ];
+    anchor_folders(&mut environment, staged, temp);
+    let value = |name: &str| {
+        environment
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+            .unwrap()
+    };
+    assert_eq!(value("PATH"), r"C:\stage\environment\bin;C:\Windows");
+    assert_eq!(value("CARGO_TARGET_DIR"), r"C:\stage\tmp\target");
+    assert_eq!(value("PLAIN"), "value");
 }

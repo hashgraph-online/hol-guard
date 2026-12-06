@@ -868,6 +868,7 @@ fn windows_chain(
                     | super::windows_workspace::Program::Bun { .. }
                     | super::windows_workspace::Program::Shim { .. }
                     | super::windows_workspace::Program::Pytest { .. }
+                    | super::windows_workspace::Program::Cargo { .. }
             ),
             _ => false,
         })

@@ -101,6 +101,11 @@ pub enum Program {
         launcher: String,
         python_path: Option<String>,
     },
+    /// `cargo [+toolchain] build|check|test ...` of a crate the root holds,
+    /// whose lockfile names no registry or Git source. The sink runs the
+    /// toolchain on the private copy with no network; `toolchain` is the
+    /// `+name` the command carried.
+    Cargo { toolchain: Option<String> },
 }
 
 /// What a run does with its standard error.
@@ -1268,6 +1273,8 @@ fn enter(
     (directory.is_dir() && within(&directory, root)).then_some((directory, announce))
 }
 
+#[path = "windows_workspace_cargo.rs"]
+pub mod cargo_step;
 #[path = "windows_workspace_home_bun.rs"]
 mod home_bun;
 #[path = "windows_workspace_host.rs"]
