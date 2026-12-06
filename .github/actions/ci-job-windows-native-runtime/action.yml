@@ -84,42 +84,34 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
-        # Do not change a persistent/self-hosted machine. setup-python installs
-        # under the tool cache, which is not a trusted LPAC installation root.
+        # The full installer enters maintenance mode when the runner already
+        # registers this version, ignoring a new TargetDir. Use the official
+        # standalone CPython fixture instead: these Git tests need only stdlib
+        # and subprocess, not pip or registry integration.
         if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
           throw 'Trusted Python provisioning requires an ephemeral GitHub-hosted runner'
         }
-        $target = Join-Path $env:ProgramFiles 'Python314'
-        $installer = Join-Path $env:RUNNER_TEMP 'python-3.14.10-amd64.exe'
-        $installLog = Join-Path $env:RUNNER_TEMP 'hol-native-python-install.log'
+        $target = Join-Path $env:ProgramFiles 'Python314-HolGitFixture'
+        $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.10-embed-amd64.zip'
         # SHA-256 from https://www.python.org/downloads/release/python-31410/
-        $expected = '92480239264744fe0386a1bd8275786fefa126e3129e56a68e22b52c73329965'
+        $expected = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
+        if (Test-Path -LiteralPath $target) {
+          throw 'Expected a fresh Program Files fixture directory'
+        }
         try {
-          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.14.10/python-3.14.10-amd64.exe' -OutFile $installer -TimeoutSec 120
-          if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expected) {
-            throw 'Python installer checksum mismatch'
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip' -OutFile $archive -TimeoutSec 120
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Python fixture checksum mismatch'
           }
-          # Explicitly select the interpreter and standard library, not just
-          # the launcher; retain a bounded installer plan on failure.
-          $arguments = '/quiet /log "{0}" InstallAllUsers=1 TargetDir="{1}" DefaultAllUsersTargetDir="{1}" LauncherOnly=0 Include_exe=1 Include_lib=1 PrependPath=0 Include_launcher=0 Include_pip=0 Include_test=0 Include_doc=0 Include_tcltk=0 Shortcuts=0' -f $installLog, $target
-          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
-          if ($process.ExitCode -ne 0) {
-            throw "All-users Python installer failed: $($process.ExitCode)"
-          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $target
           $python = Join-Path $target 'python.exe'
           if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
             throw 'Expected Python executable is absent from Program Files'
           }
-          & $python -I -c "import subprocess, sys; assert sys.version_info[:3] == (3, 14, 10); print(sys.executable, sys.version)"
-        } catch {
-          if (Test-Path -LiteralPath $installLog -PathType Leaf) {
-            Select-String -LiteralPath $installLog -Pattern 'Planned package:|Applied execute package:|Plan complete|Apply complete|Error 0x' |
-              Select-Object -Last 40 | ForEach-Object { Write-Output $_.Line }
-          }
-          throw
+          & $python -I -c "import os, subprocess, sys; assert sys.version_info[:3] == (3, 14, 10); subprocess.run([sys.executable, '-I', '-c', 'import os'], check=True); print(sys.executable, sys.version)"
         } finally {
-          if (Test-Path -LiteralPath $installer) {
-            Remove-Item -LiteralPath $installer -Force
+          if (Test-Path -LiteralPath $archive) {
+            Remove-Item -LiteralPath $archive -Force
           }
         }
     - name: Test Windows native Git containment
