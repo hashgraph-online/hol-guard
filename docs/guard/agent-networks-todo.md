@@ -19,6 +19,7 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 - [x] Implement strict envelope, AAD, length/expiry/idempotency/epoch rules and an AEAD primitive.
 - [x] Implement encrypted local key/state storage, zeroization boundaries, and deletion-at-rest tests.
 - [x] Complete the MLS group state machine matrix. Alpha now has real OpenMLS create/add/Welcome/message/update/remove, malformed-wire, replay, delayed old-epoch, stale-epoch, and concurrent-fork rejection tests behind `--features agent_network_mls`. Guard local encrypted state preserves replay indexes across legacy-state restart. The optional OpenMLS provider now serializes its complete storage snapshot into the existing encrypted secret store, restores the original signing key and group state across process restart, and persists a fork-paused decision that cannot be cleared by reload. Eight focused MLS tests pass.
+- [ ] Connect the OpenMLS state machine to the complete native Network lifecycle. PR #9386 packages the optional feature only into canonical alpha artifacts, persists an owner group in encrypted local state, and verifies stable denial. Production key-package exchange, authenticated Welcome intake, commit-driven membership changes, application encryption/decryption through the relay, and installed two-endpoint removal qualification remain release gates.
 
 ## Broker
 
