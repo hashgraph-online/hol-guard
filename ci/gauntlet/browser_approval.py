@@ -230,6 +230,9 @@ class BrowserApprovalApprover:
         answer = self._answer
         version = row.get("scope_contract_version")
         digest = row.get("scope_contract_digest")
+        # Taken before the grant is written: a retry the grant releases can
+        # reach the driver before the resolution call returns.
+        answered_at = time.time()
         try:
             apply_approval_resolution(
                 store=self._store,
@@ -258,7 +261,7 @@ class BrowserApprovalApprover:
                     "persist": answer.persist,
                     "target": answer.target,
                     "duration": answer.duration,
-                    "answered_at": time.time(),
+                    "answered_at": answered_at,
                 }
             )
 

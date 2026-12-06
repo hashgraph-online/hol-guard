@@ -107,10 +107,14 @@ def test_the_journal_records_the_request_and_never_the_key_value(stub: ProviderS
 def test_a_request_is_noted_as_answered_once_its_answer_is_sent(stub: ProviderStub) -> None:
     call(stub, "POST", ORIGIN_PATH, {"origin": FLAGGED})
     answered = answered_journal(stub.journal)
+    expected = [{"method": "POST", "path": ORIGIN_PATH, "body": {"origin": FLAGGED}}]
     deadline = time.monotonic() + 5
-    while not answered.exists() and time.monotonic() < deadline:
+    # The file exists before its record is written, so wait for the record.
+    while time.monotonic() < deadline:
+        if answered.exists() and read_journal(answered) == expected:
+            break
         time.sleep(0.01)
-    assert read_journal(answered) == [{"method": "POST", "path": ORIGIN_PATH, "body": {"origin": FLAGGED}}]
+    assert read_journal(answered) == expected
     # The request journal keeps one line per request.
     assert len(read_journal(stub.journal)) == 1
 
