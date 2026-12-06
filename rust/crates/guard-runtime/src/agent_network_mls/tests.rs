@@ -22,6 +22,35 @@ fn two_members_create_join_and_exchange_e2ee_message() {
 }
 
 #[test]
+fn serialized_key_package_welcome_and_ratchet_tree_join_the_native_lifecycle() {
+    let alice = LocalMlsMember::new(b"alice-lifecycle").expect("alice member");
+    let bob = LocalMlsMember::new(b"bob-lifecycle").expect("bob member");
+    let bob_key_package = bob.key_package().expect("bob key package");
+    let serialized_key_package = bob_key_package
+        .key_package()
+        .tls_serialize_detached()
+        .expect("serialize key package");
+    let mut alice_group = alice
+        .create_group(b"network-alpha-native-lifecycle")
+        .expect("group");
+    let key_package = alice_group
+        .validate_key_package(&serialized_key_package)
+        .expect("validate key package");
+    let welcome = alice_group.add_member(&key_package).expect("welcome");
+    let tree = alice_group.serialized_ratchet_tree().expect("ratchet tree");
+    let mut bob_group =
+        join_group_from_serialized(bob, &welcome, b"network-alpha-native-lifecycle", &tree)
+            .expect("join");
+    let ciphertext = alice_group
+        .encrypt(b"native lifecycle")
+        .expect("ciphertext");
+    assert_eq!(
+        decrypt(&mut bob_group, &ciphertext).expect("plaintext"),
+        b"native lifecycle"
+    );
+}
+
+#[test]
 fn group_state_round_trips_through_openmls_storage() {
     let alice = LocalMlsMember::new(b"alice").expect("alice member");
     let bob = LocalMlsMember::new(b"bob").expect("bob member");
@@ -185,12 +214,11 @@ fn fork_pause_survives_encrypted_group_restart() {
     assert!(restored.remove_first_other_member().is_err());
     assert!(decrypt(&mut restored, b"paused").is_err());
     assert!(
-        restored
+        !restored
             .member
             .encrypted_snapshot()
             .expect("snapshot")
-            .len()
-            > 0
+            .is_empty()
     );
 }
 

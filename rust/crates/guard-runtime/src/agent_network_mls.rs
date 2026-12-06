@@ -5,6 +5,8 @@
 //! in the local Guard process. The feature is deliberately opt-in because the
 //! stable runtime must not advertise or execute Agent Networks.
 
+use openmls::extensions::RatchetTreeExtension;
+use openmls::key_packages::KeyPackageIn;
 use openmls::prelude::tls_codec::{Deserialize as TlsDeserialize, Serialize as TlsSerialize};
 use openmls::{
     prelude::*,
@@ -16,6 +18,7 @@ use openmls_rust_crypto::{MemoryStorage, RustCrypto};
 use openmls_traits::OpenMlsProvider;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(test)]
 use std::path::Path;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -173,6 +176,7 @@ impl LocalMlsMember {
     }
 
     /// Persist the MLS snapshot through Guard's existing encrypted file store.
+    #[cfg(test)]
     pub fn save_encrypted(&self, home: &Path, secret_id: &str) -> Result<(), String> {
         let snapshot = Zeroizing::new(self.encrypted_snapshot()?);
         let encoded = hex::encode(snapshot.as_slice());
@@ -182,6 +186,7 @@ impl LocalMlsMember {
     }
 
     /// Load a member from Guard's encrypted file store.
+    #[cfg(test)]
     pub fn load_encrypted(home: &Path, secret_id: &str, identity: &[u8]) -> Result<Self, String> {
         let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
         let encoded = store
@@ -257,7 +262,7 @@ impl LocalMlsGroup {
             .add_members(
                 &self.member.provider,
                 &self.member.signer,
-                &[key_package.clone()],
+                std::slice::from_ref(key_package),
             )
             .map_err(|error| format!("add MLS member: {error:?}"))?;
         self.group
@@ -266,6 +271,14 @@ impl LocalMlsGroup {
         welcome
             .tls_serialize_detached()
             .map_err(|error| format!("serialize MLS Welcome: {error:?}"))
+    }
+
+    pub fn validate_key_package(&self, bytes: &[u8]) -> Result<KeyPackage, String> {
+        let incoming = KeyPackageIn::tls_deserialize_exact(bytes)
+            .map_err(|error| format!("deserialize MLS key package: {error:?}"))?;
+        incoming
+            .validate(self.member.provider.crypto(), ProtocolVersion::Mls10)
+            .map_err(|error| format!("validate MLS key package: {error:?}"))
     }
 
     pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
@@ -281,6 +294,13 @@ impl LocalMlsGroup {
         self.group.export_ratchet_tree()
     }
 
+    pub fn serialized_ratchet_tree(&self) -> Result<Vec<u8>, String> {
+        RatchetTreeExtension::new(self.export_ratchet_tree())
+            .tls_serialize_detached()
+            .map_err(|error| format!("serialize MLS ratchet tree: {error:?}"))
+    }
+
+    #[allow(dead_code)]
     #[must_use]
     pub fn is_fork_paused(&self) -> bool {
         self.fork_paused
@@ -342,6 +362,7 @@ impl LocalMlsGroup {
 
     /// Reload the complete group state through OpenMLS's storage provider.
     /// Production callers wrap this provider in Guard's encrypted secret store.
+    #[allow(dead_code)]
     pub fn reload_from_storage(&mut self) -> Result<(), String> {
         self.group = MlsGroup::load(self.member.provider.storage(), self.group.group_id())
             .map_err(|error| format!("load MLS group: {error:?}"))?
@@ -349,6 +370,7 @@ impl LocalMlsGroup {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn self_update(&mut self) -> Result<Vec<u8>, String> {
         self.require_active()?;
         let (commit, welcome, _) = self
@@ -371,6 +393,7 @@ impl LocalMlsGroup {
             .map_err(|error| format!("serialize MLS update commit: {error:?}"))
     }
 
+    #[allow(dead_code)]
     pub fn remove_first_other_member(&mut self) -> Result<Vec<u8>, String> {
         self.require_active()?;
         let own_index = self.group.own_leaf_index();
@@ -395,6 +418,7 @@ impl LocalMlsGroup {
             .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
     }
 
+    #[allow(dead_code)]
     pub fn apply_commit(&mut self, serialized_commit: &[u8]) -> Result<(), String> {
         self.require_active()?;
         if self
@@ -468,6 +492,25 @@ pub fn join_group(
         fork_paused: false,
         seen_commits: Vec::new(),
     })
+}
+
+pub fn join_group_from_serialized(
+    member: LocalMlsMember,
+    serialized_welcome: &[u8],
+    network_id: &[u8],
+    serialized_ratchet_tree: &[u8],
+) -> Result<LocalMlsGroup, String> {
+    let tree = RatchetTreeExtension::tls_deserialize_exact(serialized_ratchet_tree)
+        .map_err(|error| format!("deserialize MLS ratchet tree: {error:?}"))?
+        .ratchet_tree()
+        .clone()
+        .into_verified(
+            AGENT_NETWORK_CIPHERSUITE,
+            member.provider.crypto(),
+            &GroupId::from_slice(network_id),
+        )
+        .map_err(|error| format!("verify MLS ratchet tree: {error:?}"))?;
+    join_group(member, serialized_welcome, tree)
 }
 
 pub fn decrypt(group: &mut LocalMlsGroup, serialized_message: &[u8]) -> Result<Vec<u8>, String> {

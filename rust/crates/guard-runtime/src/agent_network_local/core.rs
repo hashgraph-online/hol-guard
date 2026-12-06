@@ -23,6 +23,8 @@ pub(crate) fn fresh() -> State {
         agents: Vec::new(),
         audit: Vec::new(),
         recovery: RecoveryState::default(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_member_snapshot: None,
     }
 }
 fn recovery_state(reason: &str) -> State {
@@ -292,6 +294,23 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
     if state.networks.len() >= MAX_NETWORKS {
         return (429, json!({"error":"network_quota"}));
     }
+    #[cfg(feature = "agent_network_mls")]
+    let mls_welcome = bounded_ascii(body.get("mls_welcome"), 128 * 1024).and_then(|value| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(value)
+            .ok()
+    });
+    #[cfg(feature = "agent_network_mls")]
+    let mls_ratchet_tree =
+        bounded_ascii(body.get("mls_ratchet_tree"), 128 * 1024).and_then(|value| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(value)
+                .ok()
+        });
+    #[cfg(feature = "agent_network_mls")]
+    let (Some(mls_welcome), Some(mls_ratchet_tree)) = (mls_welcome, mls_ratchet_tree) else {
+        return (400, json!({"error":"network_mls_welcome_required"}));
+    };
     state.networks.push(Network {
         network_id: network_id.clone(),
         display_name,
@@ -301,6 +320,15 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
         #[cfg(feature = "agent_network_mls")]
         mls_snapshot: None,
     });
+    #[cfg(feature = "agent_network_mls")]
+    if let Err(answer) = crate::agent_network_local::join_material(
+        &mut state,
+        &network_id,
+        &mls_welcome,
+        &mls_ratchet_tree,
+    ) {
+        return answer;
+    }
     audit_event(&mut state, "network_joined", &invite_id, "joined");
     if let Err(error) = save(home, &state) {
         return (500, json!({"error":error}));

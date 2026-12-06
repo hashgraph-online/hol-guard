@@ -95,6 +95,10 @@ pub(super) fn respond(
                 | "/v1/agent-network/work"
                 | "/v1/agent-network/agents"
                 | "/v1/agent-network/recovery"
+                | "/v1/agent-network/key-package"
+                | "/v1/agent-network/members"
+                | "/v1/agent-network/encrypt"
+                | "/v1/agent-network/decrypt"
         ) || request
             .path
             .strip_prefix("/v1/agent-network/context/proposals/")
@@ -114,6 +118,14 @@ pub(super) fn respond(
         let payload = Value::Object(payload);
         let answer = if request.path.ends_with("/networks") {
             crate::agent_network_local::create(config.guard_home(), &payload)
+        } else if request.path.ends_with("/key-package") {
+            crate::agent_network_local::key_package(config.guard_home())
+        } else if request.path.ends_with("/members") {
+            crate::agent_network_local::add_member(config.guard_home(), &payload)
+        } else if request.path.ends_with("/encrypt") {
+            crate::agent_network_local::encrypt(config.guard_home(), &payload)
+        } else if request.path.ends_with("/decrypt") {
+            crate::agent_network_local::decrypt_message(config.guard_home(), &payload)
         } else if request.path.ends_with("/join") {
             crate::agent_network_local::join(config.guard_home(), &payload)
         } else if request.path.ends_with("/agents") {

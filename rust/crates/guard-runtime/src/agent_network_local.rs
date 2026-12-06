@@ -45,6 +45,9 @@ pub(crate) struct State {
     audit: Vec<AuditRecord>,
     #[serde(default)]
     recovery: RecoveryState,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mls_member_snapshot: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,6 +150,8 @@ struct RecoveryState {
 mod agents;
 mod core;
 mod delivery;
+#[cfg(feature = "agent_network_mls")]
+mod mls_lifecycle;
 
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
@@ -156,6 +161,25 @@ pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
     propose_context, work_action, work_request,
 };
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use mls_lifecycle::{add_member, decrypt_message, encrypt, join_material, key_package};
+
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn add_member(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn encrypt(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn decrypt_message(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
 
 #[cfg(test)]
 mod tests;
