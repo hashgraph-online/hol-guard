@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,28 +21,85 @@ if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
 
 
+@dataclass
+class ReviewDelivery:
+    """Evidence from this call's edge, held until its final binding check."""
+
+    reviewed_harness: str | None = None
+    receipt: Mapping[str, object] | None = None
+    capture: bool = False
+    receipt_recorded: bool = False
+    activity_recorded: bool = False
+
+
 def final_pre_tool_handoff_supported(host: _HookWorkerNativeHost) -> bool:
     writer = getattr(host, "activity_writer", None)
     return getattr(type(writer), "supports_final_pre_tool_activity", False) is True
 
 
-def submit_receipt_before_unavailable(
+def _handoff(
     host: _HookWorkerNativeHost,
+    *,
     receipt: Mapping[str, object] | None,
-    edge: Mapping[str, object],
-    submit: object,
-    deferred: bool = False,
+    receipt_recorded: bool,
+    activity: dict[str, object] | None,
+    activity_recorded: bool = False,
 ) -> None:
-    if (
-        deferred
-        or receipt is None
-        or edge.get("event_name") != "PreToolUse"
-        or edge.get("receipt_recorded") is True
-        or not final_pre_tool_handoff_supported(host)
-        or not callable(submit)
-    ):
+    writer = host.activity_writer
+    receipt_owed = receipt is not None and not receipt_recorded
+    activity_owed = activity is not None and not activity_recorded
+    if writer is None or not (receipt_owed or activity_owed):
         return
-    run_resident_evidence(host, lambda receipt=receipt: submit(receipt=receipt))
+
+    def dispatch() -> None:
+        edge_submit = getattr(writer, "submit_hook_edge_evidence", None)
+        if getattr(type(writer), "supports_hook_edge_evidence", False) is True and callable(edge_submit):
+            try:
+                edge_submit(
+                    receipt=receipt,
+                    receipt_recorded=receipt_recorded,
+                    activity=activity,
+                    activity_recorded=activity_recorded,
+                )
+                return
+            except ResidentEvidenceUnavailableError as error:
+                if error.reason != "resident_evidence_client_hook_edge_evidence_feature_missing":
+                    raise
+        # Writers predating the edge handoff accept a final operation or two
+        # separate submissions. Only an explicitly missing feature permits replay.
+        queue_receipt = getattr(writer, "submit_native_decision_receipt", None)
+        outstanding_receipt = None if receipt_recorded else receipt
+        if activity is None or activity_recorded:
+            if outstanding_receipt is not None and callable(queue_receipt):
+                queue_receipt(receipt=outstanding_receipt)
+            return
+        receipt_id = receipt.get("decision_id") if receipt is not None else None
+        final = getattr(writer, "submit_final_pre_tool_activity", None)
+        if final_pre_tool_handoff_supported(host) and callable(final) and activity["settled"]:
+            try:
+                final(**activity, receipt=outstanding_receipt, receipt_id=receipt_id)
+                return
+            except ResidentEvidenceUnavailableError as error:
+                if error.reason != "resident_evidence_client_final_pre_tool_feature_missing":
+                    raise
+        if (
+            outstanding_receipt is not None
+            and callable(queue_receipt)
+            and queue_receipt(receipt=outstanding_receipt) is False
+        ):
+            return
+        submit = getattr(writer, "submit_pre_tool_activity", None)
+        if callable(submit) and not activity["settled"]:
+            submit(**activity)
+        elif callable(submit):
+            submit(**activity, receipt_id=receipt_id)
+
+    run_resident_evidence(host, dispatch)
+
+
+def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, object] | None, *, recorded: bool) -> None:
+    if receipt is not None:
+        _handoff(host, receipt=receipt, receipt_recorded=recorded, activity=None)
 
 
 def _record_native_pre_activity(
@@ -52,65 +110,21 @@ def _record_native_pre_activity(
     receipt: Mapping[str, object] | None = None,
     *,
     recorded: bool = False,
+    receipt_recorded: bool = False,
+    settled: bool = True,
 ) -> dict[str, object]:
-    # Bind diagnostics to this call's accepted receipt, never the worker's
-    # shared last-receipt slot (other HTTP requests may run concurrently).
-    writer_type = type(host.activity_writer)
-    final_submit = (
-        getattr(host.activity_writer, "submit_final_pre_tool_activity", None)
-        if getattr(writer_type, "supports_final_pre_tool_activity", False) is True
-        else None
+    _handoff(
+        host,
+        receipt=receipt,
+        receipt_recorded=receipt_recorded,
+        activity_recorded=recorded,
+        activity={
+            "harness": harness,
+            "payload": payload,
+            "response": response,
+            "settled": settled,
+        },
     )
-    submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
-    # An edge that queued this activity behind its receipt says so.
-    if (callable(final_submit) or callable(submit)) and not recorded:
-        receipt_id = receipt.get("decision_id") if receipt is not None else None
-        # The hook has its verdict; the activity row records it. The writer
-        # lives in the resident, so submitting here would spend a round trip
-        # in front of the response rather than behind it.
-        if callable(final_submit):
-
-            def submit_ordered() -> None:
-                try:
-                    final_submit(
-                        harness=harness,
-                        payload=payload,
-                        response=response,
-                        settled=True,
-                        receipt=receipt,
-                        receipt_id=receipt_id,
-                    )
-                except ResidentEvidenceUnavailableError as error:
-                    if error.reason != "resident_evidence_client_final_pre_tool_feature_missing" or not callable(
-                        submit
-                    ):
-                        raise
-                    queue_receipt = getattr(host.activity_writer, "submit_native_decision_receipt", None)
-                    if receipt is not None and callable(queue_receipt):
-                        queue_receipt(receipt=receipt)
-                    submit(
-                        harness=harness,
-                        payload=payload,
-                        response=response,
-                        settled=True,
-                        receipt_id=receipt_id,
-                    )
-
-            run_resident_evidence(
-                host,
-                submit_ordered,
-            )
-        elif callable(submit):
-            run_resident_evidence(
-                host,
-                lambda: submit(
-                    harness=harness,
-                    payload=payload,
-                    response=response,
-                    settled=True,
-                    receipt_id=receipt_id,
-                ),
-            )
     return response
 
 
@@ -179,18 +193,13 @@ def _record_unavailable_native(
             or response
         )
     host.metrics.record_route("native_fail_safe")
-    if (
-        event_name == "PreToolUse"
-        and callable(submit)
-        and (not isinstance(native, dict) or native.get("activity_recorded") is not True)
-    ):
-        run_resident_evidence(
+    if event_name == "PreToolUse":
+        _record_native_pre_activity(
             host,
-            lambda: submit(
-                harness=harness,
-                payload=payload,
-                response=response,
-                settled=False,
-            ),
+            harness,
+            payload,
+            response,
+            settled=False,
+            recorded=isinstance(native, dict) and native.get("activity_recorded") is True,
         )
     return response

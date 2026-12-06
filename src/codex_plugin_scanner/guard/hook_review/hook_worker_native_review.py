@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..native_hook_render import native_recording_only_for_binding
-from ..native_hook_review_binding import native_review_settle_claimed_payload
+from ..native_hook_review_binding import admit_accepted_call, native_review_settle_claimed_payload
 from ..native_policy_fence_window import (
     POLICY_SOURCE_FENCE_ERROR,
     POLICY_UPDATE_PENDING_REASON,
@@ -21,8 +21,7 @@ from ..native_policy_fence_window import (
 )
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from ..native_resident_client import native_resident_client_failure_code
-from ..resident_evidence_dispatch import run_resident_evidence
-from .hook_worker_native_evidence import final_pre_tool_handoff_supported
+from .hook_worker_native_evidence import ReviewDelivery, final_pre_tool_handoff_supported, submit_edge_receipt
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -219,8 +218,7 @@ def _review_native_edge_once(
     )
     fenced: bool | None = None
     unleased_binding: tuple[object, ...] | None = None
-    capture_receipts: list[Mapping[str, object]] = []
-    deferred_receipts: list[Mapping[str, object]] = []
+    delivery = ReviewDelivery()
     try:
         with native_review_fence(
             policy_snapshot=policy_snapshot,
@@ -253,9 +251,8 @@ def _review_native_edge_once(
                 claim_saved_approval=claim_for_review,
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
-                capture_receipts=capture_receipts,
                 defer_accepted_recording=claimed_saved_allow_hash is not None,
-                deferred_receipts=deferred_receipts,
+                delivery=delivery,
             )
             # A deadline that passed while this decision was being reached
             # says the host was busy, not that the answer is stale, and
@@ -283,81 +280,69 @@ def _review_native_edge_once(
                 workspace=workspace,
                 deadline=deadline,
             )
-        deferred_receipt = deferred_receipts[0] if deferred_receipts else None
-
-        def submit_deferred_receipt_before_unavailable() -> None:
-            """Keep deferred receipts when the final activity handoff cannot run."""
-
-            if deferred_receipt is None or event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker):
-                return
-            submit = getattr(worker.activity_writer, "submit_native_decision_receipt", None)
-            if callable(submit):
-                with suppress(Exception):
-                    run_resident_evidence(worker, lambda receipt=deferred_receipt: submit(receipt=receipt))
-
-        if deferred_receipt is not None and (
-            event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
-        ):
-            submit = getattr(worker.activity_writer, "submit_native_decision_receipt", None)
-            if callable(submit):
-                with suppress(Exception):
-                    run_resident_evidence(worker, lambda receipt=deferred_receipt: submit(receipt=receipt))
         if claimed_saved_allow_hash is not None:
             from .hook_worker_native import _record_native_pre_activity
 
-            if not claim_saved_approval:
-                # Live-decision revalidation must record the fresh native
-                # answer, but it is never allowed to spend the saved approval.
-                response = _record_native_pre_activity(worker, harness, payload, response, deferred_receipt)
-            else:
-                accepted = response.get("approval_reuse_status") == "accepted"
-                if not accepted:
-                    response = _record_native_pre_activity(worker, harness, payload, response, deferred_receipt)
-                else:
-                    spent = native_review_settle_claimed_payload(
-                        worker.store,
-                        harness=harness,
-                        payload=payload,
-                        workspace=workspace,
-                        identity=claimed_saved_allow_hash,
-                        claimed_saved_allow_hash=claimed_saved_allow_hash,
-                        claimed_approval_request_id=claimed_approval_request_id,
-                        spend=True,
-                        # The hook's answer-by time: a spend the store only
-                        # reaches after it keeps the approval for a retry.
-                        spend_before_ms=(
-                            None if deadline is None else int((time.time() + deadline - time.monotonic()) * 1000)
-                        ),
-                    )
-                    if spent == "pending":
-                        from .hook_native_review_approval import kept_for_retry
+            separate_receipt = event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
+            if separate_receipt:
+                submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
+            if claim_saved_approval:
+                spent = native_review_settle_claimed_payload(
+                    worker.store,
+                    harness=harness,
+                    payload=payload,
+                    workspace=workspace,
+                    identity=claimed_saved_allow_hash,
+                    claimed_saved_allow_hash=claimed_saved_allow_hash,
+                    claimed_approval_request_id=claimed_approval_request_id,
+                    spend=True,
+                    final_response=response,
+                    spend_before_ms=None
+                    if deadline is None
+                    else int((time.time() + deadline - time.monotonic()) * 1000),
+                )
+                if spent == "pending":
+                    from .hook_native_review_approval import kept_for_retry
 
-                        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
-                    if spent != "allowed":
-                        submit_deferred_receipt_before_unavailable()
-                        return worker._apply_structured_unavailable_overlay(
-                            _record_unavailable_native(
-                                worker,
-                                payload,
-                                harness=harness,
-                                event_name=event_name,
-                                reason_code="native_saved_approval_unavailable",
-                                guard_home=guard_home,
-                            ),
+                    return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+                if spent not in ("allowed", "unchanged"):
+                    if not separate_receipt:
+                        submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
+                    return worker._apply_structured_unavailable_overlay(
+                        _record_unavailable_native(
+                            worker,
+                            payload,
                             harness=harness,
                             event_name=event_name,
+                            reason_code="native_saved_approval_unavailable",
                             guard_home=guard_home,
-                            workspace=workspace,
-                            deadline=deadline,
-                        )
-                    response = _record_native_pre_activity(worker, harness, payload, response, deferred_receipt)
-        if capture_receipts and worker.capture_writer is not None:
+                        ),
+                        harness=harness,
+                        event_name=event_name,
+                        guard_home=guard_home,
+                        workspace=workspace,
+                        deadline=deadline,
+                    )
+            response = _record_native_pre_activity(
+                worker,
+                harness,
+                payload,
+                response,
+                delivery.receipt,
+                recorded=delivery.activity_recorded,
+                receipt_recorded=delivery.receipt_recorded or separate_receipt,
+            )
+        if delivery.capture and delivery.receipt is not None and worker.capture_writer is not None:
             with suppress(Exception):
                 _ = worker.capture_writer.submit_native_capture(
-                    guard_home=guard_home, payload=payload, receipt=capture_receipts[0]
+                    guard_home=guard_home, payload=payload, receipt=delivery.receipt
                 )
         if native_used:
             worker.metrics.record_route("native_resident")
+        if delivery.reviewed_harness is not None and claim_saved_approval:
+            return admit_accepted_call(
+                worker.store, harness=delivery.reviewed_harness, payload=payload, response=response
+            )
         return response
     except TimeoutError:
         return worker._apply_structured_unavailable_overlay(

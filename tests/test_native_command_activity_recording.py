@@ -228,7 +228,8 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
     # Evidence is submitted behind the answer; run it in line to observe it.
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native.run_resident_evidence", lambda _host, act: act()
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.run_resident_evidence",
+        lambda _host, act: act(),
     )
     activities: list[object] = []
     writer = _ReceiptWriter()
@@ -290,6 +291,83 @@ def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, m
             "receipt_id": "decision-1",
         }
     ]
+
+
+@pytest.mark.parametrize("missing_feature", [True, False])
+def test_only_an_explicitly_missing_feature_replays_evidence_to_an_older_writer(
+    monkeypatch: pytest.MonkeyPatch, missing_feature: bool
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceUnavailableError
+
+    calls: list[tuple[str, object]] = []
+
+    class Writer:
+        supports_hook_edge_evidence = True
+        supports_final_pre_tool_activity = True
+
+        def submit_hook_edge_evidence(self, **kwargs):
+            calls.append(("edge", kwargs["receipt"]["decision_id"]))
+            error = ResidentEvidenceUnavailableError()
+            if missing_feature:
+                error.reason = "resident_evidence_client_hook_edge_evidence_feature_missing"
+            raise error
+
+        def submit_final_pre_tool_activity(self, **kwargs):
+            calls.append(("final", kwargs["receipt_id"]))
+            error = ResidentEvidenceUnavailableError()
+            error.reason = "resident_evidence_client_final_pre_tool_feature_missing"
+            raise error
+
+        def submit_native_decision_receipt(self, *, receipt):
+            calls.append(("receipt", receipt["decision_id"]))
+            return True
+
+        def submit_pre_tool_activity(self, **kwargs):
+            calls.append(("activity", kwargs["receipt_id"]))
+
+    # Run queued work after another hook has already submitted its response.
+    queued = []
+    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: queued.append(action))
+    host = type("Host", (), {"activity_writer": Writer()})()
+    for call_id in ("first", "second"):
+        evidence._record_native_pre_activity(host, "codex", {}, {}, {"decision_id": call_id})
+    for action in reversed(queued):
+        if missing_feature:
+            action()
+        else:
+            with pytest.raises(ResidentEvidenceUnavailableError):
+                action()
+    phases = ("edge", "final", "receipt", "activity") if missing_feature else ("edge",)
+    assert calls == [(phase, decision_id) for decision_id in ("second", "first") for phase in phases]
+
+
+def test_edge_handoff_links_a_previously_recorded_receipt_once(native_hook_force: Path, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    writer = _writer(store)
+    host = type("Host", (), {"activity_writer": writer})()
+    receipt = _valid_native_receipt()
+    payload = {"tool_name": "Bash", "tool_use_id": "call-1", "tool_input": {"command": "echo evidence"}}
+    try:
+        evidence.submit_edge_receipt(host, receipt, recorded=False)
+        for already_recorded in (False, True):
+            evidence._record_native_pre_activity(
+                host,
+                "codex",
+                payload,
+                {"policy_action": "warn"},
+                receipt,
+                receipt_recorded=True,
+                recorded=already_recorded,
+            )
+        assert writer.stats()["receipt_accepted"] == 1
+    finally:
+        assert writer.stop(timeout_seconds=5)
+    with sqlite3.connect(store.path) as connection:
+        rows = connection.execute("select receipt_id from command_activity").fetchall()
+    assert rows == [(receipt["decision_id"],)]
 
 
 @pytest.mark.parametrize(
