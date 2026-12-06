@@ -95,6 +95,10 @@ name = "pretool_git_push"
 path = "tests/pretool_git_push.rs"
 
 [[test]]
+name = "pretool_git_push_gh_helper"
+path = "tests/pretool_git_push_gh_helper.rs"
+
+[[test]]
 name = "pretool_git_publish_chain"
 path = "tests/pretool_git_publish_chain.rs"
 

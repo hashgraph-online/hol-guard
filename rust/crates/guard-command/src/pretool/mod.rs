@@ -205,6 +205,7 @@ mod git_ls_remote;
 mod git_output_target;
 mod git_probe;
 mod git_push;
+mod git_push_helper;
 mod git_read_after_allow;
 mod git_remote_config;
 mod git_remote_ops;
