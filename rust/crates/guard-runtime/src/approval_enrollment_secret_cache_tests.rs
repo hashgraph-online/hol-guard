@@ -1,4 +1,4 @@
-use super::{ChangeSignal, SecretCache};
+use super::{ChangeSignal, SecretCache, Seen};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -378,5 +378,83 @@ fn a_second_write_with_no_read_between_is_checked_against_the_first() {
             || panic!("stored over 12")
         ),
         Err(UNAVAILABLE.to_owned())
+    );
+}
+
+#[test]
+fn a_read_outside_the_operation_does_not_move_its_write_check() {
+    // The other process's notice never arrives: separate centers.
+    let mut resident = SecretCache::new(Watch::on(&Center::default()));
+    let now = Instant::now();
+    let mut operation = Seen::new();
+    assert_eq!(
+        resident.read_in(Some(&mut operation), "account", 64, now, || value(
+            "claims: one"
+        )),
+        value("claims: one")
+    );
+    // A summary read with no lock sees the other process's newer claims
+    // after the copy ages out.
+    assert_eq!(
+        resident.read("account", 64, now + Duration::from_secs(61), || value(
+            "claims: one, two"
+        )),
+        value("claims: one, two")
+    );
+    let stored = Cell::new(false);
+    assert_eq!(
+        resident.write_in(
+            Some(&mut operation),
+            "account",
+            "claims: one, three",
+            64,
+            |_| value("claims: one, two"),
+            || {
+                stored.set(true);
+                Ok(())
+            }
+        ),
+        Err(UNAVAILABLE.to_owned()),
+        "the write was built on what the operation read, not on the summary"
+    );
+    assert!(!stored.get(), "the newer claims were not overwritten");
+}
+
+#[test]
+fn an_operation_write_checks_only_its_own_reads() {
+    let center = Center::default();
+    let mut cache = SecretCache::new(Watch::on(&center));
+    let now = Instant::now();
+    assert_eq!(
+        cache.read("account", 64, now, || value("claims: old")),
+        value("claims: old")
+    );
+    let mut operation = Seen::new();
+    assert_eq!(
+        cache.read_in(Some(&mut operation), "account", 64, now, || value(
+            "claims: one"
+        )),
+        value("claims: old"),
+        "the copy is still current"
+    );
+    let stored = Cell::new(false);
+    cache
+        .write_in(
+            Some(&mut operation),
+            "account",
+            "claims: one, two",
+            64,
+            |_| value("claims: old"),
+            || {
+                stored.set(true);
+                Ok(())
+            },
+        )
+        .expect("the operation read the current value");
+    assert!(stored.get());
+    assert_eq!(
+        operation.get(&("account".to_owned(), 64)),
+        Some(&Some("claims: one, two".to_owned())),
+        "the operation's next write is checked against what it stored"
     );
 }

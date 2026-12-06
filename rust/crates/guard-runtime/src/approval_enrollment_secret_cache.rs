@@ -17,11 +17,14 @@
 //! changed, so a copy never stands in for an item the keychain will not return.
 //!
 //! Writes never trust a copy. Callers update these items read-modify-write
-//! under their own lock, so before storing, the cache reads the item afresh
-//! and refuses the write when it differs from what this process was last
-//! served. A lost or late notification can therefore leave a reader on an old
-//! value for at most `MAX_COPY_AGE`, but it can never make a write replace
-//! newer state, such as consumed claims, with that old value.
+//! inside the approval transition lock, so before storing, the cache reads the
+//! item afresh and refuses the write when it differs from what that same
+//! operation last read or stored. Each locked operation keeps its own record
+//! of what it saw, so a read elsewhere in the process (one that skips the
+//! lock) cannot move the value a write is checked against. A lost or late
+//! notification can therefore leave a reader on an old value for at most
+//! `MAX_COPY_AGE`, but it can never make a write replace newer state, such as
+//! consumed claims, with that old value.
 
 use std::collections::HashMap;
 #[cfg(target_os = "macos")]
@@ -50,12 +53,15 @@ struct Copy {
     read_at: Instant,
 }
 
+/// The value an operation last saw for each item, read or written, so a write
+/// can check it was derived from the item's current value.
+pub(crate) type Seen = HashMap<(String, usize), Option<String>>;
+
 pub(crate) struct SecretCache<S> {
     signal: S,
     copies: HashMap<(String, usize), Copy>,
-    /// The value this process last saw for each item, read or written, so a
-    /// write can check it was derived from the item's current value.
-    served: HashMap<(String, usize), Option<String>>,
+    /// What reads and writes outside any locked operation saw.
+    served: Seen,
 }
 
 impl<S: ChangeSignal> SecretCache<S> {
@@ -73,8 +79,39 @@ impl<S: ChangeSignal> SecretCache<S> {
         }
     }
 
+    /// Runs `body` with `operation`'s record, or the process-wide one.
+    fn with_seen<T>(
+        &mut self,
+        operation: Option<&mut Seen>,
+        body: impl FnOnce(&mut Self, &mut Seen) -> T,
+    ) -> T {
+        match operation {
+            Some(seen) => body(self, seen),
+            None => {
+                let mut seen = std::mem::take(&mut self.served);
+                let result = body(self, &mut seen);
+                self.served = seen;
+                result
+            }
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn read(
         &mut self,
+        account: &str,
+        max_bytes: usize,
+        now: Instant,
+        load: impl FnOnce() -> Result<Option<String>, String>,
+    ) -> Result<Option<String>, String> {
+        self.read_in(None, account, max_bytes, now, load)
+    }
+
+    /// Reads `account`, recording what it returned in `operation`'s record,
+    /// or in the process-wide one when no locked operation is running.
+    pub(crate) fn read_in(
+        &mut self,
+        operation: Option<&mut Seen>,
         account: &str,
         max_bytes: usize,
         now: Instant,
@@ -83,7 +120,9 @@ impl<S: ChangeSignal> SecretCache<S> {
         let key = (account.to_owned(), max_bytes);
         let result = self.read_copy_or_load(&key, now, load);
         if let Ok(value) = &result {
-            self.served.insert(key, value.clone());
+            self.with_seen(operation, |_, seen| {
+                seen.insert(key, value.clone());
+            });
         }
         result
     }
@@ -118,28 +157,55 @@ impl<S: ChangeSignal> SecretCache<S> {
         }
     }
 
-    /// Writes `value` to `account` with `store`. `load` reads the item afresh,
-    /// without a copy, at the given size limit.
+    #[cfg(test)]
     pub(crate) fn write(
         &mut self,
+        account: &str,
+        value: &str,
+        max_bytes: usize,
+        load: impl FnMut(usize) -> Result<Option<String>, String>,
+        store: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.write_in(None, account, value, max_bytes, load, store)
+    }
+
+    /// Writes `value` to `account` with `store`, checked against what
+    /// `operation` saw. `load` reads the item afresh, without a copy, at the
+    /// given size limit.
+    pub(crate) fn write_in(
+        &mut self,
+        operation: Option<&mut Seen>,
+        account: &str,
+        value: &str,
+        max_bytes: usize,
+        load: impl FnMut(usize) -> Result<Option<String>, String>,
+        store: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.with_seen(operation, |cache, seen| {
+            cache.write_checked(seen, account, value, max_bytes, load, store)
+        })
+    }
+
+    fn write_checked(
+        &mut self,
+        seen: &mut Seen,
         account: &str,
         value: &str,
         max_bytes: usize,
         mut load: impl FnMut(usize) -> Result<Option<String>, String>,
         store: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
-        let seen: Vec<(usize, Option<String>)> = self
-            .served
+        let expected: Vec<(usize, Option<String>)> = seen
             .iter()
             .filter(|((served_account, _), _)| served_account == account)
             .map(|((_, limit), value)| (*limit, value.clone()))
             .collect();
         let mut limits = vec![max_bytes];
-        for (limit, seen_value) in seen {
+        for (limit, seen_value) in expected {
             let current = match load(limit) {
                 Ok(current) => current,
                 Err(error) => {
-                    self.forget(account);
+                    self.forget(seen, account);
                     return Err(error);
                 }
             };
@@ -147,7 +213,7 @@ impl<S: ChangeSignal> SecretCache<S> {
                 // Another process wrote after this one read, and its notice
                 // has not arrived. The caller's new value was built on the old
                 // one, so storing it would undo that write.
-                self.forget(account);
+                self.forget(seen, account);
                 return Err(STALE_WRITE.to_owned());
             }
             limits.push(limit);
@@ -156,32 +222,31 @@ impl<S: ChangeSignal> SecretCache<S> {
         // Success or not, no copy is known to be current any more. The post
         // also reaches this process's own watch, so the next read here loads
         // the item afresh, and so does a read in every other Guard process.
-        self.forget(account);
+        self.forget(seen, account);
         if result.is_ok() {
             // The next write to this item, even with no read in between, is
             // checked against what this one stored. Reads trim the item.
             let stored = Some(value.trim().to_owned());
             for limit in limits {
-                self.served
-                    .insert((account.to_owned(), limit), stored.clone());
+                seen.insert((account.to_owned(), limit), stored.clone());
             }
         }
         self.signal.post();
         result
     }
 
-    /// Drops every copy, and what this process saw of `account`. What it saw
-    /// of other items stays, so their next writes are still checked.
-    fn forget(&mut self, account: &str) {
+    /// Drops every copy, and what `seen` holds of `account`. What it holds of
+    /// other items stays, so their next writes are still checked.
+    fn forget(&mut self, seen: &mut Seen, account: &str) {
         self.copies.clear();
-        self.served
-            .retain(|(served_account, _), _| served_account != account);
+        seen.retain(|(seen_account, _), _| seen_account != account);
     }
 }
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::{ChangeSignal, SecretCache, CHANGE_NOTICE};
+    use super::{ChangeSignal, SecretCache, Seen, CHANGE_NOTICE};
+    use std::cell::RefCell;
     use std::sync::{Mutex, OnceLock};
     use std::time::Duration;
 
@@ -217,6 +282,21 @@ mod platform {
         }
     }
 
+    thread_local! {
+        /// What the locked operation running on this thread has seen.
+        pub(super) static OPERATION: RefCell<Option<Seen>> = const { RefCell::new(None) };
+    }
+
+    /// Ends this thread's operation record when the operation returns or
+    /// unwinds.
+    pub(super) struct OperationScope;
+
+    impl Drop for OperationScope {
+        fn drop(&mut self) {
+            OPERATION.with(|operation| *operation.borrow_mut() = None);
+        }
+    }
+
     pub(super) fn cache() -> &'static Mutex<SecretCache<DarwinSignal>> {
         static CACHE: OnceLock<Mutex<SecretCache<DarwinSignal>>> = OnceLock::new();
         CACHE.get_or_init(|| Mutex::new(SecretCache::new(DarwinSignal { watch: None })))
@@ -238,7 +318,15 @@ pub(crate) fn cached_read(
     max_bytes: usize,
     load: impl FnOnce() -> Result<Option<String>, String>,
 ) -> Result<Option<String>, String> {
-    locked(platform::cache()).read(account, max_bytes, Instant::now(), load)
+    platform::OPERATION.with(|operation| {
+        locked(platform::cache()).read_in(
+            operation.borrow_mut().as_mut(),
+            account,
+            max_bytes,
+            Instant::now(),
+            load,
+        )
+    })
 }
 
 /// Writes with `store` and tells every Guard process that it wrote.
@@ -250,7 +338,33 @@ pub(crate) fn cached_write(
     load: impl FnMut(usize) -> Result<Option<String>, String>,
     store: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    locked(platform::cache()).write(account, value, max_bytes, load, store)
+    platform::OPERATION.with(|operation| {
+        locked(platform::cache()).write_in(
+            operation.borrow_mut().as_mut(),
+            account,
+            value,
+            max_bytes,
+            load,
+            store,
+        )
+    })
+}
+
+/// Runs a locked read-modify-write operation with its own record of what it
+/// read, so its writes are checked against those reads and nothing else. A
+/// nested call joins the operation already running on this thread.
+#[cfg(target_os = "macos")]
+pub(crate) fn within_operation<T>(operation: impl FnOnce() -> T) -> T {
+    let started = platform::OPERATION.with(|current| {
+        let mut current = current.borrow_mut();
+        if current.is_some() {
+            return false;
+        }
+        *current = Some(Seen::new());
+        true
+    });
+    let _scope = started.then_some(platform::OperationScope);
+    operation()
 }
 
 #[cfg(test)]

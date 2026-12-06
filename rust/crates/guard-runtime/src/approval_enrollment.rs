@@ -274,6 +274,18 @@ where
         #[cfg(windows)]
         _directory_binding: opened.directory_binding,
     };
+    run_locked_operation(operation)
+}
+
+/// Keychain writes inside the lock are checked against this operation's own
+/// reads, never against reads made elsewhere in the process.
+#[cfg(target_os = "macos")]
+fn run_locked_operation<T>(operation: impl FnOnce() -> T) -> T {
+    secret_cache::within_operation(operation)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run_locked_operation<T>(operation: impl FnOnce() -> T) -> T {
     operation()
 }
 
