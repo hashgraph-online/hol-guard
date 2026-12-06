@@ -35,6 +35,7 @@ PROVIDER_ID = "provider.fixture-sentinel"
 FIXTURE_ORIGIN = "http://127.0.0.1:9"
 FIXTURE_ORIGIN_ENV = "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN"
 CAPABILITY = "browser.origin-reputation"
+PROVIDER_REVIEW = "provider-integration-review"
 LEAD_ORIGINS = tuple(f"https://lead-{index}.example.com" for index in range(1, 9))
 _RUST = Path(__file__).resolve().parents[1] / "rust" / "crates"
 _MANIFEST = re.compile(r'pub\(crate\) const VERIFIED_FIXTURE_MANIFEST: &str = r#"(.*?)"#;', re.S)
@@ -156,7 +157,11 @@ def lead_failures(case: Any, answers: list[dict[str, Any]]) -> list[Any]:
 def without_lead_rows(
     case: Any, store: Any, before: dict[str, int], rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The rows the row's own call queued. A provider row's leads each queue one, after the relay answered."""
+    """The rows the row's own call queued. A provider row's leads each queue one, after the relay answered.
+
+    A provider row fails outright unless its leads queued exactly the cap's reviews and each carries
+    the fixture provider's review signal, so other reviews never stand in for them.
+    """
     if case.state != PROVIDER_CAUTION:
         return rows
     cap = caution_cap()
@@ -164,4 +169,21 @@ def without_lead_rows(
     while len(rows) < cap and time.monotonic() < deadline:
         time.sleep(0.1)
         rows = approval_rows(store, set(before), changed_from=before)
-    return [] if len(rows) == cap else rows
+    if len(rows) > cap:
+        return rows
+    held = _provider_reviews(store, before)
+    if held != cap:
+        raise AssertionError(f"the leads queued {held} provider reviews among {len(rows)} rows, not {cap}")
+    return []
+
+
+def _provider_reviews(store: Any, before: dict[str, int]) -> int:
+    """New approval rows the fixture provider's review raised, by the signal it stores on each."""
+    signal = f"{PROVIDER_REVIEW}:{PROVIDER_ID}"
+    return sum(
+        1
+        for row in store.list_approval_requests(status=None, limit=200)
+        if isinstance(row, dict)
+        and str(row.get("request_id") or "") not in before
+        and signal in (row.get("risk_signals") or [])
+    )
