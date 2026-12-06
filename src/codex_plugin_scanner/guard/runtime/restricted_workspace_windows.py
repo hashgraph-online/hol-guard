@@ -25,11 +25,12 @@ from pathlib import Path
 
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
-from .contained_wrapper import OutputFilter, bounded_output, output_filter
+from .contained_wrapper import bounded_output, output_filter
 from .host_steps import run_git_on_host
 from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_PUBLISH_REASON, _reject, receipt_matches
+from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
 # The runner stages a private copy of the root before the run's own deadline
 # starts and publishes its changes after it ends; killing it on the run's
@@ -99,13 +100,7 @@ def _redirect_entry(raw: object, *, root: Path, scratch: bool = False) -> Path:
     parent = named.parent.resolve()
     entry = parent / named.name
     if scratch:
-        if (
-            not named.name
-            or named.name.startswith(".")
-            or not named.is_absolute()
-            or parent != _temporary_folder()
-            or _is_link(entry) is not False
-        ):
+        if not in_temporary_folder(named, parent) or _is_link(entry) is not False:
             raise _reject("Invalid workspace sandbox plan.")
     else:
         base = root.resolve()
@@ -122,17 +117,6 @@ def _redirect_entry(raw: object, *, root: Path, scratch: bool = False) -> Path:
         if not stat.S_ISREG(details.st_mode) or details.st_nlink > 1:
             raise _reject("Invalid workspace sandbox plan.")
     return entry
-
-
-def _temporary_folder() -> Path | None:
-    """The one folder `TEMP` and `TMP` both name, or `None`."""
-    folders = {os.environ.get(name) for name in ("TEMP", "TMP")}
-    if len(folders) != 1 or not (folder := next(iter(folders))):
-        return None
-    try:
-        return Path(folder).resolve(strict=True)
-    except OSError:
-        return None
 
 
 def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -> int:
@@ -170,7 +154,7 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     if redirect is not None:
         # The one output handling a redirect carries is a trailing report,
         # which the sink prints after the file is written.
-        if filtered is not None and not _report_only(filtered):
+        if filtered is not None and not report_only(filtered):
             raise _reject("Invalid workspace sandbox plan.")
         entry = _redirect_entry(redirect, root=root, scratch=scratch)
         try:
@@ -178,7 +162,8 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
         except OSError as error:
             sys.stderr.write(f"bash: {entry.name}: {error.strerror or 'cannot create'}\n")
             sys.stderr.flush()
-            return 1
+            # The shell runs no program, and a report still prints its arm.
+            return 1 if filtered is None else report_status(filtered, 1)
         taken = io.StringIO()
     capture = contextlib.redirect_stdout(taken) if taken is not None else contextlib.nullcontext()
     try:
@@ -196,26 +181,8 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     if filtered is None:
         return exit_code
     if redirect is not None:
-        # The shell's status after a report that printed is the echo's own.
-        line = filtered.status_line(exit_code)
-        if line is None:
-            return exit_code
-        sys.stdout.write(line)
-        sys.stdout.flush()
-        return 0
+        return report_status(filtered, exit_code)
     return filtered.ended(exit_code)
-
-
-def _report_only(filtered: OutputFilter) -> bool:
-    """Whether the output handling is no more than a report's labels: nothing
-    is merged, filtered or labelled with a status."""
-    return (
-        filtered.kind == "all"
-        and not filtered.merge_stderr
-        and not filtered.stages
-        and filtered.status_label is None
-        and not filtered.status_from_core
-    )
 
 
 def _write_redirect(redirect: object, text: str, *, root: Path, scratch: bool = False) -> None:
@@ -246,10 +213,12 @@ def _host_step(
     arguments = step.get("arguments")
     text = step.get("text")
     program = step.get("program", "git")
+    stderr = step.get("stderr", "keep")
     cwd = Path(str(step.get("cwd")))
     tool_input = payload.get("tool_input")
     if (
-        not isinstance(arguments, list)
+        stderr not in {"keep", "merge", "discard"}
+        or not isinstance(arguments, list)
         or not arguments
         or not all(isinstance(item, str) for item in arguments)
         or not isinstance(tool_input, dict)
@@ -268,9 +237,22 @@ def _host_step(
         or response.get("observe_mode") is True
     ):
         raise _reject("Guard could not prove the host step on its own; it did not run.")
-    return run_git_on_host(
-        arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,), program=program
-    )
+    # `git status | tail -4`: the filters read the step's output, as a run's.
+    filtered = output_filter(step.get("output"))
+    if filtered is not None and filtered.merge_stderr and stderr != "merge":
+        raise _reject("Invalid workspace sandbox plan.")
+    with bounded_output(filtered):
+        status = run_git_on_host(
+            arguments,
+            cwd=cwd,
+            workspace=workspace,
+            timeout_seconds=timeout_seconds,
+            excluded=(root,),
+            program=program,
+            stderr=str(stderr),
+            capture=filtered is not None,
+        )
+    return status if filtered is None else filtered.ended(status)
 
 
 # An installed policy that only warns about a command still lets it run on its

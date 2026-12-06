@@ -22,6 +22,7 @@ from ..native_hook_render import (
 )
 from ..native_hook_review_binding import admit_accepted_call, native_review_policy_binding, native_review_settle
 from ..native_hook_review_input import native_review_input
+from ..native_hook_review_pause import NativeHookReviewPauseError, native_hook_review_pause
 from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
 from .hook_fail_closed import (
@@ -122,6 +123,9 @@ def pause_native_pre_tool_for_approval(
         edge_hint=exact_command_block,
         deadline=deadline,
     )
+    # An exact-command block is the highest-precedence local outcome. It is
+    # already bound to this review, so preserve it even when the hook deadline
+    # has expired and no further resident call can be started.
     if command_block is not None:
         return command_block
     saved = native_saved_decision_response(
@@ -135,16 +139,6 @@ def pause_native_pre_tool_for_approval(
         payload=payload,
         home_dir=home_dir,
     )
-    if saved is not None:
-        # A claimed saved approval must be spent before its witness is
-        # admitted. The worker settles that claim after this function returns.
-        # Recording here would let an ungranted retry publish an accepted
-        # admission before the resident rejects the claim.
-        if claimed_saved_allow_hash is not None:
-            return saved
-        return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
-    if custom is not None:
-        return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
     # The Keep blocked check, a claimed once-approval and the approve-once
     # spend run in one resident call. A retry already past its hook deadline
     # cannot deliver an allow before the harness gives up on it, so it only
@@ -162,7 +156,10 @@ def pause_native_pre_tool_for_approval(
         if deadline is None or peek or not claim_saved_approval
         else int((time.time() + (deadline - time.monotonic())) * 1000)
     )
-    reuse = native_review_settle(
+    # Peek without spending so the resident can choose reuse before any
+    # state-changing settle, containment response, package settlement, or
+    # queue write. The real settle runs only after the selected action returns.
+    reuse_hint = native_review_settle(
         store,
         harness=harness,
         tool_name=facts["tool_name"],
@@ -170,12 +167,125 @@ def pause_native_pre_tool_for_approval(
         launch_target=facts["launch_target"],
         workspace=workspace,
         identity=identity,
-        spend=claim_saved_approval and not peek,
+        spend=False,
         claimed_saved_allow_hash=claimed_saved_allow_hash,
         claimed_approval_request_id=claimed_approval_request_id,
-        peek=peek,
-        spend_before_ms=spend_before_ms,
+        peek=True,
+        spend_before_ms=None,
     )
+    # Once the deadline is gone, a pending peek is the only safe answer. The
+    # plan transport cannot start a new resident call after the hook expired,
+    # and the approval must remain unused for the retry.
+    if reuse_hint == "pending" and remaining is not None and remaining <= 0:
+        if saved is not None:
+            if claimed_saved_allow_hash is not None:
+                return saved
+            return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
+        if custom is not None:
+            return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+    package_candidate = facts["package_review_reason"] is not None
+    try:
+        disposition = native_hook_review_pause(
+            {
+                "custom_blocked": False,
+                "policy_binding_valid": True,
+                "exact_command_blocked": command_block is not None,
+                "saved_decision": saved is not None,
+                "custom_response": custom is not None,
+                "reuse": reuse_hint,
+                "containment_receipt_only": facts["receipt_only"],
+                "package_response": package_candidate,
+                "retry_peek": peek and reuse_hint is not None,
+            },
+            guard_home=guard_home,
+            deadline=deadline,
+        )
+    except NativeHookReviewPauseError:
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition == "exact_command_block" and command_block is not None:
+        return command_block
+    if disposition == "exact_command_block":
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition == "saved_decision" and saved is not None:
+        # A claimed saved approval must be spent before its witness is
+        # admitted. The worker settles that claim after this function returns.
+        # Recording here would let an ungranted retry publish an accepted
+        # admission before the resident rejects the claim.
+        if claimed_saved_allow_hash is not None:
+            return saved
+        return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
+    if disposition == "saved_decision":
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition == "custom_response" and custom is not None:
+        return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
+    if disposition == "custom_response":
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition not in {"reuse", "containment", "package_response", "queue"}:
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition == "containment" and not facts["receipt_only"]:
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if facts["receipt_only"] and disposition not in {"reuse", "containment"}:
+        return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition == "reuse":
+        reuse = native_review_settle(
+            store,
+            harness=harness,
+            tool_name=facts["tool_name"],
+            artifact_id=facts["artifact_id"],
+            launch_target=facts["launch_target"],
+            workspace=workspace,
+            identity=identity,
+            spend=claim_saved_approval and not peek,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            peek=peek,
+            spend_before_ms=spend_before_ms,
+        )
+        if reuse is None:
+            # A concurrent retry may win the approval after the peek. Re-plan
+            # from the fresh state so containment, package, and queue paths are
+            # never skipped by the stale reuse disposition.
+            try:
+                disposition = native_hook_review_pause(
+                    {
+                        "custom_blocked": False,
+                        "policy_binding_valid": True,
+                        "exact_command_blocked": command_block is not None,
+                        "saved_decision": saved is not None,
+                        "custom_response": custom is not None,
+                        "reuse": None,
+                        "containment_receipt_only": facts["receipt_only"],
+                        "package_response": package_candidate,
+                        "retry_peek": False,
+                    },
+                    guard_home=guard_home,
+                    deadline=deadline,
+                )
+            except NativeHookReviewPauseError:
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition == "exact_command_block" and command_block is not None:
+                return command_block
+            if disposition == "exact_command_block":
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition == "saved_decision" and saved is not None:
+                if claimed_saved_allow_hash is not None:
+                    return saved
+                return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
+            if disposition == "saved_decision":
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition == "custom_response" and custom is not None:
+                return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
+            if disposition == "custom_response":
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition not in {"reuse", "containment", "package_response", "queue"}:
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition == "containment" and not facts["receipt_only"]:
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if facts["receipt_only"] and disposition not in {"reuse", "containment"}:
+                return _policy_binding_failed(harness, native_result, guard_home)
+    else:
+        reuse = None
     if reuse == "pending":
         return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if reuse is not None:
@@ -193,7 +303,7 @@ def pause_native_pre_tool_for_approval(
             payload=payload,
             response=response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
         )
-    if facts["receipt_only"]:
+    if disposition == "containment":
         # The contained sink asks only for the receipt its run must carry. It
         # never prompts, and a review answer is either re-asked as the issued
         # call or refused, so a row queued here is one nobody can act on.
@@ -204,22 +314,26 @@ def pause_native_pre_tool_for_approval(
         if native_result.get("policy_action") == "review" and rendered.get("decision") != "allow":
             return {**rendered, "policy_action": "review"}
         return rendered
-    package_review = native_package_review_response(
-        store,
-        review_reason=facts["package_review_reason"],
-        harness=harness,
-        payload=payload,
-        native_result=native_result,
-        workspace=workspace,
-        guard_home=guard_home,
-        home_dir=home_dir,
-        deadline=deadline,
+    package_review = (
+        native_package_review_response(
+            store,
+            review_reason=facts["package_review_reason"],
+            harness=harness,
+            payload=payload,
+            native_result=native_result,
+            workspace=workspace,
+            guard_home=guard_home,
+            home_dir=home_dir,
+            deadline=deadline,
+        )
+        if disposition == "package_response"
+        else None
     )
-    if package_review.response is not None:
+    if package_review is not None and package_review.response is not None:
         return admit_accepted_call(store, harness=harness, payload=payload, response=package_review.response)
     # An Always allow on the queued review is saved under the install's package
     # key too, so the identical install in a linked worktree reuses it.
-    package_approval = package_review.package_approval
+    package_approval = package_review.package_approval if package_review is not None else None
     approval_center_url = native_review_approval_center_url(store)
     # The queue call looks up the connector a non-recognition review waits on
     # and answers the agent with its setup text; the row keeps the native

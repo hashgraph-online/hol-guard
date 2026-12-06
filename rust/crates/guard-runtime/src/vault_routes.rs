@@ -43,6 +43,7 @@ pub(crate) fn owns(method: &str, path: &str) -> bool {
             | ("POST", PATH_REGISTER)
             | ("POST", PATH_DELETE)
             | ("POST", PATH_VERIFY)
+            | ("POST", crate::vault_native_picker::PATH_PICK_NATIVE)
             | ("POST", crate::vault_path_browse::PATH_BROWSE)
             | ("POST", crate::vault_path_import::PATH_PREVIEW)
             | ("POST", crate::vault_path_import::PATH_COMMIT)
@@ -110,6 +111,9 @@ pub(crate) fn serve(
     match (method, path) {
         ("GET", PATH_REFERENCES) => list_references(guard_home, backend),
         ("POST", PATH_IMPORT_ENV) => import_env(guard_home, backend, body),
+        ("POST", crate::vault_native_picker::PATH_PICK_NATIVE) => {
+            crate::vault_native_picker::pick(body)
+        }
         ("POST", crate::vault_path_browse::PATH_BROWSE) => crate::vault_path_browse::browse(body),
         ("POST", crate::vault_path_import::PATH_PREVIEW) => crate::vault_path_import::preview(body),
         ("POST", crate::vault_path_import::PATH_COMMIT) => {

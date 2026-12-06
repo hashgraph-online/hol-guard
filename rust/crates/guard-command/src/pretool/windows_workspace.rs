@@ -14,7 +14,10 @@
 //! The hook that admits a chain and the planner that runs it call the same
 //! [`split`], so the runtime never plans a list the classifier did not read.
 use super::contained_wrapper_plan::ContainedOutput;
-use super::sink_peel::{lex, lex_globbed, operator, python_resolved, sibling_root, word, Token};
+use super::sink_peel::{
+    filter_chain, lex, lex_globbed, operator, python_resolved, sibling_root, stderr_redirect, word,
+    Token,
+};
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
@@ -145,6 +148,12 @@ pub struct Host {
     pub words: Vec<String>,
     /// The step as a command of its own, with the directory it runs in.
     pub text: String,
+    /// `2>/dev/null` or `2>&1` ending the step. Neither opens a file, so the
+    /// text Guard judges leaves it out and the sink applies it to the run.
+    pub stderr: Stderr,
+    /// The output filter chain after a Git step (`| tail -4`), which the sink
+    /// applies to the step's captured output, as it does for a run's.
+    pub output: Option<ContainedOutput>,
 }
 
 // A chain holds a handful of steps, built once per command, and almost every
@@ -221,8 +230,30 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
 
 /// [`split`], also reading the Git steps that run outside the sandbox. The
 /// hook admits such a step only after judging its [`Host::text`] on its own.
+///
+/// A list of Git steps, with the `cd`s and the reader steps between them, has
+/// nothing to run in the sandbox. It needs at least one Git step: a list of
+/// readers alone keeps the rules it had. It is read too: the hook judges each step on its own, and
+/// the sink judges each again right before it runs, after the steps before it
+/// have finished.
 pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
-    split_in(command, workspace, home, true, true)
+    split_in(command, workspace, home, true, true).or_else(|| {
+        split_in(command, workspace, home, true, false).filter(|chain| {
+            chain.steps.len() > 1
+                && chain
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step.action, Action::Host(_)))
+                && chain
+                    .steps
+                    .iter()
+                    .any(|step| matches!(&step.action, Action::Host(host) if host.program == "git"))
+                && chain
+                    .steps
+                    .iter()
+                    .all(|step| matches!(step.action, Action::Host(_) | Action::Enter { .. }))
+        })
+    })
 }
 
 /// `command` without its Git steps, written as a command the hook can judge
@@ -1064,7 +1095,7 @@ fn rooted(
             if !hosts {
                 return None;
             }
-            Action::Host(host(tokens, &current)?)
+            Action::Host(host(tokens, &current, home)?)
         } else if first == "echo" {
             Action::Print {
                 text: print(tokens)?,
@@ -1214,35 +1245,12 @@ fn host_directory(current: &Path) -> PathBuf {
     }
 }
 
-/// A Git step of plain words only: nothing the sandbox could not read back
-/// from its text, and no pipe or redirect.
-fn host(tokens: &[Token], current: &Path) -> Option<Host> {
-    if tokens.len() < 2 || tokens.iter().any(|token| operator(token).is_some()) {
-        return None;
-    }
-    let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
-    if !words.iter().all(|word| plain(word)) {
-        return None;
-    }
-    let cwd = python_resolved(current, current.to_path_buf());
-    let directory = host_directory(current).to_string_lossy().replace('\\', "/");
-    if directory.contains('\'') {
-        return None;
-    }
-    let text = format!("cd '{directory}' && git {}", words.join(" "));
-    Some(Host {
-        cwd,
-        program: "git".to_owned(),
-        words,
-        text,
-    })
-}
-
-/// A reader step: the program and its words, with no pipe, redirect or
-/// expansion. A word with other than plain characters is single-quoted in
-/// the text Guard judges, which a POSIX shell reads back as the same word the
-/// sink hands the program.
+/// A reader step: the program and its words, with no pipe, expansion or
+/// redirect other than a trailing `2>/dev/null` or `2>&1`. A word with other
+/// than plain characters is single-quoted in the text Guard judges, which a
+/// POSIX shell reads back as the same word the sink hands the program.
 fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
+    let (tokens, stderr) = host_stderr(tokens);
     if tokens.len() < 2
         || tokens
             .iter()
@@ -1251,7 +1259,15 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         return None;
     }
     let program = word(tokens.first()?).to_owned();
-    if !READERS.contains(&program.as_str()) {
+    // The host starts the reader with its words as written; an MSYS reader
+    // takes a leading `@` as a file of more words, so each word must be one
+    // the Windows command line carries to it unchanged.
+    if !READERS.contains(&program.as_str())
+        || !tokens
+            .iter()
+            .skip(1)
+            .all(|token| reader_step::carried(&token.0))
+    {
         return None;
     }
     let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
@@ -1266,6 +1282,8 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         program,
         words,
         text,
+        stderr,
+        output: None,
     })
 }
 
@@ -1295,6 +1313,9 @@ fn enter(
 
 #[path = "windows_workspace_home_bun.rs"]
 mod home_bun;
+#[path = "windows_workspace_host.rs"]
+mod host_step;
+use host_step::{host, host_stderr};
 #[path = "windows_workspace_npm.rs"]
 mod npm;
 #[path = "windows_workspace_package.rs"]

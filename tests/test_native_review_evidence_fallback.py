@@ -221,6 +221,11 @@ def _receipt_ask(
     monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: None)
     monkeypatch.setattr(
         review,
+        "native_hook_review_pause",
+        lambda inputs, **_kwargs: "containment" if inputs["containment_receipt_only"] else "queue",
+    )
+    monkeypatch.setattr(
+        review,
         "native_package_review_response",
         lambda *_a, **_k: SimpleNamespace(response=None, package_approval=None),
     )
