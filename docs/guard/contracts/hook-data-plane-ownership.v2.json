@@ -331,6 +331,7 @@
     "src/codex_plugin_scanner/guard/native_archive_inspection.py",
     "src/codex_plugin_scanner/guard/native_swarm.py",
     "src/codex_plugin_scanner/guard/native_hook_edge.py",
+    "src/codex_plugin_scanner/guard/native_review_payload_facts.py",
     "src/codex_plugin_scanner/guard/native_hook_direct.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_contract.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_route.py",

@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from .native_execution import _resident_request
+from .native_runtime import native_runtime_status
+from .native_runtime_resilience import native_record_resident_success
 
 FEATURE = "hook-review-pause-v1"
 REQUEST_SCHEMA = "guard-hook-review-pause-request.v1"
@@ -42,6 +44,9 @@ def native_hook_review_pause(inputs: Mapping[str, object], *, guard_home: Path, 
     timeout = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
     if timeout <= 0:
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    status = native_runtime_status(deadline_monotonic=deadline)
+    if status.identity is None:
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     response = _resident_request(
         operation="hook_review_pause",
         request=request,
@@ -51,6 +56,7 @@ def native_hook_review_pause(inputs: Mapping[str, object], *, guard_home: Path, 
         response_schema=RESULT_SCHEMA,
         max_request_bytes=64 * 1024,
         record_success=False,
+        status=status,
     )
     result = response.get("result") if isinstance(response, Mapping) else None
     action = result.get("action") if isinstance(result, Mapping) else None
@@ -64,6 +70,7 @@ def native_hook_review_pause(inputs: Mapping[str, object], *, guard_home: Path, 
         or action not in _ACTIONS
     ):
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    native_record_resident_success(status.identity.sha256, guard_home)
     return action
 
 

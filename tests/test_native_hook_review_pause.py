@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -6,6 +7,11 @@ from codex_plugin_scanner.guard import native_hook_review_pause as pause
 
 
 def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        pause,
+        "native_runtime_status",
+        lambda **_: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64)),
+    )
     def resident_request(**kwargs: object) -> dict[str, object]:
         request = kwargs["request"]
         assert isinstance(request, dict)
@@ -32,6 +38,11 @@ def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch
 
 
 def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        pause,
+        "native_runtime_status",
+        lambda **_: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64)),
+    )
     monkeypatch.setattr(
         pause,
         "_resident_request",

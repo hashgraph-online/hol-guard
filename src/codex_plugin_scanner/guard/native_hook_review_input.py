@@ -27,6 +27,7 @@ def native_review_input(
     *,
     workspace: Path | str | None,
     home_dir: Path | str | None,
+    connector_candidate: bool = False,
 ) -> dict[str, object]:
     """Build transport facts; Rust owns the review query and approval row."""
 
@@ -47,6 +48,10 @@ def native_review_input(
         }
 
     review_input = build(payload)
+    if connector_candidate:
+        with_env = {**review_input, "connector_env": dict(os.environ)}
+        if _request_bytes({"query": with_env}) <= limit:
+            return with_env
     if _request_bytes({"query": review_input}) <= limit:
         return review_input
     shrunk = _without_pass_through_blobs(payload)

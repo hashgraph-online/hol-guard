@@ -46,8 +46,8 @@ pub(crate) struct SiteSelectors {
 }
 
 impl SiteSelectors {
-    /// Records what a site grant that allowed the call leaves behind: the page a navigation
-    /// opens, and the session handed to the relay.
+    /// Records what a site grant that allowed the call, or a read left to the relay, leaves
+    /// behind: the page a navigation opens, and the session handed to the relay.
     pub(crate) fn remember_grant(&self) {
         if let Some(page) = &self.page {
             page.remember();
@@ -159,13 +159,20 @@ pub(crate) fn site_selectors(
     };
     let relay = grant.is_empty()
         && relay::relay_decides(harness, payload, guard_home, launch, &intent, &risks);
-    let (page, handoff) = if grant.is_empty() {
-        (None, None)
-    } else {
+    // A read left to the relay hands the session over too, so the relay can try the
+    // `session-site` grant bound to the harness session the hook read.
+    let (page, handoff) = if !grant.is_empty() {
         (
             page::navigation(harness, payload, guard_home, &intent),
             relay::handoff(harness, payload, guard_home, launch, &intent),
         )
+    } else if relay {
+        (
+            None,
+            relay::handoff(harness, payload, guard_home, launch, &intent),
+        )
+    } else {
+        (None, None)
     };
     SiteSelectors {
         deny,
@@ -203,6 +210,7 @@ pub(super) fn answer(
     selectors: &SiteSelectors,
 ) -> Result<Option<Value>, HookDirectDefer> {
     if selectors.relay {
+        selectors.remember_grant();
         return render(context.harness, &relay::deferred(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);

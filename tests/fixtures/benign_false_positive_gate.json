@@ -7483,6 +7483,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-with-f-strings-and-rest-docstrings",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport textlabels\nprint(textlabels.label('apples', 3))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-version-filter-after-interpreter-lookup-across-lines",
       "fix_area": "shell",
       "harnesses": [
@@ -46215,6 +46233,22 @@
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
+    },
+    {
+      "id": "heredoc-into-a-temporary-file-after-entering-the-project",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT} && cat > /tmp/hg-gate-cd-heredoc-check.py <<'EOF'\nimport sys\nprint(sys.version_info[0])\nEOF"
+      },
+      "cwd": "parent",
+      "expect": "allow"
     },
     {
       "id": "heredoc-written-script-then-run-after-entering-the-project",

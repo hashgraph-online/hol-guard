@@ -1,5 +1,4 @@
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -7,13 +6,6 @@ from codex_plugin_scanner.guard.hook_review import hook_native_review_approval a
 
 
 def test_unavailable_pause_plan_fails_closed_before_spending(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(
-        review,
-        "native_hook_facts",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            command="make build", launch_target="make build", tool_name="Bash", artifact_id="artifact"
-        ),
-    )
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_args, **_kwargs: None)
     settle_calls: list[bool] = []
@@ -42,7 +34,21 @@ def test_unavailable_pause_plan_fails_closed_before_spending(monkeypatch: pytest
         native_receipt=None,
         workspace=tmp_path,
         guard_home=tmp_path,
-        review_evidence={"policy_binding_valid": True, "binding": "b", "token": "t", "once_only_reason": None},
+        review_evidence={
+            "policy_binding_valid": True,
+            "binding": "b",
+            "token": "t",
+            "once_only_reason": None,
+            "payload_facts": {
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "make build",
+                "artifact_id": "artifact",
+                "connector_candidate": False,
+                "receipt_only": False,
+                "package_review_reason": None,
+            },
+        },
     )
 
     assert response == {"decision": "deny", "policy_action": "block"}
