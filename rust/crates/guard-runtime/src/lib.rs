@@ -1202,6 +1202,7 @@ mod pi_glob;
 mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
+mod relay_approved_call;
 mod relay_session_handoff;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
@@ -1252,6 +1253,7 @@ mod protect_request_op;
 mod protection_health_report_op;
 mod provider_integration_allowed;
 pub mod provider_integration_decide;
+mod provider_integration_decide_bench;
 pub mod provider_integration_fixture;
 #[cfg(test)]
 mod provider_integration_hot_path_tests;
