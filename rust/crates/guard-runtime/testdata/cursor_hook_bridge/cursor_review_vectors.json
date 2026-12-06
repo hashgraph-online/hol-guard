@@ -23,8 +23,8 @@
       "case": "pause",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}, \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -63,8 +63,8 @@
       "case": "pause-reapproval",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"require-reapproval\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}, \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -103,8 +103,8 @@
       "case": "pause-reason-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review.\"}, \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -143,8 +143,8 @@
       "case": "pause-without-reason",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"approval_url\": \" http://127.0.0.1:4781/approvals/0123456789abcdef \"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -223,8 +223,8 @@
       "case": "queued-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"risk_summary\": \"  why  \", \"approval_requests\": [{\"request_id\": \"x\"}, \"y\", {\"approval_url\": \"\\thttp://127.0.0.1:4781/approvals/0123456789abcdef\\n\"}]}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -303,8 +303,8 @@
       "case": "pause",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}, \"approval_url\": \"http://localhost:4781/approvals/r-1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://localhost:4781/approvals/r-1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://localhost:4781/approvals/r-1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://localhost:4781/approvals/r-1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -343,8 +343,8 @@
       "case": "pause-reapproval",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"require-reapproval\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}, \"approval_url\": \"http://localhost:4781/approvals/r-1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://localhost:4781/approvals/r-1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://localhost:4781/approvals/r-1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://localhost:4781/approvals/r-1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -383,8 +383,8 @@
       "case": "pause-reason-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review.\"}, \"approval_url\": \"http://localhost:4781/approvals/r-1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://localhost:4781/approvals/r-1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://localhost:4781/approvals/r-1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://localhost:4781/approvals/r-1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -423,8 +423,8 @@
       "case": "pause-without-reason",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"approval_url\": \" http://localhost:4781/approvals/r-1 \"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -503,8 +503,8 @@
       "case": "queued-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"risk_summary\": \"  why  \", \"approval_requests\": [{\"request_id\": \"x\"}, \"y\", {\"approval_url\": \"\\thttp://localhost:4781/approvals/r-1\\n\"}]}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: http://localhost:4781/approvals/r-1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -583,8 +583,8 @@
       "case": "pause",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}, \"approval_url\": \"https://guard.example.test/approvals/r1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"https://guard.example.test/approvals/r1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"https://guard.example.test/approvals/r1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"https://guard.example.test/approvals/r1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -623,8 +623,8 @@
       "case": "pause-reapproval",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"require-reapproval\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}, \"approval_url\": \"https://guard.example.test/approvals/r1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"https://guard.example.test/approvals/r1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"https://guard.example.test/approvals/r1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"https://guard.example.test/approvals/r1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -663,8 +663,8 @@
       "case": "pause-reason-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review.\"}, \"approval_url\": \"https://guard.example.test/approvals/r1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"https://guard.example.test/approvals/r1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"https://guard.example.test/approvals/r1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"https://guard.example.test/approvals/r1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -703,8 +703,8 @@
       "case": "pause-without-reason",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"approval_url\": \" https://guard.example.test/approvals/r1 \"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -783,8 +783,8 @@
       "case": "queued-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"risk_summary\": \"  why  \", \"approval_requests\": [{\"request_id\": \"x\"}, \"y\", {\"approval_url\": \"\\thttps://guard.example.test/approvals/r1\\n\"}]}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -863,8 +863,8 @@
       "case": "review-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason\": \"Needs a look.\", \"reason_code\": \"c\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Needs a look.\", \"agent_message\": \"Needs a look.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Needs a look.\", \"agent_message\": \"Needs a look.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -903,8 +903,8 @@
       "case": "reapproval-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"require-reapproval\", \"stopReason\": \" s \"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"s\", \"agent_message\": \"s\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"s\", \"agent_message\": \"s\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -943,8 +943,8 @@
       "case": "review-without-reason",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"HOL Guard blocked this Cursor action.\", \"agent_message\": \"HOL Guard blocked this Cursor action.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"HOL Guard blocked this Cursor action.\", \"agent_message\": \"HOL Guard blocked this Cursor action.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "untokened",
@@ -1031,8 +1031,8 @@
       "case": "pause",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}, \"approval_url\": \"https://guard.example.test/approvals/r1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"https://guard.example.test/approvals/r1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"https://guard.example.test/approvals/r1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"https://guard.example.test/approvals/r1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1071,8 +1071,8 @@
       "case": "pause-reapproval",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"require-reapproval\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}, \"approval_url\": \"https://guard.example.test/approvals/r1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"https://guard.example.test/approvals/r1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"https://guard.example.test/approvals/r1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"https://guard.example.test/approvals/r1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1111,8 +1111,8 @@
       "case": "pause-reason-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review.\"}, \"approval_url\": \"https://guard.example.test/approvals/r1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"https://guard.example.test/approvals/r1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"https://guard.example.test/approvals/r1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"https://guard.example.test/approvals/r1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1151,8 +1151,8 @@
       "case": "pause-without-reason",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"approval_url\": \" https://guard.example.test/approvals/r1 \"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"HOL Guard needs approval for this Cursor action. Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1231,8 +1231,8 @@
       "case": "queued-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"risk_summary\": \"  why  \", \"approval_requests\": [{\"request_id\": \"x\"}, \"y\", {\"approval_url\": \"\\thttps://guard.example.test/approvals/r1\\n\"}]}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\", \"agent_message\": \"why Open HOL Guard to approve or keep this blocked: https://guard.example.test/approvals/r1.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1311,8 +1311,8 @@
       "case": "pause-signed",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve: http://127.0.0.1:4781/approvals/0123456789abcdef.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve: http://127.0.0.1:4781/approvals/0123456789abcdef.\"}, \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://127.0.0.1:4781/approvals/0123456789abcdef\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve: http://127.0.0.1:4781/approvals/0123456789abcdef#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve: http://127.0.0.1:4781/approvals/0123456789abcdef#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve: http://127.0.0.1:4781/approvals/0123456789abcdef#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve: http://127.0.0.1:4781/approvals/0123456789abcdef#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1391,8 +1391,8 @@
       "case": "pause-signed",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve: http://localhost:4781/approvals/r-1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve: http://localhost:4781/approvals/r-1.\"}, \"approval_url\": \"http://localhost:4781/approvals/r-1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://localhost:4781/approvals/r-1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://localhost:4781/approvals/r-1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://localhost:4781/approvals/r-1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve: http://localhost:4781/approvals/r-1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve: http://localhost:4781/approvals/r-1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve: http://localhost:4781/approvals/r-1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve: http://localhost:4781/approvals/r-1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1471,8 +1471,8 @@
       "case": "pause-signed",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason_code\": \"native_policy_review\", \"reason\": \"Reading .env needs review. Open HOL Guard to approve: http://[::1]:4781/approvals/r_1.\", \"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Reading .env needs review. Open HOL Guard to approve: http://[::1]:4781/approvals/r_1.\"}, \"approval_url\": \"http://[::1]:4781/approvals/r_1\", \"approval_request_id\": \"0123456789abcdef\", \"primary_approval_request_id\": \"0123456789abcdef\", \"primary_approval_url\": \"http://[::1]:4781/approvals/r_1\", \"guardApprovalRequestId\": \"0123456789abcdef\", \"guardApprovalUrl\": \"http://[::1]:4781/approvals/r_1\", \"approval_requests\": [{\"request_id\": \"0123456789abcdef\", \"approval_url\": \"http://[::1]:4781/approvals/r_1\"}], \"prompted\": true, \"approval_center_url\": \"http://127.0.0.1:4781\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve: http://[::1]:4781/approvals/r_1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve: http://[::1]:4781/approvals/r_1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Reading .env needs review. Open HOL Guard to approve: http://[::1]:4781/approvals/r_1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\", \"agent_message\": \"Reading .env needs review. Open HOL Guard to approve: http://[::1]:4781/approvals/r_1#guard-token=gld1.eyJhdWQiOiJndWFyZC1sb2NhbC1kYWVtb24iLCJ2ZXJzaW9uIjoiZ3VhcmQtbG9jYWwtZGFlbW9uLXNlc3Npb24udjEiLCJzdXJmYWNlIjoiYXBwcm92YWwtY2VudGVyIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MDQ6MDUuNjc4OTAxKzAwOjAwIiwic2Vzc2lvbl9zdGFydGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS42Nzg5MDErMDA6MDAifQ.sLE6vlg0XamlRaaQIEDau9GxGuhltM0BG7gzovUgyXA.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1591,8 +1591,8 @@
       "case": "review-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\", \"reason\": \"Needs a look.\", \"reason_code\": \"c\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"Needs a look.\", \"agent_message\": \"Needs a look.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"Needs a look.\", \"agent_message\": \"Needs a look.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1631,8 +1631,8 @@
       "case": "reapproval-without-link",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"require-reapproval\", \"stopReason\": \" s \"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"s\", \"agent_message\": \"s\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"s\", \"agent_message\": \"s\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
@@ -1671,8 +1671,8 @@
       "case": "review-without-reason",
       "event": "beforeShellExecution",
       "response": "{\"policy_action\": \"review\"}",
-      "stdout": "{\"permission\": \"ask\", \"user_message\": \"HOL Guard blocked this Cursor action.\", \"agent_message\": \"HOL Guard blocked this Cursor action.\"}\n",
-      "exit_code": 0
+      "stdout": "{\"permission\": \"deny\", \"user_message\": \"HOL Guard blocked this Cursor action.\", \"agent_message\": \"HOL Guard blocked this Cursor action.\"}\n",
+      "exit_code": 2
     },
     {
       "home": "tokened",
