@@ -284,9 +284,20 @@ def test_a_pytest_run_step_launches_in_the_read_only_pytest_profile(windows_sink
     argv = launches[0]["argv"]
     assert argv[1:4] == ["contained-readonly-windows", "--profile", PYTEST_READ_ONLY_PROFILE_VERSION]
     assert "--python-path" not in argv
+    # A workspace folder the chain read in front of the launcher goes to the
+    # runner as its own option; anything that is not text is refused.
     launches.clear()
     state["steps"] = [
         {"link": "first", "kind": "run", "plan": {**plan, "python_path": "src"}, "stderr": "keep", "output": None}
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    argv = launches[0]["argv"]
+    assert argv[argv.index("--python-path") + 1] == "src"
+    assert argv.index("--python-path") < argv.index("--")
+    launches.clear()
+    state["steps"] = [
+        {"link": "first", "kind": "run", "plan": {**plan, "python_path": ["src"]}, "stderr": "keep", "output": None}
     ]
     with pytest.raises(RestrictedPytestError):
         call()
