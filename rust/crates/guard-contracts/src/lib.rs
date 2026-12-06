@@ -152,6 +152,8 @@ mod connector_setup;
 pub use connector_setup::*;
 mod local_cli_grant;
 pub use local_cli_grant::*;
+mod local_cli_reallow;
+pub use local_cli_reallow::*;
 mod artifact_risk;
 pub use artifact_risk::*;
 mod local_tool_eligibility;
