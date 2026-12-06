@@ -79,6 +79,40 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_windows_compound_shapes -- --nocapture
+    - name: Provision trusted Python for native Git containment tests
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        # Do not change a persistent/self-hosted machine. setup-python installs
+        # under the tool cache, which is not a trusted LPAC installation root.
+        if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+          throw 'Trusted Python provisioning requires an ephemeral GitHub-hosted runner'
+        }
+        $target = Join-Path $env:ProgramFiles 'Python314'
+        $installer = Join-Path $env:RUNNER_TEMP 'python-3.14.10-amd64.exe'
+        # SHA-256 from https://www.python.org/downloads/release/python-31410/
+        $expected = '92480239264744fe0386a1bd8275786fefa126e3129e56a68e22b52c73329965'
+        try {
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.14.10/python-3.14.10-amd64.exe' -OutFile $installer -TimeoutSec 120
+          if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Python installer checksum mismatch'
+          }
+          $arguments = '/quiet InstallAllUsers=1 TargetDir="{0}" PrependPath=0 Include_launcher=0 Include_pip=0 Include_test=0 Include_doc=0 Include_tcltk=0 Shortcuts=0' -f $target
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "All-users Python installer failed: $($process.ExitCode)"
+          }
+          $python = Join-Path $target 'python.exe'
+          if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+            throw 'Expected Python executable is absent from Program Files'
+          }
+          & $python -I -c "import sys; assert sys.version_info[:3] == (3, 14, 10); print(sys.executable, sys.version)"
+        } finally {
+          if (Test-Path -LiteralPath $installer) {
+            Remove-Item -LiteralPath $installer -Force
+          }
+        }
     - name: Test Windows native Git containment
       shell: pwsh
       env:
