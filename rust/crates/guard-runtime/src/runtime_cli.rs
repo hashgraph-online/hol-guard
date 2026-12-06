@@ -662,6 +662,9 @@ pub(super) fn run() -> Result<(), String> {
             .map_err(|error| error.code().to_owned())?;
             write_json(&purge)
         }
+        [command, flag, rounds] if command == "provider-decide-bench" && flag == "--iterations" => {
+            write_json(&crate::provider_integration_decide_bench::run(rounds)?)
+        }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             let response = oneshot::evaluate_command_model_bytes(&bytes)?;

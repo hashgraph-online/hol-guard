@@ -443,6 +443,7 @@ pub(crate) fn selectors_in_order(
 
 #[path = "browser_grant_scope_site.rs"]
 mod site;
+pub(crate) use site::hook_approved_call;
 use site::site_selectors_for;
 
 #[cfg(test)]

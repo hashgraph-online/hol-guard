@@ -256,6 +256,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     server = _server(store, args)
     reviewed_payload: dict[str, object] | None = None
     reviewed_response: dict[str, object] | None = None
+    reviewed_workspace: Path | None = None
 
     def review(
         hook_payload: dict[str, object],
@@ -263,7 +264,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         claimed_hash: str | None,
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
-        nonlocal reviewed_payload, reviewed_response
+        nonlocal reviewed_payload, reviewed_response, reviewed_workspace
         result = server.hook_worker.review_http_payload(
             payload=dict(hook_payload),
             params={},
@@ -277,6 +278,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             claimed_approval_request_id=claimed_request_id,
         )
         reviewed_payload = dict(hook_payload)
+        reviewed_workspace = workspace
         reviewed_response = dict(result) if isinstance(result, Mapping) else None
         return result
 
@@ -309,6 +311,10 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             harness="codex",
             payload=reviewed_payload,
             response=reviewed_response,
+            relay_launch={
+                "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
+                "home_dir": None if server.home_dir is None else str(server.home_dir),
+            },
         )
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 
