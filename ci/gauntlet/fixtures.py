@@ -24,7 +24,14 @@ from .cargo_package_fixtures import (
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
-from .docstring_module_fixture import DOCSTRING_MODULE, DOCSTRING_MODULE_CASE, DOCSTRING_MODULE_PATH
+from .docstring_module_fixture import (
+    DOCSTRING_MODULE,
+    DOCSTRING_MODULE_CASE,
+    DOCSTRING_MODULE_PATH,
+    FORMATTED_MODULE,
+    FORMATTED_MODULE_CASE,
+    FORMATTED_MODULE_PATH,
+)
 from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
@@ -1003,6 +1010,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (main / DOCSTRING_MODULE_PATH).parent.mkdir(parents=True)
         (main / DOCSTRING_MODULE_PATH).write_text(DOCSTRING_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, DOCSTRING_MODULE_PATH)
+    if scenario_id == FORMATTED_MODULE_CASE:
+        (main / FORMATTED_MODULE_PATH).parent.mkdir(parents=True)
+        (main / FORMATTED_MODULE_PATH).write_text(FORMATTED_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, FORMATTED_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")
