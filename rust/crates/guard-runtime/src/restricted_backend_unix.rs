@@ -13,19 +13,6 @@ pub(crate) fn supervise_backend(
     crate::restricted_backend::configure(&mut command, request, stdout, stderr)?;
     let signals = Signals::try_install()?;
     let running = Arc::clone(&signals.running);
-    let deadline = std::time::Instant::now() + Duration::from_secs(request.timeout_seconds);
-    // Register the child before reading stdin so a forwarded signal never finds an empty slot.
-    let mut child = {
-        let mut running = signals.running.lock().unwrap_or_else(|error| error.into_inner());
-        let child = guard_contained_process::RestrictedChild::spawn(
-            command,
-            limits::resources(ceiling),
-            request.node_virtual_address_space,
-            deadline,
-        )?;
-        running.child = i32::try_from(child.id()).ok();
-        child
-    };
     std::thread::Builder::new()
         .name("restricted-backend-input".to_owned())
         .spawn(move || loop {
@@ -41,6 +28,18 @@ pub(crate) fn supervise_backend(
                 break;
             }
         })?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(request.timeout_seconds);
+    let mut child = {
+        let mut running = signals.running.lock().unwrap_or_else(|error| error.into_inner());
+        let child = guard_contained_process::RestrictedChild::spawn(
+            command,
+            limits::resources(ceiling),
+            request.node_virtual_address_space,
+            deadline,
+        )?;
+        running.child = i32::try_from(child.id()).ok();
+        child
+    };
     loop {
         let mut running = signals.running.lock().unwrap_or_else(|error| error.into_inner());
         let timed_out = std::time::Instant::now() >= deadline;
