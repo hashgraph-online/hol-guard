@@ -89,7 +89,7 @@ runs:
         git --version
         # A zero-test Cargo filter also exits successfully. Require the named
         # positive and negative controls to appear in the native test output.
-        $runtime = cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_readonly_git::tests -- --nocapture
+        $runtime = cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_readonly::git::tests -- --nocapture
         $runtime | Write-Output
         foreach ($name in @('only_repository_state_is_kept', 'the_written_configuration_holds_only_read_settings', 'only_code_that_names_git_copies_the_repository', 'the_copied_history_names_files_but_holds_none_of_their_contents', 'a_repository_with_no_commit_gets_no_history')) {
           if (($runtime -join "`n") -notmatch "(?m)^test .*::${name} \.\.\. ok\s*$") {
