@@ -273,6 +273,7 @@ pub(crate) enum ResidentOperationV1 {
     HookPayloadFacts(crate::hook_payload_facts_op::HookPayloadFactsRequestV1),
     HookReviewBinding(crate::hook_review_binding_op::HookReviewBindingRequestV1),
     HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
+    HookReviewPause(crate::hook_review_pause_op::Request),
     HookConnectorFacts(crate::hook_connector_facts_op::HookConnectorFactsRequestV1),
     HookPolicyFenceWindow(crate::hook_policy_fence_window_op::HookPolicyFenceWindowRequestV1),
     AgentNetworkHook(guard_contracts::AgentNetworkHookEffectV1),

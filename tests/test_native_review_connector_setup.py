@@ -99,6 +99,10 @@ def _pause(
         "native_saved_decision_response": lambda *_a, **_k: None,
         "native_exact_command_block_response": lambda *_a, **_k: None,
         "native_review_settle": lambda *_a, **_k: None,
+        # These tests exercise the Python queue/render adapter. The resident
+        # disposition plan is covered by its own transport tests, so keep the
+        # connector fixtures independent of a compiled runtime in a temp home.
+        "native_hook_review_pause": lambda _inputs, **_k: "queue",
         "native_package_review_response": lambda *_a, **_k: package_review.PackageReviewOutcome(None),
         "native_review_approval_center_url": lambda _store: _CENTER,
         "queue_native_pre_tool_review": queue,
