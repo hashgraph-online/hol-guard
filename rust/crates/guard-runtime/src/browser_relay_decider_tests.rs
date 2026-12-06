@@ -19,6 +19,7 @@ struct Scripted {
     completed: Vec<Value>,
     settled: usize,
     reported: Vec<Vec<Value>>,
+    orders: Vec<Option<Vec<String>>>,
 }
 
 impl Scripted {
@@ -43,10 +44,11 @@ impl RelayAuthority for Scripted {
         &mut self,
         message: &Value,
         _params: &Map<String, Value>,
-        _order: Option<&[String]>,
+        order: Option<&[String]>,
         catalog: &RelayCatalog,
     ) -> ToolCallVerdict {
         self.decided.push(message.clone());
+        self.orders.push(order.map(<[String]>::to_vec));
         match self.verdicts.pop_front().expect("a scripted verdict") {
             "forward" => Self::forward(message, catalog),
             "claim" => ToolCallVerdict::Claim(ClaimTicket {
@@ -332,4 +334,132 @@ fn the_page_script_inventory_rides_with_the_confirmed_page_only() {
     assert!(authority.completed[0]["result"]["structuredContent"]
         .get("scriptHashes")
         .is_none());
+}
+
+#[test]
+fn every_command_names_its_argument_order() {
+    // The resident sends a call of two or more arguments only with their order.
+    let mut relay = decider(&["forward", "forward"]);
+    relay.decide(&facts(
+        "Page.navigate",
+        None,
+        Some("https://docs.example.test/"),
+    ));
+    relay.decide(&facts(
+        "Runtime.evaluate",
+        Some("https://docs.example.test/"),
+        None,
+    ));
+    let scripted = &relay.authority;
+    assert_eq!(scripted.decided.len(), scripted.orders.len());
+    for (message, order) in scripted.decided.iter().zip(&scripted.orders) {
+        let arguments = message["params"]["arguments"].as_object().unwrap();
+        let keys: Vec<String> = arguments.keys().cloned().collect();
+        assert!(keys.len() >= 2);
+        assert_eq!(Some(keys), order.clone());
+    }
+}
+
+#[test]
+fn a_managed_relay_forwards_the_navigation_its_mcp_call_allowed_once() {
+    let allowed = "https://covered.example.test/one/";
+    armed_cover("decider-one", allowed);
+    // An unmanaged relay never reads the covers.
+    let mut unmanaged = decider(&["block"]);
+    let navigate = facts("Page.navigate", None, Some(allowed));
+    assert!(matches!(
+        unmanaged.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    let mut managed = decider(&["block", "block", "block"]).covered(true);
+    // A command that is not a navigation to that exact URL is decided as before.
+    let evaluate = facts("Runtime.evaluate", Some(allowed), None);
+    assert!(matches!(
+        managed.decide(&evaluate),
+        RelayDecision::Hold { .. }
+    ));
+    let elsewhere = facts(
+        "Page.navigate",
+        None,
+        Some("https://covered.example.test/two/"),
+    );
+    assert!(matches!(
+        managed.decide(&elsewhere),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.authority.decided.len(), 2);
+    // The allowed navigation is forwarded without asking again, and spends the cover.
+    assert_eq!(managed.decide(&navigate), RelayDecision::Forward);
+    assert_eq!(managed.authority.decided.len(), 2);
+    assert!(matches!(
+        managed.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.authority.decided.len(), 3);
+}
+
+#[test]
+fn a_cover_never_reaches_guard_pages() {
+    let guard_page = format!("{GUARD}/requests/covered");
+    armed_cover("decider-guard", &guard_page);
+    let mut managed = decider(&[]).covered(true);
+    let navigate = facts("Page.navigate", None, Some(&guard_page));
+    assert!(matches!(
+        managed.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    assert!(managed.authority.decided.is_empty());
+    assert!(crate::browser_relay_cover::take(&guard_page));
+}
+
+fn armed_cover(call: &str, url: &str) {
+    let key = serde_json::to_string(call).unwrap();
+    crate::browser_relay_cover::open(&key, url);
+    crate::browser_relay_cover::arm(&serde_json::json!({"id": call}));
+}
+
+#[test]
+fn a_managed_relay_forwards_one_routine_command_on_the_page_its_call_allowed() {
+    let origin = "https://page-covered.example.test";
+    let key = serde_json::to_string("decider-page").unwrap();
+    crate::browser_relay_cover::open_page(&key, origin);
+    crate::browser_relay_cover::arm(&serde_json::json!({"id": "decider-page"}));
+    let mut managed = decider(&["block", "block", "block", "block"]).covered(true);
+    // A cookie read or a script on that page is decided as before, and spends nothing.
+    for method in ["Network.getAllCookies", "Runtime.evaluate"] {
+        assert!(matches!(
+            managed.decide(&facts(method, Some(origin), None)),
+            RelayDecision::Hold { .. }
+        ));
+    }
+    // A screenshot on another site, or a navigation to the page, is decided as before.
+    let elsewhere = facts(
+        "Page.captureScreenshot",
+        Some("https://other.example.test"),
+        None,
+    );
+    assert!(matches!(
+        managed.decide(&elsewhere),
+        RelayDecision::Hold { .. }
+    ));
+    let navigate = facts(
+        "Page.navigate",
+        None,
+        Some("https://page-covered.example.test/"),
+    );
+    assert!(matches!(
+        managed.decide(&navigate),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.authority.decided.len(), 4);
+    // One screenshot on exactly that page is forwarded without asking, and spends the cover.
+    let screenshot = facts("Page.captureScreenshot", Some(origin), None);
+    let mut unmanaged = decider(&["block"]);
+    assert!(matches!(
+        unmanaged.decide(&screenshot),
+        RelayDecision::Hold { .. }
+    ));
+    assert_eq!(managed.decide(&screenshot), RelayDecision::Forward);
+    assert_eq!(managed.authority.decided.len(), 4);
+    assert!(!crate::browser_relay_cover::take_page(origin));
 }

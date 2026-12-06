@@ -37,6 +37,60 @@ fn a_devtools_style_selected_page_sets_the_page() {
 }
 
 #[test]
+fn a_titled_devtools_page_entry_reports_its_url_not_its_title() {
+    for (line, url) in [
+        (
+            "1: Cart (https://shop.example.test/cart) [selected]",
+            "https://shop.example.test/cart",
+        ),
+        // The title is the page's own text, parentheses and all.
+        (
+            "1: Sale (50% off) (https://shop.example.test/sale_(a)) [selected]",
+            "https://shop.example.test/sale_(a)",
+        ),
+        (
+            "1: https://shop.example.test/sale_(a) [selected]",
+            "https://shop.example.test/sale_(a)",
+        ),
+    ] {
+        let mut page = BrowserPage::default();
+        answered(
+            &mut page,
+            &format!("## Pages\n0: Docs (https://docs.example.test/)\n{line}"),
+        );
+        assert_eq!(page.current(), Some(url), "{line}");
+    }
+    // A title alone is no URL.
+    let mut page = BrowserPage::default();
+    answered(&mut page, "## Pages\n0: Cart (not a url) [selected]");
+    assert_eq!(page.current(), None);
+    // A title may hold a colon.
+    let mut page = BrowserPage::default();
+    answered(
+        &mut page,
+        "## Pages\n0: Docs: Setup (https://docs.example.test/setup) [selected]",
+    );
+    assert_eq!(page.current(), Some("https://docs.example.test/setup"));
+}
+
+#[test]
+fn an_opaque_page_url_holding_a_parenthesised_url_names_no_page() {
+    for line in [
+        "0: data:text/html, (https://bank.example.test/) [selected]",
+        "0: javascript: (https://bank.example.test/) [selected]",
+        "0: javascript: void(0) (https://bank.example.test/) [selected]",
+        "0: data: ,<b>x (https://bank.example.test/) [selected]",
+        "0: DATA: ,x (https://bank.example.test/) [selected]",
+        "0: about:blank#x (https://bank.example.test/) [selected]",
+        "0: https://shop.example.test/a b (https://bank.example.test/) [selected]",
+    ] {
+        let mut page = BrowserPage::default();
+        answered(&mut page, &format!("## Pages\n{line}"));
+        assert_eq!(page.current(), None, "{line}");
+    }
+}
+
+#[test]
 fn a_redirect_is_followed_to_the_page_the_driver_reports() {
     let mut page = BrowserPage::default();
     answered(&mut page, &state("https://shop.example.test/"));
@@ -326,4 +380,31 @@ fn a_malformed_or_oversized_inventory_is_none() {
         assert!(sent.confirmed);
         assert!(sent.script_hashes.is_empty());
     }
+}
+
+#[test]
+fn an_unknown_page_may_be_probed_once_per_call() {
+    let mut page = BrowserPage::default();
+    assert!(page.may_probe());
+    // The probe reported no page: the call is decided again with none and no second probe.
+    page.probed(Some(&text_response("no pages open")));
+    assert!(!page.may_probe());
+    // The next call may ask again.
+    answered(&mut page, "Clicked");
+    assert!(page.may_probe());
+    // The probe reported a page: it is known and confirmed, so there is nothing to probe.
+    page.probed(Some(&text_response("https://docs.example.test/guide")));
+    assert!(!page.may_probe());
+    let sent = page.for_decide().expect("the probed page is known");
+    assert!(sent.confirmed);
+}
+
+#[test]
+fn a_known_page_or_a_call_in_flight_is_never_probed() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.may_probe());
+    let mut busy = BrowserPage::default();
+    busy.forwarding();
+    assert!(!busy.may_probe());
 }

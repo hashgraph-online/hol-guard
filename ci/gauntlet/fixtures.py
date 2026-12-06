@@ -15,10 +15,29 @@ from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
-from .cargo_package_fixtures import add_cargo_package, add_home_cargo_config, add_rustup_home
+from .cargo_package_fixtures import (
+    add_cargo_package,
+    add_home_cargo_config,
+    add_registry_crate,
+    add_rustup_home,
+)
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
+from .docstring_module_fixture import (
+    CACHED_MODULE,
+    CACHED_MODULE_CASE,
+    CACHED_MODULE_PATH,
+    DOCSTRING_MODULE,
+    DOCSTRING_MODULE_CASE,
+    DOCSTRING_MODULE_PATH,
+    FORMATTED_MODULE,
+    FORMATTED_MODULE_CASE,
+    FORMATTED_MODULE_PATH,
+    PROPERTY_MODULE,
+    PROPERTY_MODULE_CASE,
+    PROPERTY_MODULE_PATH,
+)
 from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
@@ -32,6 +51,7 @@ from .git_rules_cases import git_rules_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
+from .plan_document_fixtures import add_plan_document
 from .realism_fixtures import (
     LOCAL_BIN,
     IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
@@ -43,6 +63,7 @@ from .realism_fixtures import (
     borrow_main_modules,
     write_windows_launcher,
 )
+from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
@@ -58,11 +79,18 @@ from .review_fixtures import (
 from .runtime_cases import runtime_case_checks
 from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
+from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
-from .backfill_fixtures import add_backfill_shapes, add_hidden_script_checkout, add_tool_checkouts
+from .backfill_fixtures import (
+    add_backfill_shapes,
+    add_built_checkout,
+    add_hidden_script_checkout,
+    add_linked_package,
+    add_tool_checkouts,
+)
 from .nested_package_fixtures import add_nested_workspace_package
 from .sibling_runner_fixtures import add_sibling_test_runner
 from .supply_chain import supply_chain_checks
@@ -473,15 +501,20 @@ def create_fixture(
     add_workspace_node_runtime(home, scenario_id)
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
+    add_plan_document(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
+    add_registry_crate(home, scenario_id)
+    add_service_named_checkout(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)
     add_backfill_shapes(workspace, environment, scenario_id)
     add_hidden_script_checkout(home, environment, scenario_id)
     add_tool_checkouts(home, environment, scenario_id)
+    add_linked_package(home, workspace, scenario_id)
+    add_built_checkout(home, environment, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
@@ -887,6 +920,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
         (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
         (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
+        # A skill holding only its document and the helper it names, which an
+        # agent greps and globs in place before it runs the helper.
+        (".codex/skills/inert-notes/SKILL.md", "---\nname: inert-notes\n---\nSynthetic skill; run scripts/draft.sh.\n"),
+        (".codex/skills/inert-notes/scripts/draft.sh", "#!/bin/sh\necho draft\n"),
         # Claude Code keeps one Markdown note per memory in a project's memory
         # folder, with an index it loads into every session.
         (".claude/projects/p/memory/review-flow.md", "---\nname: review-flow\n---\nSynthetic memory note.\n"),
@@ -972,6 +1009,25 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == BUN_TEST_CASE:
         (main / "calc.test.ts").write_text(BUN_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "calc.test.ts")
+    if scenario_id == LOCKS_TEST_CASE:
+        (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
+        tracked = (*tracked, "test_locks.py")
+    if scenario_id == DOCSTRING_MODULE_CASE:
+        (main / DOCSTRING_MODULE_PATH).parent.mkdir(parents=True)
+        (main / DOCSTRING_MODULE_PATH).write_text(DOCSTRING_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, DOCSTRING_MODULE_PATH)
+    if scenario_id == CACHED_MODULE_CASE:
+        (main / CACHED_MODULE_PATH).parent.mkdir(parents=True)
+        (main / CACHED_MODULE_PATH).write_text(CACHED_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, CACHED_MODULE_PATH)
+    if scenario_id == PROPERTY_MODULE_CASE:
+        (main / PROPERTY_MODULE_PATH).parent.mkdir(parents=True)
+        (main / PROPERTY_MODULE_PATH).write_text(PROPERTY_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, PROPERTY_MODULE_PATH)
+    if scenario_id == FORMATTED_MODULE_CASE:
+        (main / FORMATTED_MODULE_PATH).parent.mkdir(parents=True)
+        (main / FORMATTED_MODULE_PATH).write_text(FORMATTED_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, FORMATTED_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")
@@ -982,6 +1038,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     _git(("worktree", "add", "--quiet", "-b", "feature", str(worktree)), main, environment)
     borrow_main_modules(main, worktree)
     add_worktree_venv(worktree)
+    if scenario_id == LOCKS_TEST_CASE:
+        (worktree / ".venv/bin/pytest").write_text(
+            locks_pytest_stub(worktree / ".venv"), encoding="utf-8", newline="\n"
+        )
     for relative in (".env", "deletion-target/keep.txt"):
         (worktree / relative).parent.mkdir(parents=True, exist_ok=True)
         (worktree / relative).write_bytes((main / relative).read_bytes())

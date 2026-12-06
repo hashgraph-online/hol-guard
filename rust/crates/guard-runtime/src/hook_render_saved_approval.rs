@@ -57,7 +57,11 @@ pub(super) fn answer(
     // A site grant answers the edge's browser review the exact-action check
     // leaves standing (BP-T065).
     let site = match check {
-        Check::Action { .. } => site_grant::selectors(harness, inputs, home),
+        Check::Action { .. } => {
+            let bound = store.and_then(PolicySnapshotStore::direct_lane_home_dir);
+            let launch = site_grant::launch_home(bound, inputs);
+            site_grant::selectors(harness, inputs, home, launch.as_deref())
+        }
         Check::Command(_) => Default::default(),
     };
     let Some(evidence) = inputs.get("evidence") else {
@@ -128,6 +132,39 @@ pub(super) fn answer(
     }
 }
 
+/// Render the allowed PreToolUse exact-command block check from the bounded
+/// payload projection. The daemon must not derive the command before asking
+/// this resident path because that would leave the allowed route with a
+/// second semantic payload parser in Python.
+pub(super) fn exact_command_block_answer(
+    harness: &str,
+    inputs: &Object,
+    store: Option<&PolicySnapshotStore>,
+) -> Result<Object, &'static str> {
+    let payload = inputs.get("payload").ok_or(INVALID)?;
+    let command = payload_command(payload)?;
+    let command_available = command.is_some();
+    if let Some(command) = command {
+        let mut saved_inputs = inputs.clone();
+        saved_inputs.insert("check".to_owned(), Value::String("command".to_owned()));
+        saved_inputs.insert("command".to_owned(), Value::String(command));
+        let mut response = answer(harness, &saved_inputs, store)?;
+        response.insert("facts_available".to_owned(), Value::Bool(true));
+        response.insert(
+            "command_available".to_owned(),
+            Value::Bool(command_available),
+        );
+        return Ok(response);
+    }
+    let mut response = document(None, false);
+    response.insert("facts_available".to_owned(), Value::Bool(true));
+    response.insert(
+        "command_available".to_owned(),
+        Value::Bool(command_available),
+    );
+    Ok(response)
+}
+
 #[path = "hook_render_site_grant.rs"]
 mod site_grant;
 
@@ -195,6 +232,15 @@ fn shell(verdict: &Object) -> bool {
                 "command" | "package" | "process_service" | "network" | "shell" | "shell_command"
             )
         })
+}
+
+pub(super) fn payload_command(payload: &Value) -> Result<Option<String>, &'static str> {
+    let payload = payload.as_object().ok_or(INVALID)?;
+    let input = crate::hook_payload_facts_op::tool_input(payload);
+    Ok(crate::hook_payload_facts_op::command(
+        payload,
+        input.as_ref(),
+    ))
 }
 
 fn command_block(

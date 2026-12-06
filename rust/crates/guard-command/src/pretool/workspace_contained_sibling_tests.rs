@@ -814,3 +814,7 @@ mod cat;
 #[cfg(unix)]
 #[path = "workspace_contained_sibling_chain_tests.rs"]
 mod chain;
+
+#[cfg(unix)]
+#[path = "checkout_named_cd_tests.rs"]
+mod checkout_named_cd_tests;

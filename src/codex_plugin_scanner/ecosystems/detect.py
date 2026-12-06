@@ -19,7 +19,11 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
     for candidate in candidates:
         key = (
             candidate.ecosystem.value,
-            str(candidate.root_path.resolve()),
+            str(
+                candidate.manifest_path.resolve()
+                if candidate.ecosystem is Ecosystem.MCP and candidate.manifest_path
+                else candidate.root_path.resolve()
+            ),
         )
         existing = unique.get(key)
         if existing is None:

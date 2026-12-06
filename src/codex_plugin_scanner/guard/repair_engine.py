@@ -323,7 +323,8 @@ def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str
             else ()
         )
         if not managers or dry_run:
-            return {"step": "package_shims", "managers": list(managers)}
+            # The runtime plans only shims that are not intact and on PATH.
+            return {"step": "package_shims", "managers": list(managers), "manager_states": _states(status)}
         payload = activate_package_shims(context, managers=managers, repair=True)
         return {
             "step": "package_shims",
@@ -432,6 +433,13 @@ def repair_hooks(
     context: HarnessContext, store: GuardStore, *, dry_run: bool, harness: str | None = None
 ) -> dict[str, object]:
     return _step(_hooks_result(context, store, dry_run=dry_run, harness=harness), dry_run=dry_run)
+
+
+def _states(status: dict[str, object]) -> list[object]:
+    details = status.get("manager_details")
+    keys = ("manager", "integrity", "path_active")
+    rows = details if isinstance(details, list) else []
+    return [{key: row.get(key) for key in keys} for row in rows if isinstance(row, dict)]
 
 
 def repair_package_shims(context: HarnessContext, *, dry_run: bool) -> dict[str, object]:

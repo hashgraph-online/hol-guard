@@ -491,3 +491,265 @@ fn an_outside_environment_keeps_only_its_own_root_entries() {
         assert!(withhold(Path::new(left_out)), "{left_out}");
     }
 }
+
+#[test]
+fn an_import_path_must_be_a_folder_of_the_private_copy() {
+    assert_eq!(copy_relative("src"), Some(PathBuf::from("src")));
+    assert_eq!(
+        copy_relative("./src/lib"),
+        Some(PathBuf::from(".\\src\\lib"))
+    );
+    for escaping in [
+        "",
+        "..",
+        "src/../..",
+        "/src",
+        "C:/src",
+        "src;C:/other",
+        "src:lib",
+        "~/src",
+        "$HOME",
+        "src\\..\\..",
+    ] {
+        assert_eq!(copy_relative(escaping), None, "{escaping}");
+    }
+}
+
+#[test]
+fn only_a_workspace_python_run_takes_an_import_path() {
+    let (_directory, workspace) = workspace();
+    let text = workspace.to_string_lossy().into_owned();
+    let mut arguments: Vec<String> = [COMMAND, "--workspace", &text, "--cwd", &text]
+        .into_iter()
+        .chain(["--timeout-seconds", "10", "--python-path", "src", "--"])
+        .chain(["python.exe", "-c", "print(1)"])
+        .map(str::to_owned)
+        .collect();
+    // The read-only evaluation profile never takes one.
+    assert!(parse(&arguments).is_err());
+    // Nor does a workspace run of anything other than Python.
+    arguments.splice(
+        1..1,
+        [
+            "--profile".to_owned(),
+            crate::windows_workspace::PROFILE.to_owned(),
+        ],
+    );
+    let node = arguments
+        .iter()
+        .position(|word| word == "python.exe")
+        .unwrap();
+    arguments[node] = "node.exe".to_owned();
+    assert!(parse(&arguments).is_err());
+}
+
+fn tsx_workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = canonical(directory.path()).unwrap();
+    for file in [
+        "package.json",
+        "a.test.ts",
+        "node_modules/tsx/package.json",
+        "node_modules/tsx/dist/cli.mjs",
+        "node_modules/tsx/dist/loader.mjs",
+        "node_modules/other/dist/loader.mjs",
+    ] {
+        let path = workspace.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{}").unwrap();
+    }
+    let bin = directory.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let node = bin.join("node.exe");
+    std::fs::write(&node, b"MZ fixture").unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&node)
+        .unwrap()
+        .set_len(crate::windows_node_build::MINIMUM_RUNTIME_BYTES)
+        .unwrap();
+    (directory, workspace, bin)
+}
+
+fn test_launch(workspace: &Path, profile: &str, command: &[String]) -> Vec<String> {
+    let workspace = workspace.to_string_lossy();
+    [
+        COMMAND,
+        "--profile",
+        profile,
+        "--workspace",
+        &workspace,
+        "--cwd",
+        &workspace,
+        "--timeout-seconds",
+        "5",
+        "--",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain(command.iter().cloned())
+    .collect()
+}
+
+#[test]
+fn a_planned_tsx_test_run_imports_the_staged_loader() {
+    // The Windows plan for `npx tsx --test` names tsx's loader as a `file:`
+    // URL; the runner hands Node the staged copy's loader instead, so the run
+    // never reads the live workspace or starts tsx's launcher.
+    let (_directory, workspace, bin) = tsx_workspace();
+    let response = crate::windows_node_test::prepare_vitest(&json!({
+        "command": ["npx", "tsx", "--test", "a.test.ts"],
+        "workspace": workspace,
+        "cwd": workspace,
+        "search_path": bin,
+    }));
+    let command: Vec<String> =
+        serde_json::from_value(response["value"]["command"].clone()).expect("plan");
+    let launch = parse(&test_launch(
+        &workspace,
+        crate::windows_node_test::PROFILE,
+        &command,
+    ))
+    .unwrap();
+    let arguments: Vec<String> = launch
+        .arguments
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    // Node's per-file test children never report back under the LPAC token,
+    // so the test files run in the one process.
+    assert_eq!(
+        arguments[..4],
+        [
+            "--preserve-symlinks",
+            "--preserve-symlinks-main",
+            "--experimental-test-isolation=none",
+            "--import"
+        ]
+    );
+    assert!(
+        arguments[4].starts_with("./") && arguments[4].ends_with("/tsx/dist/loader.mjs"),
+        "{arguments:?}"
+    );
+    assert_eq!(arguments[5..], ["--test", "a.test.ts"], "{arguments:?}");
+    assert!(launch.build.is_some_and(|build| build.outputs.is_empty()));
+}
+
+#[test]
+fn only_a_test_run_runs_its_files_in_one_process() {
+    // The same staged tsx loader without `--test` keeps Node's own options.
+    let (_directory, workspace, bin) = tsx_workspace();
+    let loader = url::Url::from_file_path(workspace.join("node_modules/tsx/dist/loader.mjs"))
+        .unwrap()
+        .to_string();
+    let command = vec![
+        bin.join("node.exe").to_string_lossy().into_owned(),
+        "--import".to_owned(),
+        loader,
+        "a.test.ts".to_owned(),
+    ];
+    let launch = parse(&test_launch(
+        &workspace,
+        crate::windows_node_test::PROFILE,
+        &command,
+    ))
+    .unwrap();
+    assert!(!launch
+        .arguments
+        .iter()
+        .any(|word| word.to_string_lossy().contains("test-isolation")));
+}
+
+#[test]
+fn only_the_tsx_loader_is_imported_and_only_by_a_test_run() {
+    let (_directory, workspace, bin) = tsx_workspace();
+    let node = bin.join("node.exe").to_string_lossy().into_owned();
+    let url = |file: &str| {
+        url::Url::from_file_path(workspace.join(file))
+            .unwrap()
+            .to_string()
+    };
+    let call = |import: String| {
+        vec![
+            node.clone(),
+            "--import".to_owned(),
+            import,
+            "--test".to_owned(),
+            "a.test.ts".to_owned(),
+        ]
+    };
+    let loader = url("node_modules/tsx/dist/loader.mjs");
+    assert!(parse(&test_launch(
+        &workspace,
+        crate::windows_node_test::PROFILE,
+        &call(loader.clone())
+    ))
+    .is_ok());
+    for refused in [
+        url("node_modules/other/dist/loader.mjs"),
+        url("a.test.ts"),
+        workspace
+            .join("node_modules/tsx/dist/loader.mjs")
+            .to_string_lossy()
+            .into_owned(),
+        "./node_modules/tsx/dist/loader.mjs".to_owned(),
+    ] {
+        assert!(
+            parse(&test_launch(
+                &workspace,
+                crate::windows_node_test::PROFILE,
+                &call(refused.clone())
+            ))
+            .is_err(),
+            "{refused}"
+        );
+    }
+    for profile in [
+        crate::windows_node_build::TOOL_PROFILE,
+        crate::windows_node_test::NODE_TEST_PROFILE,
+    ] {
+        assert!(
+            parse(&test_launch(&workspace, profile, &call(loader.clone()))).is_err(),
+            "{profile}"
+        );
+    }
+}
+
+#[test]
+fn inline_python_finds_an_installed_git_on_its_path() {
+    // `python -c 'import subprocess; subprocess.run(["git", "status"])'` ran
+    // with only the interpreter's folder and the Windows folders on `PATH`, so
+    // starting git failed with `WinError 2` and the contained run exited 1.
+    let roots = guard_runtime_windows_process::trusted_install_roots();
+    let git = git_directory(std::env::var_os("PATH").as_deref(), &roots)
+        .expect("git.exe must be on PATH under an installed-programs root");
+    let python = Path::new(r"C:\Program Files\Python312\python.exe");
+    let path = environment(python, false, None)
+        .into_iter()
+        .find(|(name, _)| name == "PATH")
+        .map(|(_, value)| value)
+        .unwrap();
+    assert!(std::env::split_paths(&path).any(|entry| entry == git));
+    let node = environment(python, true, None)
+        .into_iter()
+        .find(|(name, _)| name == "PATH")
+        .map(|(_, value)| value)
+        .unwrap();
+    assert!(!std::env::split_paths(&node).any(|entry| entry == git));
+}
+
+#[test]
+fn a_git_outside_the_installed_programs_roots_is_not_lent_to_the_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = canonical(directory.path()).unwrap();
+    std::fs::write(folder.join("git.exe"), b"").unwrap();
+    let search = std::env::join_paths([folder.clone()]).unwrap();
+    let roots = guard_runtime_windows_process::trusted_install_roots();
+    assert_eq!(git_directory(Some(&search), &roots), None);
+    // The same folder is accepted once it counts as an installed-programs
+    // root, so the refusal above is the root check and not a missing file.
+    assert_eq!(
+        git_directory(Some(&search), std::slice::from_ref(&folder)),
+        Some(folder)
+    );
+}

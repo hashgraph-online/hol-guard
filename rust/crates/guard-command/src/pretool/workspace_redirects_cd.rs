@@ -23,9 +23,10 @@ use crate::pretool::PathContext;
 /// Whether `projected` is `cd <one word> && ` followed by the Python
 /// interpreter fed on standard input, alone (`python_alone`). The word is
 /// plain, or single or double quoted with nothing the shell expands inside.
-pub(super) fn python_after_cd(projected: &str) -> bool {
+pub(super) fn python_after_cd(projected: &str, workspace: Option<&Path>) -> bool {
     after_cd(projected).is_some_and(|program| {
-        !program.contains('\n') && crate::pretool::script_content::fed::python_alone(program)
+        !program.contains('\n')
+            && crate::pretool::script_content::fed::python_alone(program, workspace)
     })
 }
 
@@ -138,7 +139,7 @@ mod tests {
         let body = "<<'EOF'\nimport os\nprint(os.getcwd())\nEOF";
         let entered = format!("cd '{cwd}' && python3 - {body}");
         assert_eq!(super::super::project(&entered), None, "{entered}");
-        let (projected, _, _, cd) = super::super::project_scan(&entered).unwrap();
+        let (projected, _, _, cd) = super::super::project_scan(&entered, None).unwrap();
         assert!(cd, "{projected}");
         assert!(enters_cwd(&projected, context), "{projected}");
         for elsewhere in [
@@ -158,7 +159,7 @@ mod tests {
             "cd /work/src && python3 -",
             "cd . && python3",
         ] {
-            assert!(python_after_cd(projected), "{projected}");
+            assert!(python_after_cd(projected, None), "{projected}");
         }
         for projected in [
             "python3 -",
@@ -175,7 +176,7 @@ mod tests {
             "cd a && sh -",
             "cd a && cd b && python3 -",
         ] {
-            assert!(!python_after_cd(projected), "{projected}");
+            assert!(!python_after_cd(projected, None), "{projected}");
         }
     }
 }

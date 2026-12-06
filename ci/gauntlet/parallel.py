@@ -220,6 +220,14 @@ class LoadGate:
     Waiting is itself bounded: after ``max_wait`` cumulative seconds spent blocked
     the gate admits unconditionally for the rest of its life, so a persistently
     busy host cannot starve a run forever.
+
+    ``memory`` reports whether the host is short of memory. While this run has
+    cases in flight (``running`` > 0) that wait has no budget: starting another
+    case on a host that is already swapping is how a run hangs the whole machine,
+    and the running cases will finish and free memory. With nothing in flight
+    the memory belongs to other software, so the wait is bounded by
+    ``max_memory_wait`` cumulative seconds; after that the gate admits one case
+    at a time, because the next call sees it running.
     """
 
     def __init__(
@@ -230,8 +238,15 @@ class LoadGate:
         clock: Callable[[], float] = time.monotonic,
         load: Callable[[], tuple[float, float, float]] | None = None,
         notify: Callable[[str], None] | None = None,
+        memory: Callable[[], bool] | None = None,
+        max_memory_wait: float = 900.0,
     ):
         self.max_load = max_load
+        self._memory = memory
+        self._memory_waiting = False
+        self._max_memory_wait = max_memory_wait
+        self._idle_memory_since: float | None = None
+        self._idle_memory_spent = 0.0
         self.max_wait = max_wait
         self._clock = clock
         self._load = load or os.getloadavg
@@ -241,11 +256,16 @@ class LoadGate:
         self._spent = 0.0
         self._exhausted = False
 
-    def __call__(self) -> bool:
-        """One notify line per wait episode: when it starts, ends, or hits the budget."""
+    def __call__(self, running: int = 0) -> bool:
+        """One notify line per wait episode: when it starts, ends, or hits the budget.
+
+        ``running`` is how many of this run's cases are in flight.
+        """
+        now = self._clock()
+        if self._memory_low(running, now):
+            return False
         if self._exhausted:
             return True
-        now = self._clock()
         current = self._load()[0]
         if current <= self.max_load:
             if self._waiting:
@@ -264,6 +284,70 @@ class LoadGate:
             self._notify(f"gauntlet: host load still {current:g}; waited {waited:g}s, proceeding")
         return self._exhausted
 
+    def _memory_low(self, running: int, now: float) -> bool:
+        """True while a new case must wait for host memory."""
+        low = self._memory is not None and self._memory()
+        if self._idle_memory_since is not None and (not low or running):
+            self._idle_memory_spent += now - self._idle_memory_since
+            self._idle_memory_since = None
+        if low and not running:
+            if self._idle_memory_since is None:
+                self._idle_memory_since = now
+            if self._idle_memory_spent + now - self._idle_memory_since >= self._max_memory_wait:
+                if self._memory_waiting:
+                    self._memory_waiting = False
+                    self._notify("gauntlet: host memory still low with nothing running; starting one case")
+                return False
+        if low:
+            if not self._memory_waiting:
+                self._memory_waiting = True
+                self._notify("gauntlet: host memory is low; waiting for memory to free")
+            return True
+        if self._memory_waiting:
+            self._memory_waiting = False
+            self._notify("gauntlet: host memory recovered; resuming")
+        return False
+
+
+LOW_MEMORY_FREE_PERCENT = 10
+_DARWIN_CRITICAL_PRESSURE = 4
+
+
+def _darwin_sysctl_int(name: str) -> int | None:
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    value = ctypes.c_int(0)
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if libc.sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+        return None
+    return value.value
+
+
+def host_memory_low() -> bool:
+    """True when the host is short of memory: macOS critical pressure or little memory left free.
+
+    Unknown platforms and read failures report False so the gate never blocks on
+    a reading it cannot make.
+    """
+    try:
+        if sys.platform == "darwin":
+            level = _darwin_sysctl_int("kern.memorystatus_vm_pressure_level")
+            free = _darwin_sysctl_int("kern.memorystatus_level")
+            return (level is not None and level >= _DARWIN_CRITICAL_PRESSURE) or (
+                free is not None and free <= LOW_MEMORY_FREE_PERCENT
+            )
+        if sys.platform.startswith("linux"):
+            fields: dict[str, int] = {}
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                name, _, rest = line.partition(":")
+                fields[name] = int(rest.split()[0])
+            total, available = fields.get("MemTotal"), fields.get("MemAvailable")
+            return bool(total) and available is not None and available * 100 <= total * LOW_MEMORY_FREE_PERCENT
+    except (OSError, ValueError, AttributeError):
+        return False
+    return False
+
 
 def run_scheduled(
     items: Sequence[T],
@@ -276,7 +360,7 @@ def run_scheduled(
     retry: Callable[[int, Any], bool] | None = None,
     cancel_retry: Callable[[int, Any], None] | None = None,
     worker_died: Callable[[int, BaseException], Any] | None = None,
-    admit: Callable[[], bool] | None = None,
+    admit: Callable[[int], bool] | None = None,
     slots: HostSlots | None = None,
     poll_interval: float = 0.2,
     grace: float = CANCEL_GRACE_SECONDS,
@@ -286,7 +370,8 @@ def run_scheduled(
     """Run every item with at most ``jobs`` concurrent workers; results follow input order.
 
     ``order`` is the spawn order as item indices and must be a permutation of them.
-    When ``admit`` is given a worker starts only while it returns true, and when
+    When ``admit`` is given a worker starts only while it returns true (it is passed
+    the number of workers already running), and when
     ``slots`` is given a worker starts only while a host slot is held, without
     ever blocking the scheduling loop; in that case ``spawn`` is called as
     ``spawn(item, lease)`` so the worker process inherits the lease fd and the
@@ -321,7 +406,7 @@ def run_scheduled(
             stop = False
             while pending or running:
                 while pending and len(running) < jobs:
-                    if admit is not None and not admit():
+                    if admit is not None and not admit(len(running)):
                         break
                     lease = slots.try_acquire() if slots is not None else None
                     if slots is not None and lease is None:

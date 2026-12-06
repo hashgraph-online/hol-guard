@@ -13,7 +13,8 @@
 //! The reading is narrow on purpose. The loop's own test is a constant
 //! (`true` or `:` for `while`, `false` for `until`), the body holds plain
 //! bindings, at most one exit and nothing but `sleep`, `echo` and `printf`
-//! besides, and no item opens a file. An expansion may only read a name an
+//! besides, and no item opens a file. The exit is an `if`, a `TEST && break`,
+//! or a `case` on a bound name whose leaving arm ends in `break`. An expansion may only read a name an
 //! earlier binding of the same pass filled, so the flat list reads the value
 //! the loop read. Every other shape keeps its review.
 
@@ -21,6 +22,10 @@ use super::super::for_loop_unroll::body::{body_items, body_items_keeping_substit
 use super::super::for_loop_unroll::{ordinary_loop_name, valid_identifier};
 use super::loops::{asks_the_same_question_each_pass, only_waits, opens_no_file, trailing_list};
 use super::{assemble, collect};
+use std::borrow::Cow;
+
+#[path = "control_flow_flatten_poll_case.rs"]
+mod case;
 
 /// Words that start a construct or leave one. A step or a body item spelled
 /// with one is a shape this reading does not follow.
@@ -44,7 +49,11 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     if !forever || *separator != "; " {
         return None;
     }
-    let (body, _, tail) = body_items_keeping_substitutions(after_test, &["done"])?;
+    let (body_text, mut case_exit) = match case::lift(after_test) {
+        Some((text, exit)) => (Cow::Owned(text), Some(exit)),
+        None => (Cow::Borrowed(after_test), None),
+    };
+    let (body, _, tail) = body_items_keeping_substitutions(&body_text, &["done"])?;
     let mut bound: Vec<String> = Vec::new();
     let mut parts: Vec<(String, &'static str)> = Vec::new();
     let (mut exits, mut waits) = (0usize, 0usize);
@@ -76,6 +85,12 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
             if closing != "fi" || separator != "; " {
                 return None;
             }
+            exits += 1;
+        } else if text == case::MARKER {
+            if separator != "; " {
+                return None;
+            }
+            waits += usize::from(case_exit_parts(case_exit.take()?, &bound, &mut parts)?);
             exits += 1;
         } else if separator == " && " {
             // `TEST && break`
@@ -117,6 +132,50 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     assemble(&parts, "")
 }
 
+/// Add the arms of a `case` exit to the flat list, and say whether every pass
+/// that stays sleeps in its arm. `None` when the `case` is not one a pass
+/// stands for.
+fn case_exit_parts(
+    exit: case::CaseExit,
+    bound: &[String],
+    parts: &mut Vec<(String, &'static str)>,
+) -> Option<bool> {
+    if !reads_only(&exit.word, bound, false) {
+        return None;
+    }
+    let mut leaves = false;
+    let mut staying_arms_wait = exit.arms.iter().any(|arm| arm.catch_all);
+    for arm in exit.arms {
+        let (steps, leaving) = match arm.items.split_last() {
+            Some(((last, _), steps)) if last == "break" => (steps, true),
+            _ => (arm.items.as_slice(), false),
+        };
+        let mut waited = false;
+        for (step, separator) in steps {
+            if *separator != "; " {
+                return None;
+            }
+            if leaving {
+                // Only one arm runs, but the flat list holds every arm, so a
+                // leaving arm that binds a name or changes the directory
+                // would hand a later command the value of an arm that never
+                // ran.
+                if !plain_step(step, bound) || changes_state(step) {
+                    return None;
+                }
+            } else if only_waits(step) {
+                waited = true;
+            } else if !prints(step, bound) {
+                return None;
+            }
+            parts.push((step.clone(), "; "));
+        }
+        leaves |= leaving;
+        staying_arms_wait &= leaving || waited;
+    }
+    leaves.then_some(staying_arms_wait)
+}
+
 /// The question a pass asks: one command that opens no file, changes no shell
 /// state and reads only names this pass bound.
 fn asks(test: &str, bound: &[String]) -> bool {
@@ -137,6 +196,12 @@ fn plain_step(step: &str, bound: &[String]) -> bool {
     !step.is_empty() && !starts_with_control(step) && reads_only(step, bound, true)
 }
 
+/// Whether any stage of `step` binds a name or changes the shell's state.
+fn changes_state(step: &str) -> bool {
+    step.split('|')
+        .any(|stage| super::command_word_changes_shell_state(stage.trim()))
+}
+
 /// `echo` or `printf` with no redirection, which prints a progress line each
 /// pass and leaves nothing behind.
 fn prints(text: &str, bound: &[String]) -> bool {
@@ -153,7 +218,7 @@ fn binding(text: &str) -> Option<String> {
     if !valid_identifier(name) || !ordinary_loop_name(name) {
         return None;
     }
-    let inner = value
+    let quoted = value
         .strip_prefix("\"$(")
         .and_then(|rest| rest.strip_suffix(")\""))
         .or_else(|| {
@@ -161,10 +226,8 @@ fn binding(text: &str) -> Option<String> {
                 .strip_prefix("$(")
                 .and_then(|rest| rest.strip_suffix(')'))
         });
-    let plain = match inner {
-        Some(inner) => {
-            !inner.contains(['$', '`', '(', ')', ';', '|', '&', '<', '>', '"', '\'', '\\'])
-        }
+    let plain = match quoted {
+        Some(inner) => expands_nothing(inner),
         None => {
             !value.is_empty()
                 && value.chars().all(|c| {
@@ -173,6 +236,26 @@ fn binding(text: &str) -> Option<String> {
         }
     };
     plain.then(|| name.to_owned())
+}
+
+/// Whether a substitution's text holds only plain words and quoted words that
+/// expand nothing: no expansion, no list, no redirection and no escape, inside
+/// or outside the quotes.
+fn expands_nothing(inner: &str) -> bool {
+    let mut quote: Option<char> = None;
+    for character in inner.chars() {
+        match (quote, character) {
+            (_, '`' | '(' | ')' | '\\') => return false,
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), _) => {}
+            (Some(_), '$') => return false,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '$' | ';' | '|' | '&' | '<' | '>') => return false,
+            (None, _) => {}
+        }
+    }
+    quote.is_none()
 }
 
 fn starts_with_control(text: &str) -> bool {

@@ -62,6 +62,57 @@ pub(super) fn expand_arguments(arguments: &[String], root: &Path) -> Option<Vec<
     Some(expanded)
 }
 
+/// The words the shell hands a command for one unquoted `word`, read from
+/// `directory`: the names the pattern matches, or, when it matches none, the
+/// word itself, since a shell with no `nullglob` or `failglob` passes an
+/// unmatched pattern through unchanged. `None` whenever the expansion is not
+/// fully known: a word this scan cannot read, an absolute or `..` path, a
+/// bracket it does not model, a directory it cannot list, or more names than
+/// containment is for.
+pub(in crate::pretool) fn shell_words(word: &str, directory: &Path) -> Option<Vec<String>> {
+    if !pattern(word)
+        || !expandable(word)
+        || word.starts_with('/')
+        || !directory.is_absolute()
+        || !brackets_modeled(&word.chars().collect::<Vec<char>>())
+    {
+        return None;
+    }
+    let directories_only = word.ends_with('/');
+    let mut found = vec![String::new()];
+    let mut inspected = 0;
+    for component in word.trim_end_matches('/').split('/') {
+        if component.is_empty() || component == "." || component == ".." {
+            return None;
+        }
+        found = step(component, &found, directory, &mut inspected)?;
+        if found.len() > MAX_MATCHES {
+            return None;
+        }
+    }
+    // A literal component after a pattern is joined without a look, and the
+    // shell keeps only names that are there.
+    found.retain(|name| {
+        let path = directory.join(name);
+        std::fs::symlink_metadata(&path).is_ok() && (!directories_only || path.is_dir())
+    });
+    if found.is_empty() {
+        return Some(vec![word.to_owned()]);
+    }
+    let mut found: Vec<String> = found
+        .into_iter()
+        .map(|name| {
+            if directories_only {
+                format!("{name}/")
+            } else {
+                name
+            }
+        })
+        .collect();
+    found.sort();
+    Some(found)
+}
+
 /// The workspace-relative names `pattern` matches, in the order the shell
 /// hands them over. `None` when the pattern matches nothing, because the
 /// shell then passes the pattern itself and the command reads a name that is

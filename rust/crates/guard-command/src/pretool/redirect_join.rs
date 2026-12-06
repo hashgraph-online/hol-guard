@@ -2,10 +2,32 @@
 
 use super::*;
 
+/// Read-only test routes a Windows workspace run may stand in for when the
+/// planner writes the run's log itself.
+const WINDOWS_TEST_RUNS: [&str; 4] = [
+    "native_node_test_readonly_containment_required",
+    "native_package_test_readonly_containment_required",
+    "native_pytest_readonly_containment_required",
+    "native_vitest_readonly_containment_required",
+];
+
+/// Whether the redirect-free text earned a read-only test route while the
+/// Windows planner reads the raw text's redirect. Such a route cannot write
+/// the log, so the raw text needs its own pass through the planner gate.
+pub(in crate::pretool) fn windows_test_route(
+    projected: &PreToolResultV1,
+    projection: &RedirectProjection,
+) -> bool {
+    projection.windows_log
+        && projected.minimum_action == "sandbox-required"
+        && WINDOWS_TEST_RUNS.contains(&projected.reason_code.as_str())
+}
+
 pub(in crate::pretool) fn join(
     mut projected: PreToolResultV1,
     raw: PreToolResultV1,
     projection: &RedirectProjection,
+    planned: Option<PreToolResultV1>,
 ) -> PreToolResultV1 {
     let (writes_file, bounded_writes) = (projection.writes_file, projection.bounded_writes);
     // Stripping a benign descriptor copy must not replace an allow the raw
@@ -24,7 +46,22 @@ pub(in crate::pretool) fn join(
         projection.init_chain && projected.reason_code != crate::pretool::git_init_chain::REASON;
     // A scratch log the sink writes itself leaves the core's own sandbox
     // route intact: the redirect is peeled before anything runs.
-    let sink_log = projection.sink_log
+    // On Windows the workspace planner writes `> file` itself, so the
+    // redirect leaves the projection's own workspace route in place.
+    // The raw text, redirect included, replaces a read-only test route only
+    // when the Windows planner gate admitted it as a workspace run with every
+    // screen it applies.
+    if windows_test_route(&projected, projection) {
+        if let Some(planned) = planned.filter(|planned| {
+            planned.minimum_action == "sandbox-required"
+                && planned.reason_code == "native_workspace_containment_required"
+        }) {
+            projected = planned;
+        }
+    }
+    let windows_log =
+        projection.windows_log && projected.reason_code == "native_workspace_containment_required";
+    let sink_log = (projection.sink_log || windows_log)
         && projected.minimum_action == "sandbox-required"
         && !projected.action.sensitive_target
         && !raw.action.sensitive_target

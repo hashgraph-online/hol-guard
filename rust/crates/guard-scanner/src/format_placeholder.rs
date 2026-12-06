@@ -6,6 +6,8 @@
 //! the value comes from elsewhere when the string is built, so reading the
 //! source shows no secret.
 
+use crate::line_view::LineView;
+
 /// The longest visible prefix before the placeholder.
 const MAX_PREFIX: usize = 12;
 
@@ -24,11 +26,12 @@ const MAX_WINDOW: usize = 512;
 /// After the placeholder the string may only end, or go on past whitespace
 /// or an escape such as `\n`; once it ends, the format arguments may not
 /// join text with `+` or pass a literal of their own.
-pub(crate) fn is_format_placeholder(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
+pub(crate) fn is_format_placeholder(matched: &str, line: &LineView<'_>) -> bool {
     let Some(index) = matched.find([':', '=']) else {
         return false;
     };
-    let before = &preceding[preceding.rfind(['\n', '\r']).map_or(0, |at| at + 1)..];
+    let before = line.line_before();
+    let rest_of_line = line.rest_of_line();
     if before.len() > MAX_WINDOW || rest_of_line.len() > MAX_WINDOW {
         return false;
     }

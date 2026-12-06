@@ -354,7 +354,7 @@ pub(crate) fn relative_from(base: &Path, target: &Path) -> PathBuf {
     path
 }
 
-fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
+pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     if input.get("read_only_workspace") != Some(&Value::Bool(true)) {
         return Err(unavailable(
             "Windows contains pytest read-only; a writable restricted run has no Windows backend.",

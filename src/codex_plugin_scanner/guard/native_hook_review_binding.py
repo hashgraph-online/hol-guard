@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import overload
 
 from .native_execution import _resident_request
+from .native_payload_facts import native_hook_facts_payload
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
@@ -250,15 +251,67 @@ def native_review_settle(
     return settled if settled in ("blocked", "allowed", "pending") else None
 
 
+def native_review_settle_claimed_payload(
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    workspace: Path | None,
+    identity: str,
+    claimed_saved_allow_hash: str,
+    claimed_approval_request_id: str | None,
+    spend: bool,
+    spend_before_ms: int | None = None,
+    final_response: Mapping[str, object] | None = None,
+) -> str | None:
+    """Transport a claimed retry to Rust, which derives its identity facts."""
+
+    settle = getattr(store, "settle_claimed_native_review_payload", None)
+    if not callable(settle):
+        return None
+    args: dict[str, object] = {
+        "harness": harness,
+        # Keep the Rust-owned identity facts within the resident transport bound.
+        "payload": native_hook_facts_payload(payload, harness=harness),
+        "workspace": str(workspace) if workspace is not None else None,
+        "identity": identity,
+        "claimed_saved_allow_hash": claimed_saved_allow_hash,
+        "claimed_approval_request_id": claimed_approval_request_id,
+        "claim_saved_approval": spend,
+        "now": datetime.now(tz=timezone.utc).isoformat(),
+    }
+    if spend_before_ms is not None:
+        args["spend_before_ms"] = spend_before_ms
+    if final_response is not None:
+        args["final_review"] = {"approval_reuse_status": final_response.get("approval_reuse_status")}
+    try:
+        settled = settle(**args)
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        return None
+    if final_response is not None and settled == "unchanged":
+        return "unchanged"
+    return settled if settled in ("blocked", "allowed", "pending") else None
+
+
 @overload
 def admit_accepted_call(
-    store: object, *, harness: str, payload: Mapping[str, object], response: dict[str, object]
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    response: dict[str, object],
+    relay_launch: Mapping[str, object] | None = None,
 ) -> dict[str, object]: ...
 
 
 @overload
 def admit_accepted_call(
-    store: object, *, harness: str, payload: Mapping[str, object], response: dict[str, object] | None
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    response: dict[str, object] | None,
+    relay_launch: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None: ...
 
 
@@ -268,16 +321,58 @@ def admit_accepted_call(
     harness: str,
     payload: Mapping[str, object],
     response: dict[str, object] | None,
+    relay_launch: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None:
-    """Record the witness for a call accepted through native review reuse."""
+    """Give the resident the final review evidence before the hook returns.
+
+    ``relay_launch`` (the launch's ``workspace`` and ``home_dir``) also hands the reviewed payload to
+    the resident, which records an approved browser call for Guard's relay when the launch is
+    relayed. The resident owns that decision.
+    """
 
     if response is None or response.get("approval_reuse_status") != "accepted":
         return response
-    record = getattr(store, "record_native_admitted_call", None)
+    record = getattr(store, "record_native_review_admission", None)
     if callable(record):
-        with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-            record(harness=harness, payload=dict(payload), now=datetime.now(tz=timezone.utc).isoformat())
+        relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
+        try:
+            record(
+                harness=harness,
+                payload={
+                    key: payload[key]
+                    for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
+                    if key in payload
+                },
+                now=datetime.now(tz=timezone.utc).isoformat(),
+                approval_reuse_status=response["approval_reuse_status"],
+                **relay_call,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            # Older residents expose only the accepted-call witness operation.
+            # Keep this fallback accepted-only so legacy runtimes never record
+            # blocked or pending responses as admissions.
+            if (
+                response.get("approval_reuse_status") == "accepted"
+                and getattr(error, "reason", None) == "native_guard_store_method_unknown"
+            ):
+                legacy_record = getattr(store, "record_native_admitted_call", None)
+                if callable(legacy_record):
+                    with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+                        legacy_record(
+                            harness=harness,
+                            payload={
+                                key: payload[key]
+                                for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
+                                if key in payload
+                            },
+                            now=datetime.now(tz=timezone.utc).isoformat(),
+                        )
     return response
 
 
-__all__ += ["admit_accepted_call", "native_review_policy_binding", "native_review_settle"]
+__all__ += [
+    "admit_accepted_call",
+    "native_review_policy_binding",
+    "native_review_settle",
+    "native_review_settle_claimed_payload",
+]

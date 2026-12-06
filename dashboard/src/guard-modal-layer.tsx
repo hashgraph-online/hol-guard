@@ -74,7 +74,7 @@ export function GuardModalLayer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-end justify-center bg-slate-950/45 p-4 backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-[200] flex items-end justify-center bg-slate-950/45 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-[2px] sm:items-center"
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
@@ -83,7 +83,7 @@ export function GuardModalLayer({
     >
       <div
         ref={panelRef}
-        className={`relative ${panelClassName}`}
+        className={`relative max-h-full overflow-y-auto ${panelClassName}`}
         onClick={(event) => event.stopPropagation()}
       >
         {children}

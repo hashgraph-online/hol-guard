@@ -568,6 +568,9 @@ pub(super) fn exact_safe_segment_with_context(
         && (!matches!(basename, "expr" | "seq")
             || super::glob_words::printed_globs_listable(model, segment, context)))
         || super::version_probes::safe_version_probe(basename, &segment.arguments)
+        || (basename == "npx"
+            && super::version_probes::npx_version_probe(&segment.arguments)
+            && context.npm_config_inert)
         || super::network_facts::safe_network_fact(basename, &segment.arguments)
         || super::status_facts::safe_status_fact(basename, &segment.arguments)
         || super::shell_limits::safe_shell_limit(basename, &segment.arguments)
@@ -575,8 +578,11 @@ pub(super) fn exact_safe_segment_with_context(
         || super::liveness_probes::safe_liveness_probe(basename, &segment.arguments)
         // The profile check reads the disk, so it holds only while no other
         // step of the line can create or link the directory first.
-        || (super::headless_browser_reads::safe_headless_browser_read(basename, &segment.arguments)
-            && no_peer_creates(model, segment))
+        || (super::headless_browser_reads::safe_headless_browser_page_read(
+            basename,
+            &segment.arguments,
+            context,
+        ) && super::headless_browser_reads::no_peer_creates_page(model, segment))
         || super::property_list_reads::safe_property_list_read(
             basename,
             &segment.arguments,
@@ -736,6 +742,8 @@ pub(super) fn exact_safe_segment_with_context(
                 || (matches!(basename, "mkdir" | "touch")
                     && super::chain_temporary::creation_chain(model))
                 || (basename == "mkdir" && super::chain_temporary::mkdir_chain(model))
+                || (basename == "mkdir"
+                    && super::headless_browser_peers::dump_beside_directory_makes(model))
                 || (matches!(basename, "mkdir" | "touch" | "rm")
                     && super::chain_temporary::removal_chain(model, context))
                 || (basename == "ln" && super::symlink_writes::link_chain(model, context)))

@@ -19,9 +19,9 @@ mod input;
 mod join;
 #[path = "redirect_leading_chain.rs"]
 mod leading_chain;
-pub(super) use join::join;
 #[cfg(test)]
 use join::rank;
+pub(super) use join::{join, windows_test_route};
 #[path = "redirect_rewrite.rs"]
 mod rewrite;
 pub(super) use rewrite::{boundary, remove_quoted_heredoc, skip_heredoc_bodies, trailing_word};
@@ -63,6 +63,9 @@ pub(super) struct RedirectProjection {
     /// write to a scratch log, and writes that file itself, so the core runs
     /// contained and the redirect never reaches the sandbox.
     pub(super) sink_log: bool,
+    /// On Windows, the workspace planner reads the raw text, `> file`
+    /// included, into a chain whose run writes that file inside the root.
+    pub(super) windows_log: bool,
 }
 
 impl RedirectProjection {
@@ -334,8 +337,13 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // session's directory, which lie outside that sandbox. Agent instruction
     // files such as AGENTS.md keep the sandbox route either way, since the
     // sandbox denies writing them.
+    let bare_cat = stdin::is_bare_cat(&model);
+    // After a leading `cd`, only an absolute temporary target is taken: a
+    // relative one would land wherever the `cd` leads, not where the target
+    // check looked. The `cd` stays, so the rest of the pipeline proves it.
+    let cd_then_cat = temporary_chain && stdin::is_cd_then_bare_cat(&model);
     let command = if saw_stdin_data
-        && stdin::is_bare_cat(&model)
+        && (bare_cat || cd_then_cat)
         && bounded_writes
         && writes_file
         && targets.iter().all(|target| {
@@ -344,7 +352,11 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                     || plan_note_output_target(target, context)
                     || sibling_heredoc_target(target, context))
         }) {
-        NO_OP.to_owned()
+        if bare_cat {
+            NO_OP.to_owned()
+        } else {
+            without_trailing_cat(&command)?
+        }
     } else {
         command
     };
@@ -362,7 +374,18 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         init_chain,
         written: targets,
         sink_log: false,
+        windows_log: false,
     })
+}
+
+/// `cd DIR && cat` with the final bare `cat` replaced by the no-op, or `None`
+/// when the projected text does not end in that word.
+fn without_trailing_cat(command: &str) -> Option<String> {
+    let head = command.trim_end().strip_suffix("cat")?;
+    if !head.ends_with([' ', '\t', '&', ';', '|', '\n']) {
+        return None;
+    }
+    Some(format!("{head}{NO_OP}"))
 }
 
 /// The command model of the projected text, reading the shell control flow

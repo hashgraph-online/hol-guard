@@ -31,7 +31,7 @@ pub(super) mod names;
 #[path = "tracked_store_directories.rs"]
 mod stores;
 #[path = "tracked_scan_verdicts.rs"]
-mod verdicts;
+pub(in crate::pretool) mod verdicts;
 
 /// The text a credential-word write screen outside this module reads for
 /// `segment`: its own text, without the words that name tracked documents
@@ -136,10 +136,10 @@ impl TrackedFiles {
         !image_declares_secret(&text) && clean(&text, &rendered)
     }
 
-    /// Whether `path` is a regular file the nearest repository tracks outside
-    /// every credential store, whatever its size or content.
-    pub(super) fn committed(&mut self, path: &Path) -> bool {
-        self.tracked(path, u64::MAX).is_some()
+    /// Whether the nearest repository tracks regular file `path` outside every
+    /// store, and outside program folders unless its bytes are `read` after.
+    pub(super) fn committed(&mut self, path: &Path, read: bool) -> bool {
+        self.tracked(path, u64::MAX).is_some() && (read || !stores::in_program_folder(path))
     }
 
     /// The length of `path` and its name in the repository index, when it is
@@ -258,16 +258,14 @@ fn clean(text: &str, rendered: &[u8]) -> bool {
 
 /// Whether the readable text of an image declares a Kubernetes `Secret`,
 /// as a manifest in a text chunk would, read as written and with its escapes
-/// decoded. `secret_object` would also reject any backslash, and compressed
-/// pixels hold plenty of those, so an escape counts only when decoding it
-/// spells a `Secret` kind.
+/// decoded.
 fn image_declares_secret(text: &str) -> bool {
     names::declares_secret_object(text) || names::declares_secret_object(&unescaped(text))
 }
 
 /// `text` with the backslash escapes of YAML, JSON and TOML strings decoded:
-/// `\xHH`, `\uHHHH`, `\UHHHHHHHH`, octal digits, a folded line break, and a
-/// backslash before any other character dropped. Decoding more than one
+/// `\xHH`, `\uHHHH`, `\UHHHHHHHH`, octal digits, a line-ending backslash with
+/// every blank after it, and a backslash before any other character dropped. Decoding more than one
 /// format would is the safe direction here: it can only reveal a kind.
 fn unescaped(text: &str) -> String {
     let mut decoded = String::with_capacity(text.len());
@@ -299,10 +297,12 @@ fn unescaped(text: &str) -> String {
                     .and_then(char::from_u32)
                     .map(|character| (character, digits))
             }
-            '\n' | '\r' => {
-                rest = rest
-                    .trim_start_matches(['\r', '\n'])
-                    .trim_start_matches([' ', '\t']);
+            ' ' | '\t' | '\n' | '\r'
+                if rest
+                    .trim_start_matches([' ', '\t'])
+                    .starts_with(['\n', '\r']) =>
+            {
+                rest = rest.trim_start_matches([' ', '\t', '\r', '\n']);
                 continue;
             }
             _ => None,

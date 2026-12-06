@@ -12,7 +12,7 @@
     "test:mcp-setup": "tsx src/protection-center/mcp-setup-receipts.test.ts",
     "test:operator-health": "bun src/operator-health.test.tsx",
     "test:native-review-contract": "tsx src/native-review-contract.test.ts",
-    "test:vault": "tsx src/vault-workspace.test.tsx",
+    "test:vault": "tsx src/vault/env-parser.test.ts && tsx src/vault/env-folder.test.ts && tsx src/vault/api.test.ts && tsx src/vault-workspace.test.tsx",
     "build": "vite build",
     "pretest": "tsx src/swarm/model.test.ts && tsx src/swarm/work.test.ts && tsx src/native-review-contract.test.ts && bun src/operator-health.test.tsx && tsx src/guard-daemon-origin.test.ts && tsx src/supply-chain-fix-all.test.tsx && tsx src/supply-chain-issues.test.ts && tsx src/scsr-phase09e-posture-banners.test.ts && tsx src/guard-action.test.ts && tsx src/authoritative-action-surfaces.test.tsx && tsx src/protection-health.test.ts && tsx src/protection-repair-flow.test.ts && tsx src/protection-repair-reasons.test.ts && tsx src/protection-center/protection-landing.test.tsx && npm run test:context-assistance && npm run test:vault",
     "test:command-ui": "tsx src/command-activity/command-activity-state.test.ts && tsx src/command-activity/command-activity-presenters.test.ts && tsx src/command-activity/command-activity-ui-contract.test.ts",

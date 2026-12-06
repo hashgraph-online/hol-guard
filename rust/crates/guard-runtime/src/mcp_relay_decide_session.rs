@@ -65,7 +65,12 @@ pub(crate) fn session_decidable(
         // needs the center it links and the OAuth source the row is written
         // with.
         Some(ASK_MODE) => {
-            review.approval_center_origin.is_some() && review.review_oauth_source.is_some()
+            review.review_oauth_source.is_some()
+                && super::settlement::live_approval_center_origin(
+                    guard_home,
+                    review.approval_center_origin.as_deref(),
+                )
+                .is_some()
         }
         // Each call reads the session config's mode instead.
         None => true,

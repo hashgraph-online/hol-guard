@@ -183,7 +183,7 @@ fn segment_runs_helpers(original: &crate::CommandSegmentV1, context: PathContext
                         // core.fsmonitor there can start. The read forms are
                         // the only ones that reach here, because the proof
                         // that admits the subcommand screens them first.
-                        "submodule" => true,
+                        "submodule" | "verify-commit" | "verify-tag" => true,
                         _ => false,
                     }
                 })

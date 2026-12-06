@@ -693,6 +693,8 @@ fn a_stderr_merging_pipe_decides_like_the_pipeline_it_spells() {
 #[path = "native_command_compound_launch_tests.rs"]
 mod compound_launch;
 
+#[path = "native_command_case_poll_tests.rs"]
+mod case_poll;
 #[path = "native_command_clock_wait_tests.rs"]
 mod clock_wait;
 #[path = "native_command_substituted_launch_tests.rs"]

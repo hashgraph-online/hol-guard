@@ -678,7 +678,18 @@ fn mutation_directory_stays_in_workspace(cwd: &str, context: PathContext<'_>) ->
     else {
         return false;
     };
+    // Both sides in the same canonical spelling: on Windows the canonical
+    // workspace carries the `\\?\` prefix the `cd` target as written lacks,
+    // so a literal comparison would never find the target inside it.
     let target = std::path::Path::new(cwd);
+    let Some(target) = target
+        .is_absolute()
+        .then(|| std::fs::canonicalize(target).ok())
+        .flatten()
+    else {
+        return false;
+    };
+    let target = target.as_path();
     let home = context
         .home_dir
         .and_then(|home| std::fs::canonicalize(home).ok());

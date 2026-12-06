@@ -316,7 +316,8 @@
         "remediation": {"type": ["string", "null"]},
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
-        "source": {"type": "string", "minLength": 1}
+        "source": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },
     "finding": {
@@ -332,7 +333,41 @@
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
-        "category": {"type": "string", "minLength": 1}
+        "category": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
+      }
+    },
+    "findingExplanation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stableId",
+        "confidence",
+        "surface",
+        "evidenceLocation",
+        "summary",
+        "safeExample",
+        "dangerousExample",
+        "docsUrl",
+        "fixable"
+      ],
+      "properties": {
+        "stableId": {"type": "string", "minLength": 1},
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "surface": {"type": "string", "minLength": 1},
+        "evidenceLocation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "filePath": {"type": "string", "minLength": 1},
+            "lineNumber": {"type": "integer", "minimum": 1}
+          }
+        },
+        "summary": {"type": "string", "minLength": 1},
+        "safeExample": {"type": "string", "minLength": 1},
+        "dangerousExample": {"type": "string", "minLength": 1},
+        "docsUrl": {"type": "string", "format": "uri", "pattern": "^https://"},
+        "fixable": {"type": "boolean"}
       }
     },
     "check": {
@@ -644,7 +679,25 @@
         "incompleteIntegrationCount": {"type": "integer", "minimum": 0},
         "pointsCovered": {"type": "integer", "minimum": 0},
         "pointsAvailable": {"type": "integer", "minimum": 0},
-        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100}
+        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "analyzerGapCount": {"type": "integer", "minimum": 0},
+        "analyzerGaps": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/analyzerGap"}
+        }
+      }
+    },
+    "analyzerGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "status"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "enum": ["analyzer_unavailable", "analyzer_timeout", "analyzer_failed", "analyzer_skipped", "analyzer_incomplete"]},
+        "name": {"type": "string", "minLength": 1},
+        "status": {"type": "string", "minLength": 1},
+        "analyzer": {"type": "string", "minLength": 1},
+        "analyzers": {"type": "array", "items": {"type": "string", "minLength": 1}}
       }
     },
     "scoreDimension": {

@@ -28,6 +28,7 @@ use crate::local_store_read::STORE_FILE_NAME;
 const DOMAIN: &[u8] = b"hol-guard.native-admitted-call.v1\0";
 const EVENT_NAME: &str = "native-review.call-admitted";
 pub(crate) const RECORD_METHOD: &str = "record_native_admitted_call";
+pub(crate) const REVIEW_METHOD: &str = "record_native_review_admission";
 pub(crate) const LOOKUP_METHOD: &str = "native_admitted_call";
 /// The longest a reviewed call may run before its output loses the witness.
 const WINDOW_MICROS: i64 = 60 * 60 * 1_000_000;
@@ -95,8 +96,21 @@ fn args_key(args: &Args) -> StoreResult<Option<(String, String)>> {
     Ok(Some((key, now)))
 }
 
-/// `record_native_admitted_call`: writes the witness for an approved call.
-/// `false` when the call has no witness key or already had one.
+pub(crate) fn accepted(status: Option<&Value>) -> bool {
+    status.and_then(Value::as_str) == Some("accepted")
+}
+
+/// Reject unaccepted reviews before opening the store or waiting for its write lock.
+/// The original direct operation already established admission before it was called.
+pub(crate) fn declines(method: &str, args: &Map<String, Value>) -> bool {
+    match method {
+        RECORD_METHOD if !args.contains_key("approval_reuse_status") => false,
+        REVIEW_METHOD | RECORD_METHOD => !accepted(args.get("approval_reuse_status")),
+        _ => false,
+    }
+}
+
+/// Writes the witness for an admitted call, once per call key.
 pub(crate) fn record(connection: &Connection, args: &Args) -> StoreResult<Value> {
     let Some((key, now)) = args_key(args)? else {
         return Ok(json!(false));
@@ -116,6 +130,25 @@ pub(crate) fn record(connection: &Connection, args: &Args) -> StoreResult<Value>
         ],
     )?;
     Ok(json!(inserted == 1))
+}
+
+/// Writes the witness for `method`'s call. A reviewed browser call on a launch Guard's relay wraps
+/// is also handed to the relay (`relay_approved_call.rs`); a store that cannot take the relay's
+/// row leaves the relay to review the call, as before.
+pub(crate) fn record_method(
+    connection: &Connection,
+    guard_home: &str,
+    method: &str,
+    args: &Args,
+) -> StoreResult<Value> {
+    let recorded = record(connection, args)?;
+    // A duplicate witness is an admission already recorded: handing it over again would replace a
+    // relay row that call already spent with an unclaimed one. A call with no witness key has no
+    // duplicate to tell apart.
+    if method == REVIEW_METHOD && (recorded == json!(true) || args_key(args)?.is_none()) {
+        let _ = crate::relay_approved_call::record_admitted(connection, guard_home, args.0);
+    }
+    Ok(recorded)
 }
 
 /// Deletes up to `PRUNE_BATCH` of the oldest witnesses that have left the

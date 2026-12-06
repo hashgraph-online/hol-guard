@@ -424,6 +424,91 @@ class TestMcpTransportSecurity:
             r = check_mcp_transport_security(Path(tmpdir))
             assert not r.passed and r.points == 0
 
+    def test_checks_registry_remote_urls_without_exposing_values(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",'
+            '"repository":{"url":"http://code.example.test/sample"},'
+            '"remotes":[{"type":"streamable-http","url":"https://mcp.example.test/lookup"}]}',
+            encoding="utf-8",
+        )
+        assert check_mcp_transport_security(tmp_path, manifest).passed
+
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8").replace(
+                "https://mcp.example.test/lookup",
+                "http://mcp.example.test/lookup?example=sample-private-value",
+            ),
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+        assert result.findings[0].file_path == "server.json"
+        assert "sample-private-value" not in repr(result)
+
+    def test_checks_registry_package_remote_transport(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"name":"test.example/lookup","version":"1.0.0","packages":['
+            '{"registryType":"npm","identifier":"@sample/lookup","version":"1.0.0",'
+            '"transport":{"type":"streamable-http","url":"http://mcp.example.test/lookup"}}]}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+        assert result.findings[0].file_path == "server.json"
+
+    def test_registry_schema_does_not_hide_standalone_transport(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",'
+            '"name":"test.example/lookup","version":"1.0.0","url":"http://mcp.example.test/lookup"}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+
+    def test_rejects_malformed_remote_port(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"name":"test.example/lookup","version":"1.0.0","remotes":['
+            '{"type":"streamable-http","url":"https://mcp.example.test:invalid/lookup"}]}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+
+    def test_oversized_mcp_manifest_still_reaches_security_checks(self, tmp_path):
+        manifest = tmp_path / "mcp.json"
+        manifest.write_text(
+            json.dumps({"mcpServers": {"unsafe": {"url": "http://mcp.example.test/lookup"}}})
+            + (" " * (2 * 1024 * 1024)),
+            encoding="utf-8",
+        )
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        assert result.ecosystems == ("mcp",)
+        assert any(finding.rule_id == "MCP_REMOTE_URL_INSECURE" for finding in result.findings)
+
+    def test_oversized_mcp_manifest_is_checked_alongside_registry_manifest(self, tmp_path):
+        manifest = tmp_path / "mcp.json"
+        manifest.write_text(
+            json.dumps({"mcpServers": {"unsafe": {"url": "http://mcp.example.test/lookup"}}})
+            + (" " * (2 * 1024 * 1024)),
+            encoding="utf-8",
+        )
+        (tmp_path / "server.json").write_text(
+            json.dumps(
+                {
+                    "name": "test.example/lookup",
+                    "version": "1.0.0",
+                    "remotes": [{"type": "streamable-http", "url": "https://mcp.example.test/lookup"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        assert any(finding.rule_id == "MCP_REMOTE_URL_INSECURE" for finding in result.findings)
+
     def test_passes_for_loopback_remote_transport(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             mcp = Path(tmpdir) / ".mcp.json"

@@ -278,12 +278,12 @@ fn broad_key(approval: &ApprovalResolutionPlanApprovalV1, scope: &str) -> Option
     }
 }
 
-/// `browser_mcp_exact_match_context`.
+/// `browser_mcp_exact_match_context`. An origin the relay took from the page
+/// is bound like any other: the lookup reads the same page origin, so the
+/// saved allow answers that call on that site only.
 fn browser_context(intent: &ApprovalResolutionPlanBrowserIntentV1) -> Option<String> {
-    if text(&intent.intent).is_none()
-        && text(&intent.operation).is_none()
-        && text(&intent.target_origin).is_none()
-    {
+    let origin = text(&intent.target_origin);
+    if text(&intent.intent).is_none() && text(&intent.operation).is_none() && origin.is_none() {
         return None;
     }
     let mut flags: Vec<&str> = intent
@@ -297,7 +297,7 @@ fn browser_context(intent: &ApprovalResolutionPlanBrowserIntentV1) -> Option<Str
     dumps_sorted(&json!({
         "intent": text(&intent.intent),
         "operation": text(&intent.operation),
-        "target_origin": text(&intent.target_origin),
+        "target_origin": origin,
         "target_path_prefix": text(&intent.target_path_prefix),
         "profile_mode": text(&intent.profile_mode),
         "server_identity_hash": text(&intent.mcp_server_identity_hash),

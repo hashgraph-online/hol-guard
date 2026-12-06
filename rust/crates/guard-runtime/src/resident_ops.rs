@@ -204,7 +204,11 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::McpRelayServerReport(request) => {
                 let policy_store =
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
-                crate::mcp_relay_servers::report(&request, policy_store.mcp_relay_servers())
+                crate::mcp_relay_servers::report(
+                    &request,
+                    policy_store.mcp_relay_servers(),
+                    policy_store.guard_home(),
+                )
             }
             ResidentOperationV1::ApprovalChallenge(request) => {
                 let policy_store =

@@ -41,9 +41,11 @@ def configure_extension_builder_parser(subparsers: argparse._SubParsersAction[ar
         "--from",
         dest="source_adapter",
         required=True,
-        choices=("cli", "help", "click", "oclif", "mcp", "snapshot", "openapi", "manifest"),
+        choices=("cli", "help", "click", "oclif", "mcp", "snapshot", "openapi", "manifest", "secret-provider"),
     )
-    generate.add_argument("--input", type=Path, required=True, help="Local exported inventory or discovery snapshot")
+    generate.add_argument(
+        "--input", type=Path, help="Local exported inventory, discovery snapshot, or provider metadata"
+    )
     generate.add_argument(
         "--output", type=Path, required=True, help="New kit directory; existing directories are not overwritten"
     )
@@ -64,6 +66,11 @@ def configure_extension_builder_parser(subparsers: argparse._SubParsersAction[ar
         "--provider",
         action="store_true",
         help="Draft recorded responses for a provider manifest (--from manifest); --output names a new file",
+    )
+    generate.add_argument(
+        "--secret-provider",
+        action="store_true",
+        help="Draft a default-off secret-provider manifest; --output names a new file",
     )
     generate.add_argument("--server", help="MCP server name the --browser driver matches")
     generate.add_argument(
@@ -88,6 +95,9 @@ def configure_extension_builder_parser(subparsers: argparse._SubParsersAction[ar
     validate.add_argument("--browser", action="store_true", help="Compile a browser driver profile as a contribution")
     validate.add_argument(
         "--provider", action="store_true", help="Run the provider conformance checks on a provider manifest"
+    )
+    validate.add_argument(
+        "--secret-provider", action="store_true", help="Validate a secret-provider manifest without connecting"
     )
     validate.add_argument(
         "--gate-rows",
@@ -119,8 +129,8 @@ def configure_extension_builder_parser(subparsers: argparse._SubParsersAction[ar
 
 
 def _one_mode(args: argparse.Namespace) -> None:
-    if sum(bool(getattr(args, mode, False)) for mode in ("cloud", "browser", "provider")) > 1:
-        raise BuilderError("builder_mode", "Choose one of --cloud, --browser or --provider.")
+    if sum(bool(getattr(args, mode, False)) for mode in ("cloud", "browser", "provider", "secret_provider")) > 1:
+        raise BuilderError("builder_mode", "Choose one of --cloud, --browser, --provider or --secret-provider.")
 
 
 def _generate(args: argparse.Namespace) -> dict[str, object]:
@@ -131,6 +141,12 @@ def _generate(args: argparse.Namespace) -> dict[str, object]:
     from ..extension_builder.review import default_review, load_review
 
     _one_mode(args)
+    if args.secret_provider:
+        from .extension_builder_secret_provider import generate_secret_provider_manifest
+
+        return generate_secret_provider_manifest(args)
+    if args.input is None:
+        raise BuilderError("missing_input", "Provide --input for extension discovery.")
     if args.provider:
         from .extension_builder_provider import generate_provider_recordings
 
@@ -272,6 +288,12 @@ def _operate(args: argparse.Namespace) -> dict[str, object]:
             from .extension_builder_provider import validate_provider_manifest
 
             return validate_provider_manifest(args.kit, args.recordings, args.gate_rows)
+        if args.secret_provider:
+            from .extension_builder_secret_provider import validate_secret_provider_manifest
+
+            if args.recordings is not None or args.gate_rows is not None:
+                raise BuilderError("builder_mode", "--recordings and --gate-rows do not apply to --secret-provider.")
+            return validate_secret_provider_manifest(args.kit)
         if args.recordings is not None:
             raise BuilderError("builder_mode", "--recordings only applies to --provider.")
         if args.browser:
@@ -300,12 +322,11 @@ def _emit(result: dict[str, object], command: str, output: TextIO) -> None:
         )
         for item in result["files"] if isinstance(result["files"], list) else []:
             if isinstance(item, dict):
-                print(f"{item['action']}: {item['path']}", file=output)
-        print(f"Plan digest: {result['planDigest']}", file=output)
+                print("A source change was prepared. Use --json for bounded details.", file=output)
+        print("The plan digest is available in --json output.", file=output)
     elif command == "diff":
         print("Kits differ." if result["changed"] else "Kits are identical.", file=output)
-        for name in ("addedOperations", "removedOperations", "changedOperations", "changedReviews"):
-            print(f"{name}: {result[name]}", file=output)
+        print("Diff details are available in --json output.", file=output)
     elif command in ("generate", "validate") and result.get("provider"):
         from .extension_builder_provider import emit_provider_summary
 
@@ -318,22 +339,23 @@ def _emit(result: dict[str, object], command: str, output: TextIO) -> None:
         from .extension_builder_cloud import emit_cloud_summary
 
         emit_cloud_summary(result, output)
+    elif command == "generate" and result.get("secret_provider"):
+        print("Drafted a default-off secret-provider manifest.", file=output)
+        print("Replace synthetic endpoint metadata, then run extensions validate --secret-provider.", file=output)
+    elif command == "validate" and result.get("secret_provider"):
+        verdict = "passes" if result.get("passed") else "fails"
+        print(f"Secret-provider manifest {verdict}.", file=output)
+        if result.get("passed") is not True:
+            print("Use --json for the bounded validation diagnostic codes.", file=output)
     elif command == "validate" and result.get("cloud"):
-        print(
-            f"Validated {result['providerId']}: {result['actions']} actions, {result['fixtures']} fixtures passed.",
-            file=output,
-        )
+        print("Validated the cloud action pack.", file=output)
     elif command == "handoff":
-        print(f"Contribution handoff is ready for {result['contributionId']}.", file=output)
+        print("Contribution handoff is ready.", file=output)
         print("Source, fixture, external trust mapping, and generated projections agree.", file=output)
         print("No target was executed and active protection was not changed.", file=output)
     else:
         verb = "Generated" if command == "generate" else "Validated"
-        print(
-            f"{verb} {result['contributionId']}: {result['discoveredOperations']} operations, "
-            f"{result['reviewedOperations']} explicitly reviewed.",
-            file=output,
-        )
+        print(f"{verb} the extension contribution.", file=output)
         print("No target was executed and active protection was not changed.", file=output)
         print("Inspect report.json and review.json before contributing.", file=output)
 
@@ -346,7 +368,7 @@ def run_extension_builder_command(args: argparse.Namespace, *, output_stream: Te
         if args.json:
             print(canonical_json(exc.to_dict()), end="", file=output)
         else:
-            print(f"{exc.code}: {exc}", file=sys.stderr)
+            print(f"{exc.code}: extension builder request was refused.", file=sys.stderr)
         return exc.exit_code
     except OSError:
         error = BuilderError(
@@ -360,7 +382,9 @@ def run_extension_builder_command(args: argparse.Namespace, *, output_stream: Te
     except KeyboardInterrupt:
         return 130
     if args.json:
-        print(canonical_json(result), end="", file=output)
+        from .render import emit_guard_payload
+
+        emit_guard_payload("extensions", result, True, output_stream=output)
     else:
         _emit(result, args.extension_builder_command, output)
     if args.extension_builder_command == "diff" and result.get("changed"):

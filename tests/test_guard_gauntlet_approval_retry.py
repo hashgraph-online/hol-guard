@@ -82,6 +82,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-approval-block-site",
         "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
+        "browser-approval-relay-session-site",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]

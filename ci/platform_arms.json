@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "comment": "Every non-Unix behaviour arm in rust/crates/*/src \u2014 `#[cfg(..)]` attribute or `cfg!(..)` expression \u2014 with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
+ "comment": "Every non-Unix behaviour arm in rust/crates/*/src — `#[cfg(..)]` attribute or `cfg!(..)` expression — with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
  "arms": [
   {
    "file": "rust/crates/guard-command/src/adapters/hook/hook_adapter_paths.rs",
@@ -435,6 +435,22 @@
    "body": "7e746b86d8f7"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Reads a core that starts with a home passthrough launcher (`~/.local/bin/run-queued -- <run>`) as the run after it, and keeps it only on the Node test-runner route. The Windows sink peel drops the same launcher before it runs the core with no shell, and the run is then authorized again as itself; Unix runs the script under its workspace sandbox instead.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn contained_test_reason -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "c79d8393100d"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Parses the run a passthrough launcher stands for. The launcher must be a home or absolute `sh`/`bash` script whose body is exactly an optional `[ \"$1\" = \"--\" ] && shift` and `exec \"$@\"`; any other script, a `--` without the shift line, or an inexact run keeps the review.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn launched_core( core: &CanonicalCommandV1, context: PathContext<'_>, ) -> Option<CanonicalCommandV1>",
+   "cfg": "not(unix)",
+   "body": "b7ffc4d01434"
+  },
+  {
    "verdict": "windows-unsupported",
    "note": "Windows has no read-only package-test containment route at all: `resolved` there filters only the Node build, Node tool and Node test-runner reasons, and `windows_contained` never admits a package-test reason, so no package-test receipt exists to root in a project that carries no repository. The Unix arm's wider root lookup would change nothing off Unix, and this arm returns `None` to say so.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
@@ -444,11 +460,11 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Only the Node build, Node tool, Node test-runner and package-test reasons are filtered here: each keeps its receipt only for a run the Windows planner can stage (a direct spelling or a named package script whose words are read from the nearest manifest, inside the session, from a flat npm or Yarn classic install); pnpm stores, tsx and Bun runs keep review. Every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
+   "note": "Only the Node build, Node tool, Node test-runner and package-test reasons are filtered here: each keeps its receipt only for a run the Windows planner can stage (a direct spelling or a named package script whose words are read from the nearest manifest, inside the session, from a flat npm or Yarn classic install); pnpm stores, tsx and Bun runs keep review. `npx` and `bunx` are read past the runner options the sink peels (`--no-install`, `--cwd DIR`), and a `--cwd` directory must resolve inside the session; options that fetch a package keep review. Every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn resolved( model: &CanonicalCommandV1, reason: &'static str, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> Option<&'static str>",
    "cfg": "not(unix)",
-   "body": "b8aa2d32ade5"
+   "body": "2123d963f3c6"
   },
   {
    "verdict": "windows-equivalent",
@@ -468,11 +484,19 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Admits the words of a Node test runner call, typed directly or read from a package script, only in the forms the Windows sink plans: the runner's own spelling, npx, a manager's exec, node on the runner entry, tsx's `--test` launcher or Bun on an installed runner entry, with at most a heap bound, from a flat install inside the staged root; other Bun runs, tsx loader runs and pnpm stores keep the review.",
+   "note": "Admits the words of a Node test runner call, typed directly or read from a package script, only in the forms the Windows sink plans: the runner's own spelling, npx, a manager's exec, node on the runner entry, tsx's `--test` launcher, the sink's own relaunch of tsx as Node importing the session's installed tsx loader, or Bun on an installed runner entry, with at most a heap bound, from a flat install inside the staged root; other Bun runs, other loaders and pnpm stores keep the review.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool",
    "cfg": "not(unix)",
-   "body": "5f0037a53492"
+   "body": "2dd810403880"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Reads `node --import file:///<session>/node_modules/tsx/dist/loader.mjs <rest>`, the launch the Windows sink plans for a tsx run and asks for again, as `tsx <rest>`. Only a file URL with no query or fragment that canonicalizes to an existing tsx loader inside the session root qualifies; a sibling's or another package's loader, or a relative import, keeps the review.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn sink_tsx_launch(argv: &[String], session: &Path) -> Option<Vec<String>>",
+   "cfg": "not(unix)",
+   "body": "c6054a66703d"
   },
   {
    "verdict": "windows-equivalent",
@@ -537,6 +561,14 @@
    "note": "On Windows the PATH-equivalence shortcut is explicitly disabled: this arm returns None, so bare_name_model does not rewrite an absolute executable into its bare name and the original, stricter full-path proof remains in force. The Unix-only integration tests prove the enabled path; the Windows behavior is fail-closed by this function and its Option gate.",
    "cfg": "not(unix)",
    "body": "586e43330142"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows only: a `/NAME` operand has no drive, and Git for Windows reads `/c/...` as a drive and `/usr`, `/tmp`, `/etc` and similar names from its own install folder. The arm admits only a missing path of plain name components outside those names, which prints a path and reads no bytes; Unix returns false and keeps its absolute-path rules. Proven by the Windows-only test in `tests_path_word_reads.rs`, which also refuses `..`, drive, install-folder and secret-shaped operands.",
+   "file": "rust/crates/guard-command/src/pretool/path_word_reads.rs",
+   "item": "fn windows_root_relative_missing -- cfg! expression",
+   "cfg": "unix",
+   "body": "0d130fa9560c"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/process_probes.rs",
@@ -737,6 +769,22 @@
    "note": "Checks only that the leaf is not a symlink. The Unix arm walks the chain of parents with a hop bound, so an aliasing component above the destination is not caught here. Junctions report as symlinks to `file_type`, so the leaf check does hold for them.",
    "cfg": "not(unix)",
    "body": "9b9d25eda431"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows grants no system text tools to a contained test run; with no link ownership to check, every chain reads as unsealed and the tool is left out, so the run sees the same failure it saw before.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/system_tools.rs",
+   "item": "fn sealed_links(_spelled: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "6b5d81c4f301"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows grants no system text tools to a contained test run; with no root ownership or mode bits to check, no program reads as sealed and none is added to the plan.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/system_tools.rs",
+   "item": "fn sealed_program(_path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "132e74539ba7"
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
@@ -2812,11 +2860,11 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, the planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit, and `windows_node_test` stages a direct Node test-runner run (Vitest, Jest, Mocha and the rest of the shared runner table) under `vitest-readonly-v1` and a direct `node --test` run (`prepare_node`) under `node-test-readonly-v1`, both publishing nothing back. `windows_script_ops` answers the two package-script reads (`node_tool_route_resolved`, `package_test_command`) from the nearest manifest, the same reading the Unix planner makes. `windows_workspace` reads a command list of `cd` steps and local tool runs, the same list the pre-tool hook admitted, and plans each run under `workspace-contained-v1`, which copies the run's changes back to the workspace after it ends. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
+   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, the planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit, and `windows_node_test` stages a direct Node test-runner run (Vitest, Jest, Mocha and the rest of the shared runner table) under `vitest-readonly-v1` and a direct `node --test` run (`prepare_node`) under `node-test-readonly-v1`, both publishing nothing back. `windows_script_ops` answers the two package-script reads (`node_tool_route_resolved`, `package_test_command`) from the nearest manifest, the same reading the Unix planner makes. `windows_workspace` reads a command list of `cd` steps and local tool runs, the same list the pre-tool hook admitted, and plans each run under `workspace-contained-v1`, which copies the run's changes back to the workspace after it ends. `read_workspace` answers a reader step of that list (`grep`, `rg`, `find`, `sed -n` and the other tools the pre-tool grammar admits) inside the runtime itself: it reads the workspace in place, inside the root, following no link, refusing a file with a second hard link and treating Git metadata and credential files as absent, and starts no program. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
    "file": "rust/crates/guard-runtime/src/restricted_pytest_op.rs",
    "item": "fn evaluate -- non-Unix block",
    "cfg": "not(unix)",
-   "body": "cd28f8ae9d76"
+   "body": "b33c1c0f8595"
   },
   {
    "verdict": "windows-equivalent",

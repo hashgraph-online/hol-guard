@@ -30,6 +30,9 @@ class StoreApprovalsMixin:
             "record_native_admitted_call", {"harness": harness, "payload": payload, "now": now}
         )
 
+    def record_native_review_admission(self, **evidence: object) -> object:
+        return self._native_store_call("record_native_review_admission", evidence)
+
     def consume_native_review_approval(
         self,
         *,
@@ -121,12 +124,10 @@ class StoreApprovalsMixin:
         ``hook_response``. A row read back separately carries none, and the
         hook renders it itself.
 
-        ``connector_lookup`` is the launch of a review Guard did not recognise
-        (``native_connector_lookup``). The resident looks up the
-        connector it waits on, queues the review under that connector's group
-        with its setup hint and wording, and keeps the review's context with
-        it in the same write. The row carries what it found as
-        ``connector_setup``.
+        The resident derives a connector launch from ``review_input`` and the
+        caller's environment. Existing callers may still supply a prepared
+        ``connector_lookup``. A match groups the review under the connector,
+        stores its setup context, and returns its wording in ``connector_setup``.
 
         ``bound_bash`` queues a prepared native Bash review, whose query
         carries the whole prepared reply: the resident queues it only when it

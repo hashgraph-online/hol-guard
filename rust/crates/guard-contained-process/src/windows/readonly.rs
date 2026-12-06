@@ -73,6 +73,26 @@ pub struct ReadonlySnapshotRun<'a> {
     /// A virtual environment outside the workspace that the run imports from,
     /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
     pub staged_environment: Option<StagedEnvironment<'a>>,
+    /// Repository metadata copied into the snapshot's `.git`, so that Git
+    /// started by the run reads the repository's state. `None` leaves `.git`
+    /// out, as the workspace copy always does.
+    pub git_metadata: Option<GitMetadata<'a>>,
+}
+
+/// The part of the workspace's `.git` directory a run that reads repository
+/// state needs. Only the paths `keep` admits are copied; the live
+/// configuration never is, because it can name credentials, helpers and
+/// programs Git would start. `config` is written in its place.
+pub struct GitMetadata<'a> {
+    /// `.git`-relative paths copied into the snapshot.
+    pub keep: &'a dyn Fn(&Path) -> bool,
+    /// The configuration written as the copy's `.git/config`.
+    pub config: &'a [u8],
+    /// Files written into the copy's `.git` after the copy, by `.git`-relative
+    /// path, such as objects prepared outside the container.
+    pub files: &'a [(PathBuf, Vec<u8>)],
+    pub max_entries: usize,
+    pub max_bytes: usize,
 }
 
 /// The directory beside the snapshot that holds a staged environment, so a run
@@ -106,6 +126,11 @@ pub struct BuildRun<'a> {
     /// snapshot is copied back afterwards, through `publish_changes`, not only
     /// the declared outputs.
     pub workspace_writes: Option<super::publish_changes::WorkspaceWrites>,
+    /// Run the executable where it is installed instead of a private copy of
+    /// its image: an all-users interpreter the container can already read,
+    /// whose libraries sit beside it. A copy of the image alone could not
+    /// load them.
+    pub executable_in_place: bool,
 }
 
 struct Limits<'a> {
@@ -160,7 +185,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
-    if run.build.is_some() || run.stage_executable {
+    // Only Node needs `registryRead` (Winsock will not start without it). A
+    // workspace Python build shares the build path but must not see HKCU.
+    if run.stage_executable {
         container.allow_registry_read()?;
     }
     if run.build.is_some() {
@@ -181,6 +208,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         &mut Budget::default(),
     )?;
     drop(workspace);
+    if let Some(git) = &run.git_metadata {
+        git::copy_git_metadata(run.workspace, &snapshot, git);
+    }
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
@@ -224,7 +254,12 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         )?;
         grant_snapshot(&container, &target)?;
     }
-    if run.build.is_some() || run.stage_executable {
+    if run.stage_executable
+        || run
+            .build
+            .as_ref()
+            .is_some_and(|build| !build.executable_in_place)
+    {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
@@ -253,6 +288,26 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     // folder under the supplied LOCALAPPDATA; create it inside private HOME.
     fs::create_dir_all(home.join("Packages").join(&name).join("AC").join("Temp"))?;
     let mut environment = private_environment(run.environment, &home, &temp);
+    // Git looks for a repository in every folder above the run's directory.
+    // The staging folder above the snapshot is not granted, so the search
+    // must stop below it: Git then reports that it finds no repository
+    // instead of failing on a folder it cannot open. The leading empty entry
+    // keeps Git from resolving the path, which it could not open either. Git
+    // then also leaves the entry as written and compares it with its working
+    // directory, which it spells with forward slashes, so this entry must too.
+    let ceiling = format!(";{}", staging.path().to_string_lossy().replace('\\', "/"));
+    environment.push(("GIT_CEILING_DIRECTORIES".into(), ceiling.into()));
+    if run.git_metadata.is_some() {
+        // The copied repository belongs to whoever owns the staging folder,
+        // which an elevated session makes the Administrators group, and Git
+        // refuses a repository it does not own. The container sees no
+        // repository but this copy, whose configuration the caller wrote.
+        environment.extend([
+            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            ("GIT_CONFIG_KEY_0".into(), "safe.directory".into()),
+            ("GIT_CONFIG_VALUE_0".into(), "*".into()),
+        ]);
+    }
     if run.build.is_some() {
         staged_search_path(&mut environment, &executable);
     }
@@ -303,6 +358,10 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     Ok(output)
 }
 
+/// Copies the admitted part of `workspace/.git` into the snapshot and writes
+/// `git.config` as its configuration. A `.git` that is not a plain directory
+/// (a linked worktree's `.git` file, a link) or that does not fit the budget
+/// leaves the snapshot without one, so Git in the run finds no repository.
 /// An LPAC process cannot read a per-user install, so the binary itself is
 /// copied next to the snapshot. Only a self-contained executable such as
 /// `node.exe` runs this way; it loads nothing else from its install.
@@ -499,6 +558,11 @@ fn budget_exceeded() -> io::Error {
 #[cfg(test)]
 #[path = "readonly_env_tests.rs"]
 mod env_tests;
+#[path = "readonly_git.rs"]
+mod git;
+#[cfg(test)]
+#[path = "readonly_git_tests.rs"]
+mod git_tests;
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;

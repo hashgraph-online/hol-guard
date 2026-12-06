@@ -55,7 +55,6 @@ from .fixtures import (
     stage_directory,
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
-from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .git_rules_cases import stage_git_rules_cases
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
@@ -64,12 +63,13 @@ from .input_evidence import (
     public_native_receipt,
 )
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
 from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
-from .parallel import HostSlots, Lease, LoadGate, run_scheduled, validate_jobs
+from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, validate_jobs
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
@@ -86,6 +86,7 @@ from .session_folder import seed_session_folder, session_cwd
 from .source_identity import source_identity
 from .summary import inference_usage, render_summary_markdown
 from .supply_chain import stage_supply_chain
+from .timing import PhaseTimings
 from .workspace_runner_fixtures import WORKSPACE_RUNNER_CASES, workspace_node_bin
 
 HERE = Path(__file__).resolve().parent
@@ -148,6 +149,19 @@ def run_coverage(
     }
 
 
+def _phase_laps() -> tuple[PhaseTimings, Callable[[str], None]]:
+    """Time consecutive case phases; diagnostics only, never part of the verdict."""
+    phases = PhaseTimings()
+    last = [phases.clock()]
+
+    def lap(phase: str) -> None:
+        now = phases.clock()
+        phases.seconds[phase] = phases.seconds.get(phase, 0.0) + now - last[0]
+        last[0] = now
+
+    return phases, lap
+
+
 def run_case(
     scenario: Scenario,
     *,
@@ -168,6 +182,7 @@ def run_case(
     from ci.native_runtime import probe_installed_native_extensions as native_probe
 
     first_contact = scenario.oracle == "native-tools"
+    phases, lap = _phase_laps()
     fixture = create_fixture(
         root / case_fixture_name(scenario.id, attempt),
         realistic=first_contact and scenario.id not in LINKED_WORKTREE_CASES,
@@ -180,6 +195,8 @@ def run_case(
     stage_git_rules_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     session = session_cwd(fixture.home, fixture.workspace, scenario.id)
+    lap("fixture")
+    active_phase = "relay"
     private = fixture.root / "private-evidence"
     private.mkdir(mode=0o700)
     raw_log, error_log = private / "omp.jsonl", private / "stderr.txt"
@@ -256,6 +273,8 @@ def run_case(
                 guard_home = fixture.root / "guard-home"
                 guard_home.mkdir(mode=0o700)
                 (guard_home / "config.toml").write_text('protection_posture = "watch"\nmode = "observe"\n')
+            lap("relay")
+            active_phase = "daemon"
             daemon = probe._start_installed_daemon(
                 guard_home=fixture.root / "guard-home",
                 home=fixture.home,
@@ -291,6 +310,8 @@ def run_case(
                     case["business_policy"], publisher.current_snapshot(), policy_snapshot
                 )
             worker = daemon._server.hook_worker
+            lap("daemon")
+            active_phase = "prepare"
             receipt_tally = SinkReceiptTally(worker)
             if scenario.oracle == "blocked-extension":
                 extension_receipt_ids = native_probe.persisted_native_receipt_ids(worker.store)
@@ -395,6 +416,8 @@ def run_case(
                 position = command.index("--extension")
                 command[position:position] = ["--extension", str(HERE / "goal_tool.ts")]
             approver = review.approver(worker) if review is not None else None
+            lap("prepare")
+            active_phase = "agent"
             with approver or contextlib.nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,
@@ -404,6 +427,8 @@ def run_case(
                     error_output=error_log,
                     timeout=timeout + 15,
                 )
+            lap("agent")
+            active_phase = "collect"
             time.sleep(0.1)
             if review is not None:
                 review.collect(case, worker, approver, replacements, raw_log, f"http://127.0.0.1:{daemon.port}")
@@ -476,6 +501,7 @@ def run_case(
         case["execution_error_chain"] = chain
         (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")
     finally:
+        lap(active_phase)
         case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
         remove_scratch_checkout(fixture.root)
         if daemon is not None:
@@ -484,6 +510,10 @@ def run_case(
     if first_contact:
         cleanup_private_temp(case.get("events", []))
     case["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    lap("cleanup")
+    case["phase_seconds"] = phases.report()
+    # Unlike the historical elapsed_seconds, this diagnostic includes fixture setup.
+    case["phase_total_seconds"] = round(sum(phases.seconds.values()), 3)
     case["hook_latency"] = summarize_hook_latency(case["guard_observations"])
     case["assessment"] = assess_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
@@ -612,7 +642,7 @@ def run_suite(
         if host_slots is not None
         else None
     )
-    gate = LoadGate(max_load, max_wait=max_load_wait) if max_load is not None else None
+    gate = LoadGate(max_load, max_wait=max_load_wait, memory=host_memory_low) if max_load is not None else None
     completed: dict[str, dict[str, Any]] = {}
     retries = CaseRetries(case_retries, cases=output / "cases", superseded=output / "superseded")
 
@@ -657,7 +687,12 @@ def run_suite(
             while True:
                 while gate is not None and not gate():
                     time.sleep(1)
-                with slot_pool.acquire() if slot_pool is not None else contextlib.nullcontext():
+                lease = slot_pool.acquire() if slot_pool is not None else None
+                if lease is not None and gate is not None and not gate():
+                    # The host changed while this run waited for a slot; give it back and wait again.
+                    lease.release()
+                    continue
+                with lease if lease is not None else contextlib.nullcontext():
                     case = run_case(
                         scenario,
                         root=root,

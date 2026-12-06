@@ -164,6 +164,7 @@ mod find_reads;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
+mod git_bash_programs;
 pub(crate) mod git_branch_listing;
 pub(crate) mod git_clean_preview;
 pub(crate) mod git_clone_local;
@@ -196,7 +197,7 @@ mod root_removal;
 mod write_free_steps;
 use git_reads::safe_git_arguments;
 mod git_helper_context;
-mod git_history_reads;
+pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
@@ -219,9 +220,11 @@ mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
+mod headless_browser_peers;
 mod headless_browser_reads;
 mod helm_usage;
 pub(crate) mod help_probes;
+mod heredoc_page_dump;
 mod home_program_metadata;
 mod hook_neutering;
 mod host_facts;
@@ -299,6 +302,7 @@ pub(crate) use script_content::{argv_script, ArgvScript};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
+pub(crate) use name_pattern_text::pytest_keyword_expressions;
 pub(crate) mod regular_file;
 mod search;
 pub(crate) use search::search_patterns;
@@ -306,6 +310,7 @@ mod search_pattern_clearance;
 mod search_pattern_text;
 mod search_scope;
 mod search_scope_budget;
+mod search_scope_cache_tag;
 mod search_scope_filter;
 mod search_scope_glob;
 mod search_scope_ignore;
@@ -375,6 +380,9 @@ mod workspace_contained_name_pattern_tests;
 #[cfg(test)]
 #[path = "workspace_contained_package_tests.rs"]
 mod workspace_contained_package_tests;
+#[cfg(test)]
+#[path = "workspace_contained_qoder_tests.rs"]
+mod workspace_contained_qoder_tests;
 #[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
