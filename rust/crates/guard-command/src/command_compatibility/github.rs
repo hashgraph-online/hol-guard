@@ -49,13 +49,24 @@ pub(super) fn observe(
 ) {
     match classify(&segment.arguments, &segment.text) {
         Some(mut capabilities) => {
-            // One secret-free comment or review reply on the work tree's own
-            // repository is review conversation, owned like a routine
-            // review-thread resolution instead of a content mutation.
-            if capabilities == ["content_remote"]
-                && crate::pretool::github_conversation::current_repository_write(segment, probe)
-            {
-                capabilities = vec!["routine_review_thread_remote"];
+            // One secret-free comment, review reply, or issue or pull-request
+            // title or body edit on the work tree's own repository is review
+            // conversation, owned like a routine review-thread resolution
+            // instead of a content mutation.
+            // A pull request whose body comes from a checked file proposes
+            // the same change as one written inline.
+            if capabilities == ["content_remote"] {
+                if crate::pretool::github_conversation::current_repository_write(segment, probe) {
+                    capabilities = vec!["routine_review_thread_remote"];
+                } else if options::file_proposal(&segment.arguments).is_some_and(
+                    |(selector, file)| {
+                        crate::pretool::github_conversation::current_repository_proposal(
+                            segment, selector, file, probe,
+                        )
+                    },
+                ) {
+                    capabilities = vec!["propose_remote"];
+                }
             }
             for capability in capabilities {
                 let (owner, permission_only) = github_owner(capability);
@@ -66,8 +77,39 @@ pub(super) fn observe(
                 }
             }
         }
+        // `gh api -F body=@path` reads a file the static classifier cannot
+        // see; the native proof reads and scans it.
+        None if file_field_only(segment)
+            && crate::pretool::github_conversation::current_repository_write(segment, probe) =>
+        {
+            result.permission(github_owner("routine_review_thread_remote").0, index, false);
+        }
         None => result.rule("command.github.unknown", index, true),
     }
+}
+
+/// Whether a `gh api` call is unclassified only because a `title` or `body`
+/// field reads `@<path>`: with each such value written literally, the static
+/// grammar accepts it, so every other literal check still holds.
+fn file_field_only(segment: &CommandSegmentV1) -> bool {
+    if segment.arguments.first().map(String::as_str) != Some("api") {
+        return false;
+    }
+    let mut replaced = false;
+    let literal: Vec<String> = segment
+        .arguments
+        .iter()
+        .map(|value| match value.split_once("=@") {
+            Some((key, path))
+                if matches!(key, "body" | "title") && !path.contains(['$', '`', '\0']) =>
+            {
+                replaced = true;
+                format!("{key}=file")
+            }
+            _ => value.clone(),
+        })
+        .collect();
+    replaced && classify(&literal, &segment.text).is_some()
 }
 
 fn one(capability: &'static str) -> Capabilities {
