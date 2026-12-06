@@ -36,14 +36,17 @@ class _LegacyStore(_Store):
 
 
 @pytest.mark.parametrize("status", ["accepted", "blocked", "pending", "rejected", "not-applicable", None, True])
-def test_adapter_transports_the_residents_evidence(status: object) -> None:
+def test_adapter_records_only_accepted_evidence(status: object) -> None:
     store = _Store()
     response = {"decision": "allow", "approval_reuse_status": status}
     assert admit_accepted_call(store, harness="omp", payload=PAYLOAD, response=response) is response
+    if status != "accepted":
+        assert store.calls == []
+        return
     assert len(store.calls) == 1
     assert store.calls[0]["harness"] == "omp"
     assert store.calls[0]["payload"] == {"tool_call_id": "call-1", "tool_name": "bash"}
-    assert store.calls[0]["approval_reuse_status"] == status
+    assert store.calls[0]["approval_reuse_status"] == "accepted"
     assert isinstance(store.calls[0]["now"], str)
 
 
