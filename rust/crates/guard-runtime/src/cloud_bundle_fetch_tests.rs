@@ -103,6 +103,48 @@ fn a_non_json_successful_bundle_reports_status_and_size() {
     );
 }
 
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn a_gzip_compressed_bundle_is_read() {
+    let body = gzip(br#"{"bundleVersion":"v1","partitions":[]}"#);
+    let Ok(payload) = parse_bundle_response(200, &body) else {
+        panic!("a gzip-compressed bundle should be inflated and parsed");
+    };
+    assert_eq!(payload["bundleVersion"], "v1");
+}
+
+#[test]
+fn a_gzip_body_that_is_not_json_or_is_truncated_stays_unreadable() {
+    let not_json = gzip(b"<html>not a bundle</html>");
+    let mut truncated = gzip(br#"{"bundleVersion":"v1"}"#);
+    truncated.truncate(truncated.len() / 2);
+    for body in [not_json, truncated] {
+        let Err(FetchError::Sync(SyncError::Failed(message))) = parse_bundle_response(200, &body)
+        else {
+            panic!("an unreadable gzip body should fail");
+        };
+        assert_eq!(
+            message,
+            format!(
+                "Guard Cloud returned an unreadable supply-chain bundle (HTTP 200, {} bytes).",
+                body.len()
+            )
+        );
+    }
+}
+
+#[test]
+fn a_gzip_body_that_inflates_past_the_cap_is_refused() {
+    let body = gzip(&vec![b' '; (super::MAX_INFLATED_BUNDLE_BYTES + 2) as usize]);
+    assert!(super::inflate_gzip_body(&body).is_none());
+}
+
 #[test]
 fn a_refused_token_can_be_refreshed() {
     assert!(matches!(refusal(401, ""), FetchError::Unauthorized(_)));

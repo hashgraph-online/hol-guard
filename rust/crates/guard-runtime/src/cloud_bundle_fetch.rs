@@ -177,8 +177,29 @@ pub(crate) fn fetch_bundle(auth: &Map<String, Value>, url: &str) -> Result<Value
     parse_bundle_response(status, &body)
 }
 
+/// The most a gzip-compressed bundle may inflate to. A full bundle is tens of
+/// kilobytes; this leaves room to grow while refusing a decompression bomb.
+const MAX_INFLATED_BUNDLE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// A bundle body that arrived gzip-compressed although the request asked for
+/// `identity`. The raw transport keeps only the status and body, so the
+/// gzip magic bytes are the signal; JSON never starts with them.
+fn inflate_gzip_body(body: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Read;
+    if !body.starts_with(&[0x1f, 0x8b]) {
+        return None;
+    }
+    let mut inflated = Vec::new();
+    flate2::read::GzDecoder::new(body)
+        .take(MAX_INFLATED_BUNDLE_BYTES + 1)
+        .read_to_end(&mut inflated)
+        .ok()?;
+    (inflated.len() as u64 <= MAX_INFLATED_BUNDLE_BYTES).then_some(inflated)
+}
+
 fn parse_bundle_response(status: u16, body: &[u8]) -> Result<Value, FetchError> {
-    serde_json::from_slice(body).map_err(|_| {
+    let inflated = inflate_gzip_body(body);
+    serde_json::from_slice(inflated.as_deref().unwrap_or(body)).map_err(|_| {
         FetchError::Sync(SyncError::Failed(format!(
             "Guard Cloud returned an unreadable supply-chain bundle (HTTP {status}, {} bytes).",
             body.len()
