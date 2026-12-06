@@ -174,6 +174,7 @@ fn only_a_policy_or_heuristic_decision_with_no_signal_is_unexplained() {
     assert!(!unexplained(&with("policy", Vec::new()), Some(&browser)));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_center_falls_back_to_the_port_the_authenticated_daemon_state_records() {
     use std::os::unix::fs::PermissionsExt;
