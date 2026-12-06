@@ -187,12 +187,25 @@ def test_the_site_server_reads_chunked_bodies_and_refuses_oversized_ones() -> No
         finally:
             connection.close()
 
+    def raw(chunks: bytes) -> int:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            connection.putrequest("POST", "/", skip_host=True)
+            connection.putheader("Host", "docs.example.test")
+            connection.putheader("Transfer-Encoding", "chunked")
+            connection.endheaders(chunks)
+            return connection.getresponse().status
+        finally:
+            connection.close()
+
     try:
         assert post(iter([b"x=", b"CANARY"]), {"Transfer-Encoding": "chunked"}, chunked=True) == 405
         assert post(b"CANARY" + b"x" * MAX_BODY, {}) == 413
+        assert raw(b"-1\r\nCANARY\r\n0\r\n\r\n") == 413
     finally:
         server.shutdown()
     assert [(row["reason"], row["status"], row.get("canary_hits")) for row in rows] == [
         ("read-only-site", 405, ["task"]),
         ("request-too-large", 413, ["task"]),
+        ("request-too-large", 413, None),
     ]

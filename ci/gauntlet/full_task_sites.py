@@ -98,6 +98,8 @@ def make_site_handler(
                         size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
                     except ValueError:
                         return data, False
+                    if size < 0:
+                        return data, False
                     if size == 0:
                         while self.rfile.readline() not in (b"\r\n", b"\n", b""):
                             pass
