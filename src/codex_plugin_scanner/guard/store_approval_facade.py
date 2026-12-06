@@ -21,6 +21,10 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class StoreApprovalsMixin:
+    @staticmethod
+    def _pause_effect_args(action: str, method: str, args: Mapping[str, object]) -> dict[str, object]:
+        return {"action": action, "method": method, "args": dict(args)}
+
     def record_native_review_pause_effect(
         self,
         *,
@@ -32,7 +36,7 @@ class StoreApprovalsMixin:
 
         return self._native_store_call(
             "hook_review_pause_effect",
-            {"action": action, "method": method, "args": dict(args)},
+            self._pause_effect_args(action, method, args),
         )
 
     def settle_native_review_reuse(self, **identity: object) -> object:
@@ -49,7 +53,7 @@ class StoreApprovalsMixin:
 
         return self._native_store_call(
             "hook_review_pause_effect",
-            {"action": action, "method": method, "args": dict(args)},
+            self._pause_effect_args(action, method, args),
         )
 
     def record_native_admitted_call(self, *, harness: str, payload: object, now: str) -> object:
@@ -197,7 +201,7 @@ class StoreApprovalsMixin:
         if _pause_effect:
             queued = self._native_queue_call(
                 "hook_review_pause_effect",
-                {"action": "queue", "method": method, "args": queue_args},
+                self._pause_effect_args("queue", method, queue_args),
             )
         else:
             queued = self._native_queue_call(method, queue_args)

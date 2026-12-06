@@ -72,6 +72,33 @@ def test_reuse_settle_falls_back_for_an_older_store() -> None:
     assert store.calls[0]["peek"] is True
 
 
+class _BridgeUnavailableStore(_LegacySettleStore):
+    def settle_native_review_pause_effect(self, **_kwargs: object) -> object:
+        error = RuntimeError("older resident")
+        error.reason = "native_guard_store_method_unknown"  # type: ignore[attr-defined]
+        raise error
+
+
+def test_reuse_settle_retries_the_direct_method_when_bridge_is_unknown() -> None:
+    store = _BridgeUnavailableStore()
+
+    assert (
+        native_review_settle(
+            store,
+            harness="claude-code",
+            artifact_id="artifact",
+            tool_name="Bash",
+            launch_target="cat package.json",
+            workspace=Path("/workspace"),
+            identity="review-hash",
+            spend=False,
+            peek=True,
+        )
+        == "blocked"
+    )
+    assert store.calls[0]["peek"] is True
+
+
 class _AdmissionBridgeStore:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []

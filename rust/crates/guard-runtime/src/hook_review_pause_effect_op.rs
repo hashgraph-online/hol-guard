@@ -57,10 +57,13 @@ pub(crate) fn validate_store_method(action: &str, method: &str) -> Result<(), &'
     let valid = match action {
         "reuse" => matches!(
             method,
-            "settle_native_review_reuse" | "settle_claimed_native_review"
+            "settle_native_review_reuse"
+                | "settle_claimed_native_review"
+                | "record_native_review_admission"
+                | "record_native_admitted_call"
         ),
         "queue" => matches!(method, "queue_native_review" | "queue_bound_bash_review"),
-        "saved_decision" | "custom_response" | "package_response" | "reuse" => {
+        "saved_decision" | "custom_response" | "package_response" => {
             matches!(
                 method,
                 "record_native_review_admission" | "record_native_admitted_call"

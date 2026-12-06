@@ -248,7 +248,12 @@ def native_review_settle(
             identity_args["spend_before_ms"] = spend_before_ms
     try:
         if callable(pause_effect):
-            settled = pause_effect(action="reuse", method=method, args=identity_args)
+            try:
+                settled = pause_effect(action="reuse", method=method, args=identity_args)
+            except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+                if not callable(settle) or getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                    raise
+                settled = settle(**identity_args)
         else:
             settled = settle(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
