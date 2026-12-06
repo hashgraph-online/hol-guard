@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_hook_review_pause as native_pause
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_review_evidence_support import resident_review_evidence
@@ -25,7 +26,12 @@ _DEADLINE = time.monotonic() + 1_000_000.0
 
 
 def _pause(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **claimed: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    deadline: float = _DEADLINE,
+    real_plan: bool = False,
+    **claimed: str,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     workspace = _wrangler_workspace(tmp_path, monkeypatch)
     store = GuardStore(tmp_path / "guard-home")
@@ -39,7 +45,19 @@ def _pause(
     monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
     # The plan transport is covered separately. Keep this timing test focused
     # on the non-spending peek and the later deadline-aware settle.
-    monkeypatch.setattr(hook_native_review_approval, "native_hook_review_pause", lambda *_a, **_k: "reuse")
+    if real_plan:
+        monkeypatch.setattr(
+            native_pause,
+            "_resident_request",
+            lambda **_kwargs: pytest.fail("an expired plan must not start a resident request"),
+        )
+        monkeypatch.setattr(
+            hook_native_review_approval,
+            "native_hook_review_pause",
+            native_pause.native_hook_review_pause,
+        )
+    else:
+        monkeypatch.setattr(hook_native_review_approval, "native_hook_review_pause", lambda *_a, **_k: "reuse")
     result, receipt = _verdict()
     review = {
         "harness": _HARNESS,
@@ -51,7 +69,7 @@ def _pause(
         "home_dir": workspace.parent / "home",
     }
     response = hook_native_review_approval.pause_native_pre_tool_for_approval(
-        store, **review, review_evidence=resident_review_evidence(**review), deadline=_DEADLINE, **claimed
+        store, **review, review_evidence=resident_review_evidence(**review), deadline=deadline, **claimed
     )
     return response, calls
 
@@ -96,3 +114,23 @@ def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
         (True, False, -500),
     ]
     assert "native_review_approval_kept_for_retry" in json.dumps(response)
+
+
+def test_a_claimed_retry_with_the_real_expired_plan_keeps_the_once_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
+) -> None:
+    deadline = time.monotonic() - 1.0
+    monkeypatch.setattr(
+        hook_native_review_approval,
+        "time",
+        SimpleNamespace(monotonic=lambda: float("inf"), time=lambda: 0.5),
+    )
+    response, calls = _pause(
+        tmp_path,
+        monkeypatch,
+        deadline=deadline,
+        real_plan=True,
+        claimed_saved_allow_hash="once-hash",
+    )
+    assert "native_review_approval_kept_for_retry" in json.dumps(response)
+    assert [(call["spend"], call["peek"]) for call in calls] == [(False, True), (True, False)]

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .native_execution import _resident_request
 from .native_runtime import native_runtime_status
-from .native_runtime_resilience import native_record_resident_success
+from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 FEATURE = "hook-review-pause-v1"
 REQUEST_SCHEMA = "guard-hook-review-pause-request.v1"
@@ -69,6 +69,12 @@ def native_hook_review_pause(inputs: Mapping[str, object], *, guard_home: Path, 
         or not isinstance(action, str)
         or action not in _ACTIONS
     ):
+        if response is not None:
+            native_record_resident_failure(
+                status.identity.sha256,
+                guard_home,
+                reason="native_hook_review_pause_malformed",
+            )
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     native_record_resident_success(status.identity.sha256, guard_home)
     return action

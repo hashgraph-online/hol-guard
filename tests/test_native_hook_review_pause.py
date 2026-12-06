@@ -38,11 +38,13 @@ def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch
 
 
 def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    failures: list[tuple[object, ...]] = []
     monkeypatch.setattr(
         pause,
         "native_runtime_status",
         lambda **_: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64)),
     )
+    monkeypatch.setattr(pause, "native_record_resident_failure", lambda *args, **_kwargs: failures.append(args))
     monkeypatch.setattr(
         pause,
         "_resident_request",
@@ -67,3 +69,27 @@ def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: 
             },
             guard_home=tmp_path,
         )
+    assert failures == [("a" * 64, tmp_path)]
+
+
+def test_expired_plan_does_not_start_a_resident_request(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls: list[object] = []
+    monkeypatch.setattr(pause, "_resident_request", lambda **kwargs: calls.append(kwargs))
+
+    with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
+        pause.native_hook_review_pause(
+            {
+                "custom_blocked": False,
+                "policy_binding_valid": True,
+                "exact_command_blocked": False,
+                "saved_decision": False,
+                "custom_response": False,
+                "reuse": "pending",
+                "containment_receipt_only": False,
+                "package_response": False,
+                "retry_peek": True,
+            },
+            guard_home=tmp_path,
+            deadline=0.0,
+        )
+    assert calls == []

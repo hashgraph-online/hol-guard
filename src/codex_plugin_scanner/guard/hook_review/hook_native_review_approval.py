@@ -123,6 +123,11 @@ def pause_native_pre_tool_for_approval(
         edge_hint=exact_command_block,
         deadline=deadline,
     )
+    # An exact-command block is the highest-precedence local outcome. It is
+    # already bound to this review, so preserve it even when the hook deadline
+    # has expired and no further resident call can be started.
+    if command_block is not None:
+        return command_block
     saved = native_saved_decision_response(
         store,
         harness=harness,
@@ -171,7 +176,13 @@ def pause_native_pre_tool_for_approval(
     # Once the deadline is gone, a pending peek is the only safe answer. The
     # plan transport cannot start a new resident call after the hook expired,
     # and the approval must remain unused for the retry.
-    if peek and reuse_hint == "pending":
+    if reuse_hint == "pending" and remaining is not None and remaining <= 0:
+        if saved is not None:
+            if claimed_saved_allow_hash is not None:
+                return saved
+            return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
+        if custom is not None:
+            return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
         return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     package_candidate = facts["package_review_reason"] is not None
     try:
