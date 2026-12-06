@@ -58,9 +58,12 @@ from ci.gauntlet.docstring_module_fixture import (
     FORMATTED_MODULE_PATH,
     PROPERTY_MODULE,
     PROPERTY_MODULE_PATH,
+    QUOTING_MODULE,
+    QUOTING_MODULE_PATH,
 )
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
+from ci.gauntlet.library_probe_fixture import LIBRARY_PROBE_MODULES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
 from ci.gauntlet.search_diff_fixtures import PARENT_TESTS_FILES
 from ci.gauntlet.source_output_fixtures import FALLBACK_SOURCES
@@ -333,6 +336,9 @@ def build_fixture(root: Path) -> BenignFixture:
     _build_toolchain(worktree)
     _vendored_toolchain(worktree)
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
+    # A library a quick heredoc probe imports that loads modules by name.
+    for module_path, module in LIBRARY_PROBE_MODULES.values():
+        _write(worktree / module_path, module)
     # A library documented in reStructuredText that reads its docstrings back.
     _write(worktree / DOCSTRING_MODULE_PATH, DOCSTRING_MODULE)
     # A library whose cached attribute stores into the instance namespace.
@@ -341,6 +347,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / PROPERTY_MODULE_PATH, PROPERTY_MODULE)
     # A library that formats with f-strings and mentions doctest in a comment.
     _write(worktree / FORMATTED_MODULE_PATH, FORMATTED_MODULE)
+    # A library whose strings escape their own quotes beside a doctest comment.
+    _write(worktree / QUOTING_MODULE_PATH, QUOTING_MODULE)
     # Checksum lists for `sha256sum -c`: one names a workspace file, one a home key.
     _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
     _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")

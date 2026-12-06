@@ -147,6 +147,22 @@ impl Prepared {
                 deadline,
             ));
         }
+        // A settled Qoder wait rewrites the answer before the generic
+        // renderer; a lone surrogate cannot cross the rewrite's round-trip,
+        // so such an answer renders without waiting.
+        if harness == "qoder" && !unmap {
+            if let Some(waited) = daemon_target(guard_home, harness).and_then(|daemon| {
+                muse::qoder_waited(entries, &self.event_name, guard_home, &daemon, deadline)
+            }) {
+                return daemon_response_to_native(
+                    &waited,
+                    harness,
+                    &self.event_name,
+                    unmap,
+                    Some(guard_home),
+                );
+            }
+        }
         daemon_response_to_native(entries, harness, &self.event_name, unmap, Some(guard_home))
     }
 }
@@ -496,3 +512,7 @@ mod frozen_tests;
 #[cfg(all(test, unix))]
 #[path = "bounded_hook_bridge_muse_tests.rs"]
 mod muse_tests;
+
+#[cfg(all(test, unix))]
+#[path = "bounded_hook_bridge_qoder_tests.rs"]
+mod qoder_tests;

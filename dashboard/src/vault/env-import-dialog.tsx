@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { HiMiniXMark } from "react-icons/hi2";
-import { importVaultEnvEntries, VaultApiError } from "./api";
+import {
+  commitVaultEnvPath,
+  importVaultEnvEntries,
+  previewVaultEnvPath,
+  VaultApiError,
+} from "./api";
 import { EnvDoneStep, EnvSelectStep } from "./env-import-steps";
 import {
   buildNativeReference,
@@ -13,9 +17,11 @@ import {
   backendDisplayName,
   type ParsedEnvSummary,
   type VaultBackendId,
+  type VaultBrowseEnvFile,
   type VaultImportResponse,
   type VaultReferenceRecord,
 } from "./types";
+import { VaultDialogShell } from "./vault-dialog-shell";
 
 type EnvImportDialogProps = {
   open: boolean;
@@ -26,6 +32,11 @@ type EnvImportDialogProps = {
 };
 
 type Step = "select" | "review" | "done";
+
+type StagedPathSource = {
+  filePath: string;
+  fileDigest: string;
+};
 
 export function EnvImportDialog({
   open,
@@ -38,7 +49,12 @@ export function EnvImportDialog({
   const [scope, setScope] = useState("default");
   const [overwrite, setOverwrite] = useState(false);
   const [summary, setSummary] = useState<ParsedEnvSummary | null>(null);
+  const [stagedPath, setStagedPath] = useState<StagedPathSource | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [previewing, setPreviewing] = useState(false);
+  const [conflictCandidates, setConflictCandidates] = useState<
+    VaultBrowseEnvFile[]
+  >([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -48,14 +64,12 @@ export function EnvImportDialog({
   });
   const [result, setResult] = useState<VaultImportResponse | null>(null);
 
-  // Security boundary: raw secret values live ONLY in this ref, NEVER in React
-  // state, DOM attributes, localStorage, or error logs. `readEpochRef` ensures
-  // any in-flight `file.text()` cancelled by close/unmount discards its buffer.
+  // Used only for the drag-and-drop / blind-paste fallback. In the primary
+  // daemon-path flow, `valuesRef` stays null and secret values never enter the browser.
   const valuesRef = useRef<Map<string, string> | null>(null);
   const readEpochRef = useRef(0);
   const openRef = useRef(open);
   openRef.current = open;
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const doneButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const wipeSecretMemory = () => {
@@ -75,7 +89,10 @@ export function EnvImportDialog({
     setScope("default");
     setOverwrite(false);
     setSummary(null);
+    setStagedPath(null);
     setSelectedIds(new Set());
+    setPreviewing(false);
+    setConflictCandidates([]);
     setParseError(null);
     setImportError(null);
     setImporting(false);
@@ -91,49 +108,6 @@ export function EnvImportDialog({
     wipeSecretMemory();
     onClose();
   };
-
-  useEffect(() => {
-    if (!open) return;
-    const focusables = () =>
-      Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), input:not([disabled]), summary",
-        ) ?? [],
-      ).filter((el) => {
-        const closedDetails = el.closest("details:not([open])");
-        return !closedDetails || el.tagName === "SUMMARY";
-      });
-    if (step === "done") {
-      doneButtonRef.current?.focus();
-    } else {
-      (focusables()[0] ?? dialogRef.current)?.focus();
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        handleClose();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const items = focusables();
-      if (!items.length) {
-        event.preventDefault();
-        dialogRef.current?.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, step, importing]);
 
   const normalizedScope = scope.trim() || "default";
   const scopeValid = isValidVaultSegment(normalizedScope);
@@ -162,26 +136,69 @@ export function EnvImportDialog({
     ).length;
   }, [existingSet, normalizedScope, scopeValid, selectedRows]);
 
-  const handleFile = async (file: File | null | undefined) => {
-    if (!file) return;
+  const handlePreviewPath = async (path: string) => {
+    const trimmed = path.trim();
+    if (!trimmed) return;
     setParseError(null);
     setImportError(null);
+    setConflictCandidates([]);
     wipeSecretMemory();
+    setStagedPath(null);
     const epoch = readEpochRef.current;
+    setPreviewing(true);
     try {
-      const content = await file.text();
-      if (!openRef.current || epoch !== readEpochRef.current) {
+      const preview = await previewVaultEnvPath(trimmed);
+      if (!openRef.current || epoch !== readEpochRef.current) return;
+      if (preview.rows.length === 0) {
+        setParseError(
+          `No KEY=VALUE entries were found in ${preview.file_name}. Choose a standard .env file.`,
+        );
         return;
       }
-      stageParsedContent(file.name, content);
+      const rows = preview.rows.map((r) => ({
+        id: r.id,
+        line: r.line,
+        rawKey: r.raw_key,
+        normalizedName: r.normalized_name,
+        valueByteLength: r.value_byte_length,
+        status: r.status,
+        reason: r.reason,
+      }));
+      setSummary({
+        fileName: preview.file_path,
+        fileByteLength: preview.file_byte_length,
+        totalLines: preview.total_lines,
+        rows,
+        validCount: preview.valid_count,
+        duplicateCount: preview.duplicate_count,
+        skippedCount: preview.skipped_count,
+        errorCount: preview.error_count,
+        truncated: false,
+      });
+      setStagedPath({ filePath: preview.file_path, fileDigest: preview.file_digest });
+      if (preview.suggested_scope && isValidVaultSegment(preview.suggested_scope)) {
+        setScope(preview.suggested_scope);
+      }
+      setSelectedIds(new Set(rows.filter((r) => r.status === "valid").map((r) => r.id)));
+      setStep("review");
     } catch (error) {
       if (!openRef.current || epoch !== readEpochRef.current) return;
-      wipeSecretMemory();
+      if (
+        error instanceof VaultApiError &&
+        error.code === "multiple_env_files" &&
+        error.candidates?.length
+      ) {
+        setConflictCandidates(error.candidates);
+      }
       setParseError(
-        error instanceof Error
+        error instanceof VaultApiError
           ? error.message
-          : "Guard could not read this file. Select a UTF-8 .env file and try again.",
+          : "Guard could not preview that .env path. Check that your local Guard daemon is running.",
       );
+    } finally {
+      if (openRef.current && epoch === readEpochRef.current) {
+        setPreviewing(false);
+      }
     }
   };
 
@@ -211,6 +228,7 @@ export function EnvImportDialog({
       );
       return false;
     }
+    setStagedPath(null);
     valuesRef.current = parsed.values;
     setSummary(parsed.summary);
     setSelectedIds(
@@ -224,11 +242,35 @@ export function EnvImportDialog({
     return true;
   };
 
-  const handleParsedContent = (content: string) => {
+  const resetForInput = () => {
+    setPreviewing(false);
     setParseError(null);
     setImportError(null);
+    setConflictCandidates([]);
     wipeSecretMemory();
-    readEpochRef.current += 1;
+  };
+
+  const handleFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    resetForInput();
+    const epoch = readEpochRef.current;
+    try {
+      const content = await file.text();
+      if (!openRef.current || epoch !== readEpochRef.current) return;
+      stageParsedContent(file.name, content);
+    } catch (error) {
+      if (!openRef.current || epoch !== readEpochRef.current) return;
+      wipeSecretMemory();
+      setParseError(
+        error instanceof Error
+          ? error.message
+          : "Guard could not read this file. Drop a UTF-8 .env file and try again.",
+      );
+    }
+  };
+
+  const handleParsedContent = (content: string) => {
+    resetForInput();
     stageParsedContent("pasted contents", content);
   };
 
@@ -241,8 +283,69 @@ export function EnvImportDialog({
     });
   };
 
+  const finishImport = (answer: VaultImportResponse) => {
+    onImported(answer.references);
+    if (
+      answer.imported_count === 0 &&
+      answer.overwritten_count === 0 &&
+      answer.failed_count > 0
+    ) {
+      const codes = Array.from(
+        new Set(
+          answer.results
+            .map((item) => item.error_code)
+            .filter((code): code is string => Boolean(code)),
+        ),
+      );
+      const detail = codes.length ? ` (${codes.join(", ")})` : "";
+      setImportError(
+        `None of the ${answer.failed_count} selected secrets could be sealed${detail}. Fix the issue and retry before modifying your .env file.`,
+      );
+      return;
+    }
+    wipeSecretMemory();
+    setStagedPath(null);
+    setResult(answer);
+    setStep("done");
+  };
+
+  const handleImportError = (error: unknown) => {
+    if (error instanceof VaultApiError && error.partialResult) {
+      onImported(error.partialResult.references);
+    }
+    setImportError(
+      error instanceof VaultApiError
+        ? error.message
+        : "Guard could not seal these entries into your OS keychain. Check that the local daemon is running and try again.",
+    );
+  };
+
   const handleImport = async () => {
-    if (!scopeValid || selectedRows.length === 0 || !valuesRef.current) return;
+    if (!scopeValid || selectedRows.length === 0) return;
+
+    if (stagedPath) {
+      setImporting(true);
+      setImportError(null);
+      setProgress({ done: 0, total: selectedRows.length });
+      try {
+        const answer = await commitVaultEnvPath({
+          path: stagedPath.filePath,
+          contentDigest: stagedPath.fileDigest,
+          scope: normalizedScope,
+          keys: selectedRows.map((row) => row.normalizedName),
+          overwrite,
+          onProgress: (done, total) => setProgress({ done, total }),
+        });
+        finishImport(answer);
+      } catch (error) {
+        handleImportError(error);
+      } finally {
+        setImporting(false);
+      }
+      return;
+    }
+
+    if (!valuesRef.current) return;
     const entries = selectedRows
       .map((row) => {
         const value = valuesRef.current?.get(row.id);
@@ -268,37 +371,9 @@ export function EnvImportDialog({
         entries,
         onProgress: (done, total) => setProgress({ done, total }),
       });
-      onImported(answer.references);
-      if (
-        answer.imported_count === 0 &&
-        answer.overwritten_count === 0 &&
-        answer.failed_count > 0
-      ) {
-        const codes = Array.from(
-          new Set(
-            answer.results
-              .map((item) => item.error_code)
-              .filter((code): code is string => Boolean(code)),
-          ),
-        );
-        const detail = codes.length ? ` (${codes.join(", ")})` : "";
-        setImportError(
-          `None of the ${answer.failed_count} selected secrets could be sealed${detail}. Fix the issue and retry before modifying your .env file.`,
-        );
-        return;
-      }
-      wipeSecretMemory();
-      setResult(answer);
-      setStep("done");
+      finishImport(answer);
     } catch (error) {
-      if (error instanceof VaultApiError && error.partialResult) {
-        onImported(error.partialResult.references);
-      }
-      setImportError(
-        error instanceof VaultApiError
-          ? error.message
-          : "Guard could not seal these entries into your OS keychain. Check that the local daemon is running and try again.",
-      );
+      handleImportError(error);
     } finally {
       setImporting(false);
     }
@@ -317,127 +392,106 @@ export function EnvImportDialog({
     return buildReferenceTemplate(result.scope, mappedEntries);
   }, [result]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-brand-dark/60 p-3 backdrop-blur-sm sm:items-center sm:p-6"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) handleClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="vault-env-import-title"
-        className="max-h-[min(820px,calc(100vh-24px))] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl outline-none"
-      >
-        <div className="border-b border-brand-dark/10 px-5 py-5 sm:px-7">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2
-                id="vault-env-import-title"
-                className="text-2xl font-semibold tracking-tight text-brand-dark"
+    <VaultDialogShell
+      open={open}
+      busy={importing}
+      titleId="vault-env-import-title"
+      title={`Import a .env file into ${storeName}`}
+      subtitle="Your local Guard daemon reads and seals values directly over 127.0.0.1 — never shown, logged, or stored in your browser."
+      closeLabel="Close import dialog"
+      initialFocusRef={step === "done" ? doneButtonRef : undefined}
+      initialFocusKey={step}
+      onClose={handleClose}
+      headerFooter={
+        <ol
+          className="mt-5 grid grid-cols-3 gap-2 text-xs font-semibold text-brand-dark/50"
+          aria-label="Import steps"
+        >
+          {[
+            { id: "select", label: "Choose .env" },
+            { id: "review", label: "Review keys" },
+            { id: "done", label: "Clean up" },
+          ].map((item, index) => {
+            const active = step === item.id;
+            const complete =
+              (step === "review" && index === 0) ||
+              (step === "done" && index < 2);
+            return (
+              <li
+                key={item.id}
+                className={`border-t-2 pt-2 ${
+                  active
+                    ? "border-brand-blue text-brand-dark"
+                    : complete
+                      ? "border-emerald-600 text-emerald-700"
+                      : "border-brand-dark/15"
+                }`}
               >
-                Import a .env file into {storeName}
-              </h2>
-              <p className="mt-1.5 text-sm leading-6 text-brand-dark/75">
-                Values are sealed locally over 127.0.0.1 and never shown,
-                logged, or saved in your browser.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={importing}
-              onClick={handleClose}
-              className="min-h-11 min-w-11 rounded-lg p-2.5 text-brand-dark/50 hover:bg-surface-1 hover:text-brand-dark disabled:opacity-40"
-              aria-label="Close import dialog"
-            >
-              <HiMiniXMark className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-          <ol
-            className="mt-5 grid grid-cols-3 gap-2 text-xs font-semibold text-brand-dark/50"
-            aria-label="Import steps"
-          >
-            {[
-              ["select", "Choose .env"],
-              ["review", "Review keys"],
-              ["done", "Clean up"],
-            ].map(([id, label], index) => {
-              const active = step === id;
-              const completed =
-                (id === "select" && step !== "select") ||
-                (id === "review" && step === "done");
-              return (
-                <li
-                  key={id}
-                  className={`border-t-2 pt-2 ${
-                    active
-                      ? "border-brand-blue text-brand-dark"
-                      : completed
-                        ? "border-emerald-600 text-emerald-700"
-                        : "border-brand-dark/15"
-                  }`}
-                >
-                  <span className="font-mono">0{index + 1}</span>{" "}
-                  <span className="ml-1 hidden sm:inline">{label}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
+                <span className="font-mono">0{index + 1}</span>{" "}
+                <span className="ml-1 hidden sm:inline">{item.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      }
+    >
+      {step === "select" ? (
+        <EnvSelectStep
+          normalizedScope={normalizedScope}
+          parseError={parseError}
+          previewing={previewing}
+          conflictCandidates={conflictCandidates}
+          onPreviewPath={(path) => void handlePreviewPath(path)}
+          onSelectFile={(file) => void handleFile(file)}
+          onPasteContent={handleParsedContent}
+        />
+      ) : null}
 
-        {step === "select" ? (
-          <EnvSelectStep
-            normalizedScope={normalizedScope}
-            parseError={parseError}
-            onSelectFile={(file) => void handleFile(file)}
-            onPasteContent={handleParsedContent}
-          />
-        ) : step === "review" && summary ? (
-          <EnvReviewStep
-            summary={summary}
-            storeName={storeName}
-            scope={scope}
-            normalizedScope={normalizedScope}
-            scopeValid={scopeValid}
-            overwrite={overwrite}
-            validRows={validRows}
-            selectedRows={selectedRows}
-            selectedIds={selectedIds}
-            existingSet={existingSet}
-            existingCollisionCount={existingCollisionCount}
-            importing={importing}
-            progress={progress}
-            importError={importError}
-            onChangeScope={setScope}
-            onChangeOverwrite={setOverwrite}
-            onToggleRow={toggleRow}
-            onSelectAll={() =>
-              setSelectedIds(new Set(validRows.map((row) => row.id)))
-            }
-            onClearSelection={() => setSelectedIds(new Set())}
-            onPickDifferentFile={() => {
-              wipeSecretMemory();
-              setSummary(null);
-              setStep("select");
-            }}
-            onCancel={handleClose}
-            onImport={() => void handleImport()}
-          />
-        ) : result ? (
-          <EnvDoneStep
-            result={result}
-            templateText={templateText}
-            doneButtonRef={doneButtonRef}
-            onDone={handleClose}
-          />
-        ) : null}
-      </div>
-    </div>
+      {step === "review" && summary ? (
+        <EnvReviewStep
+          summary={summary}
+          daemonHosted={Boolean(stagedPath)}
+          storeName={storeName}
+          scope={scope}
+          normalizedScope={normalizedScope}
+          scopeValid={scopeValid}
+          overwrite={overwrite}
+          validRows={validRows}
+          selectedRows={selectedRows}
+          selectedIds={selectedIds}
+          existingSet={existingSet}
+          existingCollisionCount={existingCollisionCount}
+          importing={importing}
+          progress={progress}
+          importError={importError}
+          onChangeScope={setScope}
+          onChangeOverwrite={setOverwrite}
+          onToggleRow={toggleRow}
+          onSelectAll={() =>
+            setSelectedIds(new Set(validRows.map((row) => row.id)))
+          }
+          onClearSelection={() => setSelectedIds(new Set())}
+          onPickDifferentFile={() => {
+            wipeSecretMemory();
+            setStagedPath(null);
+            setSummary(null);
+            setImportError(null);
+            setStep("select");
+          }}
+          onCancel={handleClose}
+          onImport={() => void handleImport()}
+        />
+      ) : null}
+
+      {step === "done" && result ? (
+        <EnvDoneStep
+          result={result}
+          templateText={templateText}
+          doneButtonRef={doneButtonRef}
+          onDone={handleClose}
+        />
+      ) : null}
+    </VaultDialogShell>
   );
 }

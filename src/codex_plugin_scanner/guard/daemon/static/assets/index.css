@@ -498,10 +498,6 @@
     visibility: collapse;
   }
 
-  .invisible {
-    visibility: hidden;
-  }
-
   .visible {
     visibility: visible;
   }
@@ -854,10 +850,6 @@
 
   .-mt-2 {
     margin-top: calc(var(--spacing) * -2);
-  }
-
-  .-mt-3 {
-    margin-top: calc(var(--spacing) * -3);
   }
 
   .-mt-5 {
@@ -1316,6 +1308,10 @@
     max-height: calc(var(--spacing) * 48);
   }
 
+  .max-h-60 {
+    max-height: calc(var(--spacing) * 60);
+  }
+
   .max-h-64 {
     max-height: calc(var(--spacing) * 64);
   }
@@ -1376,12 +1372,8 @@
     max-height: min(85vh, 44rem);
   }
 
-  .max-h-\[min\(760px\,calc\(100vh-24px\)\)\] {
-    max-height: min(760px, 100vh - 24px);
-  }
-
-  .max-h-\[min\(820px\,calc\(100vh-24px\)\)\] {
-    max-height: min(820px, 100vh - 24px);
+  .max-h-\[min\(840px\,calc\(100vh-24px\)\)\] {
+    max-height: min(840px, 100vh - 24px);
   }
 
   .max-h-full {
@@ -2652,6 +2644,10 @@
     .border-amber-300\/70 {
       border-color: color-mix(in oklab, var(--color-amber-300) 70%, transparent);
     }
+  }
+
+  .border-amber-400 {
+    border-color: var(--color-amber-400);
   }
 
   .border-blue-200 {
@@ -6382,16 +6378,6 @@
     }
   }
 
-  .ring-brand-dark\/10 {
-    --tw-ring-color: var(--brand-dark);
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .ring-brand-dark\/10 {
-      --tw-ring-color: color-mix(in oklab, var(--brand-dark) 10%, transparent);
-    }
-  }
-
   .ring-brand-dark\/15 {
     --tw-ring-color: var(--brand-dark);
   }
@@ -7642,11 +7628,6 @@
     }
   }
 
-  .focus\:ring-offset-2:focus {
-    --tw-ring-offset-width: 2px;
-    --tw-ring-offset-shadow: var(--tw-ring-inset, ) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
-  }
-
   .focus\:outline-none:focus {
     --tw-outline-style: none;
     outline-style: none;
@@ -8216,6 +8197,10 @@
       max-width: 9rem;
     }
 
+    .sm\:max-w-\[200px\] {
+      max-width: 200px;
+    }
+
     .sm\:max-w-\[420px\] {
       max-width: 420px;
     }
@@ -8278,10 +8263,6 @@
 
     .sm\:grid-cols-\[8rem_minmax\(0\,1fr\)\] {
       grid-template-columns: 8rem minmax(0, 1fr);
-    }
-
-    .sm\:grid-cols-\[auto_1fr\] {
-      grid-template-columns: auto 1fr;
     }
 
     .sm\:grid-cols-\[auto_minmax\(0\,1fr\)_auto\] {
@@ -8529,6 +8510,10 @@
 
     .sm\:pt-1 {
       padding-top: var(--spacing);
+    }
+
+    .sm\:pt-6 {
+      padding-top: calc(var(--spacing) * 6);
     }
 
     .sm\:pt-7 {

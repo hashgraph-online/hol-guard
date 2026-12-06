@@ -343,23 +343,15 @@ class ResidentEvidenceClient:
         activity: Mapping[str, object] | None,
         activity_recorded: bool,
     ) -> bool:
-        if activity is not None:
-            response = activity["response"]
-            if not isinstance(response, Mapping):
-                raise TypeError("A hook activity requires a response mapping.")
-            activity = {
-                **activity,
-                "response": _activity_response(response),
-            }
-        return self._queued(
-            {
-                "action": "submit_hook_edge_evidence",
-                "receipt": receipt,
-                "receipt_recorded": receipt_recorded,
-                "activity": activity,
-                "activity_recorded": activity_recorded,
-            },
-            required_feature=_EDGE_EVIDENCE_FEATURE,
+        """Queue one edge through the resident's Rust-first evidence router."""
+        from .resident_evidence_edge import submit_hook_edge_evidence
+
+        return submit_hook_edge_evidence(
+            self,
+            receipt=receipt,
+            receipt_recorded=receipt_recorded,
+            activity=activity,
+            activity_recorded=activity_recorded,
         )
 
     def submit_composio_discovery(

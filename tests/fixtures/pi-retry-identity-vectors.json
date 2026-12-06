@@ -75,6 +75,21 @@
     "after": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "retry", "tool_input": {"command": "ls -la", "description": "Show the directory"}}
   },
   {
+    "name": "claude-code powershell retry with a reworded description", "harness": "claude-code", "same_identity": true,
+    "before": {"tool_name": "PowerShell", "session_id": "session-a", "tool_use_id": "first", "tool_input": {"command": "Get-ChildItem -Force", "description": "List files"}},
+    "after": {"tool_name": "PowerShell", "session_id": "session-a", "tool_use_id": "retry", "tool_input": {"command": "Get-ChildItem -Force", "description": "Show the directory"}}
+  },
+  {
+    "name": "claude-code powershell reworded command", "harness": "claude-code", "same_identity": false,
+    "before": {"tool_name": "PowerShell", "session_id": "session-a", "tool_use_id": "first", "tool_input": {"command": "Get-ChildItem -Force", "description": "List files"}},
+    "after": {"tool_name": "PowerShell", "session_id": "session-a", "tool_use_id": "retry", "tool_input": {"command": "Get-ChildItem", "description": "List files"}}
+  },
+  {
+    "name": "claude-code powershell description without a session", "harness": "claude-code", "same_identity": false,
+    "before": {"tool_name": "PowerShell", "tool_use_id": "first", "tool_input": {"command": "Get-ChildItem -Force", "description": "List files"}},
+    "after": {"tool_name": "PowerShell", "tool_use_id": "first", "tool_input": {"command": "Get-ChildItem -Force", "description": "Show the directory"}}
+  },
+  {
     "name": "claude-code bash description without a session", "harness": "claude-code", "same_identity": false,
     "before": {"tool_name": "Bash", "tool_use_id": "first", "tool_input": {"command": "ls -la", "description": "List files"}},
     "after": {"tool_name": "Bash", "tool_use_id": "first", "tool_input": {"command": "ls -la", "description": "Show the directory"}}

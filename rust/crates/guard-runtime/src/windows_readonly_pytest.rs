@@ -11,8 +11,12 @@ pub(super) fn launch(
     timeout: u64,
     executable: &str,
     rest: &[String],
+    python_path: Option<PathBuf>,
 ) -> Result<Launch, RestrictedPytestError> {
     let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
+    if let Some(folder) = &python_path {
+        super::import_folder::require_copied(&workspace, &cwd, folder)?;
+    }
     // The interpreter is the environment's own copy inside the snapshot,
     // so the run keeps that environment's prefix, `site-packages` and
     // `.pth` processing; the plan named it relative to the workspace. An
@@ -64,6 +68,6 @@ pub(super) fn launch(
         environment_binaries: Some(binaries),
         environment_interpreter: Some(environment_interpreter),
         workspace_writes: false,
-        python_path: None,
+        python_path,
     })
 }

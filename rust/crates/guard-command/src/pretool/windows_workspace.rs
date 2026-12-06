@@ -93,7 +93,14 @@ pub enum Program {
     /// pytest launcher inside the root, spelled by the relative path
     /// `launcher` names from the run's directory. The sink runs it in the
     /// read-only pytest profile, as it runs the same command on its own.
-    Pytest { launcher: String },
+    /// `python_path` is the one `PYTHONPATH=<folder>` setting in front of the
+    /// launcher, a folder of the workspace named relative to the run's
+    /// directory and outside the virtual environment; the runner passes it as
+    /// its own option and checks it names a folder of the private copy.
+    Pytest {
+        launcher: String,
+        python_path: Option<String>,
+    },
 }
 
 /// What a run does with its standard error.
@@ -1270,6 +1277,8 @@ use host_step::{host, host_stderr};
 mod npm;
 #[path = "windows_workspace_package.rs"]
 mod package;
+#[path = "windows_workspace_pytest_path.rs"]
+mod pytest_path;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
 

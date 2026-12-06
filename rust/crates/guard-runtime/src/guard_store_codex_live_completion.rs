@@ -337,6 +337,8 @@ fn finalize(
             connection,
             request_id,
             finalizing.now,
+            false,
+            &mut std::collections::HashSet::new(),
         )?
     {
         return Ok(false);

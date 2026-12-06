@@ -14,9 +14,13 @@ use zeroize::Zeroizing;
 #[path = "vault_index.rs"]
 mod index;
 
+pub(crate) use index::{
+    build_native_reference as index_build_native_reference, has_capacity_for as index_has_capacity,
+    index_lock as vault_index_lock, load_index as vault_load_index, save_index as vault_save_index,
+    upsert_record as vault_upsert_record, utc_now_isoformat as vault_utc_now,
+};
 use index::{
-    build_native_reference, has_capacity_for, index_lock, load_index, save_index, upsert_record,
-    utc_now_isoformat,
+    build_native_reference, index_lock, load_index, save_index, upsert_record, utc_now_isoformat,
 };
 pub(crate) use index::{PlatformVaultBackend, VaultSecretBackend};
 
@@ -39,6 +43,10 @@ pub(crate) fn owns(method: &str, path: &str) -> bool {
             | ("POST", PATH_REGISTER)
             | ("POST", PATH_DELETE)
             | ("POST", PATH_VERIFY)
+            | ("POST", crate::vault_native_picker::PATH_PICK_NATIVE)
+            | ("POST", crate::vault_path_browse::PATH_BROWSE)
+            | ("POST", crate::vault_path_import::PATH_PREVIEW)
+            | ("POST", crate::vault_path_import::PATH_COMMIT)
     )
 }
 
@@ -103,6 +111,14 @@ pub(crate) fn serve(
     match (method, path) {
         ("GET", PATH_REFERENCES) => list_references(guard_home, backend),
         ("POST", PATH_IMPORT_ENV) => import_env(guard_home, backend, body),
+        ("POST", crate::vault_native_picker::PATH_PICK_NATIVE) => {
+            crate::vault_native_picker::pick(body)
+        }
+        ("POST", crate::vault_path_browse::PATH_BROWSE) => crate::vault_path_browse::browse(body),
+        ("POST", crate::vault_path_import::PATH_PREVIEW) => crate::vault_path_import::preview(body),
+        ("POST", crate::vault_path_import::PATH_COMMIT) => {
+            crate::vault_path_import::commit(guard_home, backend, body)
+        }
         ("POST", PATH_REGISTER) => register_reference(guard_home, backend, body),
         ("POST", PATH_DELETE) => delete_reference(guard_home, backend, body),
         ("POST", PATH_VERIFY) => verify_reference(backend, body),
@@ -192,186 +208,28 @@ fn import_env(guard_home: &Path, backend: &dyn VaultSecretBackend, body: &[u8]) 
         Ok(validated) => validated,
         Err(reply) => return reply,
     };
-
-    let _guard = index_lock();
-    let mut store = match load_index(guard_home) {
-        Ok(store) => store,
-        Err(error) => return (500, json!({"ok": false, "error": error})),
-    };
-    let now = utc_now_isoformat();
-    let (mut imported, mut overwritten, mut skipped, mut failed) = (0usize, 0usize, 0usize, 0usize);
-    let mut results = Vec::with_capacity(request.entries.len());
-    let mut dirty = false;
-
-    for (entry, (parsed, digest)) in request.entries.iter().zip(validated) {
-        let indexed_before = store
-            .references
-            .iter()
-            .any(|item| item.reference_digest == digest);
-        let field = parsed.field.as_deref().unwrap_or("value");
-        let native_exists = match backend.exists(&digest) {
-            Ok(exists) => exists,
-            Err(error) if error == "native_secret_store_unavailable" => {
-                if dirty {
-                    let _ = save_index(guard_home, &store);
-                }
-                return (
-                    503,
-                    json!({
-                        "ok": false,
-                        "error": error,
-                        "backend": backend.backend_id(),
-                        "imported_count": imported,
-                        "overwritten_count": overwritten,
-                        "skipped_count": skipped,
-                        "failed_count": failed,
-                        "results": results,
-                        "references": store.references,
-                    }),
-                );
-            }
-            Err(error) => {
-                // Fail closed when existence cannot be proven: never overwrite
-                // an unreadable or ambiguous store item silently.
-                failed += 1;
-                results.push(json!({
-                    "name": parsed.name,
-                    "field": field,
-                    "reference": parsed.to_string(),
-                    "reference_digest": digest,
-                    "status": "error",
-                    "error_code": error,
-                }));
-                continue;
-            }
-        };
-        if native_exists && !request.overwrite {
-            if !indexed_before
-                && upsert_record(&mut store, &parsed, &digest, "env-import", &now).is_ok()
-            {
-                dirty = true;
-            }
-            skipped += 1;
-            results.push(json!({
-                "name": parsed.name,
-                "field": field,
-                "reference": parsed.to_string(),
-                "reference_digest": digest,
-                "status": "skipped_existing",
-            }));
-            continue;
-        }
-        if !has_capacity_for(&store, &digest) {
-            failed += 1;
-            results.push(json!({
-                "name": parsed.name,
-                "field": field,
-                "reference": parsed.to_string(),
-                "reference_digest": digest,
-                "status": "error",
-                "error_code": "vault_index_full",
-            }));
-            continue;
-        }
-        match backend.write(&digest, entry.value.as_str()) {
-            Ok(()) => match upsert_record(&mut store, &parsed, &digest, "env-import", &now) {
-                Ok(_) => {
-                    dirty = true;
-                    let status = if native_exists {
-                        overwritten += 1;
-                        "overwritten"
-                    } else {
-                        imported += 1;
-                        "imported"
-                    };
-                    results.push(json!({
-                        "name": parsed.name,
-                        "field": field,
-                        "reference": parsed.to_string(),
-                        "reference_digest": digest,
-                        "status": status,
-                    }));
-                }
-                Err(error) => {
-                    let _ = backend.delete(&digest);
-                    failed += 1;
-                    results.push(json!({
-                        "name": parsed.name,
-                        "field": field,
-                        "reference": parsed.to_string(),
-                        "reference_digest": digest,
-                        "status": "error",
-                        "error_code": error,
-                    }));
-                }
+    let candidates: Vec<crate::vault_seal::SealCandidate<'_>> = request
+        .entries
+        .iter()
+        .zip(validated)
+        .map(
+            |(entry, (reference, digest))| crate::vault_seal::SealCandidate {
+                reference,
+                digest,
+                value: entry.value.as_str(),
             },
-            Err(error) => {
-                if error == "native_secret_store_unavailable" {
-                    if dirty {
-                        let _ = save_index(guard_home, &store);
-                    }
-                    return (
-                        503,
-                        json!({
-                            "ok": false,
-                            "error": error,
-                            "backend": backend.backend_id(),
-                            "imported_count": imported,
-                            "overwritten_count": overwritten,
-                            "skipped_count": skipped,
-                            "failed_count": failed + 1,
-                            "results": results,
-                        }),
-                    );
-                }
-                failed += 1;
-                results.push(json!({
-                    "name": parsed.name,
-                    "field": field,
-                    "reference": parsed.to_string(),
-                    "reference_digest": digest,
-                    "status": "error",
-                    "error_code": error,
-                }));
-            }
-        }
-    }
-
-    if dirty {
-        if let Err(error) = save_index(guard_home, &store) {
-            return (
-                500,
-                json!({
-                    "ok": false,
-                    "error": error,
-                    "index_save_failed": true,
-                    "backend": backend.backend_id(),
-                    "imported_count": imported,
-                    "overwritten_count": overwritten,
-                    "skipped_count": skipped,
-                    "failed_count": failed,
-                    "results": results,
-                }),
-            );
-        }
-    }
-    let scope = request.scope.clone();
+        )
+        .collect();
+    let reply = crate::vault_seal::seal_validated_entries(
+        guard_home,
+        backend,
+        &request.scope,
+        request.overwrite,
+        &candidates,
+    );
+    drop(candidates);
     drop(request);
-
-    (
-        200,
-        json!({
-            "ok": true,
-            "backend": backend.backend_id(),
-            "scope": scope,
-            "imported_count": imported,
-            "overwritten_count": overwritten,
-            "skipped_count": skipped,
-            "failed_count": failed,
-            "results": results,
-            "references": store.references,
-        }),
-    )
+    reply
 }
 
 fn register_reference(
@@ -406,13 +264,21 @@ fn register_reference(
     if let Err(error) = save_index(guard_home, &store) {
         return (500, json!({"ok": false, "error": error}));
     }
+    let references = store.references;
+    drop(_guard);
+    let state = match backend.exists(&digest) {
+        Ok(true) => "available",
+        Ok(false) => "missing",
+        Err(_) => "unavailable",
+    };
     (
         200,
         json!({
             "ok": true,
             "backend": backend.backend_id(),
+            "state": state,
             "record": record,
-            "references": store.references,
+            "references": references,
         }),
     )
 }
