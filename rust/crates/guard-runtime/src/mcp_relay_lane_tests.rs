@@ -1,6 +1,6 @@
 use super::{
-    ensure_argv, gate_line, kickable, startup, DaemonKick, Gate, Kick, LaneKick, DAEMON_REFUSED,
-    DAEMON_UNREACHABLE, KICK_INTERVAL,
+    ensure_argv, gate_line, kickable, startup, within_republish, DaemonKick, Gate, Kick, LaneKick,
+    DAEMON_REFUSED, DAEMON_UNREACHABLE, KICK_INTERVAL,
 };
 use crate::mcp_relay_args::parse;
 use std::cell::Cell;
@@ -263,4 +263,17 @@ fn a_kick_records_the_daemon_answer_for_the_interval() {
     let mut kick = daemon_kick(None);
     assert_eq!(kick.kick(Instant::now()), Kick::Skipped);
     assert!(kick.last.is_none(), "a kick with no time left asks nothing");
+}
+
+#[test]
+fn only_what_a_republish_clears_waits_for_the_whole_republish() {
+    assert!(within_republish("mcp_relay_saved_policy_republishing"));
+    assert!(within_republish("direct_lane_ack_missing"));
+    for code in [
+        "mcp_relay_saved_policy_unverifiable",
+        "direct_lane_unbound",
+        "mcp_relay_route_unsupported",
+    ] {
+        assert!(!within_republish(code), "{code}");
+    }
 }

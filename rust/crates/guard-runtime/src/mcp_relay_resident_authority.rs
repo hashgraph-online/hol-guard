@@ -66,13 +66,14 @@ impl RelayAuthority for ResidentRelayAuthority {
         let mut output = self.exchange(&guard_home, &payload);
         // Retries share one budget: each is bounded by it, and none starts
         // without the time a resident needs to answer.
-        // A store an approval just re-signed is waited on for longer: the
-        // daemon republishes it unasked, and the call then reads it.
+        // A defer the daemon's republish clears is waited on for longer: an
+        // approval re-signs the store and the daemon republishes it unasked,
+        // closing the lane meanwhile, and the call then reads it.
         let retried = Instant::now();
         let retry_until = |output: Option<&[u8]>| {
             let republishing = output
                 .and_then(defer::defer_code)
-                .is_some_and(|code| crate::mcp_relay_lane::republishing(&code));
+                .is_some_and(|code| crate::mcp_relay_lane::within_republish(&code));
             retried
                 + if republishing {
                     crate::mcp_relay_lane::REPUBLISH_BUDGET

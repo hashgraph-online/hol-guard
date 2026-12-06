@@ -108,6 +108,13 @@ pub(crate) fn republishing(code: &str) -> bool {
     code == "mcp_relay_saved_policy_republishing"
 }
 
+/// A defer the daemon's republish clears: a store signed ahead of it, or
+/// the lane's ACK, which the daemon withdraws while it republishes. Either
+/// is waited on for the whole republish rather than one retry budget.
+pub(crate) fn within_republish(code: &str) -> bool {
+    republishing(code) || code == "direct_lane_ack_missing"
+}
+
 /// How the session starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Gate {
