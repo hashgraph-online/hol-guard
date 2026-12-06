@@ -25,24 +25,7 @@ class StoreApprovalsMixin:
     def _pause_effect_args(action: str, method: str, args: Mapping[str, object]) -> dict[str, object]:
         return {"action": action, "method": method, "args": dict(args)}
 
-    def record_native_review_pause_effect(
-        self,
-        *,
-        action: str,
-        method: str,
-        args: Mapping[str, object],
-    ) -> object:
-        """Record a selected pause effect through the resident store bridge."""
-
-        return self._native_store_call(
-            "hook_review_pause_effect",
-            self._pause_effect_args(action, method, args),
-        )
-
-    def settle_native_review_reuse(self, **identity: object) -> object:
-        return self._native_store_call("settle_native_review_reuse", identity)
-
-    def settle_native_review_pause_effect(
+    def native_review_pause_effect(
         self,
         *,
         action: str,
@@ -55,6 +38,9 @@ class StoreApprovalsMixin:
             "hook_review_pause_effect",
             self._pause_effect_args(action, method, args),
         )
+
+    def settle_native_review_reuse(self, **identity: object) -> object:
+        return self._native_store_call("settle_native_review_reuse", identity)
 
     def record_native_admitted_call(self, *, harness: str, payload: object, now: str) -> object:
         # The resident derives the call's witness key; see native_admitted_call.rs.
@@ -199,10 +185,14 @@ class StoreApprovalsMixin:
         method = "queue_bound_bash_review" if bound_bash else "queue_native_review"
         queue_args = {**args, "return_row": True, "cwd": cwd}
         if _pause_effect:
-            queued = self._native_queue_call(
-                "hook_review_pause_effect",
-                self._pause_effect_args("queue", method, queue_args),
-            )
+            try:
+                queued = self.native_review_pause_effect(action="queue", method=method, args=queue_args)
+            except NativeGuardStoreUnavailable as error:
+                raise NativeSignalProjectionUnavailableError(error.reason) from error
+            except ValueError as error:
+                if str(error) == APPROVAL_QUEUE_IDENTITY_UNAVAILABLE:
+                    raise ApprovalQueueIdentityUnavailableError(reason="rejected") from error
+                raise
         else:
             queued = self._native_queue_call(method, queue_args)
         if not isinstance(queued, dict) or not isinstance(queued.get("request_id"), str) or not queued["request_id"]:

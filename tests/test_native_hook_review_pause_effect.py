@@ -13,7 +13,7 @@ class _PauseStore:
         self.result = result
         self.calls: list[dict[str, object]] = []
 
-    def settle_native_review_pause_effect(self, **kwargs: object) -> object:
+    def native_review_pause_effect(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
         return self.result
 
@@ -73,7 +73,7 @@ def test_reuse_settle_falls_back_for_an_older_store() -> None:
 
 
 class _BridgeUnavailableStore(_LegacySettleStore):
-    def settle_native_review_pause_effect(self, **_kwargs: object) -> object:
+    def native_review_pause_effect(self, **_kwargs: object) -> object:
         error = RuntimeError("older resident")
         error.reason = "native_guard_store_method_unknown"  # type: ignore[attr-defined]
         raise error
@@ -103,7 +103,7 @@ class _AdmissionBridgeStore:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
 
-    def record_native_review_pause_effect(self, **kwargs: object) -> object:
+    def native_review_pause_effect(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
         return True
 

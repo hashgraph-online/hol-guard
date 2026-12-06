@@ -218,7 +218,7 @@ def native_review_settle(
     claimed = claimed_saved_allow_hash is not None
     method = "settle_claimed_native_review" if claimed else "settle_native_review_reuse"
     settle = getattr(store, method, None)
-    pause_effect = getattr(store, "settle_native_review_pause_effect", None)
+    pause_effect = getattr(store, "native_review_pause_effect", None)
     if not callable(settle) and not callable(pause_effect):
         return None
     if identity is None or not (launch_target or claimed):
@@ -361,7 +361,7 @@ def admit_accepted_call(
     if response is None or response.get("approval_reuse_status") != "accepted":
         return response
     record = getattr(store, "record_native_review_admission", None)
-    pause_record = getattr(store, "record_native_review_pause_effect", None)
+    pause_record = getattr(store, "native_review_pause_effect", None)
     if callable(record) or (pause_action is not None and callable(pause_record)):
         relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
         record_args = {
