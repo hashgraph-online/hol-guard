@@ -67,7 +67,8 @@ def real_browser() -> str | None:
     """The real browser the optional lane names, when it names an executable file."""
     named = os.environ.get(REAL_BROWSER_ENV, "").strip()
     if named and os.path.isfile(named) and os.access(named, os.X_OK):
-        return named
+        # The agent runs the wrapper from the fixture workspace, so a relative name would miss.
+        return os.path.abspath(named)
     return None
 
 

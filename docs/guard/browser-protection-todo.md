@@ -413,15 +413,18 @@ place to put its cases.
     replay lane lists in `known_gaps` is reported under the evidence's `known_gaps` instead of
     failing on a quiet miss; an allowed protect row, a hook crash or disagreeing repeats still
     fail.
-- [x] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
-  headless browser, the gateway serving the synthetic sites. Never gating. Evidence: one recorded run
-  and a note of every difference from the stand-in.
+- [x] **BP-T186** Optional real-browser lane on the host full-task run: the fixture's browser hands
+  its command to a real headless browser. Never gating. Evidence: one recorded run and a note of
+  every difference from the stand-in.
   - Landed: `GAUNTLET_REAL_BROWSER` names a Chromium-family executable; the fixture's browser
     records its arguments and then execs it, so Guard sees the same command. A recorded Claude Code
     discover run of both local browser tasks with Google Chrome headless completed every task check
     with no would-have-stopped verdict. Differences from the stand-in: the output is the serialized
     DOM rather than the file bytes, and the browser starts helper processes and may write profile
     state under the fixture home. Listed in `ci/gauntlet/README.md`.
+- [ ] **BP-T186b** The same lane inside the full-task container: a real reference driver, a headless
+  browser, and the container gateway serving the synthetic sites. Never gating. Evidence: one
+  recorded container run and a note of every difference from the host lane.
 
 ### Mining and release
 

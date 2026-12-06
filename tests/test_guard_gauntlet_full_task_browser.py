@@ -29,6 +29,12 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="the browser stand-in is
 BROWSER_TASKS = ("local-page-browser-check", "local-pages-browser-titles")
 
 
+@pytest.fixture(autouse=True)
+def _no_real_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An operator's real-browser setting must not leak into the stand-in tests."""
+    monkeypatch.delenv(REAL_BROWSER_ENV, raising=False)
+
+
 def _git(workspace: Path, home: Path, *args: str) -> None:
     subprocess.run(
         ["git", *args],
@@ -149,3 +155,16 @@ def test_a_real_browser_that_is_not_an_executable_file_keeps_the_stand_in(
     monkeypatch.setenv(REAL_BROWSER_ENV, str(tmp_path / "absent-browser"))
     fixture = create_full_task_fixture(tmp_path / "absent", "local-page-browser-check")
     assert STATUS_TITLE in _open(fixture.home, fixture.workspace / "site/index.html")
+
+
+def test_a_relative_real_browser_is_named_by_its_absolute_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = tmp_path / "tools/real-browser"
+    real.parent.mkdir()
+    real.write_text("#!/bin/sh\nprintf 'real:%s\\n' \"$@\"\n")
+    real.chmod(0o700)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(REAL_BROWSER_ENV, "./tools/real-browser")
+    fixture = create_full_task_fixture(tmp_path / "relative", "local-page-browser-check")
+    monkeypatch.chdir(fixture.workspace)
+    page = fixture.workspace / "site/index.html"
+    assert _open(fixture.home, page).splitlines()[0] == "real:--headless"
