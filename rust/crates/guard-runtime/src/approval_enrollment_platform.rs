@@ -386,7 +386,10 @@ pub(super) fn read_platform_secret_with_limit(
     account: &str,
     max_bytes: usize,
 ) -> Result<Option<String>, String> {
-    read_platform_secret_with_service_trim(SERVICE_NAME, account, max_bytes)
+    // Read on every evaluation; the copy keeps that off the keychain service.
+    super::secret_cache::cached_read(account, max_bytes, || {
+        read_platform_secret_with_service_trim(SERVICE_NAME, account, max_bytes)
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -400,7 +403,9 @@ pub(super) fn write_platform_secret_with_limit(
     value: &str,
     max_bytes: usize,
 ) -> Result<(), String> {
-    write_platform_secret_with_service(SERVICE_NAME, account, value, max_bytes)
+    super::secret_cache::cached_write(|| {
+        write_platform_secret_with_service(SERVICE_NAME, account, value, max_bytes)
+    })
 }
 
 #[cfg(target_os = "linux")]
