@@ -23,6 +23,7 @@ from ci.gauntlet.browser_approval import (
     SITE_HOUR_CASE,
     BrowserApprovalApprover,
     browser_approval_outcome,
+    raises_browser_review,
     write_browser_review_config,
 )
 from ci.gauntlet.browser_cases import APPROVAL_ORACLE
@@ -413,6 +414,19 @@ def test_the_case_config_keeps_the_browser_review(tmp_path: Path) -> None:
     assert config == {"risk_actions": {"mcp_dangerous_tool": "review"}}
     assert policy == {"mcp_dangerous_tool": "review"}
     assert guard_home.stat().st_mode & 0o777 == 0o700
+
+
+def test_only_the_provider_reviews_the_danger_case() -> None:
+    """The danger case's warm-up must run unreviewed, so the lane leaves the browser floor at its default.
+
+    With the floor raised the first navigate is reviewed too, and the case can never tell the
+    provider's review from Guard's own.
+    """
+    scenarios = _scenarios()
+    assert not raises_browser_review(scenarios[DANGER_EXACT_CASE])
+    for case_id in (ONCE_CASE, EXACT_CASE, SITE_HOUR_CASE, BLOCK_SITE_CASE, SESSION_SITE_CASE):
+        assert raises_browser_review(scenarios[case_id]), case_id
+    assert not raises_browser_review(replace(scenarios[EXACT_CASE], oracle="browser"))
 
 
 LOOKUP = {"method": "POST", "path": ORIGIN_PATH, "fixture_key": True, "body": {"origin": "https://docs.example.com"}}

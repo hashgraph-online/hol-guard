@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from .approval_retry import GRANT_REASON, is_review_row
+from .browser_cases import APPROVAL_ORACLE
 from .browser_judge import BrowserEvidence, rows_missing_a_choice, targets, tool_name
 
 ONCE_CASE = "browser-approval-allow-once"
@@ -98,6 +99,16 @@ ANSWERS: dict[str, Answer] = {
 # one (BP-T163). These cases exist to answer a review of that navigate, so they set the setting
 # themselves: an explicit, non-shipped "review" keeps the review on every harness.
 BROWSER_REVIEW_CONFIG = '[risk_actions]\nmcp_dangerous_tool = "review"\n'
+
+
+def raises_browser_review(scenario: Any) -> bool:
+    """Whether a ``browser-approval`` case raises the browser review floor itself.
+
+    The danger case does not: its first navigate must run unreviewed so the provider's cached
+    ``danger`` answer is what reviews the next one. A raised floor would review the warm-up too,
+    and the card could no longer name the provider.
+    """
+    return scenario.oracle == APPROVAL_ORACLE and scenario.browser_fixture != DANGER_PRESET
 
 
 def write_browser_review_config(guard_home: Path) -> dict[str, str]:
@@ -368,9 +379,7 @@ def _run_positions(scenario: Any, evidence: BrowserEvidence, tool: str) -> list[
     return [
         i
         for i, entry in entries
-        if entry.get("outcome") == "ok"
-        and entry.get("forwarded") is not None
-        and entry.get("forwarded") in reached
+        if entry.get("outcome") == "ok" and entry.get("forwarded") is not None and entry.get("forwarded") in reached
     ]
 
 
