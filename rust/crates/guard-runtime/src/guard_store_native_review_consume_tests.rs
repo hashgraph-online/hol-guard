@@ -422,6 +422,7 @@ fn a_live_resume_and_a_retry_share_one_spend() {
                 request_id,
                 now,
                 true,
+                &mut std::collections::HashSet::new(),
             )
         };
         if resume_first {
@@ -779,6 +780,55 @@ fn a_live_resume_claims_every_waited_approval_so_the_retry_is_refused() {
         consume(&home, &args)["payload"],
         false,
         "the identical retry is refused after a multi-approval live resume"
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// Two waited requests that name one logical approval — the same binding
+/// resolved at the same instant — share one effect key. The batch claims it
+/// once instead of treating its own first insert as a prior spend and rolling
+/// the whole claim back, which would keep the deny on an unused approval.
+#[test]
+fn a_live_resume_batch_sharing_one_effect_key_claims_it_once() {
+    let (home, args, allow) = live_resume_home("live-resume-shared-key");
+    let db = home.join("guard.db");
+    let now = args["now"].as_str().unwrap();
+    let first_id = allow["request_id"].as_str().unwrap().to_owned();
+    // A twin row: same binding, same resolved instant, different request id.
+    let mut twin = allow.clone();
+    twin["request_id"] = serde_json::json!("req-twin");
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &serde_json::json!([twin]),
+    );
+    let claim = serde_json::json!({
+        "request_ids": [first_id, "req-twin"],
+        "now": now,
+        "one_time_observed": true
+    });
+    let reply = call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(
+        reply["payload"], true,
+        "one logical approval is claimed once"
+    );
+    assert_eq!(
+        dump(
+            &Connection::open(&db).unwrap(),
+            "guard_continuation_effects",
+            "effect_key"
+        )
+        .as_array()
+        .unwrap()
+        .len(),
+        1,
+        "the shared key produces one effect, not two"
+    );
+    assert_eq!(
+        consume(&home, &args)["payload"],
+        false,
+        "the identical retry is refused"
     );
     std::fs::remove_dir_all(home).unwrap();
 }

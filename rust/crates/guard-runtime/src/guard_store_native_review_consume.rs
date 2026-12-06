@@ -16,6 +16,7 @@
 //! Parity vectors recorded from the original Python implementation live in
 //! `testdata/guard_store/native_review_consume_vectors.json`.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use guard_contracts::{canonical_utc_timestamp, utc_timestamp_micros};
@@ -242,9 +243,10 @@ pub(crate) fn resume_with_clock(
     // back, leaving every approval for the retry rather than burning one on a
     // deny.
     let request_ids = live_resume_request_ids(args)?;
+    let mut claimed = HashSet::new();
     let mut wrote_any = false;
     for request_id in &request_ids {
-        if !spend_for_live_resume(connection, request_id, now, one_time_observed)? {
+        if !spend_for_live_resume(connection, request_id, now, one_time_observed, &mut claimed)? {
             if wrote_any {
                 return Err(StoreError::Invalid("native_review_live_resume_claim_lost"));
             }
@@ -301,6 +303,7 @@ pub(crate) fn spend_for_live_resume(
     request_id: &str,
     now: &str,
     one_time_observed: bool,
+    claimed: &mut HashSet<String>,
 ) -> StoreResult<bool> {
     let rows = query_all(
         connection,
@@ -336,13 +339,26 @@ pub(crate) fn spend_for_live_resume(
         // spent one, so the resume is refused rather than reused.
         return Ok(false);
     };
-    insert_effect(
+    // Two waited requests can name one logical approval: the same binding
+    // resolved at the same instant shares one effect key. Claim it once; a
+    // repeat within this batch is already handled, not a prior spend. A key
+    // spent before this claim still refuses, and a different instant keeps its
+    // own effect.
+    let key = effect_key(artifact_hash, &approved_iso);
+    if claimed.contains(&key) {
+        return Ok(true);
+    }
+    if !insert_effect(
         connection,
         artifact_hash,
         &approved_iso,
         request_id,
         &current_iso,
-    )
+    )? {
+        return Ok(false);
+    }
+    claimed.insert(key);
+    Ok(true)
 }
 
 fn effect_key(artifact_hash: &str, approved_iso: &str) -> String {

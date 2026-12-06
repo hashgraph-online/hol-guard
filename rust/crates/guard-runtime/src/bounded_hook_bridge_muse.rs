@@ -134,8 +134,14 @@ fn spend_live_resume(guard_home: &Path, request_ids: &[String], deadline: Instan
         busy_timeout_ms: 250,
         args,
     };
-    let spent = crate::guard_store_op::evaluate(&request)
-        .is_ok_and(|(payload, _)| payload == Value::Bool(true));
+    // The claim's spend is durable only when the write committed. The store op
+    // reads the outbox generation after the commit, so a claim can fail with
+    // its spend already durable; `evaluate_committing` reports the committed
+    // payload without that post-commit read, so a committed spend resumes
+    // instead of keeping a deny that burns the approval the retry can no
+    // longer use. A claim that failed to commit keeps the deny.
+    let (outcome, committed) = crate::guard_store_op::evaluate_committing(&request);
+    let spent = committed && outcome.is_ok_and(|payload| payload == Value::Bool(true));
     crate::hook_direct::saved_decision::consume::repair_store_permissions(guard_home);
     spent
 }

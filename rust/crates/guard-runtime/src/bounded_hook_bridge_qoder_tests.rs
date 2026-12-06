@@ -298,3 +298,43 @@ fn qoder_answers_that_do_not_wait_render_unchanged() {
     );
     assert_eq!(daemon.join().unwrap(), ["/v1/hooks/qoder"]);
 }
+
+/// A claim whose post-commit outbox read fails still resumes: the spend is
+/// already durable, so keeping the deny would burn the approval the identical
+/// retry can no longer use. The resume must not depend on that read.
+#[test]
+fn a_qoder_claim_whose_outbox_read_fails_still_resumes() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let daemon = serve(
+        listener,
+        vec![
+            REVIEW,
+            r#"{"request_id":"req 1","status":"resolved","resolution_action":"allow"}"#,
+        ],
+    );
+    let home = qoder_home("bounded-qoder-outbox-fail", port);
+    qoder_store(&home, false);
+    // A wake-state table the post-commit generation read cannot query: the
+    // claim commits its spend, then that read errors.
+    Connection::open(home.home.join("guard.db"))
+        .unwrap()
+        .execute_batch(
+            "drop table if exists guard_review_outbox_wake_state; \
+             create table guard_review_outbox_wake_state (singleton integer primary key)",
+        )
+        .unwrap();
+
+    let route = route_hook(&qoder_config(&home), PRE_TOOL, soon());
+
+    assert_eq!(route, respond(ALLOW_DOCUMENT, 0));
+    daemon.join().unwrap();
+    // The spend committed, so the identical retry is refused.
+    let claim = json!({
+        "request_id": "req 1",
+        "now": crate::hook_direct::lifecycle::utc_now_isoformat().unwrap(),
+    });
+    let reply = store_call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], false, "the resume already spent it");
+}
