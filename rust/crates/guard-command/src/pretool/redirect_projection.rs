@@ -19,9 +19,9 @@ mod input;
 mod join;
 #[path = "redirect_leading_chain.rs"]
 mod leading_chain;
-pub(super) use join::join;
 #[cfg(test)]
 use join::rank;
+pub(super) use join::{join, windows_test_route};
 #[path = "redirect_rewrite.rs"]
 mod rewrite;
 pub(super) use rewrite::{boundary, remove_quoted_heredoc, skip_heredoc_bodies, trailing_word};

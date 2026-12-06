@@ -42,6 +42,7 @@ fn a_run_that_redirects_its_output_to_a_file_in_the_root_is_contained() {
         format!("{run} > calc.log 2>&1 && tail -5 calc.log"),
         format!("{run} > calc.log 2>/dev/null; head -3 calc.log"),
         format!("{run} > ./calc.log 2>&1 && echo done"),
+        format!("{run} > calc.log 2>&1"),
         "cd dashboard && ./node_modules/.bin/vite build > ../build.log 2>&1; tail -5 ../build.log"
             .to_owned(),
     ];
