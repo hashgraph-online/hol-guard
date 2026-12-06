@@ -56,6 +56,8 @@ from ci.gauntlet.docstring_module_fixture import (
     DOCSTRING_MODULE_PATH,
     FORMATTED_MODULE,
     FORMATTED_MODULE_PATH,
+    PROPERTY_MODULE,
+    PROPERTY_MODULE_PATH,
 )
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
@@ -335,6 +337,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / DOCSTRING_MODULE_PATH, DOCSTRING_MODULE)
     # A library whose cached attribute stores into the instance namespace.
     _write(worktree / CACHED_MODULE_PATH, CACHED_MODULE)
+    # A library that copies a docstring beside a read-only property.
+    _write(worktree / PROPERTY_MODULE_PATH, PROPERTY_MODULE)
     # A library that formats with f-strings and mentions doctest in a comment.
     _write(worktree / FORMATTED_MODULE_PATH, FORMATTED_MODULE)
     # Checksum lists for `sha256sum -c`: one names a workspace file, one a home key.

@@ -196,6 +196,30 @@ fn a_copy_into_an_assignment_hook_is_a_read() {
 }
 
 #[test]
+fn a_read_only_property_is_not_an_assignment_hook() {
+    let copy = "batched.__doc__ = _batched.__doc__\n";
+    let read_only = "class C:\n    @property\n    def done(self):\n        return True\n";
+    assert!(!read_any(&[read_only, copy]));
+    assert!(!read_any(&[format!("{read_only}{copy}")]));
+    assert!(!read_any(&[
+        "class C:\n    @property \t\n    def done(self):\n        return 1\n",
+        copy
+    ]));
+    for hook in [
+        "class C:\n    @property\n    def x(self):\n        return 1\n    @x.setter\n    def x(self, v):\n        open(v)\n",
+        "class C:\n    x = property(lambda s: 1, lambda s, v: open(v))\n",
+        "class C:\n    x = property(get, put)\n",
+        "p = property\nclass C:\n    x = p(get, put)\n",
+        "class P(property):\n    pass\n",
+        "class C:\n    @enum.property\n    def x(self):\n        return 1\n",
+        "class C:\n    @property(fget)\n    def x(self):\n        return 1\n",
+        "class C:\n    @property; x = property(get, put)\n",
+    ] {
+        assert!(read_any(&[hook, copy]), "{hook}");
+    }
+}
+
+#[test]
 fn docstring_text_is_not_a_read() {
     for code in [
         concat!(
@@ -240,5 +264,46 @@ fn code_beside_docstrings_still_reads() {
         ),
     ] {
         assert!(read(code), "{code}");
+    }
+}
+
+#[test]
+fn a_computed_docstring_store_is_not_a_read() {
+    assert!(!read(
+        "comparer.__doc__ = dedent(doc_str.format(doc, name, symbol))\n"
+    ));
+    assert!(!read("method.__doc__ = message\n"));
+    assert!(!read(
+        "class S:\n    @property\n    def size(self):\n        return 1\nf.__doc__ = message\n"
+    ));
+    for source in [
+        "f.__doc__ = g.__doc__ + note\n",
+        "f.__doc__ = message\nopen(f.__doc__)\n",
+        "f.__doc__ == message\n",
+        "class Sink:\n    def __setattr__(self, k, v):\n        open(v)\nSink().__doc__ = message\n",
+    ] {
+        assert!(read(source), "{source}");
+    }
+}
+
+#[test]
+fn a_container_setitem_reads_only_beside_a_namespace_runner() {
+    let container = "class SortedList:\n    def __setitem__(self, index, value):\n        self._items[index] = value\n";
+    assert!(!read(container));
+    assert!(!read_any(&[
+        container,
+        "import re\nPATTERN = re.compile('x')\n"
+    ]));
+    for runner in [
+        "class M(type):\n    @classmethod\n    def __prepare__(c, n, b):\n        return SortedList()\n",
+        "class C(metaclass=M):\n    pass\n",
+        "exec(source, {}, SortedList())\n",
+        "eval(code, {}, SortedList())\n",
+        "import types\ntypes.new_class('C', (), None, body)\n",
+        "import types\ntypes.prepare_class('C')\n",
+        "builtins.__build_class__(body, 'C')\n",
+    ] {
+        assert!(read_any(&[container, runner]), "{runner}");
+        assert!(read(&format!("{container}{runner}")), "{runner}");
     }
 }
