@@ -327,3 +327,49 @@ fn a_shared_profile_read_is_left_to_the_relay_only_under_this_sessions_site_gran
     declare(Path::new(&home), "npx", &["@playwright/mcp"]);
     assert!(!decides(&intent(Some(session))));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_shared_profile_read_left_to_the_relay_hands_the_session_over() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    use crate::relay_session_handoff::handed_session;
+    let (path, connection) = local_store("relay-session-handoff");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-session-handoff");
+    declare_relayed(Path::new(&home), &home);
+    let read = Call {
+        payload: call("browser_take_screenshot", json!({})),
+        home: home.clone(),
+        workspace: workspace.clone(),
+    };
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let session = "cd34".repeat(16);
+    let intent = json!({
+        "intent": INSPECT_INTENT,
+        "driver_identity_hash": "ab12",
+        "session_ref_digest": session.as_str(),
+        "mcp_server_identity_hash": hook_server_identity_hash(HARNESS, "playwright"),
+        "mcp_tool_name": "browser_take_screenshot",
+    });
+    let handoff = handoff(HARNESS, &read.payload, &home, launch, &intent)
+        .expect("a relayed launch hands the session over");
+    let relayed = SiteSelectors {
+        relay: true,
+        handoff: Some(handoff.clone()),
+        ..SiteSelectors::default()
+    };
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, 0));
+    let bound = binding();
+    let answered = answer(&read.context(&bound), &connection, &review(), &relayed)
+        .unwrap()
+        .expect("the relay decides the read");
+    assert_eq!(answered["reason_code"], json!(RELAY_REASON_CODE));
+    // The relay finds the session the hook read, so this session's `session-site` grant applies.
+    assert_eq!(
+        Some(session),
+        handed_session(&connection, &handoff.call_digest, 0)
+    );
+}
