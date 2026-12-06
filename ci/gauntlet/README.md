@@ -573,11 +573,9 @@ checks, and a system account's default mask often leaves one. Its cases live in 
 not the core catalog, and are exempt from the static benign gate because the
 gate's temporary home cannot be an account's passwd home. The push case passes
 only when the stand-in received the workspace `HEAD` through both GitHub CLI
-helpers and `-u` set the upstream. It needs a Guard build that settles both
-layers for that shape: the native push proof for an inline GitHub CLI credential
-helper, and the Git extension's `command.git.push` attribution, which otherwise
-reads the `-c credential.helper=...` prefix as uncertain and holds the push as
-`native_command_extension_uncertain`.
+helpers and `-u` set the upstream. Older Guard builds without the GitHub CLI
+helper push proof hold the push for review, so run the lane against a candidate
+that includes it.
 
 ### Browser protection (`--profile browser`, never merge-qualifying)
 
