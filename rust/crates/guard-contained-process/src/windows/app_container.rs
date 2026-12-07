@@ -9,6 +9,8 @@ pub struct AppContainer {
     /// objects grant it beside the container SID, so the token's restricting
     /// pass admits them while still refusing HKCU and other user-only objects.
     pub(super) run_sid: PSID,
+    /// Started without LPAC so Winsock can create sockets; see `allow_winsock`.
+    pub(super) winsock: bool,
     closed: bool,
 }
 
@@ -50,6 +52,7 @@ impl AppContainer {
             sid,
             registry_read: null_mut(),
             run_sid: null_mut(),
+            winsock: false,
             closed: false,
         };
         // Same sub-authorities as the AppContainer SID under the resource
@@ -90,6 +93,30 @@ impl AppContainer {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// Starts the run as a plain AppContainer instead of LPAC. An LPAC process
+    /// cannot create any socket (the AFD device admits no LPAC capability short
+    /// of `internetClient`), and Python's `asyncio` imports `_overlapped`, which
+    /// creates one at import. Without LPAC the process may open objects that
+    /// grant ALL APPLICATION PACKAGES, but only under the restricted token
+    /// `allow_registry_read` requires: the user profile and HKCU stay closed,
+    /// and with no network capability every connect, send and lookup still
+    /// fails. Refused unless `registryRead` (and so that token) is in place.
+    pub fn allow_winsock(&mut self) -> io::Result<()> {
+        if self.registry_read.is_null() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Winsock needs the restricted token of a registryRead run",
+            ));
+        }
+        self.winsock = true;
+        Ok(())
+    }
+
+    /// Whether the run starts as LPAC.
+    pub(super) fn lpac(&self) -> bool {
+        !(self.winsock && !self.registry_read.is_null())
     }
 
     /// Grants touch only newly-created private staging objects, never the live

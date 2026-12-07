@@ -164,6 +164,13 @@ fn python_name(executable: &str) -> bool {
         })
 }
 
+/// Whether a launch starts a Python interpreter, which runs with Winsock:
+/// pytest plugins such as anyio import `asyncio`, and `asyncio` creates a
+/// socket on import. Every other program keeps LPAC, which refuses sockets.
+fn winsock(executable: &Path) -> bool {
+    executable.to_str().is_some_and(python_name)
+}
+
 fn node_name(executable: &str) -> bool {
     let name = Path::new(executable)
         .file_name()
@@ -907,6 +914,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             stage_executable: launch.node,
             staged_environment: outside,
             git_metadata,
+            winsock: winsock(&launch.executable),
         },
     )
     .map_err(|failure| {

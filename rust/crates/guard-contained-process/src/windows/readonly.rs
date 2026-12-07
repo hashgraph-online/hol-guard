@@ -24,6 +24,12 @@
 //! a restricted token whose second access check admits only Users, Everyone and
 //! a per-run SID: HKCU grants none of them, while machine keys, installed files
 //! and the run's own staged objects do.
+//!
+//! A `winsock` run leaves LPAC out and starts as a plain AppContainer under
+//! that same restricted token. LPAC refuses every socket, and Python's
+//! `asyncio` creates one when it is imported (a pytest plugin such as anyio
+//! imports it). The run still has no network capability, and the restricted
+//! token still keeps the user profile and HKCU closed.
 use super::AppContainer;
 use crate::bound_fs::{self, Directory};
 use crate::{CapturedOutput, Isolation, PinnedCommand};
@@ -80,6 +86,10 @@ pub struct ReadonlySnapshotRun<'a> {
     /// started by the run reads the repository's state. `None` leaves `.git`
     /// out, as the workspace copy always does.
     pub git_metadata: Option<GitMetadata<'a>>,
+    /// Start without LPAC so the run can create sockets (Python's `asyncio`
+    /// does on import). It keeps the restricted token and has no network
+    /// capability; see the module notes.
+    pub winsock: bool,
 }
 
 /// The part of the workspace's `.git` directory a run that reads repository
@@ -201,6 +211,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     // The loader and Winsock need `registryRead`; the restricted token the run
     // starts under keeps HKCU closed (see the module notes).
     container.allow_registry_read()?;
+    if run.winsock {
+        container.allow_winsock()?;
+    }
     let staged_program = run
         .staged_environment
         .as_ref()
@@ -632,3 +645,6 @@ mod git_tests;
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "readonly_winsock_tests.rs"]
+mod winsock_tests;
