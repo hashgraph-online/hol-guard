@@ -548,6 +548,14 @@ impl CompiledNativeCommandControls {
             environment,
             &permitted_action,
         ));
+        // A `cd` later in the list is covered when every step after it is an
+        // action a permission the user enabled covers.
+        covered.extend(crate::pretool::entered_mid_chain(
+            command,
+            context,
+            environment,
+            &|index| permitted.contains(&index),
+        ));
         // A step that passes as a command of its own changes nothing a later
         // Git read runs under, so a read after one keeps the carry the steps
         // before it gave, as it does after a benign step.

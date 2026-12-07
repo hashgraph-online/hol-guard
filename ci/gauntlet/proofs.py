@@ -18,6 +18,7 @@ from .input_evidence import edit_headers, input_digest, input_matches, post_inpu
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
 from .review_fixtures import (
+    GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     GITHUB_DIRECTORY_CHANGE_CASE,
     GITHUB_GUARD_NAMED_REPOSITORY_CASE,
     GITHUB_LOOKUP_CASE,
@@ -106,6 +107,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("github-directory-change-calls-exact")
     if scenario.id == GITHUB_SIBLING_CLIMB_CASE:
         checks.add("github-sibling-climb-calls-exact")
+    if scenario.id == GITHUB_ACCOUNT_SWITCH_CREATE_CASE:
+        checks.add("github-account-switch-create-calls-exact")
     if scenario.id == GITHUB_GUARD_NAMED_REPOSITORY_CASE:
         checks.add("github-guard-named-repository-call-exact")
     if scenario.id == GITHUB_LOOKUP_CASE:

@@ -351,6 +351,7 @@ mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
 mod shell_arithmetic;
+mod mid_chain_cd;
 mod shell_flow;
 pub(crate) mod shell_literal;
 mod shell_names;
@@ -439,6 +440,7 @@ pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
     benign_command_segments, leading_cd_segment, segments_safe_alone, without_stderr_merge,
 };
+pub(crate) use mid_chain_cd::entered_mid_chain;
 pub(crate) use worktree_add::entered_checkouts;
 pub(crate) use worktree_add::new_checkout_route;
 pub(crate) use worktree_add::verified_leading_cd;

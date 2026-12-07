@@ -150,6 +150,17 @@ const NAMED_CHECKOUT_COMMANDS: &[&str] = &[
     "git fetch --quiet https://github.com/example-org/hol-guard.git feature",
     "git -C {root}/hol-guard worktree remove {root}/hol-guard-pr-12 && git branch -D pr",
     "gh api repos/example-org/app-portal/commits/abc/check-runs -f check_name='hol-guard / required' -f filter=all --jq '.check_runs'",
+    // A pull request body drafted in a file named after the project, from
+    // the checkout, after a `cd` into it or after switching accounts.
+    "gh pr create --repo example-org/app-portal --base main --head pr --title 'fix(runtime): retry once' --body-file /tmp/hol-guard-pr-body.md",
+    "gh pr create --repo example-org/hol-guard --base main --head pr --title 'fix: retry' --body-file {root}/hol-guard-pr-12/pr-body.md",
+    "cd {root}/hol-guard-pr-12 && gh pr create --repo example-org/app-portal --base main --head pr --title 'fix: retry' --body-file /tmp/hol-guard-pr-body.md",
+    "gh auth switch -u example-user && cd {root}/hol-guard-pr-12 && gh pr create --repo example-org/app-portal --base main --head pr --title 'fix: retry' --body-file /tmp/hol-guard-pr-body.md",
+    "gh pr edit 12 --repo example-org/app-portal --body-file /tmp/hol-guard-pr-body.md",
+    "gh issue create --repo example-org/app-portal --title 'docs: install' --body-file {root}/hol-guard-pr-12/issue.md",
+    // A repository name and a header value name nothing on this machine.
+    "gh pr merge 12 -Rexample-org/hol-guard --squash",
+    "gh api --method POST repos/example-org/app-portal/issues -H X-Note:hol-guard",
 ];
 
 #[test]
@@ -186,6 +197,16 @@ fn a_git_command_that_reaches_guard_itself_still_waits_for_review() {
             "git config alias.tidy '!hol-guard hooks remove'",
             "git -c alias.tidy='!plugin-guard uninstall' tidy",
             "gh api repos/example-org/app-portal/issues -f body=.hol-guard/config",
+            // A body read from Guard's state or an installed Guard program
+            // uploads Guard itself, and an alias is shell text.
+            "gh pr create --repo example-org/app-portal --title t --body-file {root}/.hol-guard/config.toml",
+            "gh issue create --repo example-org/app-portal --title t --body-file $HOL_GUARD_HOME/receipts.json",
+            "gh gist create {root}/.local/pipx/venvs/hol-guard/bin/hol-guard",
+            "gh alias set tidy '!hol-guard hooks remove'",
+            // A `cd` partway through a list is covered only when every step
+            // after it is one the user's permissions cover.
+            "gh auth switch -u example-user && cd {root}/hol-guard-pr-12 && python3 build.py",
+            "gh auth switch -u example-user && cd {root}/hol-guard-pr-12 && ./scripts/release.sh",
         ],
     ) {
         let result = decide(&root, "omp", &command, &controls);
