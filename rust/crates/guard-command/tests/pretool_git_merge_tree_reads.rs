@@ -173,3 +173,77 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
         assert_eq!(decision, "allow", "{harness}: {command}: {reason_code}");
     }
 }
+
+#[test]
+fn a_merge_whose_operand_changed_a_gitlink_keeps_its_review() {
+    let (_cleanup, home, repository) = repository_fixture("merge-tree-operands");
+    let commit = |message: &str| {
+        fixture::git(
+            &home,
+            &repository,
+            &[
+                "-c",
+                "user.name=Example",
+                "-c",
+                "user.email=dev@example.com",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                message,
+            ],
+        );
+    };
+    std::fs::write(repository.join("README.md"), "storefront\n").unwrap();
+    fixture::git(&home, &repository, &["add", "README.md"]);
+    commit("base");
+    fixture::git(&home, &repository, &["branch", "-M", "main"]);
+    fixture::git(
+        &home,
+        &repository,
+        &["checkout", "--quiet", "-b", "feature/docs"],
+    );
+    std::fs::write(repository.join("NOTES.md"), "notes\n").unwrap();
+    fixture::git(&home, &repository, &["add", "NOTES.md"]);
+    commit("docs");
+    fixture::git(
+        &home,
+        &repository,
+        &["checkout", "--quiet", "-b", "feature/vendor", "main"],
+    );
+    fixture::git(
+        &home,
+        &repository,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,0123456789abcdef0123456789abcdef01234567,vendor/widgets",
+        ],
+    );
+    commit("vendor");
+    fixture::git(&home, &repository, &["checkout", "--quiet", "main"]);
+    // The current index records no gitlink; only the operand does.
+    let cases = [
+        ("git merge-tree --write-tree feature/docs main", "allow"),
+        ("git merge-tree --write-tree main feature/docs", "allow"),
+        (
+            "git merge-tree --write-tree feature/vendor feature/docs",
+            "review",
+        ),
+        (
+            "git merge-tree --write-tree --merge-base=main feature/vendor main",
+            "review",
+        ),
+    ];
+    for (command, expected) in cases {
+        for harness in HARNESSES {
+            let (decision, reason_code) = decide(harness, command, &home, &repository);
+            if expected == "review" {
+                assert_ne!(decision, "allow", "{harness}: {command}: {reason_code}");
+            } else {
+                assert_eq!(decision, expected, "{harness}: {command}: {reason_code}");
+            }
+        }
+    }
+}

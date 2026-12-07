@@ -68,8 +68,9 @@ pub(crate) fn read_form(arguments: &[String]) -> bool {
 }
 
 /// Whether the repository `base` points at has no submodule a merge could
-/// open: its index records no gitlink and Git keeps no submodule repository
-/// under `modules/` in the Git directory. A merge of two commits that both
+/// open: its index records no gitlink, Git keeps no submodule repository
+/// under `modules/` in the Git directory, and the merge itself changes no
+/// gitlink. A merge of two commits that both
 /// changed a gitlink looks for a merge of the submodule commits inside that
 /// submodule's repository, under its own configuration, which can name a
 /// promisor remote the merge would fetch from.
@@ -99,9 +100,104 @@ pub(crate) fn submodules_absent(
         return None;
     }
     match std::fs::symlink_metadata(modules) {
-        Ok(_) => Some(false),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(true),
-        Err(_) => None,
+        Ok(_) => return Some(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    operands_change_no_gitlink(base, arguments.get(1..)?, deadline)
+}
+
+/// Whether the merge the arguments name cannot meet a gitlink. Git merges a
+/// submodule only when both sides changed its gitlink since the merge base,
+/// so it is enough that the first operand's changes since that base touch no
+/// entry of mode `160000`, whatever the current index holds. The base is the
+/// explicit `--merge-base`, or the single merge base Git finds; with several
+/// bases Git first merges the bases themselves, so the check is refused.
+fn operands_change_no_gitlink(
+    base: &std::process::Command,
+    arguments: &[String],
+    deadline: std::time::Instant,
+) -> Option<bool> {
+    let (operands, explicit, unrelated) = operands(arguments)?;
+    let merge_base = match explicit {
+        Some(commit) => commit.to_owned(),
+        None => {
+            let mut lookup = super::git_probe::copy_command(base)?;
+            lookup.args([
+                "--no-pager",
+                "merge-base",
+                "--all",
+                operands[0],
+                operands[1],
+            ]);
+            let (status, bytes) = super::git_probe::output(&mut lookup, deadline, 4096)?;
+            // An operand Git cannot resolve (128), or two histories without
+            // a common commit that the check does not allow to merge (1),
+            // stop `merge-tree` before it merges anything.
+            match status.code() {
+                Some(0) => {}
+                Some(128) => return Some(true),
+                Some(1) => return Some(!unrelated),
+                _ => return Some(false),
+            }
+            let text = String::from_utf8(bytes).ok()?;
+            let mut bases = text.lines().filter(|line| !line.is_empty());
+            let (Some(single), None) = (bases.next(), bases.next()) else {
+                return Some(false);
+            };
+            single.to_owned()
+        }
+    };
+    let mut changes = super::git_probe::copy_command(base)?;
+    changes.args([
+        "--no-pager",
+        "diff-tree",
+        "-r",
+        "--raw",
+        "--no-renames",
+        &merge_base,
+        operands[0],
+    ]);
+    let (status, bytes) = super::git_probe::output(&mut changes, deadline, 1 << 20)?;
+    match status.code() {
+        Some(0) => {}
+        // A base or operand Git cannot resolve stops `merge-tree` as well.
+        Some(128) => return Some(true),
+        _ => return None,
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    Some(!text.lines().any(|line| {
+        let mut modes = line.trim_start_matches(':').split(' ');
+        modes.next() == Some("160000") || modes.next() == Some("160000")
+    }))
+}
+
+/// The two commit operands, the explicit `--merge-base` and whether
+/// unrelated histories may merge, for a check [`read_form`] accepted.
+fn operands(arguments: &[String]) -> Option<([&str; 2], Option<&str>, bool)> {
+    let mut found = Vec::with_capacity(2);
+    let mut merge_base = None;
+    let mut unrelated = false;
+    let mut operands_only = false;
+    let mut words = arguments.iter();
+    while let Some(word) = words.next() {
+        if operands_only || !word.starts_with('-') {
+            found.push(word.as_str());
+        } else if word == "--" {
+            operands_only = true;
+        } else if word == "--allow-unrelated-histories" {
+            unrelated = true;
+        } else if word == "--no-allow-unrelated-histories" {
+            unrelated = false;
+        } else if word == "--merge-base" {
+            merge_base = Some(words.next()?.as_str());
+        } else if let Some(value) = word.strip_prefix("--merge-base=") {
+            merge_base = Some(value);
+        }
+    }
+    match found.as_slice() {
+        [first, second] => Some(([*first, *second], merge_base, unrelated)),
+        _ => None,
     }
 }
 
