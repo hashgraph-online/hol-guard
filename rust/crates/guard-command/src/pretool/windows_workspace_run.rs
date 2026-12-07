@@ -64,9 +64,13 @@ pub(super) fn run(
         return None;
     }
     let (program, rest) = program(&words, current, root, home)?;
-    // An inline Python run is read only when `> file` takes its output; any
-    // other `python3 -c` keeps the route it had.
-    if matches!(program, Program::Python { .. }) && file.is_none() {
+    // An inline Python run is read only when `> file` takes its output or a
+    // workspace `PYTHONPATH` setting is carried in front of it, which the
+    // read-only route does not take; any other `python3 -c` keeps the route
+    // it had.
+    if matches!(&program, Program::Python { environment, .. } if environment.is_empty())
+        && file.is_none()
+    {
         return None;
     }
     // `> /tmp/<name>.log` is a scratch log the sink keeps in the profile's

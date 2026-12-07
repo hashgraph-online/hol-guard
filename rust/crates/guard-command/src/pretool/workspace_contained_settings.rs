@@ -42,11 +42,9 @@ pub(in crate::pretool) fn carry_settings(
     let contained = projected.minimum_action == "sandbox-required"
         && projected.reason_code.starts_with("native_")
         && projected.reason_code.ends_with("_containment_required");
-    if !(contained
-        || plain_python_behind_local_path(projected, command, projected_command, context))
-        || projected.action.sensitive_target
-        || !sandbox_host
-    {
+    let plain_python =
+        plain_python_behind_local_path(projected, command, projected_command, context);
+    if !(contained || plain_python) || projected.action.sensitive_target || !sandbox_host {
         return false;
     }
     // `src:$PYTHONPATH` keeps the value the session exports, which Guard
@@ -73,9 +71,10 @@ pub(in crate::pretool) fn carry_settings(
     // applies to the command without its settings apply to it. The shell
     // workspace check below has no Windows form, so this comes first, and
     // only for the plain workspace route, whose runner gate the planner
-    // already applies.
+    // already applies, or for a lone Python program the command without its
+    // settings already proved read-only (`PYTHONPATH=src python3 -c ...`).
     if cfg!(windows) {
-        let admitted = projected.reason_code == super::REASON
+        let admitted = (projected.reason_code == super::REASON || plain_python)
             && super::windows_settings_admitted(projected, command, context);
         if admitted {
             mark_contained(projected);
