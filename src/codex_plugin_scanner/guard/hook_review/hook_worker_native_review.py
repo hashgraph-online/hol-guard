@@ -16,7 +16,9 @@ from ..native_policy_fence_window import (
     POLICY_UPDATE_PENDING_REASON_CODE,
     PolicySourceFenceBusyError,
     PolicySourceFenceWait,
+    native_review_binding_decision,
     native_review_fence,
+    native_review_retry_decision,
     published_binding_token,
 )
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
@@ -130,7 +132,28 @@ def review_native_edge(
             except PolicySourceFenceBusyError:
                 # The fence refused admission before any evaluation, so the same
                 # request is retried as-is once it clears, within the deadline.
-                if fence_wait.pause():
+                remaining_ms = (
+                    0
+                    if deadline is None
+                    else max(0, int((deadline - time.monotonic()) * 1000))
+                )
+                decision = native_review_retry_decision(
+                    guard_home=guard_home,
+                    request_id=fence_wait.request_id,
+                    failure_code=POLICY_SOURCE_FENCE_ERROR,
+                    event_name=event_name,
+                    remaining_ms=remaining_ms,
+                    refreshed_once=False,
+                    publisher_enabled=False,
+                    snapshot_present=snapshot is not None,
+                    snapshot_enforcing=snapshot is not None and snapshot.get("mode") == "enforce",
+                    generation=None,
+                    deadline=deadline,
+                )
+                # A resident predating the review-decision action still has the
+                # existing wait operation. Keep that compatibility adapter
+                # fail-closed when the new decision cannot be read.
+                if (decision is None or decision.get("decision") == "wait") and fence_wait.pause():
                     continue
                 response = _record_unavailable_native(
                     worker,
@@ -147,12 +170,33 @@ def review_native_edge(
                 # The native engine rejected admission; no tool or approval result
                 # was accepted. Release the mutation lease before waiting for the
                 # publisher. Never reset the caller deadline or retry a deny verdict.
-                can_refresh = (
+                remaining_ms = (
+                    0
+                    if deadline is None
+                    else max(0, int((deadline - time.monotonic()) * 1000))
+                )
+                decision = native_review_retry_decision(
+                    guard_home=guard_home,
+                    request_id=fence_wait.request_id,
+                    failure_code=error.code,
+                    event_name=event_name,
+                    remaining_ms=remaining_ms,
+                    refreshed_once=refreshed_once,
+                    publisher_enabled=getattr(worker, "_publish_native_policy", False) is True,
+                    snapshot_present=snapshot is not None,
+                    snapshot_enforcing=snapshot is not None and snapshot.get("mode") == "enforce",
+                    generation=error.generation,
+                    deadline=deadline,
+                )
+                legacy_can_refresh = (
                     not refreshed_once
                     and deadline is not None
                     and time.monotonic() < deadline
                     and event_name in {"UserPromptSubmit", "PreToolUse"}
                     and getattr(worker, "_publish_native_policy", False) is True
+                )
+                can_refresh = (decision is None and legacy_can_refresh) or (
+                    decision is not None and decision.get("decision") == "refresh"
                 )
                 if can_refresh and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
@@ -259,27 +303,43 @@ def _review_native_edge_once(
             # discarding it turns ordinary work into an approval row. The
             # fence's own entry check still refuses to start a review that is
             # already out of time.
-        if fenced is None and (
-            unleased_binding is None or published_binding_token(worker.policy_snapshot_publisher) != unleased_binding
-        ):
-            # Reached without the lease, and a control mutation published
-            # across it. Honouring this response could allow a command, or
-            # claim a saved approval, against the policy being replaced.
-            return worker._apply_structured_unavailable_overlay(
-                _record_unavailable_native(
-                    worker,
-                    payload,
-                    harness=harness,
-                    event_name=event_name,
-                    reason_code="native_command_control_fence_unavailable",
-                    guard_home=guard_home,
-                ),
-                harness=harness,
-                event_name=event_name,
+        if fenced is None:
+            current_binding = (
+                None
+                if unleased_binding is None
+                else published_binding_token(worker.policy_snapshot_publisher)
+            )
+            binding_unchanged = native_review_binding_decision(
                 guard_home=guard_home,
-                workspace=workspace,
+                fenced=fenced,
+                binding_before=unleased_binding,
+                binding_after=current_binding,
                 deadline=deadline,
             )
+            # Compatibility with a resident that predates the binding action
+            # retains the old local equality check. A missing token remains a
+            # fail-closed answer in either path.
+            if binding_unchanged is None:
+                binding_unchanged = unleased_binding is not None and current_binding == unleased_binding
+            if not binding_unchanged:
+                # Reached without the lease, and a control mutation published
+                # across it. Honouring this response could allow a command, or
+                # claim a saved approval, against the policy being replaced.
+                return worker._apply_structured_unavailable_overlay(
+                    _record_unavailable_native(
+                        worker,
+                        payload,
+                        harness=harness,
+                        event_name=event_name,
+                        reason_code="native_command_control_fence_unavailable",
+                        guard_home=guard_home,
+                    ),
+                    harness=harness,
+                    event_name=event_name,
+                    guard_home=guard_home,
+                    workspace=workspace,
+                    deadline=deadline,
+                )
         if claimed_saved_allow_hash is not None:
             from .hook_worker_native import _record_native_pre_activity
 
