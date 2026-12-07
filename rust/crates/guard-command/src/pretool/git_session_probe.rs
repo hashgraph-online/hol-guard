@@ -35,6 +35,17 @@ const INERT_GIT_VARIABLES: &[&str] = &[
     "GIT_TERMINAL_PROMPT",
 ];
 
+/// Which session variables a probe refuses to answer under.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    /// `GIT_*` variables that change what Git runs, and `SSH_ASKPASS`.
+    All,
+    /// `GIT_*` variables that change what Git runs.
+    GitVariables,
+    /// None: the command the probe answers for is not Git.
+    None,
+}
+
 pub(super) struct Probe {
     base: Command,
     leading: Vec<String>,
@@ -58,7 +69,34 @@ impl Probe {
             context,
             deadline,
             execution_environment,
-            true,
+            Screen::All,
+        )
+    }
+
+    /// A probe for local Git writes (`git add`, `git commit -m`, a stash, a
+    /// branch). Git runs `SSH_ASKPASS` only to ask for a password: an ssh
+    /// connection, or a credential prompt with no `GIT_ASKPASS` or
+    /// `core.askPass`. A write that pushes nothing, signs nothing and lazily
+    /// fetches nothing makes neither request, so a session that exports it
+    /// is screened only for its `GIT_*` variables here. Oh My Pi exports
+    /// `SSH_ASKPASS` into every shell but not into its hook, so refusing on it
+    /// made the contained run's receipt disagree with the hook's. The caller
+    /// keeps the review through [`Probe::askpass_declared`] when the chain
+    /// signs or pushes.
+    pub(super) fn for_local_writes(
+        executable: &str,
+        leading: &[String],
+        context: super::PathContext<'_>,
+        deadline: Option<Instant>,
+        execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Option<Self> {
+        Self::build(
+            executable,
+            leading,
+            context,
+            deadline,
+            execution_environment,
+            Screen::GitVariables,
         )
     }
 
@@ -82,7 +120,7 @@ impl Probe {
             context,
             deadline,
             execution_environment,
-            false,
+            Screen::None,
         )
     }
 
@@ -92,7 +130,7 @@ impl Probe {
         context: super::PathContext<'_>,
         deadline: Option<Instant>,
         execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-        screen_git_variables: bool,
+        screen: Screen,
     ) -> Option<Self> {
         let deadline = super::git_probe::probe_deadline(deadline);
         let environment = execution_environment?;
@@ -110,13 +148,13 @@ impl Probe {
         if !home.is_dir()
             || !cwd.is_dir()
             || !super::git_config::clean_environment(Some(environment), &home, &cwd)
-            || screen_git_variables
+            || screen != Screen::None
                 && environment.environment_names.iter().any(|name| {
                     let key = name.to_ascii_uppercase();
                     (key.starts_with("GIT_")
                         && !INERT_GIT_VARIABLES.contains(&key.as_str())
                         && !super::git_push::CERTIFICATE_ANCHORS.contains(&key.as_str()))
-                        || key == "SSH_ASKPASS"
+                        || (screen == Screen::All && key == "SSH_ASKPASS")
                 })
         {
             return None;
@@ -152,6 +190,15 @@ impl Probe {
             cwd,
             environment: environment.clone(),
         })
+    }
+
+    /// Whether the session exports `SSH_ASKPASS`, which a
+    /// [`Probe::for_local_writes`] probe answers under.
+    pub(super) fn askpass_declared(&self) -> bool {
+        self.environment
+            .environment_names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("SSH_ASKPASS"))
     }
 
     fn run(&self, routed: bool, arguments: &[&str], limit: u64) -> Option<(ExitStatus, Vec<u8>)> {

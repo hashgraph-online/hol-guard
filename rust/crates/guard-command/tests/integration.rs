@@ -436,6 +436,7 @@ pub mod pretool_wait_loop_chain;
 pub mod pretool_wait_loop_tails;
 pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
+pub mod pretool_windows_compound_shapes_agent_askpass;
 pub mod pretool_windows_digest_check_list;
 pub mod pretool_windows_drive_cwd;
 pub mod pretool_windows_git_quiet_steps;

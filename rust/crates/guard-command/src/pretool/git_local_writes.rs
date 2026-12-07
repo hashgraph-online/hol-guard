@@ -364,7 +364,7 @@ fn proven(
     {
         return None;
     }
-    let probe = Probe::new("git", &[], context, deadline, execution_environment)?;
+    let probe = Probe::for_local_writes("git", &[], context, deadline, execution_environment)?;
     let (effective, repository) = probe.config()?;
     // A configuration included for the branch a checkout leaves would apply
     // to the reads after it without having been probed.
@@ -394,6 +394,9 @@ fn proven(
         || !rebases
             .iter()
             .all(|index| rebase::proven(&probe, &model.segments[*index], &effective))
+        // A signing program or a push may ask for a passphrase through
+        // `SSH_ASKPASS`, a program Guard did not prove.
+        || (probe.askpass_declared() && (signs || published))
         || (signs
             && !signing::trusted(
                 &effective,
