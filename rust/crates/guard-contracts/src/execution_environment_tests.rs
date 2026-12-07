@@ -268,6 +268,14 @@ fn only_the_profile_roaming_folder_is_a_default_appdata() {
         assert!(!appdata_default(Some(home), other), "{other:?}");
     }
     assert!(!appdata_default(None, Some(roaming)));
+    // Relative values on both sides still end the same way, but neither names
+    // the profile's folder.
+    let relative = if cfg!(windows) {
+        "profile\\AppData\\Roaming"
+    } else {
+        "profile/AppData/Roaming"
+    };
+    assert!(!appdata_default(Some("profile"), Some(relative)));
 }
 
 #[test]
