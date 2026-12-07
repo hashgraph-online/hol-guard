@@ -74,6 +74,13 @@ _OUTBOX_APPROVAL_INDEX_STATEMENTS: Final[tuple[str, ...]] = (
         "where binding_status = 'ready' and acknowledged_at is null"
     ),
     (
+        "create index if not exists idx_guard_review_outbox_ready_sequence "
+        "on guard_review_outbox_events ("
+        "oauth_source, oauth_subject_hash, workspace_id, machine_id, machine_installation_id, "
+        "stream_sequence) "
+        "where binding_status = 'ready'"
+    ),
+    (
         "create index if not exists idx_guard_review_outbox_quarantined_diag "
         "on guard_review_outbox_events ("
         "binding_status, quarantine_reason, oauth_source, workspace_id, stream_sequence) "

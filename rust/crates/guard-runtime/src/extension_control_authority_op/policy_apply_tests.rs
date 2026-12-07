@@ -289,34 +289,30 @@ fn identical_remote_rows_skip_delete_and_reinsert() {
     first.rows = vec![row("ext-a", "policy-bundle")];
     assert_eq!(apply(&home, first), json!({ "applied": true }));
 
-    let initial_rowid: i64 = home
-        .db
-        .query_row(
-            "select rowid from policy_decisions where source = 'policy-bundle'",
-            [],
-            |r| r.get(0),
+    home.db
+        .execute_batch(
+            "create table policy_write_log (op text not null);
+             create trigger log_policy_delete after delete on policy_decisions
+             begin insert into policy_write_log (op) values ('delete'); end;
+             create trigger log_policy_insert after insert on policy_decisions
+             begin insert into policy_write_log (op) values ('insert'); end;",
         )
         .unwrap();
 
-    // Re-applying the exact same remote row set preserves `rowid`
-    // (no DELETE + INSERT rewrite of policy_decisions indexes).
+    // Re-applying the exact same remote row set performs zero DELETE or INSERT writes.
     let mut same = activation();
     same.observed
         .insert(CHECKPOINT.to_owned(), Some(r#"{"sequence": 2}"#.to_owned()));
     same.retire_managed = false;
     same.rows = vec![row("ext-a", "policy-bundle")];
     assert_eq!(apply(&home, same), json!({ "applied": true }));
-    let after_noop_rowid: i64 = home
+    let noop_writes: i64 = home
         .db
-        .query_row(
-            "select rowid from policy_decisions where source = 'policy-bundle'",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("select count(*) from policy_write_log", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(after_noop_rowid, initial_rowid);
+    assert_eq!(noop_writes, 0);
 
-    // Changing a remote row still replaces it cleanly.
+    // Changing a remote row performs the expected DELETE + INSERT replacement.
     let mut changed = activation();
     changed
         .observed
@@ -324,6 +320,11 @@ fn identical_remote_rows_skip_delete_and_reinsert() {
     changed.retire_managed = false;
     changed.rows = vec![row("ext-b", "policy-bundle")];
     assert_eq!(apply(&home, changed), json!({ "applied": true }));
+    let change_writes: i64 = home
+        .db
+        .query_row("select count(*) from policy_write_log", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(change_writes, 2);
     let artifact_id: String = home
         .db
         .query_row(
