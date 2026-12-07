@@ -144,10 +144,12 @@ fn a_brace_group_of_a_manifestless_npm_run_and_a_venv_pytest_is_contained() {
 fn a_brace_group_npm_or_pytest_step_npm_would_read_otherwise_keeps_its_review() {
     let (_fixture, home, root) = manifestless_project();
     let command = "{ npm run build; .venv/bin/pytest -q; }";
-    // A pytest step whose output is filtered, or a launcher outside a virtual
-    // environment, is not read.
+    // A pytest step whose output goes to a file or through a pipe other than
+    // a bounded `head` or `tail`, or a launcher outside a virtual environment,
+    // is not read.
     for other in [
-        "{ npm run build; .venv/bin/pytest -q | tail -5; }",
+        "{ npm run build; .venv/bin/pytest -q > results.txt; }",
+        "{ npm run build; .venv/bin/pytest -q | sort; }",
         "{ npm run build; tools/pytest -q; }",
         "{ npm run build --if-present; .venv/bin/pytest -q; }",
         "{ npm run build && npm publish; }",

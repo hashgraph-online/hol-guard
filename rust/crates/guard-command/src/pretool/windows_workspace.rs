@@ -21,6 +21,8 @@ use super::sink_peel::{
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
+#[path = "windows_workspace_find.rs"]
+mod find;
 #[path = "windows_workspace_globs.rs"]
 mod globs;
 #[path = "windows_workspace_remove.rs"]
@@ -1115,6 +1117,20 @@ fn rooted(
                 recursive,
                 force,
             }
+        } else if let Some(action) = (first == "find")
+            .then(|| {
+                // The walk is read now, so an earlier step that can change the
+                // root could change what it reaches.
+                steps
+                    .iter()
+                    .all(|step: &Step| leaves_root_unchanged(&step.action))
+                    .then(|| find::find_removal(tokens, &current, root))
+                    .flatten()
+            })
+            .flatten()
+        {
+            runs += 1;
+            action
         } else if let Some(run) = reader_step::starts_reader(first)
             .then(|| reader_step::reader(tokens, &current, root))
             .flatten()
