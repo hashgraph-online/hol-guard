@@ -11,6 +11,8 @@ mod arithmetic;
 pub(super) mod body;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_home.rs"]
+mod home;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
 
@@ -97,9 +99,7 @@ fn unrolled<'a>(
     home_dir: Option<&str>,
     place: Place,
 ) -> Option<(String, &'a str)> {
-    let home = home_dir
-        .map(|home| home.trim_end_matches('/'))
-        .filter(|home| home.starts_with('/') && home.len() > 1 && safe_value(home));
+    let home = home_dir.and_then(home::header_home);
     if command
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
@@ -113,7 +113,7 @@ fn unrolled<'a>(
         return None;
     }
     let rest = keyword(rest, "in")?;
-    let (mut words, literal_brackets, rest) = header_words(rest, home)?;
+    let (mut words, literal_brackets, rest) = header_words(rest, home.as_deref())?;
     if words.is_empty() {
         return None;
     }

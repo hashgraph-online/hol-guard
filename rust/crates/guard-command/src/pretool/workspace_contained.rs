@@ -89,6 +89,9 @@ mod settings;
 pub(super) mod sibling;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
+#[path = "workspace_contained_windows_chain.rs"]
+mod windows_chain_gate;
+use windows_chain_gate::windows_chain;
 #[cfg(test)]
 #[path = "workspace_contained_windows_content_tests.rs"]
 mod windows_content_tests;
@@ -831,76 +834,6 @@ pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
         && !super::in_process_scope::active()
-}
-
-/// Admit a command list the Windows sink can step. `split` is the planner's
-/// own reading, so a list admitted here is one the runtime plans.
-#[allow(clippy::too_many_arguments)]
-fn windows_chain(
-    result: &mut PreToolResultV1,
-    model: &CanonicalCommandV1,
-    controls: &CompiledNativeCommandControls,
-    context: PathContext<'_>,
-    cwd: &str,
-    command_text: Option<&str>,
-    execution_environment: Option<&GuardExecutionEnvironmentV1>,
-    package: bool,
-) {
-    let Some(text) = command_text else {
-        return;
-    };
-    let Some(chain) = super::windows_workspace::split(text, Path::new(cwd), context.home_dir)
-    else {
-        return;
-    };
-    // A package-manager command is admitted only as steps that start a tool
-    // the workspace installed under Node, or report that a selector matched no
-    // project. The planner reads no install, one-shot execution or registry
-    // verb, so nothing here fetches a package.
-    if package
-        && !chain.steps.iter().all(|step| match &step.action {
-            super::windows_workspace::Action::Enter { .. }
-            | super::windows_workspace::Action::Print { .. }
-            | super::windows_workspace::Action::Fail { .. } => true,
-            super::windows_workspace::Action::Run(run) => matches!(
-                run.program,
-                super::windows_workspace::Program::Node { .. }
-                    | super::windows_workspace::Program::Bun { .. }
-                    | super::windows_workspace::Program::Shim { .. }
-                    | super::windows_workspace::Program::Pytest { .. }
-                    | super::windows_workspace::Program::Cargo { .. }
-            ),
-            _ => false,
-        })
-    {
-        return;
-    }
-    // `bun <file>` starts a file the workspace installed, as `node <file>`
-    // does; the package extension still marks Bun as a package manager. The
-    // planner read every step, so no Bun install, registry or one-shot verb
-    // is in the list, and the sandbox has no network to fetch one.
-    let local_entry = !package && runs_planned_local_entry(model, &chain);
-    if !extensions_contain(result, controls, model, package || local_entry)
-        || credential_names::names_credential_path(model, &chain.root)
-    {
-        return;
-    }
-    // A removal keeps the review the sandbox gives it on other hosts: one that
-    // takes the workspace, or recursively takes work Git does not ignore.
-    let removes = chain
-        .steps
-        .iter()
-        .any(|step| matches!(step.action, super::windows_workspace::Action::Remove { .. }));
-    if windows_content_keeps_review(result, model, text, context)
-        || windows_python_steps_keep_review(result, model, &chain, context)
-        || windows_pytest_steps_keep_review(model, &chain)
-        || (removes
-            && (removal::destroys_workspace(result, model, &chain.root)
-                || removal::loses_work(result, model, context, execution_environment)))
-    {
-        return;
-    }
-    mark_contained(result);
 }
 
 /// Whether the Windows planner reads `command`, settings included, and none
