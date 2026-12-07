@@ -13807,6 +13807,70 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-git-log-pretty-format-bullets",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -5 --pretty=format:'* %s (%h)'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-log-format-bullet-head",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -1 --format='* %s' HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-log-format-signature-status",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -1 --format='author=%an <%ae>%nsig=%G?' HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-show-pretty-format-bullet",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show --no-patch --pretty=format:'* %s%n%n%b' HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "gauntlet-gh-pr-edit-title",
       "fix_area": "gh",
       "harnesses": [

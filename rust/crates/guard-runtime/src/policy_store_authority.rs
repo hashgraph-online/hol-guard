@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-const AUTHORITY_WATCH_INTERVAL: Duration = Duration::from_millis(5);
+#[path = "policy_store_authority_watch.rs"]
+mod watch;
 
 pub(super) fn authority_fingerprint(path: &Path) -> Option<String> {
     let metadata = fs::symlink_metadata(path).ok()?;
@@ -31,7 +32,8 @@ pub(super) fn authority_fingerprint(path: &Path) -> Option<String> {
     if !opened.is_file() || opened.len() != metadata.len() {
         return None;
     }
-    let mut bytes = Vec::new();
+    let capacity = usize::try_from(opened.len().min(AUTHORITY_RECORD_MAX_BYTES)).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(capacity);
     file.by_ref()
         .take(AUTHORITY_RECORD_MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -84,21 +86,25 @@ fn start_authority_watcher_with_sample_hook<F>(
 {
     let _ = thread::Builder::new()
         .name("hol-guard-policy-authority-watch".to_owned())
-        .spawn(move || loop {
-            let Some(changed) = changed.upgrade() else {
-                break;
-            };
-            match observed.lock() {
-                Ok(expected) => {
-                    let current = authority_fingerprint(&path);
-                    after_sample();
-                    if *expected != current {
-                        changed.store(true, Ordering::SeqCst);
+        .spawn(move || {
+            let mut watcher = watch::AuthorityWatcher::new(&path);
+            loop {
+                let Some(changed) = changed.upgrade() else {
+                    break;
+                };
+                watcher.arm(&path);
+                match observed.lock() {
+                    Ok(expected) => {
+                        let current = authority_fingerprint(&path);
+                        after_sample();
+                        if *expected != current {
+                            changed.store(true, Ordering::SeqCst);
+                        }
                     }
+                    Err(_) => changed.store(true, Ordering::SeqCst),
                 }
-                Err(_) => changed.store(true, Ordering::SeqCst),
+                watcher.wait();
             }
-            thread::sleep(AUTHORITY_WATCH_INTERVAL);
         });
 }
 

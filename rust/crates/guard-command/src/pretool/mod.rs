@@ -88,6 +88,7 @@ pub struct PathContext<'a> {
 mod brace_group;
 mod contained_wrapper;
 mod contained_wrapper_plan;
+mod git_format_value;
 pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
@@ -737,6 +738,9 @@ fn selects_secret_outside_message(segment: &crate::CommandSegmentV1) -> bool {
             && matches!(argument.as_str(), "-e" | "--regexp" | "-f" | "--file")
         {
             pattern_value = true;
+        }
+        if !positional && git_format_value::pretty_format_value(git_subcommand, argument) {
+            return false;
         }
         let last_component = argument.rsplit('/').next().unwrap_or(argument);
         if !argument.contains(['*', '?', '[', '{']) || readable_pattern(last_component).1 {
