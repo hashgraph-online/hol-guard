@@ -98,7 +98,7 @@ where
 {
     vars.into_iter().all(|(name, value)| {
         !name.to_ascii_uppercase().starts_with("UV_")
-            || value.trim().is_empty()
+            || value.is_empty()
             || NEUTRAL_UV_ENV.contains(&name.to_ascii_uppercase().as_str())
     })
 }
@@ -407,7 +407,15 @@ pub(super) fn uv_sync_out_of_scope_names(
     lock_snapshot: Option<&str>,
 ) -> Option<BTreeSet<String>> {
     let workspace = workspace_dir?;
-    if !uv_environment_is_neutral(std::env::vars()) {
+    // `vars_os` never panics on an undecodable entry; a lossy `UV_` value is
+    // still non-empty, so it stays non-neutral unless the name is neutral.
+    let environment = std::env::vars_os().map(|(name, value)| {
+        (
+            name.to_string_lossy().into_owned(),
+            value.to_string_lossy().into_owned(),
+        )
+    });
+    if !uv_environment_is_neutral(environment) {
         return None;
     }
     if optional_string(artifact.metadata.get("package_manager")).as_deref() != Some("uv")

@@ -325,4 +325,8 @@ fn a_uv_setting_that_can_select_packages_keeps_the_whole_lock_in_review() {
     ] {
         assert!(!uv_environment_is_neutral(env(&[(name, "x")])), "{name}");
     }
+    assert!(
+        !uv_environment_is_neutral(env(&[("UV_PROJECT", " ")])),
+        "a whitespace value is still a setting"
+    );
 }
