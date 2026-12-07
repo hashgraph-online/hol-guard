@@ -128,12 +128,31 @@ class TestMain:
 
         assert args.cisco_mcp_scan == "on"
 
-    def test_diff_base_fails_loudly_until_implemented(self, capsys):
-        with pytest.raises(SystemExit) as error:
-            main(["scan", str(FIXTURES / "good-plugin"), "--diff-base", "HEAD~1"])
+    def test_diff_base_reports_a_missing_baseline(self, capsys):
+        assert main(["scan", str(FIXTURES / "good-plugin"), "--diff-base", "missing-baseline.json"]) == 1
+        assert "Could not read --diff-base" in capsys.readouterr().err
 
-        assert error.value.code == 2
-        assert "--diff-base is not implemented yet" in capsys.readouterr().err
+    def test_diff_base_emits_release_diff(self, tmp_path, capsys):
+        baseline_path = tmp_path / "baseline.json"
+        assert main(["scan", str(FIXTURES / "good-plugin"), "--format", "json", "--output", str(baseline_path)]) == 0
+        capsys.readouterr()
+
+        assert (
+            main(
+                [
+                    "scan",
+                    str(FIXTURES / "good-plugin"),
+                    "--format",
+                    "json",
+                    "--diff-base",
+                    str(baseline_path),
+                ]
+            )
+            == 0
+        )
+        output = capsys.readouterr().out
+        assert '"releaseDiff"' in output
+        assert '"status": "unchanged"' in output
 
     def test_scan_help_explains_cisco_mcp_extra_requirement(self, capsys):
         parser = cli_module._build_parser("plugin-scanner", program_mode="scanner")

@@ -131,6 +131,7 @@ def _build_scan_args(
     cisco_mcp_scan: str,
     cisco_policy: str,
     trust_repository_policy: bool = True,
+    diff_base: str = "",
 ) -> argparse.Namespace:
     return argparse.Namespace(
         plugin_dir=plugin_dir,
@@ -138,7 +139,7 @@ def _build_scan_args(
         config=config or None,
         baseline=baseline or None,
         strict=False,
-        diff_base=None,
+        diff_base=diff_base or None,
         min_score=min_score,
         fail_on_severity=fail_on_severity,
         cisco_skill_scan=cisco_scan,
@@ -148,7 +149,15 @@ def _build_scan_args(
     )
 
 
-def _render_scan_output(result, *, output_format: str, profile: str, policy_pass: bool, raw_score: int) -> str:
+def _render_scan_output(
+    result,
+    *,
+    output_format: str,
+    profile: str,
+    policy_pass: bool,
+    raw_score: int,
+    release_baseline: dict[str, object] | None = None,
+) -> str:
     if output_format == "json":
         return json.dumps(
             build_json_payload(
@@ -158,6 +167,7 @@ def _render_scan_output(result, *, output_format: str, profile: str, policy_pass
                 verify_pass=True,
                 raw_score=raw_score,
                 effective_score=result.score,
+                release_baseline=release_baseline,
             ),
             indent=2,
         )
@@ -396,6 +406,7 @@ def main() -> int:
     online = _read_bool_env("ONLINE")
     min_score = int(_read_env("MIN_SCORE", "0"))
     fail_on = _read_env("FAIL_ON", "none")
+    diff_base = _read_env("DIFF_BASE")
     cisco_scan = _read_env("CISCO_SCAN", "auto")
     cisco_mcp_scan = _read_env("CISCO_MCP_SCAN", "auto")
     cisco_policy = _read_env("CISCO_POLICY", "balanced")
@@ -558,6 +569,7 @@ def main() -> int:
             cisco_mcp_scan=cisco_mcp_scan,
             cisco_policy=cisco_policy,
             trust_repository_policy=trust_repository_policy,
+            diff_base=diff_base,
         )
         (
             raw_result,
@@ -585,6 +597,17 @@ def main() -> int:
         rendered = ""
         artifact_path = ""
         verification = None
+        release_baseline = None
+        if diff_base:
+            try:
+                baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                print(f"Could not read DIFF_BASE {diff_base}: {exc}", file=sys.stderr)
+                return finish(1)
+            if not isinstance(baseline_value, dict):
+                print(f"DIFF_BASE {diff_base} must contain a JSON object.", file=sys.stderr)
+                return finish(1)
+            release_baseline = baseline_value
         if mode == "scan":
             if upload_sarif:
                 if output_format != "sarif":
@@ -598,6 +621,7 @@ def main() -> int:
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
                 raw_score=raw_result.score,
+                release_baseline=release_baseline,
             )
             universal_output = _read_env("UNIVERSAL_OUTPUT")
             if universal_output:
@@ -608,6 +632,7 @@ def main() -> int:
                     verify_pass=True,
                     raw_score=raw_result.score,
                     effective_score=result.score,
+                    release_baseline=release_baseline,
                 )
                 write_text_atomic_no_follow(
                     Path(universal_output),
