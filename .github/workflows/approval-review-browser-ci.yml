@@ -66,3 +66,9 @@ jobs:
       - name: Verify Extensions and Browser share navigation and layout
         working-directory: dashboard
         run: bunx playwright test e2e/extensions-area-nav.spec.ts --project chromium
+
+      # The Browser page's own sections: sessions, grants and per-site memory,
+      # and every change going through a preview and a one-use proof.
+      - name: Verify the Browser page sections and changes
+        working-directory: dashboard
+        run: bunx playwright test e2e/browser-area.spec.ts --project chromium
