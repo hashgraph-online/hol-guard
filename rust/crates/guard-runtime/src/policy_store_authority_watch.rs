@@ -18,7 +18,7 @@ mod platform {
     use nix::errno::Errno;
     use nix::fcntl::{open, OFlag};
     use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
-    use nix::sys::stat::Mode;
+    use nix::sys::stat::{fstat, Mode};
     use std::fs;
     use std::os::fd::{AsRawFd, OwnedFd};
     use std::os::unix::fs::MetadataExt;
@@ -59,10 +59,12 @@ mod platform {
                 if self.file_id != Some(id) || self.file_fd.is_none() {
                     self.close_file();
                     if let Some(fd) = open_evtonly(path, true) {
-                        if let Some(kq) = self.kq.as_ref() {
-                            if register_vnode(kq, &fd, file_fflags()) {
-                                self.file_fd = Some(fd);
-                                self.file_id = Some(id);
+                        if let Some(opened_id) = fd_identity(&fd) {
+                            if let Some(kq) = self.kq.as_ref() {
+                                if register_vnode(kq, &fd, file_fflags()) {
+                                    self.file_fd = Some(fd);
+                                    self.file_id = Some(opened_id);
+                                }
                             }
                         }
                     }
@@ -79,10 +81,12 @@ mod platform {
                     if self.dir_id != Some(id) || self.dir_fd.is_none() {
                         self.close_dir();
                         if let Some(fd) = open_evtonly(parent, false) {
-                            if let Some(kq) = self.kq.as_ref() {
-                                if register_vnode(kq, &fd, dir_fflags()) {
-                                    self.dir_fd = Some(fd);
-                                    self.dir_id = Some(id);
+                            if let Some(opened_id) = fd_identity(&fd) {
+                                if let Some(kq) = self.kq.as_ref() {
+                                    if register_vnode(kq, &fd, dir_fflags()) {
+                                        self.dir_fd = Some(fd);
+                                        self.dir_id = Some(opened_id);
+                                    }
                                 }
                             }
                         }
@@ -147,6 +151,11 @@ mod platform {
         }
     }
 
+    fn fd_identity(fd: &OwnedFd) -> Option<(u64, u64)> {
+        let stat = fstat(fd).ok()?;
+        Some((stat.st_dev as u64, stat.st_ino))
+    }
+
     fn file_fflags() -> FilterFlag {
         FilterFlag::NOTE_WRITE
             | FilterFlag::NOTE_DELETE
@@ -205,6 +214,8 @@ mod platform {
     use std::thread;
     use std::time::Instant;
 
+    const MAX_DRAIN_READS: usize = 8;
+
     pub(super) struct AuthorityWatcher {
         inotify: Option<Inotify>,
         wd: Option<WatchDescriptor>,
@@ -223,29 +234,48 @@ mod platform {
         }
 
         pub(super) fn arm(&mut self, path: &Path) {
-            let Some(inotify) = self.inotify.as_ref() else {
-                return;
-            };
-            if self.wd.is_none() {
-                if let Some(parent) = path.parent() {
-                    let mask = AddWatchFlags::IN_MODIFY
-                        | AddWatchFlags::IN_CLOSE_WRITE
-                        | AddWatchFlags::IN_MOVED_TO
-                        | AddWatchFlags::IN_MOVED_FROM
-                        | AddWatchFlags::IN_CREATE
-                        | AddWatchFlags::IN_DELETE
-                        | AddWatchFlags::IN_ATTRIB
-                        | AddWatchFlags::IN_DELETE_SELF
-                        | AddWatchFlags::IN_MOVE_SELF;
-                    if let Ok(wd) = inotify.add_watch(parent, mask) {
-                        self.wd = Some(wd);
-                    }
-                }
+            if self.inotify.is_none() {
+                self.inotify = Inotify::init(InitFlags::IN_CLOEXEC | InitFlags::IN_NONBLOCK).ok();
+                self.wd = None;
             }
+            if self.inotify.is_none() {
+                return;
+            }
+            self.ensure_parent_watch(path);
             // Drain events predating the upcoming sample so only changes
             // arriving during or after the sample wake `wait()`.
             if self.wd.is_some() {
-                let _ = self.drain_matching();
+                let _ = self.drain_matching(false);
+                // If draining saw an invalidation or overflow, re-register
+                // the current parent before sampling so subsequent writes wake.
+                if self.inotify.is_none() {
+                    self.inotify =
+                        Inotify::init(InitFlags::IN_CLOEXEC | InitFlags::IN_NONBLOCK).ok();
+                }
+                self.ensure_parent_watch(path);
+            }
+        }
+
+        fn ensure_parent_watch(&mut self, path: &Path) {
+            let Some(inotify) = self.inotify.as_ref() else {
+                return;
+            };
+            if self.wd.is_some() {
+                return;
+            }
+            if let Some(parent) = path.parent() {
+                let mask = AddWatchFlags::IN_MODIFY
+                    | AddWatchFlags::IN_CLOSE_WRITE
+                    | AddWatchFlags::IN_MOVED_TO
+                    | AddWatchFlags::IN_MOVED_FROM
+                    | AddWatchFlags::IN_CREATE
+                    | AddWatchFlags::IN_DELETE
+                    | AddWatchFlags::IN_ATTRIB
+                    | AddWatchFlags::IN_DELETE_SELF
+                    | AddWatchFlags::IN_MOVE_SELF;
+                if let Ok(wd) = inotify.add_watch(parent, mask) {
+                    self.wd = Some(wd);
+                }
             }
         }
 
@@ -271,7 +301,7 @@ mod platform {
                 match poll_result {
                     Ok(0) => return,
                     Ok(_) => {
-                        if self.drain_matching() {
+                        if self.drain_matching(true) {
                             return;
                         }
                     }
@@ -284,37 +314,54 @@ mod platform {
             }
         }
 
-        fn drain_matching(&mut self) -> bool {
-            let Some(inotify) = self.inotify.as_ref() else {
-                return false;
-            };
+        fn drain_matching(&mut self, stop_on_match: bool) -> bool {
             let mut matched = false;
             let mut reset_watch = false;
-            while let Ok(events) = inotify.read_events() {
+            let mut rebuild_instance = false;
+            for _ in 0..MAX_DRAIN_READS {
+                let Some(inotify) = self.inotify.as_ref() else {
+                    break;
+                };
+                let Ok(events) = inotify.read_events() else {
+                    break;
+                };
                 if events.is_empty() {
                     break;
                 }
                 for event in events {
-                    if event.mask.intersects(
+                    if event.mask.contains(AddWatchFlags::IN_Q_OVERFLOW) {
+                        rebuild_instance = true;
+                        matched = true;
+                    } else if event.mask.intersects(
                         AddWatchFlags::IN_DELETE_SELF
                             | AddWatchFlags::IN_MOVE_SELF
                             | AddWatchFlags::IN_IGNORED,
                     ) {
-                        reset_watch = true;
-                        matched = true;
-                    } else if event.mask.contains(AddWatchFlags::IN_Q_OVERFLOW) {
-                        matched = true;
-                    } else if let Some(target) = self.target_name.as_ref() {
-                        if event.name.as_deref() == Some(target.as_os_str()) {
+                        if self.wd == Some(event.wd) {
+                            reset_watch = true;
                             matched = true;
                         }
-                    } else {
-                        matched = true;
+                    } else if self.wd == Some(event.wd) {
+                        if let Some(target) = self.target_name.as_ref() {
+                            if event.name.as_deref() == Some(target.as_os_str()) {
+                                matched = true;
+                            }
+                        } else {
+                            matched = true;
+                        }
                     }
                 }
+                if rebuild_instance || reset_watch || (stop_on_match && matched) {
+                    break;
+                }
             }
-            if reset_watch {
+            if rebuild_instance {
                 self.wd = None;
+                self.inotify = None;
+            } else if reset_watch {
+                if let (Some(inotify), Some(wd)) = (self.inotify.as_ref(), self.wd.take()) {
+                    let _ = inotify.rm_watch(wd);
+                }
             }
             matched
         }

@@ -167,7 +167,7 @@ fn watcher_detects_in_place_rewrite_atomic_rename_and_creation() {
 
 #[test]
 fn idle_watcher_does_not_busy_poll_at_high_frequency() {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("idle-authority.json");
@@ -189,13 +189,19 @@ fn idle_watcher_does_not_busy_poll_at_high_frequency() {
         },
     );
     first_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    let started = Instant::now();
     let start_samples = samples.load(Ordering::SeqCst);
     thread::sleep(Duration::from_millis(200));
     let delta = samples.load(Ordering::SeqCst).saturating_sub(start_samples);
-    // Previously a 5 ms sleep loop produced ~40 samples in 200 ms.
+    let elapsed = started.elapsed();
+    // Scale the bound by measured elapsed time (fastest fallback is 100 ms;
+    // previously a 5 ms loop sampled ~200 times/sec).
+    let max_samples = usize::try_from(elapsed.as_millis() / 100)
+        .unwrap_or(usize::MAX)
+        .saturating_add(4);
     assert!(
-        delta <= 5,
-        "idle watcher sampled {delta} times in 200 ms; expected event-driven/low-rate idle"
+        delta <= max_samples,
+        "idle watcher sampled {delta} times in {elapsed:?} (limit {max_samples}); expected event-driven/low-rate idle"
     );
     assert!(!changed.load(Ordering::SeqCst));
     drop(changed);

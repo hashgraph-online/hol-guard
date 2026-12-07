@@ -132,25 +132,24 @@ fn pragma_state_persists_across_reuse_and_resets_when_replaced() {
     let home = home();
     let path = home.join("guard.db");
     write(&path, 1);
-    {
-        let mut connection = open_read_write_cached(&path).unwrap();
-        assert_eq!(*connection.pragmas_mut(), PragmaState::default());
-        connection.pragmas_mut().base_applied = true;
-        connection.pragmas_mut().wal_synchronous_applied = true;
-    }
-    {
-        let mut reused = open_read_write_cached(&path).unwrap();
-        assert_eq!(
-            *reused.pragmas_mut(),
-            PragmaState {
-                base_applied: true,
-                wal_synchronous_applied: true,
-            }
-        );
-    }
+    let key = file_key(&path).expect("key");
+    let mut idle = Vec::new();
+    let applied = PragmaState {
+        base_applied: true,
+        wal_synchronous_applied: true,
+    };
+    keep(&mut idle, key.clone(), open(&path).unwrap(), applied);
+    let (_, reused_pragmas) = take(&mut idle, &key).expect("reused connection");
+    assert_eq!(reused_pragmas, applied);
+
+    keep(&mut idle, key.clone(), open(&path).unwrap(), applied);
     let next = home.join("next.db");
     write(&next, 9);
     std::fs::rename(&next, &path).unwrap();
+    let replaced = file_key(&path).expect("key");
+    assert_ne!(replaced, key);
+    assert!(take(&mut idle, &replaced).is_none());
+    assert!(idle.is_empty());
     let mut fresh = open_read_write_cached(&path).unwrap();
     assert_eq!(*fresh.pragmas_mut(), PragmaState::default());
 }
