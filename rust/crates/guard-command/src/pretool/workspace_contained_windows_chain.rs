@@ -46,6 +46,7 @@ pub(super) fn windows_chain(
                     | windows_workspace::Program::Shim { .. }
                     | windows_workspace::Program::Pytest { .. }
                     | windows_workspace::Program::Cargo { .. }
+                    | windows_workspace::Program::Go
             ),
             _ => false,
         })
