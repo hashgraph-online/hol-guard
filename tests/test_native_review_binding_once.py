@@ -64,7 +64,16 @@ def test_native_review_queues_and_reads_its_row_in_one_resident_call(
     calls: list[tuple[str, object]] = []
 
     def record(method: str, args: dict[str, object]) -> object:
-        calls.append((method, args.get("return_row")))
+        observed_method = method
+        observed_args = args
+        if method == "hook_review_pause_effect":
+            effect_args = args.get("args")
+            if isinstance(effect_args, dict):
+                observed_method = str(effect_args.get("method"))
+                nested_args = effect_args.get("args")
+                if isinstance(nested_args, dict):
+                    observed_args = nested_args
+        calls.append((observed_method, observed_args.get("return_row")))
         return native_store_call(method, args)
 
     monkeypatch.setattr(store, "_native_store_call", record)

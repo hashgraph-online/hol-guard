@@ -6,15 +6,17 @@ import contextlib
 import sqlite3
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import overload
+from typing import cast, overload
 
 from .native_execution import _resident_request
 from .native_payload_facts import native_hook_facts_payload
+from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+from .native_store_policy import encode_key
 
 _FEATURE = "hook-review-binding-v1"
 _REQUEST_SCHEMA = "guard-hook-review-binding-request.v1"
@@ -250,8 +252,25 @@ def native_review_settle(
             identity_args["spend_before_ms"] = spend_before_ms
     try:
         if pause_effect_call is not None:
+            pause_args = identity_args
+            if claimed:
+                pause_args = dict(identity_args)
+                pause_args["artifact_hash"] = identity
+                key_material = getattr(store, "_policy_integrity_secret_material", None)
+                provision_verifier = getattr(store, "_provision_resident_verifier", None)
+                if callable(key_material) and callable(provision_verifier):
+                    read_key = cast(Callable[..., tuple[bytes | None, str | None]], key_material)
+                    provision = cast(Callable[[bytes | None], None], provision_verifier)
+                    key, key_id = read_key(create=False)
+                    if key is not None and key_id is not None:
+                        try:
+                            provision(key)
+                        except NativePolicySnapshotError:
+                            key = None
+                        if key is not None:
+                            pause_args.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
             try:
-                settled = pause_effect_call(action="reuse", method=method, args=identity_args)
+                settled = pause_effect_call(action="reuse", method=method, args=pause_args)
             except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
                 if settle_call is None or getattr(error, "reason", None) != "native_guard_store_method_unknown":
                     raise

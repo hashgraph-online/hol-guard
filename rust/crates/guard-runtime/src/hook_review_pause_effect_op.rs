@@ -39,7 +39,6 @@ pub(crate) struct Request {
 
 /// The store method and arguments carried by the GuardStore bridge method.
 pub(crate) struct StoreEffect<'a> {
-    pub(crate) action: &'a str,
     pub(crate) method: &'a str,
     pub(crate) args: &'a Map<String, Value>,
 }
@@ -94,7 +93,6 @@ pub(crate) fn store_effect<'a>(
         .and_then(Value::as_object)
         .ok_or("native_hook_review_pause_effect_invalid")?;
     Ok(StoreEffect {
-        action,
         method,
         args: effect_args,
     })

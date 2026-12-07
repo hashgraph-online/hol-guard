@@ -181,7 +181,11 @@ def test_claimed_allow_denies_when_the_resident_gives_no_answer(
     calls: list[str] = []
 
     def unavailable(method: str, _args: object) -> object:
-        calls.append(method)
+        if method == "hook_review_pause_effect" and isinstance(_args, dict):
+            effect_args = _args.get("args")
+            calls.append(str(effect_args.get("method")) if isinstance(effect_args, dict) else method)
+        else:
+            calls.append(method)
         raise native_guard_store.NativeGuardStoreUnavailable("native_guard_store_unavailable")
 
     monkeypatch.setattr(store, "_native_store_call", unavailable)
@@ -205,7 +209,11 @@ def test_claimed_allow_provisions_the_resident_verifier_before_settling(
     monkeypatch.setattr(store, "_provision_resident_verifier", lambda given=None: steps.append(given))
 
     def settle(method: str, _args: object) -> object:
-        steps.append(method)
+        if method == "hook_review_pause_effect" and isinstance(_args, dict):
+            effect_args = _args.get("args")
+            steps.append(effect_args.get("method") if isinstance(effect_args, dict) else method)
+        else:
+            steps.append(method)
         return "allowed"
 
     monkeypatch.setattr(store, "_native_store_call", settle)
@@ -227,7 +235,16 @@ def test_a_mismatched_verifier_leaves_the_block_check_and_the_spend(
     sent: list[dict[str, object]] = []
 
     def settle(method: str, args: dict[str, object]) -> object:
-        sent.append({"method": method, **args})
+        observed_method = method
+        observed_args = args
+        if method == "hook_review_pause_effect":
+            effect_args = args.get("args")
+            if isinstance(effect_args, dict):
+                observed_method = str(effect_args.get("method"))
+                nested_args = effect_args.get("args")
+                if isinstance(nested_args, dict):
+                    observed_args = nested_args
+        sent.append({"method": observed_method, **observed_args})
         return "blocked"
 
     monkeypatch.setattr(store, "_provision_resident_verifier", mismatched)
@@ -262,7 +279,11 @@ def test_a_resident_without_the_combined_settle_is_not_asked_step_by_step(
     calls: list[str] = []
 
     def unknown(method: str, _args: dict[str, object]) -> object:
-        calls.append(method)
+        if method == "hook_review_pause_effect":
+            effect_args = _args.get("args")
+            calls.append(str(effect_args.get("method")) if isinstance(effect_args, dict) else method)
+        else:
+            calls.append(method)
         raise native_guard_store.NativeGuardStoreUnavailable("native_guard_store_method_unknown")
 
     monkeypatch.setattr(store, "_native_store_call", unknown)
