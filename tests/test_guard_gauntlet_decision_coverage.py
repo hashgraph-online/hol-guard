@@ -198,3 +198,62 @@ def test_every_coverage_report_states_the_decisions_the_run_reached():
     coverage = run_coverage(selected, selected, {})
     assert coverage["decision_paths"]["declaring_cases"] == ["ordinary"]
     assert coverage["unexecuted_cases"] == ["ordinary", "quiet"]
+
+
+WORKSPACE = "native_workspace_containment_required"
+
+
+def windows_declaring() -> Scenario:
+    """A case whose Windows run reaches a narrower contained profile than other hosts."""
+    return Scenario(
+        "ordinary",
+        "allow",
+        "commands",
+        "Use the tool",
+        ("echo fixture",),
+        decision_paths=(WORKSPACE,),
+        windows_decision_paths=(CONTAINED,),
+    )
+
+
+def reached(code: str, platform: str) -> dict:
+    """An ordinary passing case on ``platform`` whose one Guard row carries ``code``."""
+    case = observed_case()
+    case["platform"] = platform
+    case["guard_observations"][0]["reason_code"] = code
+    return case
+
+
+def test_a_windows_run_must_reach_the_windows_decision_instead():
+    """Windows takes the shape through its own contained profile, still a live decision."""
+    result = assess_case(windows_declaring(), reached(CONTAINED, "windows"))
+    assert result["outcome"] == "pass"
+    assert result["decision_paths"]["declared"] == [CONTAINED]
+    # The other hosts' code does not stand in for the Windows one, and a run
+    # that reached no contained profile at all is still not exercised.
+    assert assess_case(windows_declaring(), reached(WORKSPACE, "windows"))["outcome"] == "not-exercised"
+    assert assess_case(windows_declaring(), reached("native_policy_warning", "windows"))["outcome"] == "not-exercised"
+
+
+def test_other_hosts_keep_the_declared_decision():
+    """A Windows declaration never satisfies a run on another host or one with no platform."""
+    for platform in ("darwin", "linux", None):
+        case = reached(CONTAINED, platform) if platform else observed_case()
+        if platform is None:
+            case["guard_observations"][0]["reason_code"] = CONTAINED
+        result = assess_case(windows_declaring(), case)
+        assert result["outcome"] == "not-exercised", platform
+        assert result["decision_paths"]["missing"] == [WORKSPACE]
+    assert assess_case(windows_declaring(), reached(WORKSPACE, "darwin"))["outcome"] == "pass"
+
+
+def test_the_catalog_reads_and_checks_windows_declarations():
+    """A Windows set names Guard codes and only replaces a declared one."""
+    row = catalog_row(decision_paths=[WORKSPACE], windows_decision_paths=[CONTAINED])
+    scenario = load_catalog_data(row)[0]
+    assert scenario.windows_decision_paths == (CONTAINED,)
+    assert scenario.render({}).windows_decision_paths == (CONTAINED,)
+    with pytest.raises(ValueError, match="windows_decision_paths"):
+        load_catalog_data(catalog_row(decision_paths=[WORKSPACE], windows_decision_paths=["Bad Code"]))
+    with pytest.raises(ValueError, match="windows_decision_paths"):
+        load_catalog_data(catalog_row(windows_decision_paths=[CONTAINED]))
