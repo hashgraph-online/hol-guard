@@ -617,6 +617,8 @@ impl<'a> super::PathContext<'a> {
                                     environment.xdg_config_home.as_deref(),
                                     environment.home.as_deref(),
                                 ))
+                            && !(name.eq_ignore_ascii_case("APPDATA")
+                                && environment.appdata_default)
                     })
             }
             None => !std::env::vars_os().any(|(name, value)| {
@@ -628,6 +630,8 @@ impl<'a> super::PathContext<'a> {
                             value.to_str(),
                             std::env::var("HOME").ok().as_deref(),
                         ))
+                    && !(name.eq_ignore_ascii_case("APPDATA")
+                        && guard_contracts::appdata_default(home_dir, value.to_str()))
             }),
         };
         // Cargo reads its configuration from the environment too, including

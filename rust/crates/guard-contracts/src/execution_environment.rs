@@ -103,6 +103,39 @@ pub fn cargo_home_default(home: Option<&str>, cargo_home: Option<&str>) -> bool 
     !home.is_empty() && trimmed(cargo_home) == format!("{home}/.cargo")
 }
 
+/// Whether `appdata`, an `APPDATA` value, names the folder Windows derives
+/// from the profile anyway: `<home>\AppData\Roaming`. The go command keeps
+/// its stored settings below it, so a value that moves it hides the file a
+/// toolchain proof reads -- but Windows sets this variable in every process,
+/// and at its default spelling it moves nothing. Compared the way
+/// [`cargo_home_default`] compares: absolute values only, separators and
+/// letter case folded on Windows.
+pub fn appdata_default(home: Option<&str>, appdata: Option<&str>) -> bool {
+    let Some(appdata) = appdata.filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let Some(home) = home.filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let trimmed = |value: &str| {
+        if cfg!(windows) {
+            value
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .to_ascii_lowercase()
+        } else {
+            value.trim_end_matches('/').to_owned()
+        }
+    };
+    let home = trimmed(home);
+    let expected = if cfg!(windows) {
+        format!("{home}/appdata/roaming")
+    } else {
+        format!("{home}/AppData/Roaming")
+    };
+    !home.is_empty() && trimmed(appdata) == expected
+}
+
 /// Configuration keys an editor's Git integration hands every child process
 /// through `GIT_CONFIG_COUNT` that change only how Git prints paths. None of
 /// them names a program, a hook, a file Git reads or a place it writes. Cursor
@@ -184,6 +217,10 @@ pub struct GuardExecutionEnvironmentV1 {
     /// accepts. The value itself is never stamped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cargo_home_default: bool,
+    /// The hook saw an exported `APPDATA` that [`appdata_default`] accepts.
+    /// The value itself is never stamped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub appdata_default: bool,
     /// The hook saw `GIT_CONFIG_COUNT` entries that
     /// [`git_config_environment_inert`] accepts. The values are never stamped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -227,6 +264,7 @@ impl GuardExecutionEnvironmentV1 {
             library_search_paths: BTreeMap::new(),
             node_options_inert: false,
             cargo_home_default: false,
+            appdata_default: false,
             git_config_environment_inert: false,
         }
     }

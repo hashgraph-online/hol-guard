@@ -121,6 +121,7 @@ fn a_heredoc_behind_a_workspace_pythonpath_runs_in_the_windows_workspace() {
         library_search_paths: Default::default(),
         node_options_inert: false,
         cargo_home_default: false,
+        appdata_default: false,
         git_config_environment_inert: false,
     };
     let context = crate::pretool::PathContext {
