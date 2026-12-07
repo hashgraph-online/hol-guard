@@ -63,6 +63,10 @@ inputs:
     description: "Write a machine-readable plugin ecosystem payload JSON file for registry or awesome-list automation"
     required: false
     default: ""
+  diff_base:
+    description: "Optional JSON scan result from the previous release. Adds score, finding, identity, and capability changes."
+    required: false
+    default: ""
   min_score:
     description: "Fail the job if the score is below this threshold (0-100)"
     required: false
@@ -317,6 +321,7 @@ runs:
         PUBLISH_HINT: ${{ inputs.publish_hint }}
         REPORT_TO_HOL: ${{ inputs.report_to_hol }}
         REGISTRY_PAYLOAD_OUTPUT: ${{ inputs.registry_payload_output }}
+        DIFF_BASE: ${{ inputs.diff_base }}
         MIN_SCORE: ${{ inputs.min_score }}
         FAIL_ON: ${{ inputs.fail_on_severity }}
         CISCO_SCAN: ${{ inputs.cisco_skill_scan }}
