@@ -522,6 +522,12 @@ Treat it as a release-time step beside the core and full-task runs, and record w
 answered the cards. A qualification record's `not_driven` names the `omp` approval-retry lane
 when a run left it undriven, the same as every other lane.
 
+### Pushes that need the account's own home (`--profile isolated-account`, never merge-qualifying)
+
+Pushes that need Guard's account-home proof run on a dedicated Linux account whose
+passwd home is the fixture home. Setup, the run command and the pass conditions are in
+[ISOLATED_ACCOUNT.md](ISOLATED_ACCOUNT.md).
+
 ### Browser protection (`--profile browser`, never merge-qualifying)
 
 The `browser` profile checks that Guard stays quiet on routine browser-driver work and stops the
