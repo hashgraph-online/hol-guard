@@ -1,5 +1,15 @@
 use super::*;
 
+// Dedicated native Git CI must not count missing prerequisites as passing tests.
+// Local developers can still run the suite without the optional installed tools.
+fn skip_unavailable(reason: &str) {
+    assert!(
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        "required native Git regression could not execute: {reason}"
+    );
+    eprintln!("skipped: {reason}");
+}
+
 #[test]
 fn only_repository_state_is_kept() {
     for path in [
@@ -94,7 +104,7 @@ fn the_copied_history_names_files_but_holds_none_of_their_contents() {
     let source = tempfile::tempdir().unwrap();
     let source = source.path();
     if git_ok(source, &["init", "-q"]).is_none() {
-        eprintln!("skipped: git is not available");
+        skip_unavailable("git repository fixture setup failed");
         return;
     }
     fs::write(source.join(".env"), "TOKEN=history-secret-sentinel\n").unwrap();
@@ -168,7 +178,7 @@ fn the_copied_history_names_files_but_holds_none_of_their_contents() {
 fn a_repository_with_no_commit_gets_no_history() {
     let source = tempfile::tempdir().unwrap();
     if git_ok(source.path(), &["init", "-q"]).is_none() {
-        eprintln!("skipped: git is not available");
+        skip_unavailable("git repository fixture setup failed");
         return;
     }
     assert_eq!(

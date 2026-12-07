@@ -5,6 +5,16 @@ use super::*;
 use std::process::Command;
 use std::time::Duration;
 
+// Dedicated native Git CI must not count missing prerequisites as passing tests.
+// Local developers can still run the suite without the optional installed tools.
+fn skip_unavailable(reason: &str) {
+    assert!(
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        "required native Git regression could not execute: {reason}"
+    );
+    eprintln!("skipped: {reason}");
+}
+
 /// `HEAD`, the index, refs, objects and `info` only, as the runtime admits.
 fn kept(relative: &Path) -> bool {
     let first = relative
@@ -53,7 +63,7 @@ fn repository() -> Option<(tempfile::TempDir, PathBuf)> {
             ],
         );
     if !ready {
-        eprintln!("skipped: git is not available");
+        skip_unavailable("git repository fixture setup failed");
         return None;
     }
     fs::write(workspace.join("visible.txt"), "changed").unwrap();
@@ -72,7 +82,7 @@ fn run(
     git_metadata: Option<GitMetadata<'_>>,
 ) -> Option<CapturedOutput> {
     let python = installed_python().or_else(|| {
-        eprintln!("skipped: no Python installed under Program Files");
+        skip_unavailable("no Python installed under Program Files");
         None
     })?;
     let cancel = AtomicBool::new(false);
@@ -90,33 +100,55 @@ fn run(
             .next()
             .is_some_and(|part| part.as_os_str() == ".git" || part.as_os_str() == ".env")
     };
-    Some(
-        run_readonly_snapshot(ReadonlySnapshotRun {
-            workspace,
-            cwd: workspace,
-            executable: &python,
-            arguments: &arguments,
-            environment: &environment,
-            withhold: &withhold,
-            max_entries: 1000,
-            max_bytes: 16 * 1024 * 1024,
-            output_cap: 64 * 1024,
-            deadline: Instant::now() + Duration::from_secs(120),
-            cancel: &cancel,
-            job_limits: guard_runtime_windows_process::ResourceLimits {
-                active_processes: Some(16),
-                ..Default::default()
-            },
-            build: None,
-            stage_executable: false,
-            staged_environment: None,
-            git_metadata,
-        })
-        .unwrap(),
-    )
+    eprintln!("native Git fixture interpreter: {}", python.display());
+    let output = run_readonly_snapshot(ReadonlySnapshotRun {
+        workspace,
+        cwd: workspace,
+        executable: &python,
+        arguments: &arguments,
+        environment: &environment,
+        withhold: &withhold,
+        max_entries: 1000,
+        max_bytes: 16 * 1024 * 1024,
+        output_cap: 64 * 1024,
+        deadline: Instant::now() + Duration::from_secs(120),
+        cancel: &cancel,
+        job_limits: guard_runtime_windows_process::ResourceLimits {
+            active_processes: Some(16),
+            ..Default::default()
+        },
+        build: None,
+        stage_executable: false,
+        staged_environment: None,
+        git_metadata,
+    })
+    .unwrap();
+    eprintln!(
+        "native Git fixture exit={:?}; stderr={}",
+        output.exit_code,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(output)
 }
 
 const STATUS: &str = "import subprocess, sys; r = subprocess.run(['git', 'status', '--short'], capture_output=True, text=True); sys.stdout.write(r.stdout); sys.stderr.write(r.stderr); sys.exit(r.returncode)";
+
+#[test]
+fn python_fixture_starts_in_readonly_containment() {
+    let (_directory, workspace) = workspace();
+    let Some(output) = run(
+        &workspace,
+        "import os; print(open('visible.txt').read()); print(os.path.exists('.env'))",
+        None,
+    ) else {
+        return;
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.exit_code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("visible-sentinel"), "{stdout}{stderr}");
+    assert_eq!(stdout.lines().last(), Some("False"), "{stdout}{stderr}");
+}
 
 #[test]
 fn git_status_in_a_contained_run_reads_the_copied_repository() {
@@ -195,6 +227,12 @@ fn a_repository_over_the_budget_is_left_out() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(stdout.trim(), "False", "{stdout}");
 }
 
@@ -223,12 +261,17 @@ fn linked_worktree(main: &Path, parent: &Path) -> Option<PathBuf> {
             &linked.to_string_lossy(),
         ],
     ) {
-        eprintln!("skipped: git worktree add failed");
+        skip_unavailable("git worktree add failed");
         return None;
     }
     fs::write(linked.join("visible.txt"), "linked change").unwrap();
     fs::write(linked.join("linked-only.txt"), "new").unwrap();
-    Some(linked)
+    // Match the ordinary workspace fixture's canonical drive-path spelling.
+    // Keep the runtime's exact filesystem-binding checks unchanged.
+    let canonical = linked.canonicalize().unwrap();
+    Some(PathBuf::from(
+        canonical.to_string_lossy().trim_start_matches(r"\\?\"),
+    ))
 }
 
 #[test]
@@ -286,5 +329,11 @@ fn a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(stdout.trim(), "False", "{stdout}");
 }
