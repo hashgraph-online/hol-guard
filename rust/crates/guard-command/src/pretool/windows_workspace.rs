@@ -31,6 +31,10 @@ mod remove;
 #[path = "windows_workspace_control.rs"]
 mod control;
 
+#[path = "windows_workspace_inherited_pythonpath.rs"]
+mod inherited_pythonpath;
+use inherited_pythonpath::without_inherited_pythonpath;
+
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;
 
@@ -457,6 +461,9 @@ fn split_in(
     }
     if let Some(head) = saved_status(command) {
         return saved_status_chain(&head, workspace, home, hosts, need_run);
+    }
+    if let Some(own) = without_inherited_pythonpath(command) {
+        return split_in(&own, workspace, home, hosts, need_run);
     }
     let command = home_bun::marked(command, home)?;
     let command = command.as_str();

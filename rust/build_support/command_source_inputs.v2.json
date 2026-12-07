@@ -913,6 +913,7 @@
       "src/pretool/windows_workspace_globs.rs",
       "src/pretool/windows_workspace_home_bun.rs",
       "src/pretool/windows_workspace_host.rs",
+      "src/pretool/windows_workspace_inherited_pythonpath.rs",
       "src/pretool/windows_workspace_npm.rs",
       "src/pretool/windows_workspace_package.rs",
       "src/pretool/windows_workspace_pytest_path.rs",

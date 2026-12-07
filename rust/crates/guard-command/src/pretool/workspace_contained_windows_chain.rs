@@ -19,6 +19,14 @@ pub(super) fn windows_chain(
     let Some(text) = command_text else {
         return;
     };
+    // `src:$PYTHONPATH` keeps the value the session exports, which the
+    // planner drops; an exported one keeps the review of the command as sent,
+    // as the settings route does.
+    if crate::native_command_controls::literal_inherited_pythonpath(text.trim()).is_some()
+        && super::settings::inherited_pythonpath_exported(execution_environment)
+    {
+        return;
+    }
     let Some(chain) = windows_workspace::split(text, Path::new(cwd), context.home_dir) else {
         return;
     };
