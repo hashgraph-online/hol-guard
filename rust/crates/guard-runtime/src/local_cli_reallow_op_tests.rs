@@ -358,3 +358,27 @@ fn reallow_rejects_incomplete_connector_hints_and_old_schema() {
         "native_local_cli_reallow_schema_outdated"
     );
 }
+
+#[test]
+fn resident_continuity_wire_preserves_planned_item_order_and_spacing() {
+    let writes = json!([
+        {
+            "stores": ["state"],
+            "payload": {
+                "items": {
+                    "first": {"status": "active"},
+                    "second": {"status": "active"}
+                },
+                "schema": "guard.custom-extension-continuity.v1"
+            },
+            "item_order": ["second", "first"]
+        },
+        {"stores": ["removals"], "payload": {}, "item_order": null}
+    ]);
+    let payloads = super::planned_sync_payloads(Some(&writes)).expect("payloads");
+    assert_eq!(
+        payloads["custom_extension_continuity"],
+        "{\"items\": {\"second\": {\"status\": \"active\"}, \"first\": {\"status\": \"active\"}}, \"schema\": \"guard.custom-extension-continuity.v1\"}"
+    );
+    assert_eq!(payloads["custom_extension_continuity_local_removals"], "{}");
+}

@@ -9,7 +9,7 @@
 //! current. Python owns the approval gate and continuation presentation for
 //! those returned rows.
 
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use guard_contracts::{
     LocalCliReallowRequestV1, LocalCliReallowResultV1, LOCAL_CLI_REALLOW_MAX_BYTES,
@@ -326,9 +326,24 @@ fn planned_sync_payloads(value: Option<&Value>) -> Result<Map<String, Value>, St
         let payload = object
             .get("payload")
             .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
-        let encoded = crate::guard_store_json::dumps_sorted(payload)
+        let stores = stores
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()
             .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
-        for role in stores.iter().filter_map(Value::as_str) {
+        if stores.is_empty() || !payload.is_object() {
+            return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+        }
+        let removals_only = stores.len() == 1 && stores[0] == "removals";
+        let order = object
+            .get("item_order")
+            .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+        let has_order = !order.is_null();
+        if (stores.contains(&"removals") && !removals_only) || removals_only == has_order {
+            return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+        }
+        let encoded = ordered_sync_payload(payload, has_order.then_some(order))?;
+        for role in stores {
             let key = match role {
                 "state" => "custom_extension_continuity",
                 "removals" => "custom_extension_continuity_local_removals",
@@ -348,6 +363,102 @@ fn planned_sync_payloads(value: Option<&Value>) -> Result<Map<String, Value>, St
     Ok(payloads)
 }
 
+fn ordered_sync_payload(payload: &Value, item_order: Option<&Value>) -> Result<String, StoreError> {
+    let Some(item_order) = item_order else {
+        let mut encoded = String::new();
+        append_python_default_json(&mut encoded, payload)?;
+        return Ok(encoded);
+    };
+    let Some(order) = item_order.as_array() else {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    };
+    let Some(items) = payload.get("items").and_then(Value::as_object) else {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    };
+    let order = order
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let unique = order.iter().copied().collect::<BTreeSet<_>>();
+    if order.len() != items.len()
+        || unique.len() != order.len()
+        || order.iter().any(|key| !items.contains_key(*key))
+    {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    }
+    let Some(payload) = payload.as_object() else {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    };
+    let mut encoded = String::from("{");
+    for (index, (key, value)) in payload.iter().enumerate() {
+        if index > 0 {
+            encoded.push_str(", ");
+        }
+        append_json_key(&mut encoded, key)?;
+        encoded.push_str(": ");
+        if key == "items" {
+            encoded.push('{');
+            for (item_index, item_key) in order.iter().enumerate() {
+                if item_index > 0 {
+                    encoded.push_str(", ");
+                }
+                append_json_key(&mut encoded, item_key)?;
+                encoded.push_str(": ");
+                let item = items
+                    .get(*item_key)
+                    .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+                append_python_default_json(&mut encoded, item)?;
+            }
+            encoded.push('}');
+        } else {
+            append_python_default_json(&mut encoded, value)?;
+        }
+    }
+    encoded.push('}');
+    Ok(encoded)
+}
+
+fn append_json_key(encoded: &mut String, key: &str) -> Result<(), StoreError> {
+    encoded.push_str(
+        &crate::guard_store_json::dumps_default(&Value::String(key.to_owned()))
+            .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?,
+    );
+    Ok(())
+}
+
+fn append_python_default_json(encoded: &mut String, value: &Value) -> Result<(), StoreError> {
+    match value {
+        Value::Object(entries) => {
+            encoded.push('{');
+            for (index, (key, value)) in entries.iter().enumerate() {
+                if index > 0 {
+                    encoded.push_str(", ");
+                }
+                append_json_key(encoded, key)?;
+                encoded.push_str(": ");
+                append_python_default_json(encoded, value)?;
+            }
+            encoded.push('}');
+        }
+        Value::Array(items) => {
+            encoded.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    encoded.push_str(", ");
+                }
+                append_python_default_json(encoded, item)?;
+            }
+            encoded.push(']');
+        }
+        _ => encoded.push_str(
+            &crate::guard_store_json::dumps_default(value)
+                .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?,
+        ),
+    }
+    Ok(())
+}
+
 fn planned_events(value: Option<&Value>) -> Result<Vec<Value>, StoreError> {
     let event = value
         .and_then(Value::as_array)
@@ -358,8 +469,8 @@ fn planned_events(value: Option<&Value>) -> Result<Vec<Value>, StoreError> {
     let name = event[0]
         .as_str()
         .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
-    let payload = crate::guard_store_json::dumps_sorted(&event[1])
-        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let mut payload = String::new();
+    append_python_default_json(&mut payload, &event[1])?;
     Ok(vec![json!([name, payload])])
 }
 
