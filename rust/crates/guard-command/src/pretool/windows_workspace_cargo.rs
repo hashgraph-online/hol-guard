@@ -212,9 +212,14 @@ fn manifest_directory(
     current: &Path,
     root: &Path,
 ) -> Option<std::path::PathBuf> {
-    let named = arguments.iter().enumerate().find_map(|(index, word)| {
+    // What follows `--` belongs to the test harness, not to cargo.
+    let options = arguments
+        .split(|word| *word == "--")
+        .next()
+        .unwrap_or(arguments);
+    let named = options.iter().enumerate().find_map(|(index, word)| {
         if *word == "--manifest-path" {
-            arguments.get(index + 1).copied()
+            options.get(index + 1).copied()
         } else {
             word.strip_prefix("--manifest-path=")
         }
@@ -242,13 +247,13 @@ fn manifest_directory(
 }
 
 /// Whether the crate the step builds needs nothing the sandbox lacks: a
-/// lockfile naming no registry or Git source, and nothing in `.cargo` or
+/// lockfile naming no registry or Git source, manifests naming only path
+/// dependencies inside the root, and nothing in `.cargo` or
 /// `rust-toolchain` that changes which cargo or compiler runs.
 pub fn workspace_admitted(arguments: &[&str], current: &Path, root: &Path) -> Option<()> {
     let root = root.canonicalize().ok()?;
     let manifest = manifest_directory(arguments, current, &root)?;
     let start = current.canonicalize().ok()?;
-    let mut lock = None;
     for base in [manifest.as_path(), start.as_path()] {
         let mut probe = base.to_path_buf();
         loop {
@@ -265,16 +270,20 @@ pub fn workspace_admitted(arguments: &[&str], current: &Path, root: &Path) -> Op
             {
                 return None;
             }
-            if base == manifest.as_path() && lock.is_none() && probe.join("Cargo.lock").is_file() {
-                lock = Some(probe.join("Cargo.lock"));
-            }
             if probe == root {
                 break;
             }
             probe = probe.parent()?.to_path_buf();
         }
     }
-    lockfile_is_local(&lock?)
+    let locks = manifest::lockfiles(&manifest, &root)?;
+    if locks.is_empty() {
+        return None;
+    }
+    for lock in &locks {
+        lockfile_is_local(lock)?;
+    }
+    manifest::dependencies_are_local(&manifest, &root)
 }
 
 /// A lockfile that names no package from a registry or Git, so nothing has to
@@ -290,6 +299,9 @@ fn lockfile_is_local(lock: &Path) -> Option<()> {
         .all(|line| !line.starts_with("source") && !line.starts_with("[[patch"))
         .then_some(())
 }
+
+#[path = "windows_workspace_cargo_manifest.rs"]
+mod manifest;
 
 #[cfg(test)]
 #[path = "windows_workspace_cargo_tests.rs"]

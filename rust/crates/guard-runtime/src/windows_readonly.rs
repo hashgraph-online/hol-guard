@@ -680,6 +680,32 @@ fn withheld<'a>(patterns: &'a [Regex], keep: Option<&'a Path>) -> impl Fn(&Path)
     }
 }
 
+/// What a toolchain copy leaves out: the files a run does not need, and,
+/// like every other staged tree, credential material and Git metadata.
+fn toolchain_withheld(host: &'static str, patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
+    let unneeded = cargo::withheld(host);
+    let credentials = dependency_withheld(patterns);
+    move |relative: &Path| unneeded(relative) || credentials(relative)
+}
+
+/// Whether `relative` lies in a `target` folder beside a `Cargo.toml` of the
+/// workspace, or at its root: build output cargo does not read, wherever the
+/// crate sits. A source folder that merely has that name, with no manifest
+/// beside it, stays.
+fn cargo_output_folder(workspace: &Path, relative: &Path) -> bool {
+    let mut parent = PathBuf::new();
+    for component in relative.components() {
+        if component.as_os_str().eq_ignore_ascii_case("target")
+            && (parent.as_os_str().is_empty()
+                || workspace.join(&parent).join("Cargo.toml").is_file())
+        {
+            return true;
+        }
+        parent.push(component);
+    }
+    false
+}
+
 /// Dependencies keep their own bulky directories; only credential material
 /// and Git metadata stay out.
 fn dependency_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
@@ -743,16 +769,11 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .collect::<Result<_, _>>()
         .map_err(|_| error(UNAVAILABLE, "Credential patterns are unavailable."))?;
     let base_withhold = withheld(&patterns, launch.environment.as_deref());
-    // A cargo run builds in a private target folder, so a `target` the
-    // workspace holds is never copied in.
+    // A cargo run builds in a private target folder, so the `target` folder
+    // of any crate the workspace holds is never copied in.
     let cargo_run = launch.cargo.is_some();
     let withhold = |relative: &Path| {
-        base_withhold(relative)
-            || (cargo_run
-                && relative
-                    .components()
-                    .next()
-                    .is_some_and(|first| first.as_os_str().eq_ignore_ascii_case("target")))
+        base_withhold(relative) || (cargo_run && cargo_output_folder(&launch.workspace, relative))
     };
     let withhold_dependency = dependency_withheld(&patterns);
     let withhold_outside = outside_environment_withheld(&patterns);
@@ -776,10 +797,12 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         Some(_) => (MAX_DEPENDENCY_ENTRIES, MAX_DEPENDENCY_BYTES),
         None => (MAX_ENTRIES, MAX_BYTES),
     };
+    // The toolchain copy leaves out what a run does not need and, like every
+    // other staged tree, credential material and Git metadata.
     let withhold_toolchain = launch
         .cargo
         .as_ref()
-        .map(|cargo| cargo::withheld(cargo.host));
+        .map(|cargo| toolchain_withheld(cargo.host, &patterns));
     let outside = match (&launch.cargo, &withhold_toolchain) {
         (Some(cargo), Some(withhold_toolchain)) => {
             Some(guard_contained_process::StagedEnvironment {

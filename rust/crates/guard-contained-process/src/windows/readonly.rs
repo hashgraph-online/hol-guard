@@ -30,6 +30,7 @@ use crate::{CapturedOutput, Isolation, PinnedCommand};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -305,7 +306,15 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     // Windows points an AppContainer's TEMP and LOCALAPPDATA at its package
     // folder under the supplied LOCALAPPDATA; create it inside private HOME.
     fs::create_dir_all(home.join("Packages").join(&name).join("AC").join("Temp"))?;
-    let mut environment = private_environment(run.environment, &home, &temp);
+    // Only the caller's own values carry folder markers: the paths this
+    // runner generates are never searched for them.
+    let mut caller_environment = run.environment.to_vec();
+    anchor_folders(
+        &mut caller_environment,
+        &staging.path().join(STAGED_ENVIRONMENT),
+        &temp,
+    );
+    let mut environment = private_environment(&caller_environment, &home, &temp);
     // Git looks for a repository in every folder above the run's directory.
     // The staging folder above the snapshot is not granted, so the search
     // must stop below it: Git then reports that it finds no repository
@@ -329,11 +338,6 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     if run.build.is_some() && !staged_program {
         staged_search_path(&mut environment, &executable);
     }
-    anchor_folders(
-        &mut environment,
-        &staging.path().join(STAGED_ENVIRONMENT),
-        &temp,
-    );
     anchored_launcher(&mut environment, &snapshot.join(&cwd));
     let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
     // Taken last, so the activation contexts built above are part of the
@@ -572,17 +576,40 @@ fn private_environment(
 }
 
 /// Fills the folder names a caller could not know before the staging folder
-/// existed into the values that spell them.
+/// existed into the values that spell them. The values are read as the wide
+/// text Windows keeps, so a value that is not valid Unicode still gets its
+/// markers filled and keeps every other unit as it was, and one pass over the
+/// caller's text never rescans what it has just written.
 fn anchor_folders(environment: &mut [(OsString, OsString)], staged: &Path, temp: &Path) {
+    let markers: [(Vec<u16>, Vec<u16>); 2] = [
+        (
+            ENVIRONMENT_FOLDER.encode_utf16().collect(),
+            staged.as_os_str().encode_wide().collect(),
+        ),
+        (
+            TEMPORARY_FOLDER.encode_utf16().collect(),
+            temp.as_os_str().encode_wide().collect(),
+        ),
+    ];
     for (_, value) in environment.iter_mut() {
-        let Some(text) = value.to_str() else {
-            continue;
-        };
-        if text.contains(ENVIRONMENT_FOLDER) || text.contains(TEMPORARY_FOLDER) {
-            *value = text
-                .replace(ENVIRONMENT_FOLDER, &staged.to_string_lossy())
-                .replace(TEMPORARY_FOLDER, &temp.to_string_lossy())
-                .into();
+        let wide: Vec<u16> = value.encode_wide().collect();
+        let mut anchored = Vec::with_capacity(wide.len());
+        let mut changed = false;
+        let mut index = 0;
+        'scan: while index < wide.len() {
+            for (marker, replacement) in &markers {
+                if wide[index..].starts_with(marker) {
+                    anchored.extend_from_slice(replacement);
+                    index += marker.len();
+                    changed = true;
+                    continue 'scan;
+                }
+            }
+            anchored.push(wide[index]);
+            index += 1;
+        }
+        if changed {
+            *value = OsString::from_wide(&anchored);
         }
     }
 }

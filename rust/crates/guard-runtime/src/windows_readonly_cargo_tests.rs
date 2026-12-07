@@ -12,7 +12,7 @@ const SCAN_TESTS: &str = "use log_scrubber::scrub;\n\
 /// machine has one for its host.
 fn installed_cargo(workspace: &Path) -> Option<PathBuf> {
     let search = std::env::var("PATH").ok()?;
-    resolve(&search, None, workspace).ok()
+    resolve(&search, None, workspace, workspace).ok()
 }
 
 fn workspace(lock: Option<&str>) -> (tempfile::TempDir, PathBuf) {
@@ -223,12 +223,78 @@ fn a_rustup_proxy_is_resolved_from_settings_and_never_run() {
         "default_toolchain = \"stable\"\n\n[overrides]\n\"C:\\\\work\\\\app\" = \"nightly\"\n",
     )
     .unwrap();
-    assert!(settings(&home, Path::new(r"C:\work\app\crate")).is_err());
+    let app = Path::new(r"C:\work\app");
+    let krate = Path::new(r"C:\work\app\crate");
+    assert!(settings(&home, &[app, krate]).is_err());
+    let other = Path::new(r"C:\work\other");
     assert_eq!(
-        settings(&home, Path::new(r"C:\work\other"))
+        settings(&home, &[other, other]).unwrap().as_deref(),
+        Some("stable")
+    );
+}
+
+#[test]
+fn an_override_on_the_run_directory_below_the_workspace_is_found() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = canonical(directory.path()).unwrap();
+    std::fs::write(
+        home.join("settings.toml"),
+        "default_toolchain = \"stable\"\n[overrides]\n\"C:\\\\work\\\\app\\\\tool\" = \"nightly\"\n",
+    )
+    .unwrap();
+    let workspace = Path::new(r"C:\work\app");
+    let tool = Path::new(r"C:\work\app\tool");
+    assert!(settings(&home, &[workspace, workspace]).is_ok());
+    assert!(settings(&home, &[workspace, tool]).is_err());
+    assert!(settings(&home, &[workspace, Path::new(r"C:\work\app\tool\src")]).is_err());
+}
+
+#[test]
+fn rustup_settings_are_read_as_toml() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = canonical(directory.path()).unwrap();
+    let workspace = Path::new(r"C:\work\client=demo\crate");
+    let covered = |text: &str, workspace: &Path| {
+        std::fs::write(home.join("settings.toml"), text).unwrap();
+        settings(&home, &[workspace, workspace])
+    };
+    // A single-quoted (literal) key.
+    assert!(covered(
+        "[overrides]\n'C:\\work\\client=demo' = \"nightly\"\n",
+        workspace
+    )
+    .is_err());
+    // A quoted key that holds an equals sign.
+    assert!(covered(
+        "[overrides]\n\"C:\\\\work\\\\client=demo\" = \"nightly\"\n",
+        workspace
+    )
+    .is_err());
+    // A header followed by a comment.
+    assert!(covered(
+        "[overrides] # per directory\n'C:\\work\\client=demo' = \"nightly\"\n",
+        workspace
+    )
+    .is_err());
+    // A key is used as parsed: an escaped pair of backslashes is one.
+    assert!(covered(
+        "[overrides]\n\"\\\\\\\\server\\\\share\" = \"nightly\"\n",
+        Path::new(r"\\server\share\crate")
+    )
+    .is_err());
+    assert!(covered(
+        "[overrides]\n\"\\\\server\\\\share\" = \"nightly\"\n",
+        Path::new(r"\\server\share\crate")
+    )
+    .is_ok());
+    // Settings that are not TOML are unreadable, so the launch is refused.
+    assert!(covered("[overrides\nx = ", workspace).is_err());
+    assert!(covered("overrides = \"x\"\n", workspace).is_err());
+    assert_eq!(
+        covered("default_toolchain = 'beta'\n", workspace)
             .unwrap()
             .as_deref(),
-        Some("stable")
+        Some("beta")
     );
 }
 

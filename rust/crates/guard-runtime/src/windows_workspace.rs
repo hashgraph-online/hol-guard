@@ -150,8 +150,12 @@ fn run_plan(
     // The crate's own toolchain, on the private copy: the runner copies the
     // toolchain beside the snapshot and starts its `cargo.exe`.
     if let Program::Cargo { toolchain } = &run.program {
-        let cargo =
-            crate::windows_readonly::cargo::resolve(search_path, toolchain.as_deref(), &workspace)?;
+        let cargo = crate::windows_readonly::cargo::resolve(
+            search_path,
+            toolchain.as_deref(),
+            &workspace,
+            &cwd,
+        )?;
         let mut command = vec![cargo.to_string_lossy().into_owned()];
         command.extend(run.arguments.iter().cloned());
         return Ok(json!({

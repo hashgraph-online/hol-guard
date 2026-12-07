@@ -159,3 +159,43 @@ fn environment_markers_name_the_staged_folders_once_they_exist() {
     assert_eq!(value("CARGO_TARGET_DIR"), r"C:\stage\tmp\target");
     assert_eq!(value("PLAIN"), "value");
 }
+
+/// Markers are filled in values that are not valid Unicode, and the staged
+/// folder's own spelling is never mistaken for a marker.
+#[test]
+fn environment_markers_are_filled_without_decoding_the_value() {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let staged = Path::new(r"C:\stage\environment");
+    // A parent folder named like a marker, and one unpaired surrogate.
+    let temp = Path::new(r"C:\{hol-guard-environment}\tmp");
+    let mut wide: Vec<u16> = format!("{ENVIRONMENT_FOLDER}\\bin;")
+        .encode_utf16()
+        .collect();
+    wide.push(0xD800);
+    wide.extend(format!(";{TEMPORARY_FOLDER}").encode_utf16());
+    let mut environment = vec![(OsString::from("PATH"), OsString::from_wide(&wide))];
+    anchor_folders(&mut environment, staged, temp);
+    let mut expected: Vec<u16> = r"C:\stage\environment\bin;".encode_utf16().collect();
+    expected.push(0xD800);
+    expected.extend(r";C:\{hol-guard-environment}\tmp".encode_utf16());
+    let got: Vec<u16> = environment[0].1.encode_wide().collect();
+    assert_eq!(got, expected);
+}
+
+/// The generated home and temp folders keep the names they were given, even
+/// when the staging folder's parent is named like a marker.
+#[test]
+fn generated_folders_are_not_rewritten_by_the_markers() {
+    let home = Path::new(r"C:\{hol-guard-temp}\home");
+    let temp = Path::new(r"C:\{hol-guard-temp}\tmp");
+    let environment = private_environment(&[], home, temp);
+    let value = |name: &str| {
+        environment
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+            .unwrap()
+    };
+    assert_eq!(value("HOME"), OsString::from(home));
+    assert_eq!(value("TEMP"), OsString::from(temp));
+}

@@ -202,3 +202,158 @@ fn options_that_move_cargo_configuration_or_output_keep_the_review() {
     }
     assert!(plan(&root, "", "cargo test").is_some());
 }
+
+const MEMBER_MANIFEST: &str =
+    "[package]\nname = \"inner\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+
+#[test]
+fn a_stale_member_lockfile_does_not_replace_the_workspace_lockfile() {
+    let (_temp, root) = crate_root(Some(REGISTRY_LOCK));
+    write(
+        &root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"inner\"]\n",
+    );
+    write(&root.join("inner/Cargo.toml"), MEMBER_MANIFEST);
+    write(&root.join("inner/Cargo.lock"), LOCAL_LOCK);
+    let command = "cargo test --manifest-path inner/Cargo.toml";
+    assert!(plan(&root, "", command).is_none());
+    assert!(plan(&root, "inner", "cargo test").is_none());
+    // The workspace lockfile alone, when local, is enough.
+    write(&root.join("Cargo.lock"), LOCAL_LOCK);
+    fs::remove_file(root.join("inner/Cargo.lock")).unwrap();
+    assert!(plan(&root, "inner", "cargo test").is_some());
+}
+
+#[test]
+fn a_manifest_option_after_the_test_separator_is_not_read() {
+    // The crate built has a dependency its lockfile does not name.
+    let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    write(
+        &root.join("Cargo.toml"),
+        &format!("{manifest}\n[dependencies]\nserde = \"1\"\n"),
+    );
+    write(&root.join("helper/Cargo.toml"), MEMBER_MANIFEST);
+    write(&root.join("helper/Cargo.lock"), LOCAL_LOCK);
+    // After `--` the option is the harness's, so the registry crate is built
+    // and keeps its review.
+    let command = "cargo test -- --manifest-path helper/Cargo.toml";
+    assert!(plan(&root, "", command).is_none());
+    let command = "cargo test --manifest-path helper/Cargo.toml -- --nocapture";
+    assert!(plan(&root, "", command).is_some());
+}
+
+#[test]
+fn a_dependency_missing_from_the_lockfile_keeps_the_review() {
+    for dependencies in [
+        "serde = \"1\"",
+        "serde = { version = \"1\" }",
+        "dep = { git = \"https://example.invalid/dep\" }",
+        "dep = { path = \"inner\", registry = \"other\" }",
+        "dep = { workspace = true }",
+        "dep = { path = \"missing\" }",
+    ] {
+        let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+        write(&root.join("inner/Cargo.toml"), MEMBER_MANIFEST);
+        let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        write(
+            &root.join("Cargo.toml"),
+            &format!("{manifest}\n[dependencies]\n{dependencies}\n"),
+        );
+        assert!(plan(&root, "", "cargo test").is_none(), "{dependencies}");
+    }
+    for table in [
+        "dev-dependencies",
+        "build-dependencies",
+        "target.'cfg(windows)'.dependencies",
+    ] {
+        let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+        let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        write(
+            &root.join("Cargo.toml"),
+            &format!("{manifest}\n[{table}]\nserde = \"1\"\n"),
+        );
+        assert!(plan(&root, "", "cargo test").is_none(), "{table}");
+    }
+    // A path dependency inside the root is local, and so is its own manifest.
+    let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+    write(&root.join("inner/Cargo.toml"), MEMBER_MANIFEST);
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    write(
+        &root.join("Cargo.toml"),
+        &format!("{manifest}\n[dependencies]\ninner = {{ path = \"inner\" }}\n"),
+    );
+    assert!(plan(&root, "", "cargo test").is_some());
+    write(
+        &root.join("inner/Cargo.toml"),
+        &format!("{MEMBER_MANIFEST}\n[dependencies]\nserde = \"1\"\n"),
+    );
+    assert!(plan(&root, "", "cargo test").is_none());
+}
+
+#[test]
+fn a_path_dependency_outside_the_root_keeps_the_review() {
+    let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+    let shared = root.parent().unwrap().join("shared");
+    write(&shared.join("Cargo.toml"), MEMBER_MANIFEST);
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    write(
+        &root.join("Cargo.toml"),
+        &format!("{manifest}\n[dependencies]\nshared = {{ path = \"../shared\" }}\n"),
+    );
+    assert!(plan(&root, "", "cargo test").is_none());
+}
+
+#[test]
+fn workspace_inheritance_and_members_are_read() {
+    let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+    write(
+        &root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n[workspace.dependencies]\n\
+         inner = { path = \"crates/inner\" }\n",
+    );
+    write(&root.join("crates/inner/Cargo.toml"), MEMBER_MANIFEST);
+    write(
+        &root.join("crates/user/Cargo.toml"),
+        &format!("{MEMBER_MANIFEST}\n[dependencies]\ninner = {{ workspace = true }}\n"),
+    );
+    assert!(plan(&root, "crates/user", "cargo test").is_some());
+    assert!(plan(&root, "", "cargo test --workspace").is_some());
+    // A member that adds a registry dependency keeps the review of the
+    // whole workspace.
+    write(
+        &root.join("crates/inner/Cargo.toml"),
+        &format!("{MEMBER_MANIFEST}\n[dependencies]\nserde = \"1\"\n"),
+    );
+    assert!(plan(&root, "", "cargo test --workspace").is_none());
+    assert!(plan(&root, "crates/user", "cargo test").is_none());
+    // Inheriting a name no workspace table defines.
+    write(&root.join("crates/inner/Cargo.toml"), MEMBER_MANIFEST);
+    write(
+        &root.join("crates/user/Cargo.toml"),
+        &format!("{MEMBER_MANIFEST}\n[dependencies]\nghost = {{ workspace = true }}\n"),
+    );
+    assert!(plan(&root, "crates/user", "cargo test").is_none());
+}
+
+#[test]
+fn patches_and_a_named_workspace_keep_the_review() {
+    for extra in [
+        "[patch.crates-io]\nlog = { path = \"inner\" }\n",
+        "[replace]\n",
+        "[package.metadata]\n",
+    ] {
+        let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+        write(&root.join("inner/Cargo.toml"), MEMBER_MANIFEST);
+        let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        write(&root.join("Cargo.toml"), &format!("{manifest}\n{extra}"));
+        let admitted = plan(&root, "", "cargo test").is_some();
+        assert_eq!(admitted, extra.starts_with("[package.metadata]"), "{extra}");
+    }
+    let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+    write(
+        &root.join("Cargo.toml"),
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nworkspace = \"..\"\n",
+    );
+    assert!(plan(&root, "", "cargo test").is_none());
+}

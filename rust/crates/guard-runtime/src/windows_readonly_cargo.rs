@@ -70,8 +70,12 @@ fn plain_toolchain(name: &str) -> bool {
 }
 
 /// The settings rustup keeps: the default toolchain, and whether a directory
-/// override covers `workspace`, which would pick another toolchain.
-fn settings(rustup_home: &Path, workspace: &Path) -> Result<Option<String>, RestrictedPytestError> {
+/// override covers any of `directories` (the workspace and the run's own
+/// directory) or an ancestor of one, which would pick another toolchain.
+fn settings(
+    rustup_home: &Path,
+    directories: &[&Path],
+) -> Result<Option<String>, RestrictedPytestError> {
     let file = rustup_home.join("settings.toml");
     let Ok(metadata) = std::fs::metadata(&file) else {
         return Ok(None);
@@ -81,43 +85,34 @@ fn settings(rustup_home: &Path, workspace: &Path) -> Result<Option<String>, Rest
     }
     let text = std::fs::read_to_string(&file)
         .map_err(|_| unavailable("The Rust toolchain settings are unreadable."))?;
-    let covered = |key: &str| {
-        let key = key.replace("\\\\", "\\").replace('/', "\\").to_lowercase();
-        let key = key.trim_end_matches('\\');
-        let ancestors = workspace.ancestors().map(|path| {
-            path.to_string_lossy()
-                .replace('/', "\\")
-                .to_lowercase()
-                .trim_end_matches('\\')
-                .to_owned()
-        });
-        let found: Vec<String> = ancestors.collect();
-        found.iter().any(|path| path == key)
+    let table: toml::Table = text
+        .parse()
+        .map_err(|_| unavailable("The Rust toolchain settings are unreadable."))?;
+    let normal = |path: &str| {
+        path.replace('/', "\\")
+            .to_lowercase()
+            .trim_end_matches('\\')
+            .to_owned()
     };
-    let (mut section, mut default) = (String::new(), None);
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            section = name.trim().to_owned();
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let (key, value) = (key.trim().trim_matches('"'), value.trim().trim_matches('"'));
-        match section.as_str() {
-            "" if key == "default_toolchain" => default = Some(value.to_owned()),
-            "overrides" if covered(key) => {
-                return Err(unavailable(
-                    "A rustup directory override picks this workspace's toolchain.",
-                ))
-            }
-            _ => {}
+    let covering: Vec<String> = directories
+        .iter()
+        .flat_map(|directory| directory.ancestors())
+        .map(|path| normal(&path.to_string_lossy()))
+        .collect();
+    if let Some(overrides) = table.get("overrides") {
+        let overrides = overrides
+            .as_table()
+            .ok_or_else(|| unavailable("The Rust toolchain settings are unreadable."))?;
+        if overrides.keys().any(|key| covering.contains(&normal(key))) {
+            return Err(unavailable(
+                "A rustup directory override picks this workspace's toolchain.",
+            ));
         }
     }
-    Ok(default)
+    Ok(table
+        .get("default_toolchain")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned))
 }
 
 /// The toolchain's own `cargo.exe` for the command `cargo [+toolchain] ...`
@@ -128,6 +123,7 @@ pub(crate) fn resolve(
     search_path: &str,
     toolchain: Option<&str>,
     workspace: &Path,
+    cwd: &Path,
 ) -> Result<PathBuf, RestrictedPytestError> {
     let found = first_on_path(&["cargo.exe".to_owned()], search_path)
         .and_then(|path| canonical(&path))
@@ -145,7 +141,7 @@ pub(crate) fn resolve(
             .map(|home| home.join(".rustup"))
             .ok_or_else(|| unavailable("The Rust toolchain could not be resolved."))?,
     };
-    let default = settings(&rustup_home, workspace)?;
+    let default = settings(&rustup_home, &[workspace, cwd])?;
     let from_environment = std::env::var("RUSTUP_TOOLCHAIN").ok();
     let name = toolchain
         .map(str::to_owned)

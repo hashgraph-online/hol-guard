@@ -70,6 +70,55 @@ fn credential_and_bulky_paths_are_withheld() {
     }
 }
 
+#[test]
+fn the_toolchain_copy_withholds_credential_paths_too() {
+    let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
+        .iter()
+        .map(|pattern| Regex::new(pattern).unwrap())
+        .collect();
+    let host = cargo::host_triple().unwrap();
+    let withhold = toolchain_withheld(host, &patterns);
+    for path in [
+        r"bin\.env",
+        r"lib\.ssh\id",
+        r"lib\private.key",
+        r"lib\.git\config",
+        r"share\doc\readme",
+    ] {
+        assert!(withhold(Path::new(path)), "{path}");
+    }
+    for path in [r"bin\cargo.exe", r"bin\rustc.exe", r"lib\rustc_driver.dll"] {
+        assert!(!withhold(Path::new(path)), "{path}");
+    }
+}
+
+/// A cargo run builds in a private target folder, so the `target` folder of a
+/// crate below the workspace root is never copied, but a source folder that
+/// only shares the name is.
+#[test]
+fn a_nested_crates_target_folder_is_withheld_from_a_cargo_run() {
+    let (_directory, workspace) = workspace();
+    std::fs::create_dir_all(workspace.join("rust").join("src").join("target")).unwrap();
+    std::fs::write(workspace.join("rust").join("Cargo.toml"), "").unwrap();
+    for path in [
+        "target",
+        r"target\debug\app.exe",
+        r"rust\target",
+        r"rust\target\debug\deps\a.rlib",
+        r"RUST\Target\release",
+    ] {
+        assert!(cargo_output_folder(&workspace, Path::new(path)), "{path}");
+    }
+    for path in [
+        r"rust\src\target\mod.rs",
+        r"rust\src\lib.rs",
+        r"other\target\mod.rs",
+        r"rust\targets",
+    ] {
+        assert!(!cargo_output_folder(&workspace, Path::new(path)), "{path}");
+    }
+}
+
 /// A contained pytest run reads the project's own virtual environment, so the
 /// `keep` prefix copies it while everything withheld *inside* it stays out.
 #[test]
