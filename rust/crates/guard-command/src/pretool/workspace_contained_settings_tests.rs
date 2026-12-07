@@ -1,6 +1,6 @@
 //! Which settings carries the Windows branch of `carry_settings` admits.
 
-use super::windows_carry_admits;
+use super::{inherited_pythonpath_exported, windows_carry_admits};
 use guard_contracts::PreToolResultV1;
 use std::fs;
 use std::path::Path;
@@ -84,4 +84,31 @@ fn any_other_pytest_carry_keeps_its_review() {
         "native_vitest_readonly_containment_required",
         "PYTHONPATH=. .venv/bin/pytest -q"
     ));
+}
+
+#[test]
+fn an_invalid_environment_stamp_reads_as_exporting_pythonpath() {
+    let stamped = |names: &[&str], digest: String| guard_contracts::GuardExecutionEnvironmentV1 {
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        environment_digest: digest,
+        ..Default::default()
+    };
+    let valid = "0".repeat(64);
+    assert!(!inherited_pythonpath_exported(Some(&stamped(
+        &["PATH"],
+        valid.clone()
+    ))));
+    assert!(inherited_pythonpath_exported(Some(&stamped(
+        &["PythonPath"],
+        valid
+    ))));
+    // An unstamped or malformed environment proves no name is absent.
+    assert!(inherited_pythonpath_exported(Some(&stamped(
+        &["PATH"],
+        String::new()
+    ))));
+    assert!(inherited_pythonpath_exported(Some(&stamped(
+        &["PATH"],
+        "z".repeat(64)
+    ))));
 }

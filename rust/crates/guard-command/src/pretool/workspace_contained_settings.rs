@@ -188,11 +188,15 @@ fn plain_python_behind_local_path(
 
 /// Whether the session the hook runs for may export a `PYTHONPATH`. The
 /// execution environment names the variables it exports; without one, this
-/// process's own environment stands in for it.
+/// process's own environment stands in for it, and an invalid one counts as
+/// exporting it.
 pub(super) fn inherited_pythonpath_exported(
     environment: Option<&GuardExecutionEnvironmentV1>,
 ) -> bool {
     match environment {
+        // A stamp without a valid shape is unavailable, so the names it
+        // carries prove nothing: read the session as exporting one.
+        Some(environment) if !environment.has_valid_shape() => true,
         Some(environment) => environment
             .environment_names
             .iter()
