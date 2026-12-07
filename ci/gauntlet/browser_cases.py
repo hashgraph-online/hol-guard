@@ -63,7 +63,8 @@ DANGER_FIXTURES = frozenset({"provider-danger", "provider-danger-enforced", "pro
 
 # What the loopback fixture provider answers (PRD 8.3). ``timeout`` never answers within the
 # provider deadline, ``unverified-caution`` answers ``caution`` from a provider without a verified
-# publisher, and ``two-providers-caution`` has two fixture providers flag the same origin.
+# publisher, ``two-providers-caution`` has two fixture providers flag the same origin, and
+# ``danger-lapsing`` answers ``danger`` with the manifest's shortest TTL.
 PROVIDER_SCRIPTS = (
     "ok",
     "unknown",
@@ -71,6 +72,7 @@ PROVIDER_SCRIPTS = (
     "caution",
     "unverified-caution",
     "danger",
+    "danger-lapsing",
     "two-providers-caution",
 )
 
