@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from tests.benign_fp_gate_projects import (
@@ -49,10 +50,18 @@ SHARED_TMP_BODY = Path("/tmp/hg-pr-body.md")
 def _shared_tmp_body() -> None:
     if not Path("/tmp").is_dir():
         return
-    staged = SHARED_TMP_BODY.with_name(f".{SHARED_TMP_BODY.name}.{os.getpid()}")
-    staged.write_text("## Summary\n\nDocument the retry limit.\n", encoding="utf-8")
-    staged.chmod(0o644)
-    os.replace(staged, SHARED_TMP_BODY)
+    # A fresh, exclusively created staging file: nothing another user planted
+    # in /tmp can be written through, and the rename replaces a planted link
+    # rather than following it.
+    descriptor, staged = tempfile.mkstemp(prefix=".hg-pr-body-", dir=SHARED_TMP_BODY.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write("## Summary\n\nDocument the retry limit.\n")
+            os.fchmod(handle.fileno(), 0o644)
+        os.replace(staged, SHARED_TMP_BODY)
+    except BaseException:
+        Path(staged).unlink(missing_ok=True)
+        raise
 
 
 def _session_worktree(org: Path, home: Path) -> None:
