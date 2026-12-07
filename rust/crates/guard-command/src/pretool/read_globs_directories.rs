@@ -49,6 +49,11 @@ pub(super) fn directory_glob_matches(
     {
         return None;
     }
+    // `C:` alone names the drive's current directory, not its root, so the
+    // walk needs a literal directory under the drive before a wildcard.
+    if first_wildcard < 2 && drive(components[0]) {
+        return None;
+    }
     let bare = first_wildcard == 0;
     let root = match components[..first_wildcard].join("/") {
         // `/*/x` walks the filesystem root.
@@ -157,10 +162,22 @@ fn literal_read(word: &str, context: super::super::super::PathContext<'_>) -> bo
 }
 
 /// A literal component of the walk's root: the leading empty component of an
-/// absolute path, a leading `~` or `.`, or a plain name, which may be hidden.
-/// `..` never qualifies, since its rest is not a plain name.
+/// absolute path, a leading `~` or `.`, the drive of a Windows path, or a
+/// plain name, which may be hidden. `..` never qualifies, since its rest is
+/// not a plain name.
 fn root_component(index: usize, component: &str) -> bool {
-    (index == 0 && (component.is_empty() || component == "~" || component == "."))
+    (index == 0
+        && (component.is_empty() || component == "~" || component == "." || drive(component)))
         || (!component.contains(['*', '?'])
             && super::plain_component(component.strip_prefix('.').unwrap_or(component)))
+}
+
+/// A drive such as `C:` opening a Windows path. A `~/` there expands to the
+/// home's drive spelling (`C:/Users/dev/.nvm/.../*/package.json`), and every
+/// word the walk produces still clears the literal read proof. Only Windows
+/// reads `C:` as a drive; elsewhere it is a relative directory name and the
+/// review stays.
+fn drive(component: &str) -> bool {
+    let bytes = component.as_bytes();
+    cfg!(windows) && bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
