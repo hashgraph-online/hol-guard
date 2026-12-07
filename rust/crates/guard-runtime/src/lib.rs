@@ -12,6 +12,7 @@ mod adapter_state_key;
 #[path = "adapters/adapter_vectors_tests.rs"]
 mod adapter_vectors_tests;
 #[cfg(feature = "agent_network_mls")]
+#[allow(dead_code)]
 mod agent_network_crypto;
 mod agent_network_local;
 #[cfg(feature = "agent_network_mls")]
