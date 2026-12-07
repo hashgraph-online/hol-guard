@@ -156,7 +156,10 @@ static ALIASED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s+as\b").unwra
 /// `ag = attrgetter`) could
 /// be called with any name, so it counts.
 fn attrgetter_reads(code: &str) -> bool {
-    let imports: Vec<_> = OPERATOR_IMPORT.find_iter(code).map(|found| found.range()).collect();
+    let imports: Vec<_> = OPERATOR_IMPORT
+        .find_iter(code)
+        .map(|found| found.range())
+        .collect();
     ATTRGETTER.find_iter(code).any(|found| {
         let rest = &code[found.end()..];
         let imported = imports
@@ -187,9 +190,8 @@ static READ_ONLY_PROPERTY: LazyLock<Regex> =
 /// attribute. A decorator with arguments (`@property(fget)`), a qualified
 /// name (`lib.property(f)`), a definition named `property`, a setter, a
 /// keyword or unpacked argument still counts.
-static GETTER_ONLY_PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bproperty[ \t]*\([ \t]*[A-Za-z_]\w*[ \t]*\)").unwrap()
-});
+static GETTER_ONLY_PROPERTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bproperty[ \t]*\([ \t]*[A-Za-z_]\w*[ \t]*\)").unwrap());
 
 /// `source` without the read-only properties it makes: bare `@property`
 /// lines and getter-only `property(name)` calls.
@@ -198,8 +200,10 @@ fn without_read_only_properties(source: &str) -> String {
     let mut kept = String::with_capacity(source.len());
     let mut last = 0;
     for found in GETTER_ONLY_PROPERTY.find_iter(&source) {
-        let before = source[..found.start()].trim_end_matches(|c: char| c.is_whitespace() || c == '\\');
-        let qualified = before.ends_with(['.', '@']) || before.ends_with("def") || before.ends_with("class");
+        let before =
+            source[..found.start()].trim_end_matches(|c: char| c.is_whitespace() || c == '\\');
+        let qualified =
+            before.ends_with(['.', '@']) || before.ends_with("def") || before.ends_with("class");
         if !qualified {
             kept.push_str(&source[last..found.start()]);
             last = found.end();

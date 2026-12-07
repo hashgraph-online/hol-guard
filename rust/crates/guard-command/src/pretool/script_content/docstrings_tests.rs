@@ -221,7 +221,8 @@ fn a_read_only_property_is_not_an_assignment_hook() {
 
 #[test]
 fn a_getter_only_property_call_is_not_an_assignment_hook() {
-    let made = "def make(method, message):\n    method.__doc__ = message\n    return property(method)\n";
+    let made =
+        "def make(method, message):\n    method.__doc__ = message\n    return property(method)\n";
     assert!(!read_any(&[made]));
     let copy = "batched.__doc__ = _batched.__doc__\n";
     assert!(!read_any(&["class C:\n    x = property( get )\n", copy]));
@@ -245,7 +246,9 @@ fn a_plain_attrgetter_is_not_a_docstring_read() {
         "from operator import (\n    attrgetter,\n    itemgetter,\n)\nreal = attrgetter('real')\nkey = attrgetter(\"a.b\", '_c')\n"
     ));
     assert!(!read("from operator import itemgetter, attrgetter\n"));
-    assert!(!read("import operator\nkey = operator.attrgetter('name')\n"));
+    assert!(!read(
+        "import operator\nkey = operator.attrgetter('name')\n"
+    ));
     for code in [
         "print(open(operator.attrgetter(n)(f)).read())\n",
         "from operator import attrgetter as ag\nprint(open(ag(n)(f)).read())\n",
