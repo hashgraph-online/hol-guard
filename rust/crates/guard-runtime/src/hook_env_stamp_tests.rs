@@ -326,6 +326,37 @@ fn only_a_default_cargo_home_is_marked() {
 }
 
 #[test]
+fn only_a_default_appdata_folder_is_marked() {
+    let marked = |home: &str, appdata: Option<&str>| {
+        let mut values = vec![("PATH", "/bin"), ("HOME", home)];
+        values.extend(appdata.map(|value| ("APPDATA", value)));
+        match collect_hook_execution_environment(&environment_of(&values)) {
+            PyVal::Dict(entries) => entries
+                .iter()
+                .any(|entry| entry == &("appdata_default".to_owned(), PyVal::Bool(true))),
+            _ => panic!("stamp must be an object"),
+        }
+    };
+    let (home, default, relocated) = if cfg!(windows) {
+        (
+            r"C:\Users\dev",
+            r"C:\Users\dev\AppData\Roaming",
+            r"D:\elsewhere\Roaming",
+        )
+    } else {
+        (
+            "/Users/dev",
+            "/Users/dev/AppData/Roaming",
+            "/opt/elsewhere/Roaming",
+        )
+    };
+    assert!(marked(home, Some(default)));
+    assert!(!marked(home, Some(relocated)));
+    assert!(!marked(home, Some("")));
+    assert!(!marked(home, None));
+}
+
+#[test]
 fn only_quote_path_git_config_entries_are_marked() {
     let marked = |key: &str| {
         let environment = environment_of(&[

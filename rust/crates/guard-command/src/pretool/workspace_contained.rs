@@ -1006,7 +1006,19 @@ fn windows_pytest_steps_keep_review(
         let super::windows_workspace::Program::Pytest { launcher, .. } = &run.program else {
             return false;
         };
-        if run.output.is_some() || run.redirect.is_some() {
+        // A bounded `| head -N` or `| tail -N` only trims what the pytest run
+        // prints; the run itself is the one the check below reads. A report
+        // label, a stage or a log file adds more than the run, and a
+        // redirect writes a file the check cannot see.
+        let bounded_output = run.output.as_ref().is_none_or(|output| {
+            matches!(output.kind, "head" | "tail")
+                && output.status_label.is_none()
+                && output.success_label.is_none()
+                && output.failure_label.is_none()
+                && output.stages.is_empty()
+                && output.file.is_none()
+        });
+        if !bounded_output || run.redirect.is_some() {
             return true;
         }
         let words: Vec<String> = std::iter::once(launcher.clone())
