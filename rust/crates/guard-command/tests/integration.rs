@@ -175,6 +175,7 @@ pub mod pretool_git_execution_environment;
 pub mod pretool_git_fast_forward_refs;
 pub mod pretool_git_filter_batches;
 pub mod pretool_git_filter_config;
+pub mod pretool_git_format_reads;
 pub mod pretool_git_global_config;
 pub mod pretool_git_hash_object;
 pub mod pretool_git_hash_substitution;
