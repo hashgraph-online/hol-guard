@@ -11,21 +11,41 @@ use super::{workspace_relative, Program};
 use std::path::{Path, PathBuf};
 
 /// `read` is the program the words after the setting make. It carries the
-/// folder only when that is one pytest launcher with no setting of its own.
+/// folder only when that is one pytest launcher with no setting of its own, or
+/// one inline Python program (`python3 -c <source>`) with none.
 pub(super) fn carried<'a>(
     value: &str,
     read: Option<(Program, &'a [&'a str])>,
     current: &Path,
 ) -> Option<(Program, &'a [&'a str])> {
-    let (
+    let (program, tail) = read?;
+    let (launcher, tail) = match program {
         Program::Pytest {
             launcher,
             python_path: None,
-        },
-        tail,
-    ) = read?
-    else {
-        return None;
+        } => (launcher, tail),
+        // The setting reaches the inline program as it reaches a heredoc's
+        // (`PYTHONPATH=src python3 - <<'PY'`): the runner takes the folder as
+        // its own option and checks it names a folder of the private copy.
+        Program::Python {
+            interpreter,
+            runtime_arguments,
+            source,
+            environment,
+            timeout_seconds,
+        } if environment.is_empty() && workspace_relative(value) => {
+            return Some((
+                Program::Python {
+                    interpreter,
+                    runtime_arguments,
+                    source,
+                    environment: vec![("PYTHONPATH".to_owned(), value.to_owned())],
+                    timeout_seconds,
+                },
+                tail,
+            ));
+        }
+        _ => return None,
     };
     if !workspace_relative(value) || !copied(value, &launcher, current) {
         return None;

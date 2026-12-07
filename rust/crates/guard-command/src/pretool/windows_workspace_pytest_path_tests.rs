@@ -160,3 +160,41 @@ fn a_pythonpath_folder_the_snapshot_leaves_out_keeps_its_review() {
         assert_eq!(pytest_run(&root, "", &command), None, "{command}");
     }
 }
+
+fn python_run(root: &Path, command: &str) -> Option<(String, Vec<(String, String)>)> {
+    match plan(root, "", command)?.as_slice() {
+        [Action::Run(run)] => match &run.program {
+            Program::Python {
+                source,
+                environment,
+                ..
+            } => Some((source.clone(), environment.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn an_inline_python_program_carries_one_workspace_relative_pythonpath() {
+    let (_temp, root) = root();
+    write(&root.join("src/pkg.py"), "");
+    assert_eq!(
+        python_run(&root, "PYTHONPATH=src python3 -c 'print(1)'"),
+        Some((
+            "print(1)".to_owned(),
+            vec![("PYTHONPATH".to_owned(), "src".to_owned())]
+        ))
+    );
+    for command in [
+        // Without the setting the read-only route keeps the run.
+        "python3 -c 'print(1)'",
+        "PYTHONPATH=/tmp python3 -c 'print(1)'",
+        "PYTHONPATH=../x python3 -c 'print(1)'",
+        "PYTHONPATH=src PYTHONPATH=lib python3 -c 'print(1)'",
+        "PYTHONPATH=src python3 -c 'print(1)' extra",
+        "PYTHONPATH=src python3 -m pytest",
+    ] {
+        assert_eq!(python_run(&root, command), None, "{command}");
+    }
+}

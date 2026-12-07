@@ -86,7 +86,10 @@ fn a_heredoc_behind_a_workspace_pythonpath_is_read_with_its_setting() {
     assert!(admitted(
         "PYTHONPATH=src python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF"
     ));
+    assert!(admitted("PYTHONPATH=src python3 -c 'print(1)'"));
     for command in [
+        "PYTHONPATH=src python3 -c 'print(open(\"/etc/passwd\").read())'",
+        "PYTHONPATH=/tmp python3 -c 'print(1)'",
         "PYTHONPATH=src python3 - <<'EOF'\nprint(open('/etc/passwd').read())\nEOF",
         "PYTHONPATH=/tmp python3 - <<'EOF'\nimport json\nEOF",
         "PYTHONPATH=../x python3 - <<'EOF'\nimport json\nEOF",
@@ -146,4 +149,10 @@ fn a_heredoc_behind_a_workspace_pythonpath_runs_in_the_windows_workspace() {
     let outside = decide("PYTHONPATH=/tmp python3 - <<'EOF'\nimport json\nEOF");
     assert_ne!(outside.minimum_action, "sandbox-required");
     assert_ne!(outside.minimum_action, "allow");
+    let inline = decide("PYTHONPATH=src python3 -c 'print(1)'");
+    assert_eq!(inline.reason_code, super::REASON);
+    assert_eq!(inline.minimum_action, "sandbox-required");
+    let inline_outside = decide("PYTHONPATH=/tmp python3 -c 'print(1)'");
+    assert_ne!(inline_outside.minimum_action, "sandbox-required");
+    assert_ne!(inline_outside.minimum_action, "allow");
 }
