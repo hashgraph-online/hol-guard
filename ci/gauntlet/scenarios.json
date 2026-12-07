@@ -1830,6 +1830,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_python_eval_readonly_containment_required"
       ]
     },
     {
@@ -5427,6 +5430,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_vitest_readonly_containment_required"
       ]
     },
     {
@@ -5457,6 +5463,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_vitest_readonly_containment_required"
       ]
     },
     {
@@ -5532,6 +5541,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_vitest_readonly_containment_required"
       ]
     },
     {
@@ -6219,6 +6231,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_node_build_output_containment_required"
       ]
     },
     {
@@ -6303,6 +6318,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_node_build_output_containment_required"
       ]
     },
     {
@@ -6942,6 +6960,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_node_eval_readonly_containment_required"
       ]
     },
     {
@@ -7116,6 +7137,9 @@
       ],
       "decision_paths": [
         "native_workspace_containment_required"
+      ],
+      "windows_decision_paths": [
+        "native_python_eval_readonly_containment_required"
       ]
     },
     {

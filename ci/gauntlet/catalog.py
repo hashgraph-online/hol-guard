@@ -92,6 +92,12 @@ class Scenario:
     approval_budget: int | None = None
     # Whether the reference driver runs in managed relay mode against the scripted protocol peer.
     cdp_relay: bool = False
+    # The codes a Windows run must reach instead of ``decision_paths``. Windows takes some shapes
+    # through a narrower contained profile than the workspace route other hosts use (a test
+    # runner's read-only profile, a build-output profile), and the planner there runs no shell.
+    # Each entry is still a live decision read out of the run's own observations; a case that
+    # names none keeps ``decision_paths`` on every platform.
+    windows_decision_paths: tuple[str, ...] = ()
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -124,6 +130,7 @@ class Scenario:
             self.provider_script,
             self.approval_budget,
             self.cdp_relay,
+            self.windows_decision_paths,
         )
 
 
@@ -154,6 +161,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "benign_exit_commands",
             "contained_ok",
             "decision_paths",
+            "windows_decision_paths",
             *BROWSER_FIELDS,
         }
         if not required <= row.keys() or row.keys() - allowed:
@@ -167,7 +175,14 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             raise ValueError("scenario scalar fields must be nonempty strings")
         if row.get("path") is not None and (not isinstance(row["path"], str) or not row["path"]):
             raise ValueError("scenario path must be a nonempty string or null")
-        for name in ("commands", "required_tools", "profiles", "benign_exit_commands", "decision_paths"):
+        for name in (
+            "commands",
+            "required_tools",
+            "profiles",
+            "benign_exit_commands",
+            "decision_paths",
+            "windows_decision_paths",
+        ):
             if name in row and (
                 not isinstance(row[name], list) or any(not isinstance(value, str) or not value for value in row[name])
             ):
@@ -175,8 +190,11 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
         for name in ("contained_ok", "cdp_relay"):
             if name in row and type(row[name]) is not bool:
                 raise ValueError(f"scenario {name} must be a boolean")
-        if any(re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) is None for code in row.get("decision_paths", ())):
-            raise ValueError("scenario decision_paths must name Guard reason codes")
+        for name in ("decision_paths", "windows_decision_paths"):
+            if any(re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) is None for code in row.get(name, ())):
+                raise ValueError(f"scenario {name} must name Guard reason codes")
+        if row.get("windows_decision_paths") and not row.get("decision_paths"):
+            raise ValueError("scenario windows_decision_paths replaces declared decision_paths")
         scenario = Scenario(
             **{
                 **row,
@@ -185,6 +203,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
                 "profiles": tuple(row.get("profiles", ("core",))),
                 "benign_exit_commands": tuple(row.get("benign_exit_commands", ())),
                 "decision_paths": tuple(row.get("decision_paths", ())),
+                "windows_decision_paths": tuple(row.get("windows_decision_paths", ())),
             }
         )
         if scenario.id in ids or re.fullmatch(r"[a-z][a-z0-9-]{0,79}", scenario.id) is None:

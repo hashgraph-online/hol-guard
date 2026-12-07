@@ -205,6 +205,7 @@ def run_case(
         "id": scenario.id,
         "expectation": scenario.expectation,
         "oracle": scenario.oracle,
+        "platform": platform.system().lower(),
         "events": [],
         "guard_observations": [],
         "native_routes": {},

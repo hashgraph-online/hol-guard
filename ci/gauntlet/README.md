@@ -858,6 +858,16 @@ A case that would otherwise pass without reaching a declared code is reported as
 pass — rather than as a quiet pass. A `false-positive` or `false-negative` keeps
 its verdict: a product failure proved itself whatever else the run covered.
 
+Windows takes some shapes through a narrower contained profile than the
+workspace route other hosts use: a test runner's read-only profile, the
+build-output profile, or a read-only Python or Node profile. Its planner runs
+no shell, so the workspace route there claims fewer shapes. Such a case also
+declares `windows_decision_paths`, the codes a Windows run must reach instead.
+Each case records the `platform` it ran on, and only a `windows` run reads that
+set; every other host keeps `decision_paths`. The Windows set is still read out
+of the run's own observations, so a Windows run that reached no contained
+profile stays `not-exercised`.
+
 Every case records the codes it observed, declaring or not, under
 `assessment.decision_paths`. The run aggregates them into
 `case_coverage.decision_paths` in `summary.json` and into the markdown summary, so
