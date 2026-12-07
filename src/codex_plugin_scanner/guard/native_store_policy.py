@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from uuid import uuid4
 
@@ -105,6 +105,8 @@ def _payload(
     guard_home: Path,
     *,
     failure_reason: str = "native_store_policy_binding",
+    payload_validator: Callable[[dict[str, object]], bool] | None = None,
+    bound_error_failure_codes: Collection[str] = (),
 ) -> dict[str, object] | None:
     """The ``ok`` payload of a reply bound to ``request``, else ``None``.
 
@@ -128,7 +130,14 @@ def _payload(
     status, payload = response.get("status"), response.get("payload")
     ok_reply = status == "ok" and response.get("code") == "ok"
     usable = ok_reply and isinstance(payload, dict)
-    healthy = bound and (usable or status == "error")
+    if usable and payload_validator is not None:
+        try:
+            usable = payload_validator(payload)
+        except (TypeError, ValueError, KeyError):
+            usable = False
+    code = response.get("code")
+    bound_error = status == "error" and isinstance(code, str) and code not in bound_error_failure_codes
+    healthy = bound and (usable or bound_error)
     identity = native_runtime_status().identity
     if identity is not None:
         if healthy:

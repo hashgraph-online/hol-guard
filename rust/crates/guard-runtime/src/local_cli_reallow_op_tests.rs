@@ -264,6 +264,28 @@ fn sibling_selection_fails_closed_when_local_cli_revision_changed() {
 }
 
 #[test]
+fn sibling_selection_rejects_overflow_after_origin_filtering() {
+    let fixture = Fixture::new();
+    for index in 0..super::MAX_SIBLINGS {
+        fixture
+            .connection
+            .execute(
+                "insert into approval_requests
+                 (request_id, status, queue_group_id, extension_allow_hint_json, last_seen_at)
+                 select ?1, status, queue_group_id, extension_allow_hint_json, '2026-11-19T10:00:00Z'
+                 from approval_requests where request_id = 'req-2'",
+                params![format!("overflow-{index:04}")],
+            )
+            .expect("overflow sibling");
+    }
+    reallow(&fixture.request("reallow")).expect("reallow");
+    assert_eq!(
+        siblings(&fixture.request("siblings")).unwrap_err(),
+        "native_local_cli_reallow_siblings_too_many"
+    );
+}
+
+#[test]
 fn reallow_rejects_blocked_grants_and_unchanged_identities() {
     let blocked = Fixture::new();
     blocked
@@ -381,4 +403,23 @@ fn resident_continuity_wire_preserves_planned_item_order_and_spacing() {
         "{\"items\": {\"second\": {\"status\": \"active\"}, \"first\": {\"status\": \"active\"}}, \"schema\": \"guard.custom-extension-continuity.v1\"}"
     );
     assert_eq!(payloads["custom_extension_continuity_local_removals"], "{}");
+}
+
+#[test]
+fn resident_reallow_preserves_stored_continuity_item_order() {
+    assert_eq!(
+        super::stored_item_order(r#"{"items":{"zulu":{},"alpha":{}}}"#).expect("stored order"),
+        vec!["zulu", "alpha"]
+    );
+    let active = json!({
+        "items": {
+            "alpha": {"status": "active"},
+            "zulu": {"status": "active"}
+        }
+    });
+    let stored_order = ["zulu".to_owned(), "missing".to_owned()];
+    assert_eq!(
+        super::active_item_order(&active, Some(&stored_order)),
+        json!(["zulu", "alpha"])
+    );
 }

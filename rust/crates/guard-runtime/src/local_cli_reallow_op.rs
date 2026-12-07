@@ -16,6 +16,8 @@ use guard_contracts::{
     LOCAL_CLI_REALLOW_REQUEST_SCHEMA, LOCAL_CLI_REALLOW_RESULT_SCHEMA,
 };
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, Visitor};
+use serde::Deserializer;
 use serde_json::{json, Map, Value};
 
 use crate::guard_store_args::Args;
@@ -227,9 +229,9 @@ fn apply_reallow_continuity(
     command_states: Map<String, Value>,
     request: &LocalCliReallowRequestV1,
 ) -> Result<i64, StoreError> {
-    let active = sync_payload(connection, "custom_extension_continuity")
+    let (active, active_item_order) = sync_payload(connection, "custom_extension_continuity")
         .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
-    let removals = sync_payload(connection, "custom_extension_continuity_local_removals")
+    let (removals, _) = sync_payload(connection, "custom_extension_continuity_local_removals")
         .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
     let local = local_continuity_item(connection, &hint.cli_id)
         .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
@@ -246,7 +248,10 @@ fn apply_reallow_continuity(
     plan_request.insert("state".to_owned(), Value::from("allowed"));
     plan_request.insert("now".to_owned(), Value::from(request.now.clone()));
     plan_request.insert("active".to_owned(), active.clone());
-    plan_request.insert("active_item_order".to_owned(), active_item_order(&active));
+    plan_request.insert(
+        "active_item_order".to_owned(),
+        active_item_order(&active, active_item_order.as_deref()),
+    );
     plan_request.insert("removals".to_owned(), removals.clone());
     plan_request.insert(
         "local".to_owned(),
@@ -474,7 +479,10 @@ fn planned_events(value: Option<&Value>) -> Result<Vec<Value>, StoreError> {
     Ok(vec![json!([name, payload])])
 }
 
-fn sync_payload(connection: &Connection, key: &str) -> Result<Value, rusqlite::Error> {
+fn sync_payload(
+    connection: &Connection,
+    key: &str,
+) -> Result<(Value, Option<Vec<String>>), rusqlite::Error> {
     let raw: Option<Option<Vec<u8>>> = connection
         .query_row(
             "select cast(payload_json as blob) from sync_state where state_key = ?1",
@@ -490,18 +498,104 @@ fn sync_payload(connection: &Connection, key: &str) -> Result<Value, rusqlite::E
     };
     let value: Value = serde_json::from_str(&text).map_err(|_| rusqlite::Error::InvalidQuery)?;
     if value.is_object() || value.is_array() {
-        Ok(value)
+        let order = value
+            .is_object()
+            .then(|| stored_item_order(&text))
+            .transpose()?;
+        Ok((value, order))
     } else {
-        Ok(Value::Null)
+        Ok((Value::Null, None))
     }
 }
 
-fn active_item_order(active: &Value) -> Value {
-    active
-        .get("items")
-        .and_then(Value::as_object)
-        .map(|items| Value::Array(items.keys().cloned().map(Value::String).collect()))
-        .unwrap_or_else(|| Value::Array(Vec::new()))
+fn stored_item_order(text: &str) -> Result<Vec<String>, rusqlite::Error> {
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    let order = deserializer
+        .deserialize_map(StoredItemOrderVisitor)
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    deserializer
+        .end()
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    Ok(order.unwrap_or_default())
+}
+
+struct StoredItemOrderVisitor;
+
+impl<'de> Visitor<'de> for StoredItemOrderVisitor {
+    type Value = Option<Vec<String>>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a continuity object")
+    }
+
+    fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
+    where
+        M: MapAccess<'de>,
+    {
+        let mut order = None;
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "items" {
+                order = Some(map.next_value_seed(ItemOrderSeed)?);
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(order)
+    }
+}
+
+struct ItemOrderSeed;
+
+impl<'de> DeserializeSeed<'de> for ItemOrderSeed {
+    type Value = Vec<String>;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_map(ItemOrderVisitor)
+    }
+}
+
+struct ItemOrderVisitor;
+
+impl<'de> Visitor<'de> for ItemOrderVisitor {
+    type Value = Vec<String>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("an items object")
+    }
+
+    fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
+    where
+        M: MapAccess<'de>,
+    {
+        let mut order = Vec::new();
+        while let Some(key) = map.next_key::<String>()? {
+            order.push(key);
+            map.next_value::<IgnoredAny>()?;
+        }
+        Ok(order)
+    }
+}
+
+fn active_item_order(active: &Value, stored_order: Option<&[String]>) -> Value {
+    let Some(items) = active.get("items").and_then(Value::as_object) else {
+        return Value::Array(Vec::new());
+    };
+    let mut seen = BTreeSet::new();
+    let mut order = Vec::with_capacity(items.len());
+    for key in stored_order.into_iter().flatten() {
+        if items.contains_key(key) && seen.insert(key.as_str()) {
+            order.push(Value::String(key.clone()));
+        }
+    }
+    for key in items.keys() {
+        if seen.insert(key.as_str()) {
+            order.push(Value::String(key.clone()));
+        }
+    }
+    Value::Array(order)
 }
 
 fn local_continuity_item(
@@ -602,7 +696,7 @@ fn siblings(request: &LocalCliReallowRequestV1) -> Result<Value, &'static str> {
         )
         .map_err(|_| STORE_UNAVAILABLE)?;
     let rows = statement
-        .query_map(params![prefix, (MAX_SIBLINGS + 1) as i64], |row| {
+        .query_map(params![prefix, (MAX_SIBLINGS + 2) as i64], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,

@@ -64,7 +64,7 @@ def native_local_cli_reallow(
         request["identity_hash"] = identity_hash
     if expected_revision is not None:
         request["expected_revision"] = expected_revision
-    if not ensure_resident_prerequisite(guard_home):
+    if not ensure_resident_prerequisite(guard_home, store=store):
         raise LocalCliReallowUnavailableError
     try:
         with store_storage_gate.hold_storage_gate(guard_home, exclusive=phase == "reallow"):
@@ -80,7 +80,14 @@ def native_local_cli_reallow(
             )
     except (OSError, RuntimeError, TypeError, ValueError):
         raise LocalCliReallowUnavailableError from None
-    payload = _payload(response, request, guard_home)
+    payload = _payload(
+        response,
+        request,
+        guard_home,
+        failure_reason="native_local_cli_reallow_binding",
+        payload_validator=lambda value: _phase_payload_valid(value, phase),
+        bound_error_failure_codes={"native_local_cli_reallow_store_unavailable"},
+    )
     if payload is None:
         raise LocalCliReallowUnavailableError
     if phase == "reallow":
@@ -88,6 +95,19 @@ def native_local_cli_reallow(
     if phase == "siblings":
         return _sibling_payload(payload)
     raise LocalCliReallowUnavailableError
+
+
+def _phase_payload_valid(payload: dict[str, object], phase: str) -> bool:
+    try:
+        if phase == "reallow":
+            _reallow_payload(payload)
+        elif phase == "siblings":
+            _sibling_payload(payload)
+        else:
+            return False
+    except LocalCliReallowUnavailableError:
+        return False
+    return True
 
 
 def _reallow_payload(payload: Mapping[str, object]) -> dict[str, object]:
