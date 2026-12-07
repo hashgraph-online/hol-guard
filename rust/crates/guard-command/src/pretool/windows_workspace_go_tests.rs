@@ -120,13 +120,12 @@ fn a_run_outside_any_module_of_the_root_keeps_the_review() {
 }
 
 #[test]
-fn a_run_in_a_subfolder_uses_the_module_above_it() {
+fn a_run_below_the_module_root_keeps_the_review() {
+    // The private copy holds only the folder the run starts in, so a
+    // `go.mod` above it would not be there.
     let (_temp, root) = module_root(LOCAL_MODULE);
     write(&root.join("internal/x/x.go"), "package x\n");
-    assert_eq!(
-        go_arguments(plan(&root, "internal/x", "go test .")),
-        Some(vec!["test".to_owned(), ".".to_owned()])
-    );
+    assert_eq!(go_arguments(plan(&root, "internal/x", "go test .")), None);
 }
 
 #[test]

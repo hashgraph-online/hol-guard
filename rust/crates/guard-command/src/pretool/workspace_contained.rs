@@ -829,6 +829,46 @@ fn runs_planned_local_entry(
         })
 }
 
+/// Whether every package manager the command names is a `go build|test|vet`
+/// the Windows planner read as a run of a module the workspace holds. Go
+/// marks itself a package manager to the extensions; the sandbox runs it with
+/// no network, no module proxy and no toolchain download, and the planner
+/// admits only modules that need no other module, so the run fetches nothing.
+fn runs_planned_go(model: &CanonicalCommandV1, chain: &super::windows_workspace::Chain) -> bool {
+    let go_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(run.program, super::windows_workspace::Program::Go)
+            )
+        })
+        .count();
+    let managers = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| package::manager_program(&name.to_ascii_lowercase()))
+        })
+        .collect::<Vec<_>>();
+    !managers.is_empty()
+        && managers.len() <= go_runs
+        && managers.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("go"))
+        })
+}
+
 /// Whether Windows runs the workspace sandbox for this harness hook: the
 /// harnesses whose rewritten command reaches the sink on a Windows shell.
 pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
