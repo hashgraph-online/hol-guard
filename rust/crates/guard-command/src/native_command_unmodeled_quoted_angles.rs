@@ -1,0 +1,69 @@
+//! Angle brackets inside a double-quoted word.
+//!
+//! Inside double quotes the shell reads `<` and `>` as the characters
+//! themselves, never as a redirect. A commit message that keeps the last
+//! message and adds a trailer,
+//! `git commit --amend -m "$(git log -1 --format=%B)\n\nCo-Authored-By: A <a@example.com>"`,
+//! still carried its `<address>` into the data-movement check after the
+//! substitution was read as the word it prints, and blocked outright with no
+//! approval left to give, while the same message typed out reached review.
+
+/// The text with every `<` and `>` inside a double-quoted span written as
+/// `_`, or `None` when the quoting cannot be followed exactly: an
+/// unterminated quote, or a substitution or backtick still in the text,
+/// whose own quotes would open spans this walk does not track.
+pub(super) fn with_quoted_angles_inert(text: &str) -> Option<String> {
+    if text.contains("$(") || text.contains('`') || text.contains("<<") {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for character in text.chars() {
+        if escaped {
+            escaped = false;
+            out.push(character);
+            continue;
+        }
+        match character {
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '<' | '>' if double => {
+                out.push('_');
+                continue;
+            }
+            _ => {}
+        }
+        out.push(character);
+    }
+    (!single && !double && !escaped).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_quoted_angles_inert;
+
+    #[test]
+    fn only_double_quoted_angles_become_inert() {
+        for (text, expected) in [
+            (
+                "git commit -m \"x\n\nCo-Authored-By: A <a@example.com>\"",
+                Some("git commit -m \"x\n\nCo-Authored-By: A _a@example.com_\""),
+            ),
+            ("echo \"a\" > out", Some("echo \"a\" > out")),
+            ("echo 'a<b' > out", Some("echo 'a<b' > out")),
+            ("echo \\\"<in", Some("echo \\\"<in")),
+            ("echo \"a\\\"<b\" > out", Some("echo \"a\\\"_b\" > out")),
+            ("echo \"<a\" '\"' >out", Some("echo \"_a\" '\"' >out")),
+            ("echo \"open <", None),
+            ("echo \"$(cat <x)\"", None),
+            ("echo \"`cat <x`\"", None),
+        ] {
+            assert_eq!(
+                with_quoted_angles_inert(text).as_deref(),
+                expected,
+                "{text}"
+            );
+        }
+    }
+}

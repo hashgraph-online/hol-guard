@@ -31006,6 +31006,21 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-amend-message-from-git-log-with-trailer",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: Agent <noreply@example.test>\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-add-commit-printf-message",
       "fix_area": "git",
       "harnesses": [

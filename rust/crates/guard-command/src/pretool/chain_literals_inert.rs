@@ -195,6 +195,11 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             return None;
                         }
                         let value = match stand_in(&substitution.body) {
+                            // The message of the last commit, printed by Git
+                            // into the message slot of a new one (`commit_message`).
+                            _ if message && commit_message::logged_message(&substitution.body) => {
+                                commit_message::LOGGED_VALUE
+                            }
                             // A lookup can print nothing; only a Git command reads
                             // a missing revision as the same kind of operation.
                             Some(value)
@@ -555,7 +560,11 @@ pub(super) fn substitution_spans(command: &str) -> Option<(Vec<ShellCommandSubst
         heredoc.body_end >= length
             || (!heredoc.quoted && (heredoc.body.contains("$(") || heredoc.body.contains('`')))
     });
-    if operators != heredocs.len() || unsafe_body {
+    // Text without `<<` declares no heredoc, so there is nothing to mask and
+    // no count to match. The count reads a double-quoted word that spans a
+    // line, such as a commit message with a trailer after its substitution,
+    // as unknown, which refused that message outright.
+    if (command.contains("<<") && operators != heredocs.len()) || unsafe_body {
         return None;
     }
     Some((extract_command_substitution_spans(&masked), masked))
@@ -691,3 +700,7 @@ mod tests;
 #[cfg(test)]
 #[path = "chain_literals_gh_text_tests.rs"]
 mod gh_text_tests;
+
+#[cfg(test)]
+#[path = "chain_literals_logged_message_tests.rs"]
+mod logged_message_tests;
