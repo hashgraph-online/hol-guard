@@ -2,9 +2,10 @@
 
 When a tool result is too large to show inline, Claude Code writes it to
 ``~/.claude/projects/<project>/<session id>/tool-results/<name>.txt`` and tells
-the model to read the file. The gate's hook payload names the session
-``benign-fp-gate``, so that directory is the session's own; a second session's
-directory and the session transcript are the negative controls.
+the model to read the file. Both gate harnesses (the benign gate and the
+Gauntlet replay gate) send ``GATE_SESSION`` as the hook payload's session id,
+so that directory is the session's own; a second session's directory and the
+session transcript are the negative controls.
 """
 
 from __future__ import annotations

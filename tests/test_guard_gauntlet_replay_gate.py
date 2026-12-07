@@ -22,6 +22,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_projects import host_tool_path
@@ -125,7 +126,7 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
         "hook_event_name": case.event,
         "tool_name": case.tool_name,
         "tool_input": payload_input(case, resolved),
-        "session_id": "gauntlet-replay",
+        "session_id": GATE_SESSION,
         "tool_call_id": case.case_id,
         "cwd": str(fixture.cwd(case.cwd)),
         "guard_execution_environment": collect_hook_execution_environment(),
