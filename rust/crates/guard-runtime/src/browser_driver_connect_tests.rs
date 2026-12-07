@@ -70,6 +70,30 @@ fn every_harness_gets_an_isolated_entry_in_its_own_file() {
 }
 
 #[test]
+fn an_entry_is_connected_by_what_it_runs_not_by_its_name() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let settings = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let write =
+        |servers: &str| fs::write(&settings, format!("{{\"mcpServers\": {servers}}}")).unwrap();
+
+    write(r#"{"playwright": {"command": "node", "args": ["other-server.js"]}}"#);
+    let taken = plan("playwright", "cursor", &environment).unwrap();
+    assert_eq!(taken.server.action, "conflict");
+    assert!(!taken.writes());
+
+    write(r#"{"web": {"command": "/opt/tools/bin/mcp-server-playwright"}}"#);
+    let by_path = plan("playwright", "cursor", &environment).unwrap();
+    assert_eq!(by_path.server.action, "already_connected");
+    assert_eq!(by_path.server.connected_as, vec!["web".to_owned()]);
+
+    write(r#"{"devtools": {"command": "chrome-devtools-mcp.cmd"}}"#);
+    let windows = plan("chrome-devtools", "cursor", &environment).unwrap();
+    assert_eq!(windows.server.action, "already_connected");
+}
+
+#[test]
 fn claude_config_dir_moves_the_settings_file() {
     let home = tempfile::tempdir().unwrap();
     let mut environment = environment(home.path());

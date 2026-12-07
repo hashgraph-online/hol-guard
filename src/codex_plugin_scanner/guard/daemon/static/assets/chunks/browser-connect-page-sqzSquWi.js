@@ -92,13 +92,16 @@ function BrowserConnectPage(props) {
   const [page, setPage] = reactExports.useState({ kind: "loading" });
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
+  const latest = reactExports.useRef(0);
   const load = reactExports.useCallback(async () => {
+    const request = ++latest.current;
     setPage({ kind: "loading" });
     setError(null);
     try {
-      setPage({ kind: "ready", preview: await previewBrowserConnect({ driver, harness }) });
+      const preview2 = await previewBrowserConnect({ driver, harness });
+      if (request === latest.current) setPage({ kind: "ready", preview: preview2 });
     } catch (caught) {
-      setPage({ kind: "failed", message: connectFailureMessage(caught) });
+      if (request === latest.current) setPage({ kind: "failed", message: connectFailureMessage(caught) });
     }
   }, [driver, harness]);
   reactExports.useEffect(() => {

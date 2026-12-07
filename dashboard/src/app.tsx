@@ -1152,7 +1152,7 @@ export function App() {
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
             {browserConnect ? (
-              <BrowserConnectPage target={browserConnect} onNavigate={navigate} />
+              <BrowserConnectPage key={`${browserConnect.driver}/${browserConnect.harness}`} target={browserConnect} onNavigate={navigate} />
             ) : (
               <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
             )}

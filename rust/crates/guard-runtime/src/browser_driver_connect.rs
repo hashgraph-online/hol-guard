@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
+use crate::cloud_actions_host_apply::files::sha256_hex;
 use crate::cloud_actions_host_config::{plan_server_text, ServerPlan};
 
 #[cfg(test)]
@@ -36,6 +36,8 @@ pub(crate) struct Driver {
     pub(crate) server: &'static str,
     /// The npm packages that run this driver, under any entry name.
     packages: &'static [&'static str],
+    /// The programs those packages install, run directly or by path.
+    programs: &'static [&'static str],
     command: &'static str,
     args: &'static [&'static str],
 }
@@ -46,6 +48,7 @@ pub(crate) const DRIVERS: [Driver; 2] = [
         label: "Playwright MCP",
         server: "playwright",
         packages: &["@playwright/mcp"],
+        programs: &["mcp-server-playwright"],
         command: "npx",
         args: &["-y", "@playwright/mcp@latest", "--isolated"],
     },
@@ -57,6 +60,7 @@ pub(crate) const DRIVERS: [Driver; 2] = [
             "chrome-devtools-mcp",
             "@modelcontextprotocol/server-chrome-devtools",
         ],
+        programs: &["chrome-devtools-mcp"],
         command: "npx",
         args: &["-y", "chrome-devtools-mcp@latest", "--isolated"],
     },
@@ -71,8 +75,6 @@ pub(crate) const HARNESSES: [(&str, &str); 3] = [
 
 /// The variables that move an AI tool's settings file.
 const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
-/// The largest settings file read.
-const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
 
 /// A driver by profile id or by its server name.
 pub(crate) fn driver(name: &str) -> Option<&'static Driver> {
@@ -95,21 +97,22 @@ impl Driver {
         self.args.iter().map(|arg| (*arg).to_owned()).collect()
     }
 
-    /// Whether an existing entry already runs this driver.
-    fn launches(&self, name: &str, entry: &Map<String, Value>) -> bool {
-        if name == self.server {
-            return true;
-        }
-        let words = entry
+    /// Whether an existing entry already runs this driver, by what it runs
+    /// and never by its name: an entry under the driver's name that runs
+    /// something else is a conflict, not a connected driver.
+    fn launches(&self, entry: &Map<String, Value>) -> bool {
+        let mut words = entry
             .get("args")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .chain(entry.get("command"))
             .filter_map(Value::as_str);
-        words
-            .map(package_name)
-            .any(|word| self.packages.contains(&word))
+        words.any(|word| {
+            let file = word.rsplit(['/', '\\']).next().unwrap_or(word);
+            let program = file.trim_end_matches(".cmd").trim_end_matches(".exe");
+            self.packages.contains(&package_name(word)) || self.programs.contains(&program)
+        })
     }
 }
 
@@ -205,10 +208,6 @@ pub(crate) fn restart_note(harness: &str) -> String {
     )
 }
 
-pub(crate) fn sha256_hex(payload: &[u8]) -> String {
-    hex::encode(Sha256::digest(payload))
-}
-
 /// Read the settings file and work out the change; never writes.
 pub(crate) fn plan(
     driver_name: &str,
@@ -233,7 +232,7 @@ pub(crate) fn plan(
         })?;
     let path = settings_path(harness, environment)
         .ok_or_else(|| Failure::new("settings_unavailable", "The settings file was not found."))?;
-    let before = write::read_settings(&path, MAX_SETTINGS_BYTES)?;
+    let before = write::read_settings(&path)?;
     let text = match before.as_deref().map(std::str::from_utf8) {
         Some(Err(_)) => {
             return Err(Failure::new(
@@ -250,7 +249,7 @@ pub(crate) fn plan(
         driver.server,
         driver.command,
         &driver.args(),
-        &|name, entry| driver.launches(name, entry),
+        &|_, entry| driver.launches(entry),
     )
     .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
     Ok(Plan {

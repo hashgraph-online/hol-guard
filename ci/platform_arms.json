@@ -1299,22 +1299,6 @@
    "body": "3d33baed3530"
   },
   {
-   "verdict": "posix-primitive",
-   "note": "Windows has no POSIX mode bits to carry over, so the rewritten AI tool settings file gets the default mode. The value is only passed to the create call; it makes no trust decision.",
-   "file": "rust/crates/guard-runtime/src/browser_driver_connect_write.rs",
-   "item": "fn mode_of(_path: &Path) -> u32",
-   "cfg": "not(unix)",
-   "body": "080a80f25161"
-  },
-  {
-   "verdict": "posix-primitive",
-   "note": "Drops the POSIX mode on Windows, where OpenOptions has no mode. The settings file is still created with create_new in the user's own folder and inherits that folder's ACL, so no access is widened.",
-   "file": "rust/crates/guard-runtime/src/browser_driver_connect_write.rs",
-   "item": "fn create_private -- non-Unix block",
-   "cfg": "not(unix)",
-   "body": "c501184ab441"
-  },
-  {
    "file": "rust/crates/guard-runtime/src/cisco_containment.rs",
    "item": "fn mode_of(meta: &std::fs::Metadata) -> u32",
    "verdict": "posix-primitive",
@@ -1350,9 +1334,9 @@
    "verdict": "windows-equivalent",
    "note": "Reports what CPython's `os.stat` reported on Windows: `0o444` or `0o666` from the read-only attribute. The mode is only recorded in the backup record and given back to a restored file, where `set_mode` turns it into the same attribute, so a file Guard restores is as writable as it was.",
    "file": "rust/crates/guard-runtime/src/cloud_actions_host_apply_files.rs",
-   "item": "pub(super) fn file_mode(path: &Path) -> io::Result<u32>",
+   "item": "pub(crate) fn file_mode(path: &Path) -> io::Result<u32>",
    "cfg": "not(unix)",
-   "body": "dc8c03491ee8"
+   "body": "0c21cf5cedd6"
   },
   {
    "verdict": "windows-equivalent",

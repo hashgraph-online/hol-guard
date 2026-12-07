@@ -8,9 +8,10 @@
 //! another program created the file in between.
 
 use std::fs;
-use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::cloud_actions_host_apply::files;
 
 /// A refusal shown to the person: a stable code and a sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,41 +51,23 @@ fn changed(path: &Path) -> Failure {
 }
 
 fn refuse_link(path: &Path) -> Result<(), Failure> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => Err(Failure::new(
+    if files::is_link(path) {
+        return Err(Failure::new(
             "settings_link",
             format!(
                 "{} is a link, so Guard does not write it. Add the entry yourself from the preview.",
                 path.display()
             ),
-        )),
-        Ok(metadata) if !metadata.is_file() => Err(Failure::new(
-            "settings_unreadable",
-            format!("{} is not a regular file.", path.display()),
-        )),
-        _ => Ok(()),
-    }
-}
-
-/// The file's bytes, `None` when it does not exist.
-pub(crate) fn read_settings(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, Failure> {
-    refuse_link(path)?;
-    let file = match fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(io_failure("settings_unreadable", path, &error)),
-    };
-    let mut bytes = Vec::new();
-    file.take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| io_failure("settings_unreadable", path, &error))?;
-    if bytes.len() as u64 > limit {
-        return Err(Failure::new(
-            "settings_unreadable",
-            format!("{} is too large to edit safely.", path.display()),
         ));
     }
-    Ok(Some(bytes))
+    Ok(())
+}
+
+/// The file's bytes, `None` when it does not exist. The read is bounded and
+/// refuses anything but a regular file, as the Cloud actions write does.
+pub(crate) fn read_settings(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    refuse_link(path)?;
+    files::read_bounded(path).map_err(|message| Failure::new("settings_unreadable", message))
 }
 
 pub(crate) struct Write<'a> {
@@ -102,42 +85,17 @@ fn stamp() -> String {
     format!("{nanos:020}-{}", std::process::id())
 }
 
-#[cfg(unix)]
+/// The settings file's permission bits, kept on the rewritten file.
 fn mode_of(path: &Path) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    fs::metadata(path).map_or(NEW_FILE_MODE, |metadata| {
-        metadata.permissions().mode() & 0o777
-    })
+    files::file_mode(path).map_or(NEW_FILE_MODE, |mode| mode & 0o777)
 }
 
-#[cfg(not(unix))]
-fn mode_of(_path: &Path) -> u32 {
-    NEW_FILE_MODE
-}
-
-fn create_private(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(mode);
-    }
-    #[cfg(not(unix))]
-    let _ = mode;
-    let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
-fn private_dir(path: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
+/// Write `bytes` beside `path` and move them into place.
+fn write_private(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
+    let temporary = files::write_temporary(path, bytes, mode)?;
+    let moved = files::replace_file(&temporary, path);
+    let _ = files::remove_if_present(&temporary);
+    moved
 }
 
 /// Where earlier copies of one AI tool's settings are kept.
@@ -154,8 +112,8 @@ fn save_backup(write: &Write<'_>) -> Result<(), Failure> {
     };
     let directory = backups_dir(write.guard_home, write.harness);
     let copy = directory.join(format!("{}.bak", stamp()));
-    private_dir(&directory)
-        .and_then(|()| create_private(&copy, before, NEW_FILE_MODE))
+    files::private_dir(&directory)
+        .and_then(|()| write_private(&copy, before, NEW_FILE_MODE))
         .map_err(|error| io_failure("backup_failed", &copy, &error))?;
     prune(&directory);
     Ok(())
@@ -179,29 +137,24 @@ fn prune(directory: &Path) {
 /// Write `after` if the file still holds `before`.
 pub(crate) fn write_settings(write: &Write<'_>) -> Result<(), Failure> {
     let path = write.path;
-    let current = read_settings(path, u64::MAX >> 1)?;
-    if current.as_deref() != write.before {
+    if read_settings(path)?.as_deref() != write.before {
         return Err(changed(path));
     }
     save_backup(write)?;
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|error| io_failure("write_failed", parent, &error))?;
-    let name = path.file_name().map_or_else(
-        || "settings".to_owned(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    let temporary = parent.join(format!(".{name}.hol-guard-{}.tmp", stamp()));
     let mode = if write.before.is_some() {
         mode_of(path)
     } else {
         NEW_FILE_MODE
     };
-    create_private(&temporary, write.after, mode)
-        .map_err(|error| io_failure("write_failed", &temporary, &error))?;
+    let temporary = files::write_temporary(path, write.after, mode)
+        .map_err(|error| io_failure("write_failed", path, &error))?;
     let moved = publish(write, &temporary);
-    let _ = fs::remove_file(&temporary);
+    let _ = files::remove_if_present(&temporary);
     moved?;
-    if read_settings(path, u64::MAX >> 1)?.as_deref() != Some(write.after) {
+    files::sync_directory(parent);
+    if read_settings(path)?.as_deref() != Some(write.after) {
         return Err(Failure::new(
             "write_not_verified",
             format!("{} did not read back as written.", path.display()),
@@ -213,13 +166,12 @@ pub(crate) fn write_settings(write: &Write<'_>) -> Result<(), Failure> {
 fn publish(write: &Write<'_>, temporary: &Path) -> Result<(), Failure> {
     let path = write.path;
     // Read again right before the move: the window for a lost edit is the move itself.
-    if read_settings(path, u64::MAX >> 1)?.as_deref() != write.before {
+    if read_settings(path)?.as_deref() != write.before {
         return Err(changed(path));
     }
     match write.before {
-        Some(_) => {
-            fs::rename(temporary, path).map_err(|error| io_failure("write_failed", path, &error))
-        }
+        Some(_) => files::replace_file(temporary, path)
+            .map_err(|error| io_failure("write_failed", path, &error)),
         None => match fs::hard_link(temporary, path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(changed(path)),

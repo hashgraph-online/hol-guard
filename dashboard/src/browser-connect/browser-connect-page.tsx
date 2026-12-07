@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { HiMiniCheckCircle, HiMiniExclamationTriangle, HiMiniShieldCheck } from "react-icons/hi2";
 
 import {
@@ -135,13 +135,18 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Only the latest preview may land: an earlier one, for the AI tool the
+  // person just switched away from, must never become what Connect writes.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latest.current;
     setPage({ kind: "loading" });
     setError(null);
     try {
-      setPage({ kind: "ready", preview: await previewBrowserConnect({ driver, harness }) });
+      const preview = await previewBrowserConnect({ driver, harness });
+      if (request === latest.current) setPage({ kind: "ready", preview });
     } catch (caught) {
-      setPage({ kind: "failed", message: connectFailureMessage(caught) });
+      if (request === latest.current) setPage({ kind: "failed", message: connectFailureMessage(caught) });
     }
   }, [driver, harness]);
 
