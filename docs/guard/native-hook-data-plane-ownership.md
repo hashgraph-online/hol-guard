@@ -227,7 +227,9 @@ script's allow to the new version. The resident operation
 (`rust/crates/guard-runtime/src/local_cli_reallow_op.rs`) reads the stored
 connector hint and observation, checks that the grant is an allow for an
 earlier identity, preserves the command choices, and advances the local
-authority revision in one transaction. Its sibling phase rechecks that
+authority revision in one transaction. The same transaction records the local
+continuity removal tombstone, active-item override state, and audit event, so
+cloud continuity cannot replace the operator's command choices. Its sibling phase rechecks that
 revision and returns only pending approvals carrying the same connector hint.
 Python (`local_clis/local_cli_reallow.py`) presents the resident result and
 keeps the approval-gate and continuation path around the sibling rows. The

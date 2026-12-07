@@ -33,7 +33,8 @@ impl Fixture {
                  create table local_cli_authority (singleton integer primary key, revision integer not null);
                  create table local_cli_observation (
                      cli_id text primary key, identity_hash text not null, surface text not null,
-                     kind text not null, name text not null, example_label text not null
+                     kind text not null, name text not null, interpreter_name text,
+                     example_label text not null, observed_count integer not null
                  );
                  create table local_cli_grant (
                      cli_id text primary key, identity_hash text not null,
@@ -55,6 +56,13 @@ impl Fixture {
                  create table approval_requests (
                      request_id text primary key, status text, queue_group_id text,
                      extension_allow_hint_json text, last_seen_at text
+                 );
+                 create table sync_state (
+                     state_key text primary key, payload_json text not null, updated_at text not null
+                 );
+                 create table guard_events (
+                     id integer primary key, event_name text not null,
+                     payload_json text not null, occurred_at text not null
                  );",
             )
             .expect("schema");
@@ -73,8 +81,8 @@ impl Fixture {
         connection
             .execute(
                 "insert into local_cli_observation
-                 (cli_id, identity_hash, surface, kind, name, example_label)
-                 values (?1, ?2, 'cli', 'script', 'approve-merge.sh', 'approve-merge.sh')",
+                 (cli_id, identity_hash, surface, kind, name, example_label, observed_count)
+                 values (?1, ?2, 'cli', 'script', 'approve-merge.sh', 'approve-merge.sh', 1)",
                 params![CLI_ID, HASH],
             )
             .expect("observation");
@@ -98,11 +106,40 @@ impl Fixture {
                 )
                 .expect("command grant");
         }
+        connection
+            .execute(
+                "insert into sync_state values (?1, ?2, ?3)",
+                params![
+                    "custom_extension_continuity",
+                    serde_json::to_string(&json!({
+                        "cloud_revision": 4,
+                        "items": {
+                            CLI_ID: {
+                                "identity_hash": OLD_HASH,
+                                "status": "active"
+                            }
+                        }
+                    }))
+                    .expect("continuity state"),
+                    NOW,
+                ],
+            )
+            .expect("continuity state row");
+        connection
+            .execute(
+                "insert into sync_state values (?1, ?2, ?3)",
+                params!["custom_extension_continuity_local_removals", "{}", NOW,],
+            )
+            .expect("continuity removals row");
         let hint = serde_json::to_string(&json!({
             "schema": "guard.connector-setup-hint.v1",
             "identity_hash": HASH,
             "cli_id": CLI_ID,
-            "surface": "cli"
+            "surface": "cli",
+            "display_name": "approve-merge.sh",
+            "deep_link": "/extensions/local-cli/local-cli.approve-merge-sh-0123abcd",
+            "card_recommendation": {"state": "allowed", "capabilities": []},
+            "risk_classes": []
         }))
         .expect("hint");
         for (request_id, group, seen_at) in [
@@ -160,11 +197,51 @@ fn reallow_moves_changed_identity_and_preserves_command_states() {
         )
         .expect("grant row");
     assert_eq!(stored, (HASH.to_owned(), 8));
+    let removals: Value = fixture
+        .connection
+        .query_row(
+            "select payload_json from sync_state where state_key = ?1",
+            params!["custom_extension_continuity_local_removals"],
+            |row| {
+                let raw: String = row.get(0)?;
+                Ok(serde_json::from_str(&raw).expect("removals JSON"))
+            },
+        )
+        .expect("removals row");
+    assert_eq!(removals[CLI_ID]["identity_hash"], HASH);
+    assert_eq!(removals[CLI_ID]["state"], "allowed");
+    let active: Value = fixture
+        .connection
+        .query_row(
+            "select payload_json from sync_state where state_key = ?1",
+            params!["custom_extension_continuity"],
+            |row| {
+                let raw: String = row.get(0)?;
+                Ok(serde_json::from_str(&raw).expect("continuity JSON"))
+            },
+        )
+        .expect("continuity row");
+    assert_eq!(active["items"][CLI_ID]["status"], "locally_overridden");
+    assert_eq!(
+        active["items"][CLI_ID]["reason"],
+        "local_authority_preserved"
+    );
+    let event: (String, String) = fixture
+        .connection
+        .query_row(
+            "select event_name, payload_json from guard_events order by id desc limit 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("continuity event");
+    assert_eq!(event.0, "custom_extension_continuity/locally_overridden");
+    assert!(event.1.contains(CLI_ID));
 }
 
 #[test]
 fn sibling_selection_returns_matching_pending_ids_from_resident_op() {
     let fixture = Fixture::new();
+    reallow(&fixture.request("reallow")).expect("reallow");
     let payload = siblings(&fixture.request("siblings")).expect("siblings");
     assert_eq!(payload["status"], "ready");
     assert_eq!(payload["request_ids"], json!(["req-2"]));
@@ -184,4 +261,100 @@ fn sibling_selection_fails_closed_when_local_cli_revision_changed() {
     assert_eq!(payload["status"], "skipped");
     assert_eq!(payload["reason"], "local_cli_revision_changed");
     assert_eq!(payload["request_ids"], Value::Array(Vec::new()));
+}
+
+#[test]
+fn reallow_rejects_blocked_grants_and_unchanged_identities() {
+    let blocked = Fixture::new();
+    blocked
+        .connection
+        .execute(
+            "update local_cli_grant set state = 'blocked' where cli_id = ?1",
+            params![CLI_ID],
+        )
+        .expect("blocked grant");
+    assert_eq!(
+        reallow(&blocked.request("reallow")).unwrap()["status"],
+        "unchanged"
+    );
+
+    let unchanged = Fixture::new();
+    unchanged
+        .connection
+        .execute(
+            "update local_cli_grant set identity_hash = ?1 where cli_id = ?2",
+            params![HASH, CLI_ID],
+        )
+        .expect("same identity");
+    assert_eq!(
+        reallow(&unchanged.request("reallow")).unwrap()["status"],
+        "unchanged"
+    );
+}
+
+#[test]
+fn reallow_rejects_mismatched_observations_and_surfaces() {
+    let mismatch = Fixture::new();
+    mismatch
+        .connection
+        .execute(
+            "update local_cli_observation set identity_hash = ?1 where cli_id = ?2",
+            params![
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                CLI_ID
+            ],
+        )
+        .expect("mismatched observation");
+    assert_eq!(
+        reallow(&mismatch.request("reallow")).unwrap()["status"],
+        "unchanged"
+    );
+
+    let package_script = Fixture::new();
+    package_script
+        .connection
+        .execute(
+            "update local_cli_observation set surface = 'package-scripts' where cli_id = ?1",
+            params![CLI_ID],
+        )
+        .expect("package-script surface");
+    assert_eq!(
+        reallow(&package_script.request("reallow")).unwrap()["status"],
+        "unchanged"
+    );
+}
+
+#[test]
+fn reallow_rejects_incomplete_connector_hints_and_old_schema() {
+    let malformed = Fixture::new();
+    malformed
+        .connection
+        .execute(
+            "update approval_requests set extension_allow_hint_json = ?1 where request_id = 'req-1'",
+            params![serde_json::to_string(&json!({
+                "schema": "guard.connector-setup-hint.v1",
+                "identity_hash": HASH,
+                "cli_id": CLI_ID,
+                "surface": "cli"
+            }))
+            .expect("malformed hint")],
+        )
+        .expect("malformed hint row");
+    assert_eq!(
+        reallow(&malformed.request("reallow")).unwrap()["status"],
+        "unchanged"
+    );
+
+    let old_schema = Fixture::new();
+    old_schema
+        .connection
+        .execute(
+            "update local_cli_schema_migration set version = 13, checksum = ?1 where singleton = 1",
+            params![schema_checksum(13)],
+        )
+        .expect("old schema marker");
+    assert_eq!(
+        reallow(&old_schema.request("reallow")).unwrap_err(),
+        "native_local_cli_reallow_schema_outdated"
+    );
 }

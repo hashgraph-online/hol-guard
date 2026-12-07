@@ -3,11 +3,12 @@
 //! The resident reads the approval hint and the observed/granted connector
 //! rows under one SQLite transaction. A changed identity can move an existing
 //! allow only when the authority revision still matches the transaction's
-//! snapshot. A second, read-only phase returns pending sibling approvals only
-//! while that revision remains current. Python owns the approval gate and
-//! continuation presentation for those returned rows.
+//! snapshot. The mutation also commits the continuity removal tombstone,
+//! active-item override and guard event with the grant. A second, read-only
+//! phase returns pending sibling approvals only while that revision remains
+//! current. Python owns the approval gate and continuation presentation for
+//! those returned rows.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use guard_contracts::{
@@ -198,41 +199,19 @@ fn reallow_transaction(
     if grant.1 != "allowed" || grant.0 == hint.identity_hash {
         return Ok(json!({"status": "unchanged"}));
     }
-    let states = if table_exists(connection, "local_cli_command_grant")? {
-        command_states(connection, &hint.cli_id).map_err(|_| STORE_UNAVAILABLE)?
-    } else {
-        HashMap::new()
-    };
+    let states = command_states(connection, &hint.cli_id).map_err(|_| STORE_UNAVAILABLE)?;
     let command_states: Map<String, Value> = states
         .iter()
         .map(|(command_id, state)| (command_id.clone(), Value::from(state.clone())))
         .collect();
-    let mut args = Map::new();
-    args.insert("cli_id".to_owned(), Value::from(hint.cli_id.clone()));
-    args.insert(
-        "identity_hash".to_owned(),
-        Value::from(hint.identity_hash.clone()),
-    );
-    args.insert("state".to_owned(), Value::from("allowed"));
-    args.insert(
-        "command_states".to_owned(),
-        Value::Object(command_states.clone()),
-    );
-    args.insert(
-        "expected_revision".to_owned(),
-        Value::from(authority_revision(connection)?),
-    );
-    args.insert("updated_at".to_owned(), Value::from(request.now.clone()));
-    let revision = crate::guard_store_continuity_write::upsert_grant(connection, &Args(&args))
+    let revision = apply_reallow_continuity(connection, &hint, command_states.clone(), request)
         .map_err(|error| match error {
             StoreError::Value(message) if message == "local_cli_revision_conflict" => {
                 "native_local_cli_reallow_revision_conflict"
             }
             StoreError::Invalid(code) => code,
             _ => STORE_UNAVAILABLE,
-        })?
-        .as_i64()
-        .ok_or(STORE_UNAVAILABLE)?;
+        })?;
     Ok(json!({
         "status": "allowed",
         "cli_id": hint.cli_id,
@@ -240,6 +219,239 @@ fn reallow_transaction(
         "revision": revision,
         "command_states": command_states,
     }))
+}
+
+fn apply_reallow_continuity(
+    connection: &Connection,
+    hint: &ConnectorHint,
+    command_states: Map<String, Value>,
+    request: &LocalCliReallowRequestV1,
+) -> Result<i64, StoreError> {
+    let active = sync_payload(connection, "custom_extension_continuity")
+        .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let removals = sync_payload(connection, "custom_extension_continuity_local_removals")
+        .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let local = local_continuity_item(connection, &hint.cli_id)
+        .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    if local.is_none() {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    }
+    let mut plan_request = Map::new();
+    plan_request.insert("operation".to_owned(), Value::from("local_mutation"));
+    plan_request.insert("cli_id".to_owned(), Value::from(hint.cli_id.clone()));
+    plan_request.insert(
+        "identity_hash".to_owned(),
+        Value::from(hint.identity_hash.clone()),
+    );
+    plan_request.insert("state".to_owned(), Value::from("allowed"));
+    plan_request.insert("now".to_owned(), Value::from(request.now.clone()));
+    plan_request.insert("active".to_owned(), active.clone());
+    plan_request.insert("active_item_order".to_owned(), active_item_order(&active));
+    plan_request.insert("removals".to_owned(), removals.clone());
+    plan_request.insert(
+        "local".to_owned(),
+        local.clone().map_or(Value::Null, Value::Object),
+    );
+    let planned = crate::custom_extension_continuity::evaluate(&Value::Object(plan_request))
+        .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let planned = planned
+        .as_object()
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    if planned.get("error").is_some_and(|error| !error.is_null()) {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    }
+    let sync_payloads = planned_sync_payloads(planned.get("writes"))?;
+    let events = planned_events(planned.get("event"))?;
+    let observation_precondition = planned
+        .get("observation_precondition")
+        .cloned()
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let expected_revision = authority_revision(connection).map_err(|code| match code {
+        "native_local_cli_reallow_store_unavailable" => {
+            StoreError::Runtime(STORE_UNAVAILABLE.to_owned())
+        }
+        _ => StoreError::Invalid(code),
+    })?;
+    let mut args = Map::new();
+    args.insert(
+        "expected_revision".to_owned(),
+        Value::from(expected_revision),
+    );
+    args.insert("updated_at".to_owned(), Value::from(request.now.clone()));
+    args.insert(
+        "updates".to_owned(),
+        Value::Array(vec![Value::Object({
+            let mut value = Map::new();
+            value.insert("cli_id".to_owned(), Value::from(hint.cli_id.clone()));
+            value.insert(
+                "identity_hash".to_owned(),
+                Value::from(hint.identity_hash.clone()),
+            );
+            value.insert("state".to_owned(), Value::from("allowed"));
+            value.insert("command_states".to_owned(), Value::Object(command_states));
+            value
+        })]),
+    );
+    args.insert("sync_payloads".to_owned(), Value::Object(sync_payloads));
+    args.insert("events".to_owned(), Value::Array(events));
+    args.insert(
+        "sync_preconditions".to_owned(),
+        json!({
+            "custom_extension_continuity": active,
+            "custom_extension_continuity_local_removals": removals,
+        }),
+    );
+    args.insert(
+        "observation_preconditions".to_owned(),
+        json!({hint.cli_id.clone(): observation_precondition}),
+    );
+    crate::guard_store_continuity_write::apply_continuity(connection, &Args(&args))?
+        .as_i64()
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))
+}
+
+fn planned_sync_payloads(value: Option<&Value>) -> Result<Map<String, Value>, StoreError> {
+    let writes = value
+        .and_then(Value::as_array)
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let mut payloads = Map::new();
+    for write in writes {
+        let object = write
+            .as_object()
+            .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+        let stores = object
+            .get("stores")
+            .and_then(Value::as_array)
+            .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+        let payload = object
+            .get("payload")
+            .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+        let encoded = crate::guard_store_json::dumps_sorted(payload)
+            .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+        for role in stores.iter().filter_map(Value::as_str) {
+            let key = match role {
+                "state" => "custom_extension_continuity",
+                "removals" => "custom_extension_continuity_local_removals",
+                _ => return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned())),
+            };
+            if payloads
+                .insert(key.to_owned(), Value::from(encoded.clone()))
+                .is_some()
+            {
+                return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+            }
+        }
+    }
+    if !payloads.contains_key("custom_extension_continuity_local_removals") {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    }
+    Ok(payloads)
+}
+
+fn planned_events(value: Option<&Value>) -> Result<Vec<Value>, StoreError> {
+    let event = value
+        .and_then(Value::as_array)
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    if event.len() != 2 {
+        return Err(StoreError::Runtime(STORE_UNAVAILABLE.to_owned()));
+    }
+    let name = event[0]
+        .as_str()
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    let payload = crate::guard_store_json::dumps_sorted(&event[1])
+        .ok_or_else(|| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
+    Ok(vec![json!([name, payload])])
+}
+
+fn sync_payload(connection: &Connection, key: &str) -> Result<Value, rusqlite::Error> {
+    let raw: Option<Option<Vec<u8>>> = connection
+        .query_row(
+            "select cast(payload_json as blob) from sync_state where state_key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(bytes) = raw.flatten() else {
+        return Ok(Value::Null);
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Err(rusqlite::Error::InvalidQuery);
+    };
+    let value = serde_json::from_str(&text).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    if value.is_object() || value.is_array() {
+        Ok(value)
+    } else {
+        Ok(Value::Null)
+    }
+}
+
+fn active_item_order(active: &Value) -> Value {
+    active
+        .get("items")
+        .and_then(Value::as_object)
+        .map(|items| Value::Array(items.keys().cloned().map(Value::String).collect()))
+        .unwrap_or_else(|| Value::Array(Vec::new()))
+}
+
+fn local_continuity_item(
+    connection: &Connection,
+    cli_id: &str,
+) -> Result<Option<Map<String, Value>>, rusqlite::Error> {
+    let Some((identity_hash, kind, name, interpreter_name, example_label, observed_count, surface)) =
+        connection
+            .query_row(
+                "select identity_hash, kind, name, interpreter_name, example_label, observed_count, surface \
+                 from local_cli_observation where cli_id = ?1",
+                params![cli_id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, Option<i64>>(5)?,
+                        row.get::<_, Option<String>>(6)?,
+                    ))
+                },
+            )
+            .optional()?
+    else {
+        return Ok(None);
+    };
+    let Some(identity_hash) = identity_hash else {
+        return Ok(None);
+    };
+    let command_ids = connection
+        .prepare(
+            "select command_id from local_cli_command \
+             where cli_id = ?1 order by sort_index asc, command_id asc",
+        )?
+        .query_map(params![cli_id], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(Map::from_iter([
+        ("cli_id".to_owned(), Value::from(cli_id)),
+        ("identity_hash".to_owned(), Value::from(identity_hash)),
+        ("kind".to_owned(), kind.map_or(Value::Null, Value::from)),
+        ("name".to_owned(), name.map_or(Value::Null, Value::from)),
+        (
+            "interpreter_name".to_owned(),
+            interpreter_name.map_or(Value::Null, Value::from),
+        ),
+        (
+            "example_label".to_owned(),
+            example_label.map_or(Value::Null, Value::from),
+        ),
+        (
+            "observed_count".to_owned(),
+            observed_count.map_or(Value::Null, Value::from),
+        ),
+        (
+            "surface".to_owned(),
+            surface.map_or(Value::Null, Value::from),
+        ),
+        ("command_ids".to_owned(), json!(command_ids)),
+    ])))
 }
 
 fn siblings(request: &LocalCliReallowRequestV1) -> Result<Value, &'static str> {
@@ -269,13 +481,6 @@ fn siblings(request: &LocalCliReallowRequestV1) -> Result<Value, &'static str> {
         .identity_hash
         .as_deref()
         .ok_or("native_local_cli_reallow_request_invalid")?;
-    if !column_exists(
-        &connection,
-        "approval_requests",
-        "extension_allow_hint_json",
-    )? {
-        return Ok(json!({"status": "ready", "request_ids": []}));
-    }
     let prefix = format!("connector:{identity_hash}:%");
     let mut statement = connection
         .prepare(
@@ -325,6 +530,8 @@ struct ConnectorHint {
 
 fn parse_hint(raw: Option<&str>) -> Option<ConnectorHint> {
     let value: Value = serde_json::from_str(raw?).ok()?;
+    let value =
+        crate::hook_direct::saved_decision::review_queue::connector::validated_setup_hint(&value)?;
     let object = value.as_object()?;
     if object.get("schema").and_then(Value::as_str) != Some(HINT_SCHEMA)
         || object.get("surface").and_then(Value::as_str) != Some(CLI_SURFACE)
@@ -343,9 +550,6 @@ fn current_grant(
     connection: &Connection,
     cli_id: &str,
 ) -> Result<Option<(String, String)>, &'static str> {
-    if !table_exists(connection, "local_cli_grant")? {
-        return Ok(None);
-    }
     connection
         .query_row(
             "select identity_hash, state from local_cli_grant where cli_id = ?1",
@@ -360,21 +564,16 @@ fn observed_cli_identity(
     connection: &Connection,
     cli_id: &str,
 ) -> Result<Option<String>, &'static str> {
-    if !table_exists(connection, "local_cli_observation")? {
-        return Ok(None);
-    }
-    let surface = if local_store_read::column_exists(connection, "local_cli_observation", "surface")
+    if !local_store_read::column_exists(connection, "local_cli_observation", "surface")
         .map_err(store_error)?
     {
-        "surface"
-    } else {
-        "'cli'"
-    };
+        return Err("native_local_cli_reallow_schema_outdated");
+    }
     connection
         .query_row(
             &format!(
                 "select identity_hash from local_cli_observation where cli_id = ?1 \
-                 and {surface} = 'cli'"
+                 and surface = 'cli'"
             ),
             params![cli_id],
             |row| row.get(0),
@@ -384,9 +583,6 @@ fn observed_cli_identity(
 }
 
 fn authority_revision(connection: &Connection) -> Result<i64, &'static str> {
-    if !table_exists(connection, "local_cli_authority")? {
-        return Ok(0);
-    }
     connection
         .query_row(
             "select revision from local_cli_authority where singleton = 1",
@@ -411,7 +607,35 @@ fn require_supported_schema(connection: &Connection) -> Result<(), &'static str>
         Some(version) if version > local_store_read::SUPPORTED_SCHEMA_VERSION => {
             Err("native_local_cli_reallow_schema_unsupported")
         }
-        _ => Ok(()),
+        Some(version) if version == local_store_read::SUPPORTED_SCHEMA_VERSION => {
+            for table in [
+                "local_cli_authority",
+                "local_cli_observation",
+                "local_cli_grant",
+                "local_cli_command",
+                "local_cli_command_grant",
+                "approval_requests",
+                "sync_state",
+                "guard_events",
+            ] {
+                if !table_exists(connection, table)? {
+                    return Err("native_local_cli_reallow_schema_outdated");
+                }
+            }
+            for (table, column) in [
+                ("local_cli_observation", "surface"),
+                ("local_cli_observation", "observed_count"),
+                ("local_cli_observation", "interpreter_name"),
+                ("approval_requests", "extension_allow_hint_json"),
+                ("approval_requests", "last_seen_at"),
+            ] {
+                if !column_exists(connection, table, column)? {
+                    return Err("native_local_cli_reallow_schema_outdated");
+                }
+            }
+            Ok(())
+        }
+        _ => Err("native_local_cli_reallow_schema_outdated"),
     }
 }
 
