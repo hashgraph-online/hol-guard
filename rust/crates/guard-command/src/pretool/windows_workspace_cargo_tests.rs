@@ -307,6 +307,32 @@ fn a_path_dependency_outside_the_root_keeps_the_review() {
     assert!(plan(&root, "", "cargo test").is_none());
 }
 
+/// The contained copy leaves out every crate's `target` folder, so a path
+/// dependency kept inside one would be missing from it and keeps the review.
+/// The same crate in an ordinary folder is admitted.
+#[test]
+fn a_path_dependency_inside_a_target_folder_keeps_the_review() {
+    for (folder, admitted) in [
+        ("target/helper", false),
+        ("crates/app/target/helper", false),
+        ("crates/app/targets/helper", true),
+    ] {
+        let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+        write(&root.join("crates/app/Cargo.toml"), MEMBER_MANIFEST);
+        write(&root.join(folder).join("Cargo.toml"), MEMBER_MANIFEST);
+        let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        write(
+            &root.join("Cargo.toml"),
+            &format!("{manifest}\n[dependencies]\nhelper = {{ path = \"{folder}\" }}\n"),
+        );
+        assert_eq!(
+            plan(&root, "", "cargo test").is_some(),
+            admitted,
+            "{folder}"
+        );
+    }
+}
+
 #[test]
 fn workspace_inheritance_and_members_are_read() {
     let (_temp, root) = crate_root(Some(LOCAL_LOCK));

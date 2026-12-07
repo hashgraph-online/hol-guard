@@ -97,6 +97,11 @@ pub(super) fn dependencies_are_local(manifest_directory: &Path, root: &Path) -> 
         if !seen.insert(directory.clone()) {
             continue;
         }
+        // The contained copy leaves out every crate's `target` folder, so a
+        // manifest the build needs from inside one would be missing there.
+        if in_output_folder(&directory, root) {
+            return None;
+        }
         if seen.len() > MAX_MANIFESTS {
             return None;
         }
@@ -147,6 +152,24 @@ pub(super) fn dependencies_are_local(manifest_directory: &Path, root: &Path) -> 
 enum Dependency {
     Path(PathBuf),
     Inherited,
+}
+
+/// Whether `directory` lies in a `target` folder at `root` or beside a
+/// `Cargo.toml` below it: the folders a contained cargo copy leaves out.
+fn in_output_folder(directory: &Path, root: &Path) -> bool {
+    let Ok(relative) = directory.strip_prefix(root) else {
+        return false;
+    };
+    let mut parent = root.to_path_buf();
+    for component in relative.components() {
+        if component.as_os_str().eq_ignore_ascii_case("target")
+            && (parent == root || parent.join("Cargo.toml").is_file())
+        {
+            return true;
+        }
+        parent.push(component);
+    }
+    false
 }
 
 /// One dependency entry: a path inside the root, or `workspace = true`.
