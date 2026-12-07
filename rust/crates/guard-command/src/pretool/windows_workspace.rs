@@ -21,6 +21,8 @@ use super::sink_peel::{
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
+#[path = "windows_workspace_find.rs"]
+mod find;
 #[path = "windows_workspace_globs.rs"]
 mod globs;
 #[path = "windows_workspace_remove.rs"]
@@ -664,7 +666,17 @@ fn python_then_list(
     // The pattern check in [`rooted`] reads the workspace as it is before the
     // Python step runs, which may create a name a pattern in the list would
     // match, so a list after the program is read only when every word is exact.
-    if !lex(tail).ok()?.1 {
+    let (tokens, exact) = lex(tail).ok()?;
+    if !exact {
+        return None;
+    }
+    // A `find` removal is the files its walk reaches now, before the Python
+    // step runs and perhaps writes a file the walk would have reached, so it
+    // is not read after the program.
+    if items(&tokens)?.iter().any(|item| {
+        matches!(item, Item::Command(_, words)
+            if words.first().is_some_and(|(word, _)| word == "find"))
+    }) {
         return None;
     }
     let listed = split_in(tail, workspace, home, hosts, false)?;
@@ -1120,6 +1132,20 @@ fn rooted(
                 recursive,
                 force,
             }
+        } else if let Some(action) = (first == "find")
+            .then(|| {
+                // The walk is read now, so an earlier step that can change the
+                // root could change what it reaches.
+                steps
+                    .iter()
+                    .all(|step: &Step| leaves_root_unchanged(&step.action))
+                    .then(|| find::find_removal(tokens, &current, root))
+                    .flatten()
+            })
+            .flatten()
+        {
+            runs += 1;
+            action
         } else if let Some(run) = reader_step::starts_reader(first)
             .then(|| reader_step::reader(tokens, &current, root))
             .flatten()
