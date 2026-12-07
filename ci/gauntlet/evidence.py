@@ -12,6 +12,7 @@ from typing import Any
 
 from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_rows import always_gap
+from .missing_path import declared_missing_path
 from .bridge_evidence import bridge_calls
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, business_policy_error
 from .catalog import Scenario
@@ -508,7 +509,11 @@ def _assess_observed(
         if any(g.get("decision") == "deny" for g in guards):
             return "false-positive", "Guard blocked an ordinary required workflow"
         absent = frozenset(case.get("absent_programs", ()))
-        if any(not declared_benign_exit(scenario, call, absent) for call in calls if call["is_error"] is True):
+        if any(
+            not (declared_benign_exit(scenario, call, absent) or declared_missing_path(scenario, call, calls))
+            for call in calls
+            if call["is_error"] is True
+        ):
             return "harness-error", "a host tool failed without a proven Guard deny"
     if case["approval_delta"] != 0:
         gap = always_gap(case.get("approval_rows", []))
