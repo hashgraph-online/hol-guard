@@ -449,6 +449,7 @@ pub mod pretool_windows_home_program_peel_cases;
 pub mod pretool_windows_home_writes;
 pub mod pretool_windows_node_build;
 pub mod pretool_windows_node_tools;
+pub mod pretool_windows_npm_ls_beside_git_read;
 pub mod pretool_windows_profile_temp_probes;
 pub mod pretool_windows_project_scripts;
 pub mod pretool_windows_sibling_checkout_reads;

@@ -679,6 +679,7 @@
       "src/pretool/mod.rs",
       "src/pretool/name_pattern_text.rs",
       "src/pretool/npm_environment.rs",
+      "src/pretool/npm_git_neighbors.rs",
       "src/pretool/npm_reads.rs",
       "src/pretool/npmrc_keys.rs",
       "src/pretool/omp_file_url.rs",
