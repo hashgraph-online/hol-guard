@@ -488,7 +488,7 @@ fn sync_payload(connection: &Connection, key: &str) -> Result<Value, rusqlite::E
     let Ok(text) = String::from_utf8(bytes) else {
         return Err(rusqlite::Error::InvalidQuery);
     };
-    let value = serde_json::from_str(&text).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let value: Value = serde_json::from_str(&text).map_err(|_| rusqlite::Error::InvalidQuery)?;
     if value.is_object() || value.is_array() {
         Ok(value)
     } else {
