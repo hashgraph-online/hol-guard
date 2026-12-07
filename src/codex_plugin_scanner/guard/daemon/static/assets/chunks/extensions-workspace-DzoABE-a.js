@@ -9390,20 +9390,79 @@ function ConnectorDiscoveryNotice(props) {
     )
   ] }) : null });
 }
-function BrowserAreaHeaderLink() {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "a",
+const EXTENSIONS_AREAS = [
+  { value: "extensions", label: "Extensions", href: "/extensions", id: "extensions-area-link-extensions" },
+  { value: "browser", label: "Browser", href: BROWSER_AREA_HREF, id: "extensions-area-link-browser" }
+];
+function isPlainClick(event) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+function ExtensionsAreaNav(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "nav",
     {
-      className: "guard-extensions-chip inline-flex items-center gap-1.5",
-      "data-testid": "browser-area-action",
-      href: BROWSER_AREA_HREF,
-      onClick: (event) => followExtensionsLink(event, BROWSER_AREA_HREF),
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniGlobeAlt, { className: "size-4", "aria-hidden": "true" }),
-        "Browser"
-      ]
+      "aria-label": "Extensions areas",
+      "data-testid": "extensions-area-nav",
+      className: "flex w-max gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5",
+      children: EXTENSIONS_AREAS.map((area) => {
+        const active = props.active === area.value;
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "a",
+          {
+            id: area.id,
+            href: area.href,
+            "aria-current": active ? "page" : void 0,
+            onClick: (event) => {
+              if (!active) return followExtensionsLink(event, area.href);
+              if (isPlainClick(event)) event.preventDefault();
+            },
+            className: `whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${active ? "bg-white text-brand-dark shadow-sm" : "text-slate-500 hover:text-brand-dark"}`,
+            children: area.label
+          },
+          area.value
+        );
+      })
     }
   );
+}
+const EXTENSION_DOCS = "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/extensions";
+const COMMAND_EXTENSION_CONTRIBUTE_HREF = `${EXTENSION_DOCS}/contributing.md`;
+const BROWSER_DRIVER_CONTRIBUTE_HREF = `${EXTENSION_DOCS}/browser-driver-contributing.md`;
+function ExtensionPromoteActions(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "a",
+      {
+        className: "guard-extensions-chip gap-1.5",
+        "data-testid": "contribute-extension-action",
+        href: props.contributeHref,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        referrerPolicy: "no-referrer",
+        children: [
+          props.contributeLabel,
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowTopRightOnSquare, { className: "size-3.5", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "(opens in a new tab)" })
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "a",
+      {
+        className: "guard-extensions-chip gap-1.5",
+        "data-testid": "sponsor-extension-action",
+        href: advertiseUrl("extensions_header"),
+        target: "_blank",
+        rel: "noopener noreferrer",
+        referrerPolicy: "no-referrer",
+        children: [
+          "Sponsor an extension",
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowTopRightOnSquare, { className: "size-3.5", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "(opens in a new tab)" })
+        ]
+      }
+    )
+  ] });
 }
 function ExtensionsOverview(props) {
   const discoveryFeed = useDiscoveryFeed(props.active, fetchDiscoveryPlacements);
@@ -9585,21 +9644,14 @@ function ExtensionsOverview(props) {
         eyebrow: "On this device",
         title: PROTECTION_TERMS.pageTitle,
         description: "Choose an Extension to review its permissions and effective protection.",
-        actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserAreaHeaderLink, {}),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "a",
-            {
-              className: "guard-extensions-chip",
-              "data-testid": "sponsor-extension-action",
-              href: "https://hol.org/guard/extensions/advertise?source=guard_local&intent=extension-promotion&placement=extensions_header",
-              target: "_blank",
-              rel: "noopener noreferrer",
-              referrerPolicy: "no-referrer",
-              children: "Sponsor an extension"
-            }
-          )
-        ] })
+        navigation: /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsAreaNav, { active: "extensions" }),
+        actions: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ExtensionPromoteActions,
+          {
+            contributeHref: COMMAND_EXTENSION_CONTRIBUTE_HREF,
+            contributeLabel: "Contribute an extension"
+          }
+        )
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-testid": "extensions-surface", children: [
@@ -10385,24 +10437,10 @@ function BrowserSettingsAction() {
       href: BROWSER_SETTINGS_HREF,
       "data-testid": "browser-settings-action",
       onClick: (event) => followExtensionsLink(event, BROWSER_SETTINGS_HREF),
-      className: "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-brand-dark/15 bg-white px-4 text-sm font-semibold text-brand-dark transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40",
+      className: "guard-extensions-chip gap-1.5",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCog6Tooth, { className: "size-4", "aria-hidden": "true" }),
         "Browser settings"
-      ]
-    }
-  );
-}
-function BackToExtensions() {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "a",
-    {
-      href: "/extensions",
-      onClick: (event) => followExtensionsLink(event, "/extensions"),
-      className: "inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-blue",
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowLeft, { className: "size-4", "aria-hidden": "true" }),
-        "Extensions"
       ]
     }
   );
@@ -10680,22 +10718,30 @@ function BrowserAreaWorkspace() {
   }, [attempt]);
   const { start } = change;
   const onChange = reactExports.useCallback((request2) => void start(request2), [start]);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-auto max-w-4xl space-y-6", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(BackToExtensions, {}),
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full space-y-6", "data-testid": "browser-area-workspace", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       WorkspacePageHeader,
       {
+        eyebrow: "On this device",
         title: "Browser",
         description: "What agents do in a browser, and what Guard remembers for each site.",
+        navigation: /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsAreaNav, { active: "browser" }),
         actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSettingsAction, {}),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ExtensionPromoteActions,
+            {
+              contributeHref: BROWSER_DRIVER_CONTRIBUTE_HREF,
+              contributeLabel: "Contribute a driver profile"
+            }
+          )
         ] })
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserChangePanel, { change }),
     load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserHero, { summary: browserHeroSummary(load.data) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-10", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SessionsSection, { sessions: load.data.sessions, density }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(GrantsSection, { grants: load.data.grants, density, busy: change.busy, onChange }),

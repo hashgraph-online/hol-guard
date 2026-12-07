@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BV_C0Gyo.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-BKZ9Qm0m.js","assets/chunks/index-DCI43qpH.js","assets/chunks/home-dashboard-u1QeuS1W.js","assets/chunks/home-protection-module-zwNgWq9j.js","assets/chunks/supply-chain-protection-stats-9RcSESfP.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-ugXtXwcv.js","assets/chunks/harness-version-label-IQFtZ6J7.js","assets/chunks/connect-guard-cloud-button-LYFrjWrd.js","assets/chunks/guard-repair-control-BPvQFuua.js","assets/chunks/settings-workspace-C2lEziPT.js","assets/chunks/integrations-workspace-Bj1DI2xr.js","assets/chunks/vault-workspace-D1Y1w2X1.js","assets/chunks/extensions-workspace-D3I1S-hX.js","assets/chunks/app-detail-workspace-6F_nlDPy.js","assets/chunks/harness-action-errors-8v709sDz.js","assets/chunks/supply-chain-hub-workspace-BzqciV-O.js","assets/chunks/policy-workspace-page-BHSOm6XG.js","assets/chunks/about-workspace-Jrggjwxu.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BV_C0Gyo.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-BKZ9Qm0m.js","assets/chunks/index-DCI43qpH.js","assets/chunks/home-dashboard-u1QeuS1W.js","assets/chunks/home-protection-module-zwNgWq9j.js","assets/chunks/supply-chain-protection-stats-9RcSESfP.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-ugXtXwcv.js","assets/chunks/harness-version-label-IQFtZ6J7.js","assets/chunks/connect-guard-cloud-button-LYFrjWrd.js","assets/chunks/guard-repair-control-BPvQFuua.js","assets/chunks/settings-workspace-C2lEziPT.js","assets/chunks/integrations-workspace-Bj1DI2xr.js","assets/chunks/vault-workspace-D1Y1w2X1.js","assets/chunks/extensions-workspace-DzoABE-a.js","assets/chunks/app-detail-workspace-6F_nlDPy.js","assets/chunks/harness-action-errors-8v709sDz.js","assets/chunks/supply-chain-hub-workspace-BzqciV-O.js","assets/chunks/policy-workspace-page-BHSOm6XG.js","assets/chunks/about-workspace-Jrggjwxu.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -31587,10 +31587,11 @@ function CategoryTabRaw({ receipts, onFilterCategory }) {
 }
 const CategoryTab = reactExports.memo(CategoryTabRaw);
 function WorkspacePageHeaderToolbar(props) {
-  if (!props.tabConfig && !props.actions) {
+  if (!props.tabConfig && !props.actions && !props.navigation) {
     return null;
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-page-header__toolbar", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: props.navigation ? "guard-page-header__toolbar guard-page-header__toolbar--nav" : "guard-page-header__toolbar", children: [
+    props.navigation ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-page-header__nav", children: props.navigation }) : null,
     props.tabConfig ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-page-header__tabs", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
       TabBar,
       {
@@ -31603,7 +31604,7 @@ function WorkspacePageHeaderToolbar(props) {
   ] });
 }
 function WorkspacePageHeader(props) {
-  const { eyebrow, title, description, actions } = props;
+  const { eyebrow, title, description, actions, navigation: navigation2 } = props;
   const tabConfig = props.tabs !== void 0 ? {
     tabs: props.tabs,
     activeTab: props.activeTab,
@@ -31615,7 +31616,7 @@ function WorkspacePageHeader(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: title }),
       description ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: description }) : null
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeaderToolbar, { tabConfig, actions })
+    /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeaderToolbar, { tabConfig, actions, navigation: navigation2 })
   ] }) });
 }
 function extensionPatternHref(extensionId, ruleId) {
@@ -44662,7 +44663,7 @@ const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreloa
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-D1Y1w2X1.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-D3I1S-hX.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-DzoABE-a.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-6F_nlDPy.js"), true ? __vite__mapDeps([20,21,13]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-C8pH2vvl.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));

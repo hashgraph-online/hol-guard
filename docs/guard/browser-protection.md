@@ -90,14 +90,23 @@ you to do so.
 
 ## The Browser area
 
-Open **Protection Center → Browser** (`/extensions/browser`) in the Guard dashboard. It shows:
+Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. The Extensions header
+holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
+one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
 
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
 - **Grants.** Live grants with their remaining time. You can revoke any of them.
-- **Drivers.** The browser driver profiles Guard has installed.
-- **Providers.** Connected site-reputation providers, with a link to Integrations.
+
+Setup lives in **Settings → Browser**, which the **Browser settings** link in the page header opens:
+the browser driver profiles Guard has installed and the connected site-reputation providers.
+
+The header also carries the two ways to add to the catalog, the same ones the Extensions page offers:
+**Contribute a driver profile** opens the
+[browser driver contribution guide](extensions/browser-driver-contributing.md), and **Sponsor an
+extension** opens the same sponsor flow as the Extensions page. Sponsoring buys placement and a
+disclosure label only; it never changes a Guard decision.
 
 The **Simple**, **Advanced** and **Developer** densities show the same data at different depths:
 Advanced adds selectors and expiry details, and Developer adds identities and digests. Changing
