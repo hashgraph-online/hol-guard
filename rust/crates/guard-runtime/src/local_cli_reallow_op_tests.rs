@@ -266,6 +266,15 @@ fn sibling_selection_fails_closed_when_local_cli_revision_changed() {
 #[test]
 fn sibling_selection_rejects_overflow_after_origin_filtering() {
     let fixture = Fixture::new();
+    fixture
+        .connection
+        .execute(
+            "insert into approval_requests
+             (request_id, status, queue_group_id, extension_allow_hint_json, last_seen_at)
+             values ('malformed-sibling', 'pending', ?1, null, '2026-11-21T10:00:00Z')",
+            params![GROUP],
+        )
+        .expect("malformed sibling");
     for index in 0..super::MAX_SIBLINGS {
         fixture
             .connection

@@ -692,11 +692,11 @@ fn siblings(request: &LocalCliReallowRequestV1) -> Result<Value, &'static str> {
             "select request_id, queue_group_id, extension_allow_hint_json \
              from approval_requests where (status is null or status = 'pending') \
              and queue_group_id like ?1 escape '\\' \
-             order by last_seen_at desc, request_id asc limit ?2",
+             order by last_seen_at desc, request_id asc",
         )
         .map_err(|_| STORE_UNAVAILABLE)?;
     let rows = statement
-        .query_map(params![prefix, (MAX_SIBLINGS + 2) as i64], |row| {
+        .query_map(params![prefix], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
@@ -719,10 +719,18 @@ fn siblings(request: &LocalCliReallowRequestV1) -> Result<Value, &'static str> {
         };
         if hint.cli_id == cli_id && hint.identity_hash == identity_hash {
             request_ids.push(request_id);
+            if request_ids.len() > MAX_SIBLINGS {
+                return Err("native_local_cli_reallow_siblings_too_many");
+            }
         }
     }
-    if request_ids.len() > MAX_SIBLINGS {
-        return Err("native_local_cli_reallow_siblings_too_many");
+    drop(statement);
+    if authority_revision(&connection)? != expected_revision {
+        return Ok(json!({
+            "status": "skipped",
+            "reason": "local_cli_revision_changed",
+            "request_ids": [],
+        }));
     }
     Ok(json!({"status": "ready", "request_ids": request_ids}))
 }
