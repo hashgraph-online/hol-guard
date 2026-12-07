@@ -40,6 +40,46 @@ class StorageMaintenanceResult:
     pages_reclaimed: int
 
 
+_HOT_PATH_INDEX_STATEMENTS: Final[tuple[str, ...]] = (
+    (
+        "create index if not exists idx_policy_decisions_artifact_harness "
+        "on policy_decisions (harness, artifact_id) where scope = 'artifact'"
+    ),
+    "create index if not exists idx_policy_decisions_source on policy_decisions (source)",
+    (
+        "create index if not exists idx_guard_review_outbox_request_sequences_binding "
+        "on guard_review_outbox_request_sequences ("
+        "oauth_source, oauth_subject_hash, workspace_id, machine_id, "
+        "machine_installation_id, local_request_id)"
+    ),
+)
+
+_RETIRED_REDUNDANT_INDEXES: Final[tuple[str, ...]] = (
+    "idx_guard_review_outbox_request",
+    "idx_receipts_harness_artifact",
+    "idx_evidence_request",
+    "idx_evidence_identity",
+    "idx_evidence_category_severity",
+)
+
+
+def apply_hot_path_index_migration(connection: sqlite3.Connection) -> None:
+    """Create missing hot-path indexes, drop redundant ones, and refresh planner stats."""
+    for statement in _HOT_PATH_INDEX_STATEMENTS:
+        connection.execute(statement)
+    for retired_index in _RETIRED_REDUNDANT_INDEXES:
+        connection.execute(f"drop index if exists {retired_index}")
+    try:
+        connection.execute("pragma analysis_limit = 400")
+        connection.execute("pragma optimize(0x10002)")
+    except sqlite3.OperationalError:
+        with suppress(sqlite3.OperationalError):
+            connection.execute("pragma optimize")
+    finally:
+        with suppress(sqlite3.OperationalError):
+            connection.execute("pragma analysis_limit = 0")
+
+
 def storage_maintenance_schema_statements() -> tuple[str, ...]:
     return (
         """
@@ -180,5 +220,6 @@ __all__ = [
     "STORAGE_QUERY_INDEX_MIGRATION_VERSION",
     "StorageMaintenanceResult",
     "StoreStorageMaintenanceMixin",
+    "apply_hot_path_index_migration",
     "storage_maintenance_schema_statements",
 ]

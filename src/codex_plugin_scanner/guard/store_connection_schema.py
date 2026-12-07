@@ -69,6 +69,7 @@ from .store_storage_maintenance import (
     STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
     STORAGE_MAINTENANCE_MIGRATION_VERSION,
     STORAGE_QUERY_INDEX_MIGRATION_VERSION,
+    apply_hot_path_index_migration,
     storage_maintenance_schema_statements,
 )
 from .store_watch_only_approval_schema import WATCH_ONLY_APPROVAL_MIGRATION_VERSION, ensure_watch_only_approval_schema
@@ -191,23 +192,6 @@ _POLICY_INDEX_STATEMENTS = (
     on policy_decisions (harness, publisher, updated_at desc, decision_id desc)
     where scope = 'publisher' and action = 'allow'
     """,
-    """
-    create index if not exists idx_policy_decisions_artifact_harness
-    on policy_decisions (harness, artifact_id)
-    where scope = 'artifact'
-    """,
-    """
-    create index if not exists idx_policy_decisions_source
-    on policy_decisions (source)
-    """,
-)
-
-_RETIRED_REDUNDANT_INDEXES = (
-    "idx_guard_review_outbox_request",
-    "idx_receipts_harness_artifact",
-    "idx_evidence_request",
-    "idx_evidence_identity",
-    "idx_evidence_category_severity",
 )
 
 _RECEIPT_WARN_ROLLUP_MIGRATION_VERSION = 16
@@ -1296,17 +1280,7 @@ class StoreConnectionSchemaMixin:
                 connection,
                 version=STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
             ):
-                for retired_index in _RETIRED_REDUNDANT_INDEXES:
-                    connection.execute(f"drop index if exists {retired_index}")
-                try:
-                    connection.execute("pragma analysis_limit = 400")
-                    connection.execute("pragma optimize(0x10002)")
-                except sqlite3.OperationalError:
-                    with suppress(sqlite3.OperationalError):
-                        connection.execute("pragma optimize")
-                finally:
-                    with suppress(sqlite3.OperationalError):
-                        connection.execute("pragma analysis_limit = 0")
+                apply_hot_path_index_migration(connection)
                 self._record_schema_version(
                     connection,
                     version=STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,

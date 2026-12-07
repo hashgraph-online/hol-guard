@@ -330,13 +330,6 @@ def review_event_outbox_schema_statements() -> tuple[str, ...]:
         )
         """,
         """
-        create index if not exists idx_guard_review_outbox_request_sequences_binding
-        on guard_review_outbox_request_sequences (
-          oauth_source, oauth_subject_hash, workspace_id, machine_id,
-          machine_installation_id, local_request_id
-        )
-        """,
-        """
         create index if not exists idx_guard_review_outbox_quarantine
         on guard_review_outbox_events (binding_status, quarantine_reason, stream_sequence)
         """,
