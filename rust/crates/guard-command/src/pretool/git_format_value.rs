@@ -48,7 +48,8 @@ const BUILTIN_COMMIT_FORMATS: [&str; 9] = [
 /// reads as `tformat:`. Any other word names a `pretty.<name>` alias from the
 /// configuration, whose text this proof never sees, so it keeps its review.
 /// A `%G` placeholder starts the configured signature program, so a format
-/// that carries one keeps its review.
+/// that carries one keeps its review, with or without the `+`, `-` or space
+/// modifiers Git reads before the letter.
 pub(super) fn commit_format(value: &str) -> bool {
     !value.is_empty()
         && (BUILTIN_COMMIT_FORMATS.contains(&value)
@@ -56,7 +57,7 @@ pub(super) fn commit_format(value: &str) -> bool {
             || value.starts_with("tformat:")
             || value.contains('%'))
         // `%G` placeholders verify signatures through the configured program.
-        && !value.contains("%G")
+        && !super::git_stash_reads::verifies_a_signature(value)
 }
 
 /// Whether a ref-filter `--format` value given to `branch`, `tag` or
@@ -118,5 +119,8 @@ mod tests {
         assert!(!commit_format("mine"));
         assert!(!commit_format("%h %G?"));
         assert!(!commit_format("format:%GK"));
+        assert!(!commit_format("%+GK"));
+        assert!(!commit_format("%-G?"));
+        assert!(!commit_format("% GS"));
     }
 }

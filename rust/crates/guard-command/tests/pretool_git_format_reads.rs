@@ -60,6 +60,9 @@ fn formatted_ref_and_history_listings_are_quiet_and_program_atoms_stay_reviewed(
         ),
         ("git rev-list --format=%GK -3 HEAD", "review"),
         ("git shortlog -sn --format=%G? HEAD", "review"),
+        ("git rev-list --format=%+GK -3 HEAD", "review"),
+        ("git shortlog --format=%+GK HEAD", "review"),
+        ("git rev-list '--pretty=format:% GS' -3 HEAD", "review"),
         ("git tag --format='%(refname:short)' v9.9.9", "review"),
         ("git rev-list --format= -3 HEAD", "review"),
     ] {
