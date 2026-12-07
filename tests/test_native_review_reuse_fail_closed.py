@@ -276,15 +276,16 @@ def test_a_resident_without_the_combined_settle_is_not_asked_step_by_step(
     store = GuardStore(tmp_path / "guard-home")
     monkeypatch.setattr(store, "_policy_integrity_secret_material", lambda create=False: (b"k" * 32, "key-id"))
     monkeypatch.setattr(store, "_provision_resident_verifier", lambda _key=None: None)
-    calls: list[str] = []
+    calls: list[tuple[str, str | None]] = []
 
     def unknown(method: str, _args: dict[str, object]) -> object:
         if method == "hook_review_pause_effect":
-            effect_args = _args
-            calls.append(str(effect_args.get("method")) if isinstance(effect_args, dict) else method)
+            calls.append((method, str(_args.get("method"))))
         else:
-            calls.append(method)
-        raise native_guard_store.NativeGuardStoreUnavailable("native_guard_store_method_unknown")
+            calls.append((method, None))
+        error = native_guard_store.NativeGuardStoreUnavailable("native_guard_store_method_unknown")
+        error.reason = "native_guard_store_method_unknown"
+        raise error
 
     monkeypatch.setattr(store, "_native_store_call", unknown)
 
@@ -302,7 +303,10 @@ def test_a_resident_without_the_combined_settle_is_not_asked_step_by_step(
         claimed_saved_allow_hash=_IDENTITY,
     )
     assert settled is None
-    assert calls == ["settle_claimed_native_review"]
+    assert calls == [
+        ("hook_review_pause_effect", "settle_claimed_native_review"),
+        ("settle_claimed_native_review", None),
+    ]
 
 
 def _record_once(store: GuardStore, tmp_path: Path, *, request_id: str = "r1") -> None:
