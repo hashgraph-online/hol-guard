@@ -13,8 +13,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 use winapi::shared::ntdef::HANDLE;
 use winapi::um::accctrl::{
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-    TRUSTEE_IS_USER,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT,
+    TRUSTEE_IS_SID, TRUSTEE_IS_USER,
 };
 use winapi::um::aclapi::{GetSecurityInfo, SetEntriesInAclW, SetSecurityInfo};
 use winapi::um::handleapi::INVALID_HANDLE_VALUE;
@@ -226,7 +226,9 @@ fn capture_native(
             "AppContainer deadline before launch",
         ));
     }
-    if container.is_some()
+    // x64 programs that ARM64 Windows emulates fail inside an LPAC container
+    // (STATUS_NO_MEMORY at startup); a plain AppContainer runs them.
+    if container.is_some_and(AppContainer::lpac)
         && guard_runtime_windows_process::runs_emulated(&command.executable_path)?
     {
         return Err(io::Error::new(

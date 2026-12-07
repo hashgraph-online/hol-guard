@@ -11,6 +11,16 @@ fn run(workspace: &Path, code: &str, extra: &[OsString], winsock: bool) -> Optio
         eprintln!("skipped: no Python installed under Program Files");
         return None;
     };
+    Some(run_with(&python, workspace, code, extra, winsock).unwrap())
+}
+
+fn run_with(
+    python: &Path,
+    workspace: &Path,
+    code: &str,
+    extra: &[OsString],
+    winsock: bool,
+) -> io::Result<CapturedOutput> {
     let cancel = AtomicBool::new(false);
     let mut arguments = vec![
         OsString::from("-I"),
@@ -23,31 +33,28 @@ fn run(workspace: &Path, code: &str, extra: &[OsString], winsock: bool) -> Optio
         .filter_map(|name| std::env::var_os(name).map(|value| ((*name).into(), value)))
         .collect();
     let withhold = |path: &Path| path.file_name().is_some_and(|name| name == ".env");
-    Some(
-        run_readonly_snapshot(ReadonlySnapshotRun {
-            workspace,
-            cwd: workspace,
-            executable: &python,
-            arguments: &arguments,
-            environment: &environment,
-            withhold: &withhold,
-            max_entries: 100,
-            max_bytes: 1024 * 1024,
-            output_cap: 64 * 1024,
-            deadline: Instant::now() + Duration::from_secs(90),
-            cancel: &cancel,
-            job_limits: guard_runtime_windows_process::ResourceLimits {
-                active_processes: Some(8),
-                ..Default::default()
-            },
-            build: None,
-            stage_executable: false,
-            staged_environment: None,
-            git_metadata: None,
-            winsock,
-        })
-        .unwrap(),
-    )
+    run_readonly_snapshot(ReadonlySnapshotRun {
+        workspace,
+        cwd: workspace,
+        executable: python,
+        arguments: &arguments,
+        environment: &environment,
+        withhold: &withhold,
+        max_entries: 100,
+        max_bytes: 1024 * 1024,
+        output_cap: 64 * 1024,
+        deadline: Instant::now() + Duration::from_secs(90),
+        cancel: &cancel,
+        job_limits: guard_runtime_windows_process::ResourceLimits {
+            active_processes: Some(8),
+            ..Default::default()
+        },
+        build: None,
+        stage_executable: false,
+        staged_environment: None,
+        git_metadata: None,
+        winsock,
+    })
 }
 
 const ASYNCIO: &str = concat!(
@@ -210,4 +217,32 @@ fn a_run_stats_the_folder_above_its_own_but_cannot_list_or_write_it() {
             );
         }
     }
+}
+
+/// An x64 Python on an ARM64 machine, which Windows runs through emulation.
+fn emulated_python() -> Option<PathBuf> {
+    guard_runtime_windows_process::trusted_install_roots()
+        .into_iter()
+        .filter_map(|root| fs::read_dir(root).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path().join("python.exe"))
+        .filter(|path| path.is_file())
+        .find(|path| guard_runtime_windows_process::runs_emulated(path).unwrap_or(false))
+}
+
+#[test]
+fn an_emulated_python_runs_with_winsock_and_lpac_still_refuses_it() {
+    let Some(python) = emulated_python() else {
+        eprintln!("skipped: no emulated Python on this machine");
+        return;
+    };
+    let (_directory, workspace) = workspace();
+    let output = run_with(&python, &workspace, ASYNCIO, &[], true).unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.exit_code, Some(0), "{stdout} {stderr}");
+    assert!(stdout.contains("asyncio-ok"), "{stdout} {stderr}");
+    let refused = run_with(&python, &workspace, ASYNCIO, &[], false).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::Unsupported, "{refused}");
 }
