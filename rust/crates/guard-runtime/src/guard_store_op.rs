@@ -47,11 +47,60 @@ pub(crate) fn request_digest(request: &GuardStoreRequestV1) -> Result<String, &'
         for field in UNDIGESTED_ARGS {
             args.remove(field);
         }
+        if material.get("method").and_then(Value::as_str) == Some("hook_review_pause_effect") {
+            if let Some(nested) = args.get_mut("args").and_then(Value::as_object_mut) {
+                for field in UNDIGESTED_ARGS {
+                    nested.remove(field);
+                }
+            }
+        }
     }
     let mut bytes = Vec::new();
     write_canonical_json_with_limit(&material, &mut bytes, GUARD_STORE_MAX_REQUEST_BYTES)
         .map_err(|_| "native_guard_store_request_too_large")?;
     Ok(format!("sha256:{}", digest_bytes(&bytes)))
+}
+
+#[cfg(test)]
+mod request_digest_tests {
+    use super::request_digest;
+    use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
+    use serde_json::{json, Value};
+
+    fn request(method: &str, args: Value) -> GuardStoreRequestV1 {
+        serde_json::from_value(json!({
+            "schema": GUARD_STORE_REQUEST_SCHEMA,
+            "request_id": "digest",
+            "store_path": "/guard-home/guard.db",
+            "guard_home": "/guard-home",
+            "method": method,
+            "source": "guard",
+            "busy_timeout_ms": 5000,
+            "args": args,
+        }))
+        .expect("valid GuardStore request")
+    }
+
+    #[test]
+    fn integrity_key_digest_is_ignored_inside_pause_effect_envelope() {
+        let base = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "c2VjcmV0"},
+            }),
+        );
+        let other = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "ZGlmZmVyZW50"},
+            }),
+        );
+        assert_eq!(request_digest(&base), request_digest(&other));
+    }
 }
 
 #[cfg(test)]
