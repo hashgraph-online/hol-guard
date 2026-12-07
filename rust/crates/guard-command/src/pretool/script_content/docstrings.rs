@@ -45,11 +45,11 @@ static DOC_COPY: LazyLock<Regex> = LazyLock::new(|| {
 /// that return docstrings or source text (`inspect`, `ast`, `pydoc`, `help`,
 /// a loader's `get_source`), or through a class namespace hook
 /// (`__prepare__`, a metaclass) that receives a class body's docstring as a
-/// value. `getattr` and `__setitem__` are checked apart.
+/// value. `getattr`, `attrgetter` and `__setitem__` are checked apart.
 static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"__doc__|\bgetdoc\b|\bfunc_doc\b|\bco_consts\b|\b__code__\b|\bfunc_code\b",
-        r"|\b__getattribute__\b|\battrgetter\b|\b__dict__\b|\b(?:vars|globals|locals)\s*\(",
+        r"|\b__getattribute__\b|\b__dict__\b|\b(?:vars|globals|locals)\s*\(",
         r"|\bget_docstring\b|\bgetmembers(?:_static)?\b|\bgetsource(?:lines|file)?\b",
         r"|\bgetcomments\b|\bfindsource\b|\bgetblock\b|\bpydoc\b|\brender_doc\b|\bhelp\s*\(",
         r"|\bclassify_class_attrs\b|\bdoctest\b|\bshortDescription\b",
@@ -121,6 +121,68 @@ fn reads(code: &str, namespace_runner: bool) -> bool {
         || GETATTR
             .find_iter(code)
             .any(|found| !PLAIN_GETATTR.is_match(&code[found.end()..]))
+        || attrgetter_reads(code)
+}
+
+static ATTRGETTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\battrgetter\b").unwrap());
+
+/// A direct `attrgetter` call whose names are all written out as plain
+/// attribute paths with no dunder part (`attrgetter('real')`,
+/// `attrgetter("a.b", 'c')`): it fetches only those attributes, so it reads
+/// no docstring. Implicit concatenation (`'__d' 'oc__'`), unpacking or a name
+/// built at run time does not match.
+static PLAIN_ATTRGETTER: LazyLock<Regex> = LazyLock::new(|| {
+    let part = r"(?:[A-Za-z]\w*|_(?:[A-Za-z0-9]\w*)?)";
+    let path = format!(r"{part}(?:\.{part})*");
+    let name = format!(r#"(?:'{path}'|"{path}")"#);
+    Regex::new(&format!(
+        r"^[ \t]*\([ \t]*{name}(?:[ \t]*,[ \t]*{name})*[ \t]*,?[ \t]*\)"
+    ))
+    .unwrap()
+});
+
+/// A `from operator import ...` statement: a bracketed list holding only
+/// names, commas, whitespace and comments without quotes, or an unbracketed
+/// list of names and commas on one line. Neither can hold a quote, so text
+/// inside a string literal cannot pass for an import that reaches later code.
+static OPERATOR_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?m)^[ \t]*from[ \t]+operator[ \t]+import[ \t]*",
+        r#"(?:\((?:[\w\s,]|#[^\n'"]*)*\)|[\w \t,]*)"#,
+    ))
+    .unwrap()
+});
+
+/// What may follow a name an import binds under its own name: a comma or the
+/// closing bracket, or, in an import without brackets, the end of the line
+/// or statement. Anything else (`as`, a line continuation, a comment) could
+/// hide an alias, so the mention counts.
+static OWN_NAME_IN_BRACKETS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t]*[,)]").unwrap());
+static OWN_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[ \t]*(?:[,;\r\n]|$)").unwrap());
+
+/// Whether `code` can read a docstring through `attrgetter`. Every mention
+/// counts except a plain call ([`PLAIN_ATTRGETTER`]) and the name imported
+/// from `operator` under its own name, which can then only be called as
+/// written. An alias (`from operator import attrgetter as ag`,
+/// `ag = attrgetter`) could be called with any name, so it counts.
+fn attrgetter_reads(code: &str) -> bool {
+    let imports: Vec<_> = OPERATOR_IMPORT
+        .find_iter(code)
+        .map(|found| (found.range(), found.as_str().contains('(')))
+        .collect();
+    ATTRGETTER.find_iter(code).any(|found| {
+        let rest = &code[found.end()..];
+        let imported = imports.iter().any(|(span, bracketed)| {
+            let own = if *bracketed {
+                &OWN_NAME_IN_BRACKETS
+            } else {
+                &OWN_NAME
+            };
+            span.start <= found.start() && found.end() <= span.end && own.is_match(rest)
+        });
+        !imported && !PLAIN_ATTRGETTER.is_match(rest)
+    })
 }
 
 /// A definition that runs user code when an attribute is assigned, which
@@ -138,11 +200,45 @@ static ASSIGNMENT_HOOK: LazyLock<Regex> =
 static READ_ONLY_PROPERTY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^[ \t]*@property[ \t]*$").unwrap());
 
+/// A `property` call given only a getter named by one plain identifier
+/// (`return property(method)`). Like a bare `@property`, it makes a read-only
+/// attribute. Only a call that a `return` or a plain `name =` begins on its
+/// own line is exempt (see [`PLAIN_PROPERTY_CONTEXT`]); a decorator, a
+/// qualified name (`lib.property(f)`, even split by a comment), a definition
+/// named `property`, a setter, a keyword or unpacked argument still counts.
+static GETTER_ONLY_PROPERTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bproperty[ \t]*\([ \t]*[A-Za-z_]\w*[ \t]*\)").unwrap());
+
+/// The text a getter-only `property` call may follow on its line to be
+/// exempt: the line start, then `return` or one plain name and `=`. Anything
+/// else (a dot, a decorator, a bracket, a comment, a continued line) keeps
+/// the call counted.
+static PLAIN_PROPERTY_CONTEXT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t]*(?:return|[A-Za-z_]\w*[ \t]*=)[ \t]*$").unwrap());
+
+/// `source` without the read-only properties it makes: bare `@property`
+/// lines and getter-only `property(name)` calls.
+fn without_read_only_properties(source: &str) -> String {
+    let source = READ_ONLY_PROPERTY.replace_all(source, "");
+    let mut kept = String::with_capacity(source.len());
+    let mut last = 0;
+    for found in GETTER_ONLY_PROPERTY.find_iter(&source) {
+        let line_start = source[..found.start()].rfind('\n').map_or(0, |at| at + 1);
+        let continued = source[..line_start.saturating_sub(1)].ends_with('\\');
+        if !continued && PLAIN_PROPERTY_CONTEXT.is_match(&source[line_start..found.start()]) {
+            kept.push_str(&source[last..found.start()]);
+            last = found.end();
+        }
+    }
+    kept.push_str(&source[last..]);
+    kept
+}
+
 /// Whether any of `sources` reads docstrings back as values. Storing an item
 /// into an object's `__dict__` is not a read, and copying one docstring onto
 /// another or setting one to a computed value is not one either, unless some
 /// source defines an assignment hook that could receive the value (a
-/// read-only `@property` is none). A container's `__setitem__` is a read
+/// read-only `@property` or getter-only `property(name)` is none). A container's `__setitem__` is a read
 /// only beside a metaclass, `exec` or `eval`. Only code counts:
 /// the text inside a docstring never runs, so a `# doctest: +SKIP`
 /// directive or a mention of `__doc__` in one is not a read.
@@ -158,7 +254,7 @@ pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
         .collect();
     let hooked = code
         .iter()
-        .any(|source| ASSIGNMENT_HOOK.is_match(&READ_ONLY_PROPERTY.replace_all(source, "")));
+        .any(|source| ASSIGNMENT_HOOK.is_match(&without_read_only_properties(source)));
     let namespace_runner = code.iter().any(|source| NAMESPACE_RUNNER.is_match(source));
     code.iter().any(|source| {
         if hooked {

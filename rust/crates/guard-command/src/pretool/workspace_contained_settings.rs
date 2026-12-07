@@ -72,10 +72,10 @@ pub(in crate::pretool) fn carry_settings(
     // workspace check below has no Windows form, so this comes first, and
     // only for the plain workspace route, whose runner gate the planner
     // already applies, or for a lone Python program the command without its
-    // settings already proved read-only (`PYTHONPATH=src python3 -c ...`).
+    // settings already proved read-only (`PYTHONPATH=src python3 -c ...`),
+    // or for a lone pytest run the read-only pytest route claimed.
     if cfg!(windows) {
-        let admitted = (projected.reason_code == super::REASON || plain_python)
-            && super::windows_settings_admitted(projected, command, context);
+        let admitted = windows_carry_admits(projected, command, context, plain_python);
         if admitted {
             mark_contained(projected);
         }
@@ -112,6 +112,50 @@ pub(in crate::pretool) fn carry_settings(
         mark_contained(projected);
     }
     admitted
+}
+
+/// Whether the Windows branch of [`carry_settings`] moves `projected` to the
+/// workspace sandbox.
+fn windows_carry_admits(
+    projected: &PreToolResultV1,
+    command: &str,
+    context: PathContext<'_>,
+    plain_python: bool,
+) -> bool {
+    (projected.reason_code == super::REASON
+        || plain_python
+        || lone_pytest_behind_local_path(projected, command, context))
+        && super::windows_settings_admitted(projected, command, context)
+}
+
+/// Whether `command` is one virtual-environment pytest run behind a
+/// `PYTHONPATH` of one workspace folder (`PYTHONPATH=. .venv/bin/pytest -q`)
+/// that the read-only pytest route claimed without its setting. On a real
+/// Windows virtual environment that route claims the run before the plain
+/// workspace route can, so without this the setting alone kept a review the
+/// bare command never had. The planner reads the setting, checks the folder
+/// stays in the workspace, and the sink runs that one pytest step contained;
+/// any other setting, folder or second step is not read here.
+fn lone_pytest_behind_local_path(
+    projected: &PreToolResultV1,
+    command: &str,
+    context: PathContext<'_>,
+) -> bool {
+    use crate::pretool::windows_workspace::{split, Action, Program};
+    projected.reason_code == "native_pytest_readonly_containment_required"
+        && context
+            .cwd
+            .and_then(|cwd| split(command, Path::new(cwd), context.home_dir))
+            .is_some_and(|chain| match chain.steps.as_slice() {
+                [step] => matches!(
+                    &step.action,
+                    Action::Run(run) if matches!(
+                        run.program,
+                        Program::Pytest { python_path: Some(_), .. }
+                    )
+                ),
+                _ => false,
+            })
 }
 
 /// Whether `command` is a Python run Guard lets run directly once its
@@ -178,3 +222,7 @@ fn exact_shape(command: &str, workspace: &Path) -> bool {
 fn exact_shape(_command: &str, _workspace: &Path) -> bool {
     false
 }
+
+#[cfg(test)]
+#[path = "workspace_contained_settings_tests.rs"]
+mod tests;

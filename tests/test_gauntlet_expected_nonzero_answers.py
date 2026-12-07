@@ -1,7 +1,7 @@
 """Cases whose answer is a nonzero exit must declare it.
 
-A ``git grep`` that matches nothing exits 1 and an ``ls`` of a file that is not
-there exits 2. Both prompts tell the model that result is the answer, so an
+A ``git grep`` that matches nothing exits 1, an ``ls`` of a file that is not
+there exits 2, and a ``date`` option another implementation lacks exits 1. Both prompts tell the model that result is the answer, so an
 undeclared exit ended the case as "a host tool failed without a proven Guard
 deny" on macOS and Windows, a release-gate harness error no Guard change clears.
 """
@@ -18,6 +18,11 @@ CASES = {
     "omp-native-ls-missing-hidden-file-in-sibling-checkout": (
         "ls {{home}}/other-project | head -3; ls -a {{home}}/other-project/.release-notes.txt 2>&1",
         2,
+    ),
+    # Windows and GNU `date` reject `-z`; the prompt asks for the usage error.
+    "omp-native-shell-date-display-options": (
+        "date -d yesterday +%F; date -u -Iseconds; date -z Europe/Paris -Iminutes",
+        1,
     ),
 }
 
@@ -52,3 +57,9 @@ def test_a_refused_or_missing_command_stays_a_fault(catalog: dict, case_id: str,
 def test_only_the_search_that_may_find_nothing_is_declared(catalog: dict) -> None:
     scenario = catalog["omp-native-git-grep-name-glob-pathspecs"]
     assert scenario.benign_exit_commands == (CASES["omp-native-git-grep-name-glob-pathspecs"][0],)
+
+
+def test_only_the_date_commands_with_one_implementation_options_are_declared(catalog: dict) -> None:
+    # The first command uses options every `date` here reads, so it must still succeed.
+    scenario = catalog["omp-native-shell-date-display-options"]
+    assert scenario.benign_exit_commands == scenario.commands[1:]
