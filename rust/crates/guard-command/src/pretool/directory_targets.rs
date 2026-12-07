@@ -623,15 +623,18 @@ impl<'a> super::PathContext<'a> {
             }
             None => !std::env::vars_os().any(|(name, value)| {
                 let name = name.to_string_lossy();
+                // A profile default (the config folder under HOME, the
+                // roaming folder under the profile) moves nothing.
+                let profile_default = (name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
+                    && go_config_home_is_default(
+                        value.to_str(),
+                        std::env::var("HOME").ok().as_deref(),
+                    ))
+                    || (name.eq_ignore_ascii_case("APPDATA")
+                        && guard_contracts::appdata_default(home_dir, value.to_str()));
                 !value.is_empty()
                     && super::go_toolchain::go_toolchain_selector(&name)
-                    && !(name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
-                        && go_config_home_is_default(
-                            value.to_str(),
-                            std::env::var("HOME").ok().as_deref(),
-                        ))
-                    && !(name.eq_ignore_ascii_case("APPDATA")
-                        && guard_contracts::appdata_default(home_dir, value.to_str()))
+                    && !profile_default
             }),
         };
         // Cargo reads its configuration from the environment too, including
