@@ -2,6 +2,7 @@ use super::manifest_dependency_targets::manifest_dependency_targets;
 use super::manifest_versions::{
     default_registry_range, source_url_from_raw_spec, source_url_from_specifier,
 };
+use super::uv_sync_install_set::{target_out_of_scope, uv_sync_out_of_scope_names};
 use super::*;
 
 /// `_evaluation_targets` (:2167-2175).
@@ -23,7 +24,11 @@ pub(super) fn evaluation_targets(
     ) {
         return Vec::new();
     }
-    manifest_dependency_targets(deps, artifact, workspace_dir, false)
+    let mut targets = manifest_dependency_targets(deps, artifact, workspace_dir, false);
+    if let Some(out_of_scope) = uv_sync_out_of_scope_names(deps, artifact, workspace_dir) {
+        targets.retain(|target| !target_out_of_scope(&out_of_scope, target));
+    }
+    targets
 }
 
 /// `_cloud_evaluation_targets` (:2178-2187).
@@ -45,7 +50,11 @@ pub(super) fn cloud_evaluation_targets(
     ) {
         return Vec::new();
     }
-    manifest_dependency_targets(deps, artifact, workspace_dir, true)
+    let mut targets = manifest_dependency_targets(deps, artifact, workspace_dir, true);
+    if let Some(out_of_scope) = uv_sync_out_of_scope_names(deps, artifact, workspace_dir) {
+        targets.retain(|target| !target_out_of_scope(&out_of_scope, target));
+    }
+    targets
 }
 
 /// `_targets_from_artifact` (:2190-2254).
