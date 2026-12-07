@@ -295,6 +295,52 @@ class TestReceiptAnalyticsIndexes:
             )
             assert "idx_guard_review_outbox_request_sequences_binding" in seq_plan
 
+            for added_v36 in (
+                "idx_guard_review_outbox_unacked_ready",
+                "idx_guard_review_outbox_quarantined_diag",
+                "idx_approval_created",
+                "idx_approval_last_seen",
+            ):
+                assert added_v36 in all_indexes
+
+            outbox_status_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select count(*), min(occurred_at), max(attempt_count), "
+                    "max(last_error), min(next_attempt_at) from guard_review_outbox_events "
+                    "where oauth_source = 'default' and binding_status = 'ready' and acknowledged_at is null"
+                ).fetchall()
+            )
+            assert "COVERING INDEX idx_guard_review_outbox_unacked_ready" in outbox_status_plan
+
+            outbox_diag_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select coalesce(count(*), 0) from guard_review_outbox_events "
+                    "where binding_status = 'quarantined'"
+                ).fetchall()
+            )
+            assert "COVERING INDEX idx_guard_review_outbox_quarantined_diag" in outbox_diag_plan
+
+            created_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select request_id from approval_requests order by created_at desc limit 50"
+                ).fetchall()
+            )
+            assert "idx_approval_created" in created_plan
+            assert "TEMP B-TREE" not in created_plan
+
+            last_seen_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select request_id from approval_requests "
+                    "order by last_seen_at desc, request_id desc limit 50"
+                ).fetchall()
+            )
+            assert "idx_approval_last_seen" in last_seen_plan
+            assert "TEMP B-TREE" not in last_seen_plan
+
     def test_guard_store_creates_receipt_rollup_tables(self, tmp_path) -> None:
         store = GuardStore(tmp_path / "guard-home")
         with store._connect() as connection:
