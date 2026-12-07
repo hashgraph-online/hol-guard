@@ -345,13 +345,13 @@ pub fn proven_tracked_key_named_document(value: &str, cwd: Option<&str>) -> bool
 #[cfg(test)]
 #[path = "credential_keyword_scan_list_tests.rs"]
 mod credential_keyword_scan_list_tests;
+mod mid_chain_cd;
 mod search_scope_walk;
 mod search_scope_walk_git;
 mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
 mod shell_arithmetic;
-mod mid_chain_cd;
 mod shell_flow;
 pub(crate) mod shell_literal;
 mod shell_names;
@@ -427,6 +427,7 @@ pub(crate) use git_read_after_allow::git_reads_after_allowed_steps;
 pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
+pub(crate) use mid_chain_cd::entered_mid_chain;
 pub use read_paths::proven_repository_hidden_document;
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
@@ -440,7 +441,6 @@ pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
     benign_command_segments, leading_cd_segment, segments_safe_alone, without_stderr_merge,
 };
-pub(crate) use mid_chain_cd::entered_mid_chain;
 pub(crate) use worktree_add::entered_checkouts;
 pub(crate) use worktree_add::new_checkout_route;
 pub(crate) use worktree_add::verified_leading_cd;
