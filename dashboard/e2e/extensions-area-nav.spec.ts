@@ -144,3 +144,74 @@ test("Browser offers the same contribute and sponsor paths as Extensions", async
   // Browser setup stays one click away.
   await expect(page.getByTestId("browser-settings-action")).toHaveAttribute("href", /\/settings\?section=browser/);
 });
+
+const PROVIDER = "provider.example-shield";
+const providerDetail = {
+  summary: {
+    id: PROVIDER,
+    name: "Example Shield",
+    summary: "Answers site reputation checks from a local test server.",
+    verified: false,
+    fixture: true,
+    state: "not_connected",
+    capabilities: ["browser.origin-reputation"],
+  },
+  publisher_name: "Example Publisher",
+  publisher_url: "https://publisher.example.test/",
+  surfaces: ["browser"],
+  hosts: ["reputation.example.test"],
+  privacy_url: "https://publisher.example.test/privacy",
+  terms_url: "https://publisher.example.test/terms",
+  obtain_url: "https://publisher.example.test/keys",
+  shares: ["target.origin", "guard.version"],
+  enabled_opt_in_facts: [],
+  settings: [{ capability: "browser.origin-reputation", effect: "tighten", require_fresh_check: false, quieted_reason_codes: [] }],
+  last_verified_at_ms: null,
+  noise: { window_days: 7, reviews: 0, allowed_through: 0, blocks: 0, would_have_reviewed: 0, quieted_reason_codes: {} },
+};
+
+async function routeProviders(page: Page) {
+  await page.route("**/v1/integrations/providers/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const found = path === `/v1/integrations/providers/${PROVIDER}`;
+    await route.fulfill({
+      status: found ? 200 : 404,
+      contentType: "application/json",
+      body: JSON.stringify(found ? providerDetail : { error: "provider_not_found" }),
+    });
+  });
+}
+
+for (const width of [1440, 1024, 390]) {
+  test(`a provider page and its not-found state use the Extensions page container at width ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setup(page);
+    await routeProviders(page);
+
+    await page.goto(`/extensions?${DAEMON}`);
+    await expect(extensionsHeading(page)).toBeVisible();
+    const extensionsRoot = await box(page.getByTestId("extensions-workspace"));
+
+    await page.goto(`/extensions/${PROVIDER}?${DAEMON}`);
+    await expect(page.getByRole("heading", { name: "Example Shield", exact: true })).toBeVisible();
+    const detailRoot = await box(page.getByTestId("provider-detail-view"));
+    expect(Math.abs(detailRoot.x - extensionsRoot.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(detailRoot.width - extensionsRoot.width)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await page.goto(`/extensions/provider.missing-shield?${DAEMON}`);
+    await expect(page.getByRole("heading", { name: "Provider not found", exact: true })).toBeVisible();
+    const missingRoot = await box(page.getByTestId("extensions-not-found"));
+    expect(Math.abs(missingRoot.x - extensionsRoot.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(missingRoot.width - extensionsRoot.width)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+test("the retired Integrations address opens Settings > Browser", async ({ page }) => {
+  await setup(page);
+  await routeProviders(page);
+  await page.goto(`/extensions/integrations?${DAEMON}`);
+  await page.waitForURL((url) => url.pathname === "/settings" && url.searchParams.get("section") === "browser");
+  expect(new URL(page.url()).pathname).toBe("/settings");
+});

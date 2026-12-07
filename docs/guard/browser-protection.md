@@ -174,8 +174,8 @@ covers the task without opening sensitive surfaces.
 ## Providers
 
 Site-reputation providers can add findings to a browser card, for example that a site is new or known
-to be risky. Connect and manage them from **Protection Center → Integrations**
-(`/extensions/integrations`). Each provider has its own page under `/extensions/provider.<slug>`,
+to be risky. Connect and manage them from **Settings → Browser**; the retired
+`/extensions/integrations` address opens it. Each provider has its own page under `/extensions/provider.<slug>`,
 which shows how often it caused a review and the reasons you stopped being asked about.
 
 A provider can only make Guard more careful. A `caution` from an unverified publisher is a finding

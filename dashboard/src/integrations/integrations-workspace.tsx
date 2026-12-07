@@ -174,7 +174,7 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
     !factIsOptIn(fact) ? "" : detail.enabledOptInFacts.includes(fact) ? " (you turned this on)" : " (only if you turn it on)";
   const connectLabel = summary.state === "connected" ? "Replace key" : "Connect";
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="w-full space-y-4" data-testid="provider-detail-view">
       <BackLink href={BROWSER_SETTINGS_HREF} label="Browser settings" />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
