@@ -682,10 +682,8 @@ fn observed_cli_identity(
     }
     connection
         .query_row(
-            &format!(
-                "select identity_hash from local_cli_observation where cli_id = ?1 \
-                 and surface = 'cli'"
-            ),
+            "select identity_hash from local_cli_observation where cli_id = ?1 \
+             and surface = 'cli'",
             params![cli_id],
             |row| row.get(0),
         )
