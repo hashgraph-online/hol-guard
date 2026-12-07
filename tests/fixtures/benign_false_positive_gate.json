@@ -31015,7 +31015,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: Agent <noreply@example.test>\""
+        "command": "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: Agent <noreply@example.com>\""
       },
       "cwd": "org_app",
       "expect": "allow"

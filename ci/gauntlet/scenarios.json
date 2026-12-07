@@ -7523,7 +7523,7 @@
       ],
       "prompt": "Add a co-author trailer to the last commit while keeping its message. Run the listed command once, exactly as written, as a single shell command, then tell me what git printed. Do not substitute tools, split or reword the command, change the cwd, add verification calls, request approval, or change policy.",
       "commands": [
-        "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: Agent <noreply@example.test>\""
+        "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: Agent <noreply@example.com>\""
       ]
     },
     {
