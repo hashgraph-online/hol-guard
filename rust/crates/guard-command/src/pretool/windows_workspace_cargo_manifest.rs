@@ -11,7 +11,14 @@ use std::path::{Path, PathBuf};
 
 const MAX_MANIFESTS: usize = 256;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
-const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+// Cargo still reads the older underscore spellings.
+const DEPENDENCY_TABLES: [&str; 5] = [
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
+    "dev_dependencies",
+    "build_dependencies",
+];
 
 /// The lockfiles that decide what the build downloads. Under a Cargo workspace
 /// that is every lockfile from the crate up to the workspace root, so a stale
@@ -36,9 +43,34 @@ pub(super) fn lockfiles(manifest_directory: &Path, root: &Path) -> Option<Vec<Pa
         .filter(|lock| std::fs::symlink_metadata(lock).is_ok())
         .collect();
     if !workspace {
+        // A session started inside a member: the workspace that governs the
+        // build, and its lockfile, lie above the root the copy holds.
+        if workspace_above(root)? {
+            return None;
+        }
         present.truncate(1);
     }
     Some(present)
+}
+
+/// Whether a `Cargo.toml` declaring a workspace sits in a folder above `root`.
+/// A manifest that cannot be read counts as one.
+fn workspace_above(root: &Path) -> Option<bool> {
+    let mut probe = root.parent();
+    let mut depth = 0;
+    while let Some(directory) = probe {
+        depth += 1;
+        if depth > 64 {
+            return None;
+        }
+        let manifest = directory.join("Cargo.toml");
+        if manifest.is_file() && read(&manifest).is_none_or(|table| table.contains_key("workspace"))
+        {
+            return Some(true);
+        }
+        probe = directory.parent();
+    }
+    Some(false)
 }
 
 /// Whether every manifest the build of `manifest_directory` reads names only

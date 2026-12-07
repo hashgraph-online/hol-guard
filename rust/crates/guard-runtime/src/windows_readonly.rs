@@ -682,7 +682,10 @@ fn withheld<'a>(patterns: &'a [Regex], keep: Option<&'a Path>) -> impl Fn(&Path)
 
 /// What a toolchain copy leaves out: the files a run does not need, and,
 /// like every other staged tree, credential material and Git metadata.
-fn toolchain_withheld(host: &'static str, patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
+fn toolchain_withheld<'a>(
+    host: &'static str,
+    patterns: &'a [Regex],
+) -> impl Fn(&Path) -> bool + 'a {
     let unneeded = cargo::withheld(host);
     let credentials = dependency_withheld(patterns);
     move |relative: &Path| unneeded(relative) || credentials(relative)

@@ -217,11 +217,14 @@ fn a_stale_member_lockfile_does_not_replace_the_workspace_lockfile() {
     write(&root.join("inner/Cargo.lock"), LOCAL_LOCK);
     let command = "cargo test --manifest-path inner/Cargo.toml";
     assert!(plan(&root, "", command).is_none());
+    assert!(plan(&root, "", "cd inner && cargo test").is_none());
+    // A session started in the member does not see the workspace lockfile.
     assert!(plan(&root, "inner", "cargo test").is_none());
     // The workspace lockfile alone, when local, is enough.
     write(&root.join("Cargo.lock"), LOCAL_LOCK);
     fs::remove_file(root.join("inner/Cargo.lock")).unwrap();
-    assert!(plan(&root, "inner", "cargo test").is_some());
+    assert!(plan(&root, "", "cd inner && cargo test").is_some());
+    assert!(plan(&root, "inner", "cargo test").is_none());
 }
 
 #[test]
@@ -317,7 +320,7 @@ fn workspace_inheritance_and_members_are_read() {
         &root.join("crates/user/Cargo.toml"),
         &format!("{MEMBER_MANIFEST}\n[dependencies]\ninner = {{ workspace = true }}\n"),
     );
-    assert!(plan(&root, "crates/user", "cargo test").is_some());
+    assert!(plan(&root, "", "cd crates/user && cargo test").is_some());
     assert!(plan(&root, "", "cargo test --workspace").is_some());
     // A member that adds a registry dependency keeps the review of the
     // whole workspace.
@@ -356,4 +359,18 @@ fn patches_and_a_named_workspace_keep_the_review() {
         "[package]\nname = \"a\"\nversion = \"0.1.0\"\nworkspace = \"..\"\n",
     );
     assert!(plan(&root, "", "cargo test").is_none());
+}
+
+#[test]
+fn an_underscore_dependency_table_is_read_too() {
+    let (_temp, root) = crate_root(Some(LOCAL_LOCK));
+    assert!(plan(&root, "", "cargo test").is_some());
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    for table in ["dev_dependencies", "build_dependencies"] {
+        write(
+            &root.join("Cargo.toml"),
+            &format!("{manifest}\n[{table}]\nserde = \"1\"\n"),
+        );
+        assert!(plan(&root, "", "cargo test").is_none(), "{table}");
+    }
 }
