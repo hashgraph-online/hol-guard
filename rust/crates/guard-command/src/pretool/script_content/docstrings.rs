@@ -141,31 +141,46 @@ static PLAIN_ATTRGETTER: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// A `from operator import ...` statement, up to its closing bracket, or to
-/// the end of its line or statement when it has none.
+/// A `from operator import ...` statement: a bracketed list holding only
+/// names, commas, whitespace and comments without quotes, or an unbracketed
+/// list of names and commas on one line. Neither can hold a quote, so text
+/// inside a string literal cannot pass for an import that reaches later code.
 static OPERATOR_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^[ \t]*from[ \t]+operator[ \t]+import[ \t]*(?:\([^)]*\)|[^\n;]*)").unwrap()
+    Regex::new(concat!(
+        r"(?m)^[ \t]*from[ \t]+operator[ \t]+import[ \t]*",
+        r#"(?:\((?:[\w\s,]|#[^\n'"]*)*\)|[\w \t,]*)"#,
+    ))
+    .unwrap()
 });
 
-static ALIASED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s+as\b").unwrap());
+/// What may follow a name an import binds under its own name: a comma or the
+/// closing bracket, or, in an import without brackets, the end of the line
+/// or statement. Anything else (`as`, a line continuation, a comment) could
+/// hide an alias, so the mention counts.
+static OWN_NAME_IN_BRACKETS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t]*[,)]").unwrap());
+static OWN_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[ \t]*(?:[,;\r\n]|$)").unwrap());
 
 /// Whether `code` can read a docstring through `attrgetter`. Every mention
 /// counts except a plain call ([`PLAIN_ATTRGETTER`]) and the name imported
 /// from `operator` under its own name, which can then only be called as
 /// written. An alias (`from operator import attrgetter as ag`,
-/// `ag = attrgetter`) could
-/// be called with any name, so it counts.
+/// `ag = attrgetter`) could be called with any name, so it counts.
 fn attrgetter_reads(code: &str) -> bool {
     let imports: Vec<_> = OPERATOR_IMPORT
         .find_iter(code)
-        .map(|found| found.range())
+        .map(|found| (found.range(), found.as_str().contains('(')))
         .collect();
     ATTRGETTER.find_iter(code).any(|found| {
         let rest = &code[found.end()..];
-        let imported = imports
-            .iter()
-            .any(|span| span.start <= found.start() && found.end() <= span.end)
-            && !ALIASED.is_match(rest);
+        let imported = imports.iter().any(|(span, bracketed)| {
+            let own = if *bracketed {
+                &OWN_NAME_IN_BRACKETS
+            } else {
+                &OWN_NAME
+            };
+            span.start <= found.start() && found.end() <= span.end && own.is_match(rest)
+        });
         !imported && !PLAIN_ATTRGETTER.is_match(rest)
     })
 }
