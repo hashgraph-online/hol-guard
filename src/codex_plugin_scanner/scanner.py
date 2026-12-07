@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .capabilities import extract_declared_capabilities
+from .capabilities import extract_declared_capabilities, limit_capabilities
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks
 from .checks.code_quality import run_code_quality_checks
@@ -286,8 +286,8 @@ def _scan_repository(repo_root: Path, options: ScanOptions) -> ScanResult:
         trust_report=trust_report,
         ecosystems=ecosystems,
         packages=packages,
-        declared_capabilities=tuple(
-            sorted({capability for plugin in plugin_results for capability in plugin.declared_capabilities})
+        declared_capabilities=limit_capabilities(
+            capability for plugin in plugin_results for capability in plugin.declared_capabilities
         ),
     )
 
@@ -613,12 +613,10 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         trust_report=trust_report,
         ecosystems=tuple(sorted({package.ecosystem.value for package in reported_packages})),
         packages=tuple(_summarize_package(package) for package in reported_packages),
-        declared_capabilities=tuple(
-            sorted(
-                {
-                    *extract_declared_capabilities(reported_packages),
-                    *(capability for plugin in plugin_results for capability in plugin.declared_capabilities),
-                }
+        declared_capabilities=limit_capabilities(
+            (
+                *extract_declared_capabilities(reported_packages),
+                *(capability for plugin in plugin_results for capability in plugin.declared_capabilities),
             )
         ),
     )

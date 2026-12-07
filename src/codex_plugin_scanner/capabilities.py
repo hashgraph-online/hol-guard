@@ -10,9 +10,11 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from .ecosystems.types import NormalizedPackage
+if TYPE_CHECKING:
+    from .ecosystems.types import NormalizedPackage
 
 _MAX_CAPABILITIES = 512
 _MAX_VALUE_LENGTH = 180
@@ -34,6 +36,7 @@ _CATEGORY_KEYS: dict[str, tuple[str, ...]] = {
     "account_scopes": ("scopes", "oauth_scopes", "oauthScopes", "account_scopes", "permissions"),
     "side_effects": ("sideEffects", "side_effects", "writes", "write", "reads", "read"),
 }
+CAPABILITY_MANIFEST_KEYS = frozenset(key for keys in _CATEGORY_KEYS.values() for key in keys) | {"capabilities"}
 
 
 def _safe_scalar(value: object, *, key: str, category: str) -> str | None:
@@ -49,15 +52,27 @@ def _safe_scalar(value: object, *, key: str, category: str) -> str | None:
     if category in {"commands", "subprocesses"}:
         return text.split(maxsplit=1)[0]
     if category == "network_destinations" or _URL_KEY.search(key):
-        parsed = urlsplit(text if "://" in text else f"//{text}")
+        try:
+            parsed = urlsplit(text if "://" in text else f"//{text}")
+        except ValueError:
+            return None
         netloc = parsed.netloc.rsplit("@", 1)[-1]
         if not netloc:
             return None
-        host, separator, port = netloc.partition(":")
-        origin = host.lower()
-        if separator and port.isdigit():
-            origin = f"{origin}:{port}"
-        return f"{parsed.scheme.lower() + '://' if parsed.scheme else ''}{origin}{parsed.path or ''}".rstrip("/")
+        if netloc.startswith("["):
+            closing = netloc.find("]")
+            if closing < 0:
+                return None
+            origin = netloc[: closing + 1].lower()
+            port = netloc[closing + 1 :]
+            if port.startswith(":") and port[1:].isdigit():
+                origin += port
+        else:
+            host, separator, port = netloc.rpartition(":")
+            origin = (host if separator and port.isdigit() else netloc).lower()
+            if separator and port.isdigit():
+                origin += f":{port}"
+        return f"{parsed.scheme.lower() + '://' if parsed.scheme else ''}{origin}"
     if category == "file_paths" or _PATH_KEY.search(key):
         text = re.sub(r"^/(?:Users|home)/[^/]+", "/<user>", text)
         text = re.sub(r"^[A-Za-z]:[\\/][^\\/]+", "<user>", text)
@@ -66,6 +81,15 @@ def _safe_scalar(value: object, *, key: str, category: str) -> str | None:
 
 def _add_value(values: set[str], category: str, value: object, *, key: str) -> None:
     if isinstance(value, Mapping):
+        if category == "network_destinations":
+            name = value.get("name")
+            if isinstance(name, str) and _SECRET_KEY.search(name):
+                return
+            for nested_key, nested_value in value.items():
+                if not isinstance(nested_key, str) or not _URL_KEY.search(nested_key):
+                    continue
+                _add_value(values, category, nested_value, key=nested_key)
+            return
         for nested_key, nested_value in value.items():
             if not isinstance(nested_key, str) or not nested_key or _SECRET_KEY.search(nested_key):
                 continue
@@ -73,9 +97,7 @@ def _add_value(values: set[str], category: str, value: object, *, key: str) -> N
                 _add_value(values, category, nested_value, key=category)
             elif category != "network_destinations":
                 _add_value(values, category, nested_key, key=nested_key)
-            if category == "network_destinations" or (
-                category != "environment_keys" and isinstance(nested_value, (Mapping, list, tuple, set))
-            ):
+            if category != "environment_keys" and isinstance(nested_value, (Mapping, list, tuple, set)):
                 _add_value(values, category, nested_value, key=nested_key)
         return
     if isinstance(value, (list, tuple, set)):
@@ -96,7 +118,10 @@ def _extract_manifest(manifest: Mapping[str, object], values: set[str], *, depth
     if isinstance(capabilities, Mapping):
         for name, value in capabilities.items():
             if isinstance(name, str) and name and not _SECRET_KEY.search(name):
-                values.add(f"capability:{name}")
+                safe_name = _safe_scalar(name, key="capability", category="capability")
+                if safe_name is None:
+                    continue
+                values.add(f"capability:{safe_name}")
                 if isinstance(value, (Mapping, list, tuple, set)):
                     _add_value(values, name, value, key=name)
     if depth >= 2:
@@ -106,7 +131,9 @@ def _extract_manifest(manifest: Mapping[str, object], values: set[str], *, depth
         if isinstance(nested, Mapping):
             for name, declaration in nested.items():
                 if isinstance(name, str) and name and not _SECRET_KEY.search(name):
-                    values.add(f"integration:{name}")
+                    safe_name = _safe_scalar(name, key="integration", category="integration")
+                    if safe_name is not None:
+                        values.add(f"integration:{safe_name}")
                 if isinstance(declaration, Mapping):
                     _extract_manifest(declaration, values, depth=depth + 1)
         elif isinstance(nested, list):
@@ -130,7 +157,12 @@ def extract_declared_capabilities(packages: Iterable[NormalizedPackage]) -> tupl
         _extract_manifest(package.raw_manifest, values)
         if len(values) >= _MAX_CAPABILITIES:
             break
-    return tuple(sorted(values)[:_MAX_CAPABILITIES])
+    return limit_capabilities(values)
+
+
+def limit_capabilities(values: Iterable[str]) -> tuple[str, ...]:
+    """Apply the public snapshot size bound after aggregating packages."""
+    return tuple(sorted({item for item in values if isinstance(item, str) and item})[:_MAX_CAPABILITIES])
 
 
 def capability_digest(declared: Iterable[str]) -> str | None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import suppress
 from pathlib import Path
 
+from ..capabilities import CAPABILITY_MANIFEST_KEYS
 from ..skill_frontmatter import read_skill_metadata
 from .base import iter_safe_recursive_files
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
@@ -38,6 +39,9 @@ class SkillAdapter:
             for key in ("name", "description", "license")
             if isinstance(value := frontmatter.get(key), str) and value.strip()
         }
+        declared_fields = {
+            key: frontmatter[key] for key in CAPABILITY_MANIFEST_KEYS if key in frontmatter
+        }
         return NormalizedPackage(
             ecosystem=Ecosystem.SKILL,
             package_kind=candidate.package_kind,
@@ -46,5 +50,5 @@ class SkillAdapter:
             name=fields.get("name") or candidate.root_path.name,
             metadata={key: fields[key] for key in ("description", "license") if key in fields},
             components={"skills": (skill_path.name,) if skill_path else ()},
-            raw_manifest={**fields},
+            raw_manifest={**fields, **declared_fields},
         )
