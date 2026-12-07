@@ -93,27 +93,32 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
             assert_eq!(decision, "allow", "{harness}: {command}: {reason_code}");
         }
     }
-    // `merge.renormalize` runs merged blobs through the configured filters,
-    // so a check with any filter defined keeps its review.
+    // A configured filter, such as the Git LFS filter most machines define,
+    // starts only when `merge.renormalize` is on: the check stays a read
+    // beside the filter and keeps its review once renormalization is enabled.
+    let command = "git merge-tree --write-tree HEAD origin/main";
     fixture::git(
         &home,
         &repository,
-        &["config", "filter.custom.clean", "./scripts/clean"],
+        &["config", "filter.lfs.process", "git-lfs filter-process"],
     );
     for harness in HARNESSES {
-        let command = "git merge-tree --write-tree HEAD origin/main";
         let (decision, reason_code) = decide(harness, command, &home, &repository);
-        assert_ne!(decision, "allow", "{harness}: {command}: {reason_code}");
+        assert_eq!(decision, "allow", "{harness}: filter: {reason_code}");
+    }
+    fixture::git(&home, &repository, &["config", "merge.renormalize", "true"]);
+    for harness in HARNESSES {
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_ne!(decision, "allow", "{harness}: renormalize: {reason_code}");
     }
     fixture::git(
         &home,
         &repository,
-        &["config", "--unset", "filter.custom.clean"],
+        &["config", "--unset", "merge.renormalize"],
     );
     // A merge that meets a gitlink both sides changed opens the submodule's
     // repository under its own configuration, so a repository with a
     // recorded gitlink or a kept submodule repository keeps its review.
-    let command = "git merge-tree --write-tree HEAD origin/main";
     fixture::git(
         &home,
         &repository,

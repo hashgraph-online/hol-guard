@@ -519,7 +519,7 @@ fn probe(
     let pattern = if operation == "merge-tree" {
         concat!(
             "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor",
-            "|merge\\..*\\.driver)$"
+            "|merge\\..*\\.driver|merge\\.renormalize)$"
         )
     } else {
         "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor)$"
@@ -852,12 +852,13 @@ fn probe(
                         && key == "diff.astextplain.textconv"
                         && value == "astextplain")
             }
+            key if key.starts_with("filter.") => filtered && !value.is_empty() && !filters_unused,
             // `merge.renormalize` makes a merge run each blob it merges
-            // through the clean and smudge filters, so a conflict check with
-            // any filter configured keeps its review.
-            key if key.starts_with("filter.") => {
-                !value.is_empty() && ((filtered && !filters_unused) || operation == "merge-tree")
-            }
+            // through the configured clean and smudge filters, such as the
+            // Git LFS filter most machines define globally. Without it a
+            // merge-tree check starts no filter, so only an enabled (or
+            // unreadable) setting keeps the check's review.
+            "merge.renormalize" => operation == "merge-tree" && !disabled,
             "format.pretty" => {
                 signature_requested |= verifies && value.contains("%G");
                 false

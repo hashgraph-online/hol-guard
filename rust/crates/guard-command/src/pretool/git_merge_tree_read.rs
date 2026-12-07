@@ -8,10 +8,11 @@
 //! run it to ask whether two branches merge cleanly.
 //!
 //! The merge can start a program in two ways: a `merge.<driver>.driver` a
-//! `.gitattributes` rule selects, and, with `merge.renormalize`, the
+//! `.gitattributes` rule selects, and, with `merge.renormalize` enabled, the
 //! `filter.<name>` programs each merged blob passes through. The
-//! configuration probe refuses the read when any driver or filter is
-//! configured, so only Git's built-in drivers run. A gitlink both sides
+//! configuration probe refuses the read when any driver is configured or
+//! renormalization is on, so only Git's built-in drivers run and no filter
+//! (such as the Git LFS filter most machines define) starts. A gitlink both sides
 //! changed makes Git open that submodule's repository, under configuration
 //! the probe never read, so a repository with submodules keeps its review.
 //! `--stdin` reads its operands from a pipe this proof never sees, and a
