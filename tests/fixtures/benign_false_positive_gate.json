@@ -15833,6 +15833,54 @@
       "expect": "allow"
     },
     {
+      "id": "go-test-run-filter-anchored-with-a-dollar",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "go test -run 'TestSlug$' ./..."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "go-test-benchmarks-only-anchored-empty-run",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "go test -run '^$' -bench . ./..."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "go-test-unquoted-run-filter-anchored-with-a-dollar",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "go test -run=^$ -bench=. ./..."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "routine-cargo-build",
       "fix_area": "package",
       "harnesses": [
