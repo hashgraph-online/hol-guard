@@ -121,15 +121,21 @@ forgotten is left as it is.
 When an agent needs browser tools that are not connected yet, Guard connects them for you from a
 link. You do not edit MCP settings by hand.
 
-1. Ask the agent for browser work, or ask it to set up browser tools. If no browser driver is
-   connected to that AI tool, Guard hands the agent a link to the connect page, and the agent passes
-   it on to you. You can also open the page yourself from **Connect a driver** under **Browser
-   sessions** in the Browser area.
+1. In Claude Code or Codex, ask the agent for browser work, or ask it to set up browser tools. If
+   no browser driver is connected to that AI tool, Guard hands the agent a link to the connect page,
+   and the agent passes it on to you. Cursor's prompt hook cannot hand the agent a note, so in
+   Cursor run `hol-guard browser connect <driver> --harness cursor` for the link. You can also open
+   the page yourself from **Connect a driver** under **Browser sessions** in the Browser area.
 2. The page (`/extensions/browser/connect/<driver>/<ai-tool>`) shows the exact change: the settings
-   file, the server name and the entry Guard adds. Switch between **Claude Code**, **Codex** and
-   **Cursor** at the top of the page.
-3. Press **Connect**. Guard writes that one entry and keeps the rest of the file, including comments
-   and layout, as it was. A copy of the previous file is kept in Guard's backups.
+   file, the server name and the entry Guard adds. When you open the page from the Browser area,
+   you can switch between **Claude Code**, **Codex** and **Cursor** at the top of the page. A page
+   opened from an agent's link stays on the AI tool the link names; for another AI tool, ask for a
+   new link or open the page from the Browser area.
+3. Press **Connect**. Guard writes that one entry and keeps the other settings. Codex's TOML file
+   keeps its comments and layout. Claude Code and Cursor JSON files are written out again with
+   their key order, indentation and line endings, but inline objects and arrays become multiline
+   and blank lines between entries are dropped. A copy of the previous file is kept in Guard's
+   backups.
 4. Restart the AI tool or start a new agent session. A session that is already running does not load
    new MCP servers.
 
@@ -149,10 +155,15 @@ never reaches the browser you are signed in to.
 
 Guard writes nothing when:
 
-- the driver is already connected, under any server name. The page says so.
+- the driver is already connected and turned on, under any server name. The page says so. An entry
+  that runs the driver but is turned off (`enabled = false` in Codex) is reported, and Guard leaves
+  turning it back on to you.
+- the file would grow past the size Guard changes safely.
 - the file already has a different entry with the same server name, or Guard cannot read the file.
   The page shows the problem and the entry it would have added.
-- the file changed after you opened the preview. Press **Review again** to see the new preview.
+- the file changed after you opened the preview, or changed while Guard was writing it. Press
+  **Review again** to see the new preview. If the file changed in the moment Guard wrote it and
+  Guard could not put the other version back, it keeps that version beside the file and names it.
 
 Each confirmation is valid once. The connect routes refuse requests from agent shells, so an agent
 cannot connect a driver for itself. A link opens only the connect page, connects only the driver and

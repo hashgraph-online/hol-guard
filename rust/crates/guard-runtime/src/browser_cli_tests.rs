@@ -296,5 +296,9 @@ fn connect_text_hands_over_the_link_and_never_writes() {
     assert!(text.contains("--isolated"), "{text}");
     assert!(!home.path().join(".claude.json").exists());
     let offline = connect_text(&preview, None);
-    assert!(offline.contains("HOL Guard is not running"), "{offline}");
+    assert!(
+        offline.contains("no confirmation link could be made"),
+        "{offline}"
+    );
+    assert!(!offline.contains("is not running"), "{offline}");
 }

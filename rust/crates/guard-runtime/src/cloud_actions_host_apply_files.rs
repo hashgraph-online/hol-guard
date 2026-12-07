@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-pub(super) const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
 pub(super) const NEW_FILE_MODE: u32 = 0o600;
 pub(super) const PRIVATE_DIR_MODE: u32 = 0o700;
 const REPLACE_ATTEMPTS: u32 = 20;

@@ -94,6 +94,66 @@ fn an_entry_is_connected_by_what_it_runs_not_by_its_name() {
 }
 
 #[test]
+fn only_the_program_that_runs_counts_as_the_driver() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let settings = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let action = |entry: &str| {
+        fs::write(
+            &settings,
+            format!("{{\"mcpServers\": {{\"web\": {entry}}}}}"),
+        )
+        .unwrap();
+        plan("playwright", "cursor", &environment)
+            .unwrap()
+            .server
+            .action
+    };
+
+    for runs in [
+        r#"{"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}"#,
+        r#"{"command": "npx", "args": ["--package", "@playwright/mcp", "mcp-server-playwright"]}"#,
+        r#"{"command": "npx", "args": ["--package=@playwright/mcp@1.2", "run"]}"#,
+        r#"{"command": "pnpm", "args": ["dlx", "@playwright/mcp"]}"#,
+        r#"{"command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp"]}"#,
+        r#"{"command": "NPX.CMD", "args": ["@playwright/mcp"]}"#,
+    ] {
+        assert_eq!(action(runs), "already_connected", "{runs}");
+    }
+    for other in [
+        r#"{"command": "node", "args": ["server.js", "--label", "@playwright/mcp"]}"#,
+        r#"{"command": "npx", "args": ["-y", "other-mcp", "@playwright/mcp"]}"#,
+        r#"{"command": "npm", "args": ["install", "@playwright/mcp"]}"#,
+        r#"{"args": ["@playwright/mcp"]}"#,
+    ] {
+        assert_eq!(action(other), "add", "{other}");
+    }
+}
+
+#[test]
+fn a_turned_off_entry_is_neither_connected_nor_overwritten() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let settings = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(
+        &settings,
+        r#"{"mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp"], "disabled": true}}}"#,
+    )
+    .unwrap();
+    let preview = plan("playwright", "cursor", &environment).unwrap();
+    assert_eq!(preview.server.action, "conflict");
+    assert!(preview
+        .server
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("turned off"));
+    assert!(!preview.writes());
+}
+
+#[test]
 fn claude_config_dir_moves_the_settings_file() {
     let home = tempfile::tempdir().unwrap();
     let mut environment = environment(home.path());

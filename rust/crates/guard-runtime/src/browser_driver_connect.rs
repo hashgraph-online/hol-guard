@@ -99,21 +99,75 @@ impl Driver {
 
     /// Whether an existing entry already runs this driver, by what it runs
     /// and never by its name: an entry under the driver's name that runs
-    /// something else is a conflict, not a connected driver.
+    /// something else is a conflict, not a connected driver. Only the program
+    /// that runs counts: the driver's own program, or its package handed to a
+    /// package runner (`npx`, `bunx`, `pnpm dlx`, `npm exec`, behind `cmd /c`
+    /// on Windows). A driver name among another program's arguments does not.
     fn launches(&self, entry: &Map<String, Value>) -> bool {
-        let mut words = entry
+        let Some(command) = entry.get("command").and_then(Value::as_str) else {
+            return false;
+        };
+        let args: Vec<&str> = entry
             .get("args")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .chain(entry.get("command"))
-            .filter_map(Value::as_str);
-        words.any(|word| {
-            let file = word.rsplit(['/', '\\']).next().unwrap_or(word);
-            let program = file.trim_end_matches(".cmd").trim_end_matches(".exe");
-            self.packages.contains(&package_name(word)) || self.programs.contains(&program)
-        })
+            .filter_map(Value::as_str)
+            .collect();
+        self.runs(command, &args)
     }
+
+    fn runs(&self, command: &str, args: &[&str]) -> bool {
+        let program = program_name(command);
+        if self.programs.contains(&program.as_str()) {
+            return true;
+        }
+        let launched = match (program.as_str(), args.first().copied()) {
+            ("cmd", Some(flag)) if flag.eq_ignore_ascii_case("/c") => {
+                return args
+                    .get(1)
+                    .is_some_and(|inner| self.runs(inner, &args[2..]));
+            }
+            ("npx" | "bunx" | "pnpx", _) => args,
+            ("npm" | "pnpm" | "yarn" | "bun", Some("exec" | "dlx" | "x")) => &args[1..],
+            _ => return false,
+        };
+        self.runner_starts(launched)
+    }
+
+    /// Whether a package runner given `args` starts this driver: a
+    /// `--package` value or the first word that is not an option.
+    fn runner_starts(&self, args: &[&str]) -> bool {
+        let mut words = args.iter().copied();
+        while let Some(word) = words.next() {
+            let package = match word {
+                "-p" | "--package" => words.next(),
+                "--" => continue,
+                _ => match word.strip_prefix("--package=") {
+                    Some(value) => Some(value),
+                    None if word.starts_with('-') => continue,
+                    None => {
+                        return self.packages.contains(&package_name(word))
+                            || self.programs.contains(&program_name(word).as_str());
+                    }
+                },
+            };
+            if package.is_some_and(|package| self.packages.contains(&package_name(package))) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// `/usr/bin/npx`, `npx.cmd` and `NPX.EXE` read as `npx`.
+fn program_name(word: &str) -> String {
+    let file = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    let lower = file.to_ascii_lowercase();
+    [".cmd", ".exe", ".bat", ".ps1"]
+        .iter()
+        .find_map(|suffix| lower.strip_suffix(suffix))
+        .map_or_else(|| lower.clone(), str::to_owned)
 }
 
 /// `@scope/name@1.2` and `name@latest` read as the package name.

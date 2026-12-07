@@ -25,6 +25,8 @@ fn browser_work_is_recognised() {
         "open the docs site in the browser and take a screenshot",
         "can you drive chrome devtools for this?",
         "Test the checkout flow in a browser",
+        "Can you set up browser tools?",
+        "connect a browser for this agent",
     ] {
         assert!(asks_for_browser(prompt), "{prompt}");
     }

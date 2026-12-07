@@ -80,8 +80,9 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>) -> String {
                     "Nothing was written. Give the user this link to review and confirm the change \
                      in HOL Guard:\n\n  {link}\n"
                 ),
-                None => "Nothing was written. HOL Guard is not running, so no confirmation link \
-                         could be made. Ask the user to open HOL Guard, then run this command again.\n"
+                None => "Nothing was written, and no confirmation link could be made. Make sure \
+                         HOL Guard is running, then run this command again, or open the Browser \
+                         area in the HOL Guard dashboard and connect the driver there.\n"
                     .to_owned(),
             };
             format!(

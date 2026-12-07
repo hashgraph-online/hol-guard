@@ -19,8 +19,8 @@ const DRIVER_WORDS: [&str; 6] = [
     "devtools mcp",
     "browser mcp",
 ];
-/// Browser work, when the prompt also says "browser".
-const BROWSER_TASKS: [&str; 10] = [
+/// Browser work, or setting up browser tools, when the prompt also says "browser".
+const BROWSER_TASKS: [&str; 15] = [
     "automate",
     "navigate",
     "click",
@@ -31,6 +31,11 @@ const BROWSER_TASKS: [&str; 10] = [
     "scrape",
     "log in",
     "fill",
+    "set up",
+    "setup",
+    "connect",
+    "install",
+    "enable",
 ];
 
 /// Whether the prompt asks for work that needs browser tools.

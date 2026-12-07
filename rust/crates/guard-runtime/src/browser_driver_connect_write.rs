@@ -2,9 +2,12 @@
 //!
 //! A settings file that is a link is refused, so Guard never writes wherever
 //! the link points. The earlier file is copied into the Guard home first. The
-//! new file is written beside the old one, the old one is read again right
-//! before the move so an edit the AI tool made meanwhile is never lost, and
-//! the result is read back. A new file is linked into place, which fails if
+//! new file is written beside the old one and swapped into place in one step
+//! (`browser_driver_connect_swap.rs`); the file it displaced must still be the
+//! one the preview read, or it is swapped back and the write is refused, so an
+//! edit the AI tool saved after Guard's last check is never lost. Where the
+//! platform cannot swap, the file is read again right before a rename. The
+//! result is read back. A new file is linked into place, which fails if
 //! another program created the file in between.
 
 use std::fs;
@@ -12,6 +15,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cloud_actions_host_apply::files;
+
+#[path = "browser_driver_connect_swap.rs"]
+mod swap;
 
 /// A refusal shown to the person: a stable code and a sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +146,15 @@ pub(crate) fn write_settings(write: &Write<'_>) -> Result<(), Failure> {
     if read_settings(path)?.as_deref() != write.before {
         return Err(changed(path));
     }
+    if write.after.len() as u64 > files::MAX_SETTINGS_BYTES {
+        return Err(Failure::new(
+            "settings_too_large",
+            format!(
+                "{} would be too large to change safely. Add the entry yourself from the preview.",
+                path.display()
+            ),
+        ));
+    }
     save_backup(write)?;
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|error| io_failure("write_failed", parent, &error))?;
@@ -151,8 +166,10 @@ pub(crate) fn write_settings(write: &Write<'_>) -> Result<(), Failure> {
     let temporary = files::write_temporary(path, write.after, mode)
         .map_err(|error| io_failure("write_failed", path, &error))?;
     let moved = publish(write, &temporary);
-    let _ = files::remove_if_present(&temporary);
-    moved?;
+    if !matches!(moved, Err(Kept(_))) {
+        let _ = files::remove_if_present(&temporary);
+    }
+    moved.map_err(Published::into_failure)?;
     files::sync_directory(parent);
     if read_settings(path)?.as_deref() != Some(write.after) {
         return Err(Failure::new(
@@ -163,19 +180,64 @@ pub(crate) fn write_settings(write: &Write<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
-fn publish(write: &Write<'_>, temporary: &Path) -> Result<(), Failure> {
+/// A failed publication. `Kept` leaves the temporary file in place because it
+/// holds another program's version of the settings.
+enum Published {
+    Failed(Failure),
+    Kept(Failure),
+}
+use Published::{Failed, Kept};
+
+impl Published {
+    fn into_failure(self) -> Failure {
+        match self {
+            Failed(failure) | Kept(failure) => failure,
+        }
+    }
+}
+
+impl From<Failure> for Published {
+    fn from(failure: Failure) -> Self {
+        Failed(failure)
+    }
+}
+
+fn publish(write: &Write<'_>, temporary: &Path) -> Result<(), Published> {
     let path = write.path;
-    // Read again right before the move: the window for a lost edit is the move itself.
     if read_settings(path)?.as_deref() != write.before {
-        return Err(changed(path));
+        return Err(changed(path).into());
     }
-    match write.before {
-        Some(_) => files::replace_file(temporary, path)
-            .map_err(|error| io_failure("write_failed", path, &error)),
-        None => match fs::hard_link(temporary, path) {
+    let Some(before) = write.before else {
+        return match fs::hard_link(temporary, path) {
             Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(changed(path)),
-            Err(error) => Err(io_failure("write_failed", path, &error)),
-        },
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(changed(path).into())
+            }
+            Err(error) => Err(io_failure("write_failed", path, &error).into()),
+        };
+    };
+    let swapped = swap::exchange(temporary, path)
+        .map_err(|error| io_failure("write_failed", path, &error))?;
+    if !swapped {
+        return files::replace_file(temporary, path)
+            .map_err(|error| io_failure("write_failed", path, &error).into());
     }
+    // `temporary` now holds the file that was at `path` until the swap.
+    if read_settings(temporary)?.as_deref() == Some(before) {
+        return Ok(());
+    }
+    let restored = swap::exchange(temporary, path).unwrap_or(false)
+        && read_settings(temporary).ok().flatten().as_deref() == Some(write.after);
+    if restored {
+        return Err(changed(path).into());
+    }
+    Err(Kept(Failure::new(
+        "settings_changed",
+        format!(
+            "{} changed while Guard was writing it. Guard did not delete the other version; \
+             it is kept at {}. Compare the two files, then review the new preview.",
+            path.display(),
+            temporary.display()
+        ),
+    )))
 }

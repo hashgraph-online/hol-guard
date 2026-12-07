@@ -140,6 +140,22 @@ fn holds_link_bound_session(request: &Request<'_>, token: &[u8]) -> bool {
     })
 }
 
+/// Whether the caller holds only browser connect link sessions: no auth
+/// header and no session from any other surface.
+pub(super) fn holds_only_connect_sessions(request: &Request<'_>, token: &[u8]) -> bool {
+    if token_matches(request, token) == Some(true) {
+        return false;
+    }
+    let now = now_micros();
+    let surfaces: Vec<String> = session_candidates(request)
+        .into_iter()
+        .flatten()
+        .filter_map(|candidate| verified_payload(candidate, token, now))
+        .filter_map(|claims| text(&claims, "surface"))
+        .collect();
+    !surfaces.is_empty() && surfaces.iter().all(|surface| surface == LINK_SURFACES[1])
+}
+
 /// A caller of `POST /v1/initialize`, which the daemon opens to any allowed
 /// origin, and whether it also holds the auth token, which alone lets it see
 /// the newest sessions: the route is no session path, so `_header_token_is_valid`

@@ -1,4 +1,7 @@
-import { r as reactExports, gd as previewBrowserConnect, ge as confirmBrowserConnect, j as jsxRuntimeExports, gf as BrowserConnectError, gg as CONNECT_HARNESSES, eR as browserConnectPath, a0 as HiMiniCheckCircle, aG as HiMiniExclamationTriangle, x as HiMiniShieldCheck } from "../guard-dashboard.js";
+import { r as reactExports, gd as previewBrowserConnect, ge as confirmBrowserConnect, j as jsxRuntimeExports, gf as BrowserConnectError, gg as dashboardSessionScope, gh as readGuardToken, gi as CONNECT_HARNESSES, eR as browserConnectPath, a0 as HiMiniCheckCircle, aG as HiMiniExclamationTriangle, x as HiMiniShieldCheck } from "../guard-dashboard.js";
+function connectLinkBound() {
+  return dashboardSessionScope(readGuardToken())?.kind === "connect";
+}
 const BUTTON = "inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-60";
 const PRIMARY = `${BUTTON} bg-brand-blue text-white hover:bg-brand-dark`;
 const SECONDARY = `${BUTTON} border border-brand-dark/15 bg-white text-brand-dark hover:bg-slate-50`;
@@ -34,6 +37,7 @@ function Heading(props) {
   ] });
 }
 function HarnessSwitch(props) {
+  if (props.bound) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": "AI tool", className: "mt-5 flex flex-wrap gap-2", children: CONNECT_HARNESSES.map((harness) => {
     const current = harness.id === props.target.harness;
     return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -88,15 +92,18 @@ function Notice(props) {
 }
 function BrowserConnectPage(props) {
   const { target, onNavigate } = props;
+  const [bound] = reactExports.useState(() => props.bound ?? connectLinkBound());
   const { driver, harness } = target;
   const [page, setPage] = reactExports.useState({ kind: "loading" });
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
+  const [confirmFailed, setConfirmFailed] = reactExports.useState(false);
   const latest = reactExports.useRef(0);
   const load = reactExports.useCallback(async () => {
     const request = ++latest.current;
     setPage({ kind: "loading" });
     setError(null);
+    setConfirmFailed(false);
     try {
       const preview2 = await previewBrowserConnect({ driver, harness });
       if (request === latest.current) setPage({ kind: "ready", preview: preview2 });
@@ -115,14 +122,19 @@ function BrowserConnectPage(props) {
       setPage({ kind: "connected", preview: preview2 });
     } catch (caught) {
       setError(connectFailureMessage(caught));
+      setConfirmFailed(true);
     } finally {
       setBusy(false);
     }
   }, []);
   const preview = page.kind === "ready" || page.kind === "connected" ? page.preview : null;
+  const cancel = reactExports.useCallback(() => {
+    if (bound) setPage({ kind: "cancelled" });
+    else onNavigate("/extensions");
+  }, [bound, onNavigate]);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "mx-auto w-full max-w-2xl pt-6", "aria-labelledby": "browser-connect-heading", "aria-busy": page.kind === "loading" || busy, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(Heading, { target, preview }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessSwitch, { target, disabled: busy, onNavigate }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessSwitch, { target, disabled: busy, bound, onNavigate }),
     page.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-6 text-base text-brand-dark/80", children: "Reading the AI tool's settings." }) : null,
     page.kind === "failed" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: page.message }),
@@ -142,7 +154,11 @@ function BrowserConnectPage(props) {
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm leading-6 text-brand-dark/75", children: "Guard reviews the agent's browser actions like any other action. A copy of the previous settings file is kept in Guard's backups." })
     ] }) : null,
-    page.kind === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReadyBody, { preview: page.preview, busy, error, onConfirm: confirm, onReload: load, onNavigate }) : null
+    page.kind === "cancelled" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Cancelled. Nothing was written." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "You can close this tab. To connect later, ask the agent for a new link." })
+    ] }) : null,
+    page.kind === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReadyBody, { preview: page.preview, busy, error, confirmFailed, onConfirm: confirm, onReload: load, onCancel: cancel }) : null
   ] });
 }
 function ReadyBody(props) {
@@ -170,20 +186,19 @@ function ReadyBody(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: "The entry Guard would have added" })
     ] });
   }
-  const stale = props.error !== null && /changed|expired|already used/.test(props.error);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-6 max-w-prose text-base leading-7 text-brand-dark/80", children: [
       "Guard adds one MCP server entry to ",
       preview.harnessLabel,
-      "'s settings. Other settings, comments and layout stay as they are."
+      "'s settings. Other settings stay as they are, and Guard keeps a copy of the old file."
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ChangeFacts, { preview }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: "Entry to add" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-6 text-sm leading-6 text-brand-dark/75", children: preview.restartNote }),
     props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: props.error }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-col-reverse gap-3 sm:flex-row", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: SECONDARY, disabled: props.busy, onClick: () => props.onNavigate("/extensions"), children: "Cancel" }),
-      stale ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: PRIMARY, disabled: props.busy, onClick: () => {
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: SECONDARY, disabled: props.busy, onClick: props.onCancel, children: "Cancel" }),
+      props.confirmFailed ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: PRIMARY, disabled: props.busy, onClick: () => {
         void props.onReload();
       }, children: "Review again" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: PRIMARY, disabled: props.busy || preview.challenge === null, onClick: () => {
         void props.onConfirm(preview);
@@ -194,5 +209,6 @@ function ReadyBody(props) {
 export {
   BrowserConnectPage,
   ReadyBody,
-  connectFailureMessage
+  connectFailureMessage,
+  connectLinkBound
 };

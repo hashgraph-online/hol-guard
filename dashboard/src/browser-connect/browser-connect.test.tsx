@@ -11,6 +11,7 @@ import {
   parseBrowserConnectPath,
 } from "./browser-connect-api";
 import { BrowserConnectPage, connectFailureMessage, ReadyBody } from "./browser-connect-page";
+import { dashboardSessionScope, sessionScopeCanDecide } from "../dashboard-session-scope";
 
 // The page address names one driver and one AI tool, and nothing else.
 assert.deepEqual(parseBrowserConnectPath("/extensions/browser/connect/browser.playwright-mcp/claude-code"), {
@@ -52,15 +53,16 @@ assert.throws(() => normalizePreview({ ...answer, action: "rewrite" }), BrowserC
 assert.throws(() => normalizePreview(null), BrowserConnectError);
 
 const noop = async () => {};
-const render = (overrides: Partial<typeof preview>, error: string | null = null) =>
+const render = (overrides: Partial<typeof preview>, error: string | null = null, confirmFailed = error !== null) =>
   renderToStaticMarkup(
     createElement(ReadyBody, {
       preview: { ...preview, ...overrides },
       busy: false,
       error,
+      confirmFailed,
       onConfirm: noop,
       onReload: noop,
-      onNavigate: () => {},
+      onCancel: () => {},
     }),
   );
 
@@ -79,6 +81,10 @@ const stale = render({}, connectFailureMessage(new BrowserConnectError("settings
 assert.match(stale, /changed after this preview/);
 assert.match(stale, /Review again/);
 assert.doesNotMatch(stale, /Connect Playwright MCP/);
+// Any failed confirmation spent its challenge, so it also asks for a fresh review.
+const failed = render({}, connectFailureMessage(new BrowserConnectError("settings_too_large", 400, "The settings file is too large.")));
+assert.match(failed, /Review again/);
+assert.doesNotMatch(failed, /Connect Playwright MCP/);
 assert.match(connectFailureMessage(new BrowserConnectError("browser_proof_invalid", 403)), /expired or was already used/);
 assert.match(connectFailureMessage(new BrowserConnectError("unauthorized", 401)), /Ask the agent for a new one/);
 
@@ -90,13 +96,33 @@ const conflict = render({ action: "conflict", problem: "The file has a different
 assert.match(conflict, /different entry named playwright/);
 assert.doesNotMatch(conflict, /Connect Playwright MCP/);
 
-// The page opens on the AI tool the link names and offers the other two.
+// Opened from the Browser area, the page starts on the named AI tool and offers the other two.
 const page = renderToStaticMarkup(
-  createElement(BrowserConnectPage, { target: { driver: "browser.playwright-mcp", harness: "cursor" }, onNavigate: () => {} }),
+  createElement(BrowserConnectPage, { target: { driver: "browser.playwright-mcp", harness: "cursor" }, onNavigate: () => {}, bound: false }),
 );
 assert.match(page, /aria-current="page"[^>]*>Cursor</);
 assert.match(page, />Claude Code</);
 assert.match(page, />Codex</);
+
+// Opened from an agent's link, the session reaches one AI tool only, so no switch is offered.
+const boundPage = renderToStaticMarkup(
+  createElement(BrowserConnectPage, { target: { driver: "browser.playwright-mcp", harness: "cursor" }, onNavigate: () => {}, bound: true }),
+);
+assert.doesNotMatch(boundPage, /aria-label="AI tool"/);
+assert.doesNotMatch(boundPage, />Claude Code</);
+
+// A connect link's session is read as connect-only: it decides no request.
+const claims = (body: Record<string, unknown>) =>
+  `gld1.${Buffer.from(JSON.stringify(body)).toString("base64url")}.sig`;
+const connectSession = claims({ surface: "browser-connect", driver: "browser.playwright-mcp", harness: "cursor", expires_at: "2999-01-01T00:00:00Z" });
+assert.deepEqual(dashboardSessionScope(connectSession), {
+  kind: "connect",
+  driver: "browser.playwright-mcp",
+  harness: "cursor",
+  expiresAtMs: Date.parse("2999-01-01T00:00:00Z"),
+});
+assert.equal(sessionScopeCanDecide(dashboardSessionScope(connectSession), "a".repeat(32), Date.now()), false);
+assert.equal(dashboardSessionScope(claims({ expires_at: "2999-01-01T00:00:00Z" }))?.kind, "full");
 
 // A preview without a challenge never posts.
 await assert.rejects(confirmBrowserConnect({ ...preview, challenge: null }), (error: unknown) => error instanceof BrowserConnectError && error.code === "browser_nothing_to_change");

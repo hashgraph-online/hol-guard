@@ -61,9 +61,11 @@ pub(crate) fn plan_server_text(
         Ok(read) => read,
         Err(problem) => return Some(answer("unreadable", Some(problem), None)),
     };
+    let runs =
+        |key: &String, entry: &Value| entry.as_object().is_some_and(|entry| launches(key, entry));
     let connected_as: Vec<String> = present
         .iter()
-        .filter(|(key, entry)| entry.as_object().is_some_and(|entry| launches(key, entry)))
+        .filter(|(key, entry)| runs(key, entry) && !turned_off(entry))
         .map(|(key, _)| key.clone())
         .collect();
     if !connected_as.is_empty() {
@@ -71,8 +73,15 @@ pub(crate) fn plan_server_text(
         connected.connected_as = connected_as;
         return Some(connected);
     }
-    if present.contains_key(name) {
-        let problem = format!("An entry named {name} already exists with other settings.");
+    if let Some(existing) = present.get(name) {
+        let problem = if runs(&name.to_owned(), existing) {
+            format!(
+                "An entry named {name} runs this server but is turned off. \
+                 Turn it on in the settings file, then restart the AI tool."
+            )
+        } else {
+            format!("An entry named {name} already exists with other settings.")
+        };
         return Some(answer("conflict", Some(problem), None));
     }
     let rendered = render_named_edit(tool, before, name, &fields)
@@ -81,6 +90,13 @@ pub(crate) fn plan_server_text(
         Ok(after) => answer("add", None, Some(after)),
         Err(problem) => answer("unreadable", Some(problem), None),
     })
+}
+
+/// Whether the AI tool skips this entry: Codex's `enabled = false`, or a
+/// `disabled: true` some JSON settings use.
+fn turned_off(entry: &Value) -> bool {
+    entry.get("enabled") == Some(&Value::Bool(false))
+        || entry.get("disabled") == Some(&Value::Bool(true))
 }
 
 /// Refuse a rendering that changes anything but the new entry.

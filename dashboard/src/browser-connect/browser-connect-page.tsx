@@ -10,12 +10,24 @@ import {
   type BrowserConnectPreview,
   type BrowserConnectTarget,
 } from "./browser-connect-api";
+import { readGuardToken } from "../guard-api";
+import { dashboardSessionScope } from "../dashboard-session-scope";
 
 type PageState =
   | { kind: "loading" }
   | { kind: "failed"; message: string }
   | { kind: "ready"; preview: BrowserConnectPreview }
-  | { kind: "connected"; preview: BrowserConnectPreview };
+  | { kind: "connected"; preview: BrowserConnectPreview }
+  | { kind: "cancelled" };
+
+/**
+ * Whether this tab holds a connect link's session. That session reaches only
+ * the driver and AI tool its link names, so the page offers no other AI tool
+ * and no way into the rest of the dashboard.
+ */
+export function connectLinkBound(): boolean {
+  return dashboardSessionScope(readGuardToken())?.kind === "connect";
+}
 
 const BUTTON =
   "inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-60";
@@ -55,7 +67,8 @@ function Heading(props: { target: BrowserConnectTarget; preview: BrowserConnectP
   );
 }
 
-function HarnessSwitch(props: { target: BrowserConnectTarget; disabled: boolean; onNavigate: (pathname: string) => void }) {
+function HarnessSwitch(props: { target: BrowserConnectTarget; disabled: boolean; bound: boolean; onNavigate: (pathname: string) => void }) {
+  if (props.bound) return null;
   return (
     <nav aria-label="AI tool" className="mt-5 flex flex-wrap gap-2">
       {CONNECT_HARNESSES.map((harness) => {
@@ -128,12 +141,16 @@ function Notice(props: { tone: "safe" | "attention"; children: ReactNode; role?:
 }
 
 /** The page a `hol-guard browser connect` link opens: one previewed MCP entry, written after one confirmation. */
-export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavigate: (pathname: string) => void }) {
+export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavigate: (pathname: string) => void; bound?: boolean }) {
   const { target, onNavigate } = props;
+  const [bound] = useState(() => props.bound ?? connectLinkBound());
   const { driver, harness } = target;
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Any failed confirmation spends its challenge, so the only way on is a
+  // fresh preview, whatever the failure said.
+  const [confirmFailed, setConfirmFailed] = useState(false);
 
   // Only the latest preview may land: an earlier one, for the AI tool the
   // person just switched away from, must never become what Connect writes.
@@ -142,6 +159,7 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
     const request = ++latest.current;
     setPage({ kind: "loading" });
     setError(null);
+    setConfirmFailed(false);
     try {
       const preview = await previewBrowserConnect({ driver, harness });
       if (request === latest.current) setPage({ kind: "ready", preview });
@@ -160,17 +178,22 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
       setPage({ kind: "connected", preview });
     } catch (caught) {
       setError(connectFailureMessage(caught));
+      setConfirmFailed(true);
     } finally {
       setBusy(false);
     }
   }, []);
 
   const preview = page.kind === "ready" || page.kind === "connected" ? page.preview : null;
+  const cancel = useCallback(() => {
+    if (bound) setPage({ kind: "cancelled" });
+    else onNavigate("/extensions");
+  }, [bound, onNavigate]);
 
   return (
     <section className="mx-auto w-full max-w-2xl pt-6" aria-labelledby="browser-connect-heading" aria-busy={page.kind === "loading" || busy}>
       <Heading target={target} preview={preview} />
-      <HarnessSwitch target={target} disabled={busy} onNavigate={onNavigate} />
+      <HarnessSwitch target={target} disabled={busy} bound={bound} onNavigate={onNavigate} />
       {page.kind === "loading" ? <p className="mt-6 text-base text-brand-dark/80">Reading the AI tool's settings.</p> : null}
       {page.kind === "failed" ? (
         <>
@@ -189,7 +212,15 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
           </p>
         </>
       ) : null}
-      {page.kind === "ready" ? <ReadyBody preview={page.preview} busy={busy} error={error} onConfirm={confirm} onReload={load} onNavigate={onNavigate} /> : null}
+      {page.kind === "cancelled" ? (
+        <Notice tone="safe" role="status">
+          <p className="font-semibold">Cancelled. Nothing was written.</p>
+          <p>You can close this tab. To connect later, ask the agent for a new link.</p>
+        </Notice>
+      ) : null}
+      {page.kind === "ready" ? (
+        <ReadyBody preview={page.preview} busy={busy} error={error} confirmFailed={confirmFailed} onConfirm={confirm} onReload={load} onCancel={cancel} />
+      ) : null}
     </section>
   );
 }
@@ -198,9 +229,10 @@ export function ReadyBody(props: {
   preview: BrowserConnectPreview;
   busy: boolean;
   error: string | null;
+  confirmFailed: boolean;
   onConfirm: (preview: BrowserConnectPreview) => Promise<void>;
   onReload: () => Promise<void>;
-  onNavigate: (pathname: string) => void;
+  onCancel: () => void;
 }) {
   const { preview } = props;
   if (preview.action === "already_connected") {
@@ -223,19 +255,18 @@ export function ReadyBody(props: {
       </>
     );
   }
-  const stale = props.error !== null && /changed|expired|already used/.test(props.error);
   return (
     <>
       <p className="mt-6 max-w-prose text-base leading-7 text-brand-dark/80">
-        Guard adds one MCP server entry to {preview.harnessLabel}'s settings. Other settings, comments and layout stay as they are.
+        Guard adds one MCP server entry to {preview.harnessLabel}'s settings. Other settings stay as they are, and Guard keeps a copy of the old file.
       </p>
       <ChangeFacts preview={preview} />
       <EntryPreview preview={preview} caption="Entry to add" />
       <p className="mt-6 text-sm leading-6 text-brand-dark/75">{preview.restartNote}</p>
       {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}
       <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
-        <button type="button" className={SECONDARY} disabled={props.busy} onClick={() => props.onNavigate("/extensions")}>Cancel</button>
-        {stale ? (
+        <button type="button" className={SECONDARY} disabled={props.busy} onClick={props.onCancel}>Cancel</button>
+        {props.confirmFailed ? (
           <button type="button" className={PRIMARY} disabled={props.busy} onClick={() => { void props.onReload(); }}>Review again</button>
         ) : (
           <button type="button" className={PRIMARY} disabled={props.busy || preview.challenge === null} onClick={() => { void props.onConfirm(preview); }}>
