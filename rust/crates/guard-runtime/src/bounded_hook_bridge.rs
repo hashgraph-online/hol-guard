@@ -34,7 +34,9 @@ use crate::bounded_hook_bridge_render::{
 use crate::claude_hook_bridge_http::remaining;
 use crate::codex_hook_bridge_direct_resident::DirectMiss;
 use crate::hook_bridge_daemon_start::{await_daemon, start_daemon, Attempt, TRANSPORT_FAILURE};
-use crate::hook_env_stamp::{current_environment, stamp_hook_input_text, Stamp};
+use crate::hook_env_stamp::{
+    current_environment, stamp_hook_input_text, with_remaining_hint, Stamp,
+};
 use crate::pyjson::{self, PyVal, SurrogateMapped};
 
 #[cfg(unix)]
@@ -269,6 +271,7 @@ pub(crate) fn route_hook_from(
     } else {
         DAEMON_BUDGET
     };
+    let hinted = hinted_data(&config.harness, &prepared.data, budget);
     let miss = match direct_route(config, &prepared, deadline, budget) {
         Ok(route) => return route,
         Err(miss) => miss,
@@ -286,13 +289,7 @@ pub(crate) fn route_hook_from(
             let Some(transport) = transport_deadline(deadline, left, budget) else {
                 return prepared.failed();
             };
-            match post_hook(
-                &target,
-                &config.harness,
-                &prepared.data,
-                transport,
-                Some(miss),
-            ) {
+            match post_hook(&target, &config.harness, &hinted, transport, Some(miss)) {
                 Some(answer) => {
                     let rendered =
                         prepared.render(&config.harness, &answer, &config.guard_home, deadline);
@@ -302,7 +299,28 @@ pub(crate) fn route_hook_from(
             }
         }
     };
-    restarted_route(config, prepared, deadline, budget, failed.as_ref(), miss)
+    restarted_route(
+        config,
+        prepared,
+        hinted,
+        deadline,
+        budget,
+        failed.as_ref(),
+        miss,
+    )
+}
+
+/// The hook text a daemon post carries. Qoder's host waits 310 s for a hook
+/// that may carry an approval request, so the daemon admits its review for as
+/// long as this bridge will wait for it. Without the hint the daemon holds a
+/// qoder tool hook to the 3 s window the shorter-waiting routes get, which is
+/// under the scheduler's own service estimate and refuses the review before it
+/// starts. Every other harness keeps the payload it sent.
+fn hinted_data(harness: &str, data: &str, budget: Duration) -> String {
+    if harness != "qoder" {
+        return data.to_owned();
+    }
+    with_remaining_hint(data, budget.as_millis()).unwrap_or_else(|_| data.to_owned())
 }
 
 #[cfg(not(unix))]
@@ -322,6 +340,7 @@ fn successor_route(
 fn restarted_route(
     config: &BridgeConfig,
     prepared: Prepared,
+    hinted: String,
     deadline: Instant,
     budget: Duration,
     failed: Option<&DaemonTarget>,
@@ -348,13 +367,7 @@ fn restarted_route(
     });
     let answer = started.and_then(|target| {
         let transport = transport_deadline(deadline, remaining(deadline), budget)?;
-        post_hook(
-            &target,
-            &config.harness,
-            &prepared.data,
-            transport,
-            Some(miss),
-        )
+        post_hook(&target, &config.harness, &hinted, transport, Some(miss))
     });
     let Some(answer) = answer else {
         return paused_route(config, &prepared, deadline, budget);

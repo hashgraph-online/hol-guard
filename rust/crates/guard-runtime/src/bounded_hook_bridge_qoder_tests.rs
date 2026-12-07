@@ -47,6 +47,20 @@ fn soon() -> Instant {
     Instant::now() + Duration::from_secs(20)
 }
 
+#[test]
+fn a_qoder_daemon_post_carries_the_budget_its_bridge_waits() {
+    let data = std::str::from_utf8(PRE_TOOL).unwrap();
+    let hinted = hinted_data("qoder", data, DAEMON_BUDGET);
+    let parsed: Value = serde_json::from_str(&hinted).unwrap();
+    assert_eq!(
+        parsed["guard_remaining_ms"],
+        json!(DAEMON_BUDGET.as_millis() as u64)
+    );
+    assert_eq!(parsed["hook_event_name"], json!("PreToolUse"));
+    // Every other harness sends the payload it read.
+    assert_eq!(hinted_data("codex", data, DAEMON_BUDGET), data);
+}
+
 /// The store and shared storage gate a daemon home holds, seeded with the
 /// resolved Allow once `req 1` names. `spent` also seeds the effect an
 /// earlier use of that approval left behind.
