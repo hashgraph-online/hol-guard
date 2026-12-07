@@ -89,6 +89,83 @@ def _remaining_ms(deadline: float | None, now: float) -> int:
     return max(0, int((deadline - now) * 1000)) if deadline is not None else 0
 
 
+def native_review_retry_decision(
+    *,
+    guard_home: Path,
+    request_id: str,
+    failure_code: str,
+    event_name: str,
+    remaining_ms: int,
+    refreshed_once: bool,
+    publisher_enabled: bool,
+    snapshot_present: bool,
+    snapshot_enforcing: bool,
+    generation: object,
+    deadline: float | None,
+) -> dict[str, object] | None:
+    """Ask the resident whether a rejected review may retry or refresh."""
+
+    result = _fence_request(
+        guard_home,
+        action="review_decide",
+        request_id=request_id,
+        deadline=deadline,
+        failure_code=failure_code,
+        event_name=event_name,
+        remaining_ms=remaining_ms,
+        refreshed_once=refreshed_once,
+        publisher_enabled=publisher_enabled,
+        snapshot_present=snapshot_present,
+        snapshot_enforcing=snapshot_enforcing,
+        generation=generation if type(generation) is int else None,
+    )
+    if result is None:
+        return None
+    decision = result.get("decision")
+    return decision if isinstance(decision, dict) else {"decision": "unavailable"}
+
+
+def native_review_binding_decision(
+    *,
+    guard_home: Path,
+    fenced: bool | None,
+    binding_before: tuple[object, ...] | None,
+    binding_after: tuple[object, ...] | None,
+    deadline: float | None,
+) -> bool | None:
+    """Ask the resident whether an unleased review kept its binding."""
+
+    def wire(token: tuple[object, ...] | None) -> list[object] | None:
+        if token is None:
+            return None
+        encoded: list[object] = []
+        for value in token:
+            if isinstance(value, bytes):
+                encoded.append({"hex": value.hex()})
+            elif value is None or isinstance(value, (bool, int, float, str)):
+                encoded.append(value)
+            else:
+                return None
+        return encoded
+
+    request_id = f"review-binding-{uuid.uuid4().hex}"
+    result = _fence_request(
+        guard_home,
+        action="review_bind",
+        request_id=request_id,
+        deadline=deadline,
+        fenced=fenced,
+        binding_before=wire(binding_before),
+        binding_after=wire(binding_after),
+    )
+    if result is None:
+        return None
+    binding = result.get("binding")
+    if not isinstance(binding, dict) or type(binding.get("bound")) is not bool:
+        return False
+    return bool(binding["bound"])
+
+
 @final
 class PolicySourceFenceWait:
     """Carry the resident's retry plan through the daemon review callback."""
@@ -140,6 +217,10 @@ class PolicySourceFenceWait:
     @property
     def attempt_deadline(self) -> float | None:
         return self._attempt_deadline
+
+    @property
+    def request_id(self) -> str:
+        return self._request_id
 
     def finish(self) -> None:
         if self._started is not None:

@@ -86,6 +86,104 @@ def test_review_fence_routes_enter_and_leave_through_the_resident_owner(monkeypa
     assert all(call["required_feature"] == "hook-review-fence-v1" for call in calls)
 
 
+def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_path: Path) -> None:
+    calls = []
+
+    def request(**kwargs):
+        calls.append(kwargs)
+        payload = kwargs["request"]
+        return {
+            "result": {
+                "request_id": payload["request_id"],
+                "decision": {"decision": "refresh", "generation": 7},
+            }
+        }
+
+    monkeypatch.setattr(fence, "_resident_request", request)
+    decision = fence.native_review_retry_decision(
+        guard_home=tmp_path,
+        request_id="review-retry",
+        failure_code="native_policy_snapshot_not_current",
+        event_name="UserPromptSubmit",
+        remaining_ms=900,
+        refreshed_once=False,
+        publisher_enabled=True,
+        snapshot_present=True,
+        snapshot_enforcing=False,
+        generation=7,
+        deadline=None,
+    )
+    assert decision == {"decision": "refresh", "generation": 7}
+    assert calls[0]["required_feature"] == "hook-review-fence-v1"
+    assert calls[0]["request"] == {
+        "schema": "guard-hook-policy-fence-window-request.v1",
+        "request_id": "review-retry",
+        "guard_home": str(tmp_path.resolve()),
+        "action": "review_decide",
+        "persist_events": True,
+        "failure_code": "native_policy_snapshot_not_current",
+        "event_name": "UserPromptSubmit",
+        "remaining_ms": 900,
+        "refreshed_once": False,
+        "publisher_enabled": True,
+        "snapshot_present": True,
+        "snapshot_enforcing": False,
+        "generation": 7,
+    }
+
+
+def test_resident_review_binding_decision_serializes_tokens_and_fails_closed(
+    monkeypatch, tmp_path: Path
+) -> None:
+    calls = []
+
+    def request(**kwargs):
+        calls.append(kwargs)
+        payload = kwargs["request"]
+        return {"result": {"request_id": payload["request_id"], "binding": {"bound": True}}}
+
+    monkeypatch.setattr(fence, "_resident_request", request)
+    assert fence.native_review_binding_decision(
+        guard_home=tmp_path,
+        fenced=False,
+        binding_before=(1, b"before"),
+        binding_after=(1, b"before"),
+        deadline=None,
+    ) is True
+    payload = calls[0]["request"]
+    assert calls[0]["required_feature"] == "hook-review-fence-v1"
+    assert payload["action"] == "review_bind"
+    assert payload["fenced"] is False
+    assert payload["binding_before"] == [1, {"hex": "6265666f7265"}]
+    assert payload["binding_after"] == [1, {"hex": "6265666f7265"}]
+
+    def malformed_binding_response(**kwargs):
+        request_id = kwargs["request"]["request_id"]
+        return {"result": {"request_id": request_id, "binding": {}}}
+
+    monkeypatch.setattr(fence, "_resident_request", malformed_binding_response)
+    assert fence.native_review_binding_decision(
+        guard_home=tmp_path,
+        fenced=None,
+        binding_before=("same",),
+        binding_after=("same",),
+        deadline=None,
+    ) is False
+
+    monkeypatch.setattr(
+        fence,
+        "_resident_request",
+        lambda **_kwargs: {"result": {"request_id": "wrong", "binding": {"bound": True}}},
+    )
+    assert fence.native_review_binding_decision(
+        guard_home=tmp_path,
+        fenced=None,
+        binding_before=("same",),
+        binding_after=("same",),
+        deadline=None,
+    ) is None
+
+
 def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: {"fenced": None})
     monkeypatch.setattr(
