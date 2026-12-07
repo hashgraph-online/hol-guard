@@ -9,7 +9,7 @@ mod fresh_checkout;
 
 use fresh_checkout::{fresh_checkout, listing_of_fresh_checkouts, reads_outside_fresh_checkouts};
 
-pub(crate) use super::stderr_merge::without_stderr_merge;
+pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge};
 
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
