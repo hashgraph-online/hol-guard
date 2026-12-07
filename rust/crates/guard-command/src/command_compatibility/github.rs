@@ -45,8 +45,10 @@ fn names_signed_in_user(original: &[String], index: usize) -> bool {
 /// subcommands: `-a` is `--assignee` on `pr`/`issue` `create` and `list`,
 /// `-r` is `--reviewer` on `pr create`, and `-A` is `--author` on `pr` and
 /// `issue` `list`.
+/// The subcommand is read after any leading `--repo`/`--hostname` globals.
 fn short_user_option(original: &[String], option: &str) -> bool {
-    let (Some(top), Some(subcommand)) = (original.first(), original.get(1)) else {
+    let command = options::strip_globals(original).unwrap_or(original);
+    let (Some(top), Some(subcommand)) = (command.first(), command.get(1)) else {
         return false;
     };
     let pr_or_issue = matches!(top.as_str(), "pr" | "issue");
@@ -252,11 +254,16 @@ fn classify(original: &[String], text: &str) -> Capabilities {
     // are read under their long names before the `--repo` screen looks for
     // an `R` inside a one-letter cluster.
     let long_names;
-    let selectors = if original.len() > 1 && original[0] == "pr" && original[1] == "create" {
-        long_names = original[..2]
+    let leading = original.len() - options::strip_globals(original).map_or(0, <[String]>::len);
+    let selectors = if original.get(leading).is_some_and(|word| word == "pr")
+        && original
+            .get(leading + 1)
+            .is_some_and(|word| word == "create")
+    {
+        long_names = original[..leading + 2]
             .iter()
             .cloned()
-            .chain(options::long_create_options(&original[2..]))
+            .chain(options::long_create_options(&original[leading + 2..]))
             .collect::<Vec<_>>();
         long_names.as_slice()
     } else {

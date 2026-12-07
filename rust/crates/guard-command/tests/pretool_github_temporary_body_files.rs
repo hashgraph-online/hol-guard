@@ -171,6 +171,10 @@ fn a_pull_request_naming_its_repository_and_branches_is_allowed() {
             format!("gh pr create -a @me -t 'chore: tidy' -F {file}"),
             format!("gh pr create -t 'chore: tidy' -F{file}"),
             "gh pr create -R example-org/app-portal -B main -t 'chore: tidy' -b 'Static summary'".to_owned(),
+            // A leading `--repo` does not hide the subcommand from `-A`/`-a`.
+            "gh --repo example-org/app-portal pr list -A @me".to_owned(),
+            "gh -R example-org/app-portal issue list -a @me".to_owned(),
+            "gh pr list -A @me --state open".to_owned(),
         ] {
             for harness in ["qoder", "claude-code", "codex", "omp", "cursor"] {
                 let decision = decide(&root, harness, &command);
