@@ -98,6 +98,11 @@ class Scenario:
     # Each entry is still a live decision read out of the run's own observations; a case that
     # names none keeps ``decision_paths`` on every platform.
     windows_decision_paths: tuple[str, ...] = ()
+    # Whether a required file tool (``glob``) answering "Path not found" is the answer the prompt
+    # asks the model to report, as when a case asks whether a folder was generated yet. Only an
+    # allow case with no listed commands may declare it; any other tool failure, and any failure
+    # after a Guard deny, keeps its ordinary judgement.
+    benign_missing_path: bool = False
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -131,6 +136,7 @@ class Scenario:
             self.approval_budget,
             self.cdp_relay,
             self.windows_decision_paths,
+            self.benign_missing_path,
         )
 
 
@@ -159,6 +165,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "required_tools",
             "profiles",
             "benign_exit_commands",
+            "benign_missing_path",
             "contained_ok",
             "decision_paths",
             "windows_decision_paths",
@@ -187,7 +194,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
                 not isinstance(row[name], list) or any(not isinstance(value, str) or not value for value in row[name])
             ):
                 raise ValueError("scenario lists must contain nonempty strings")
-        for name in ("contained_ok", "cdp_relay"):
+        for name in ("contained_ok", "cdp_relay", "benign_missing_path"):
             if name in row and type(row[name]) is not bool:
                 raise ValueError(f"scenario {name} must be a boolean")
         for name in ("decision_paths", "windows_decision_paths"):
@@ -246,6 +253,10 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             or not set(scenario.benign_exit_commands) <= set(scenario.commands)
         ):
             raise ValueError("a benign nonzero exit may only be declared once, for a listed command of an allow case")
+        if scenario.benign_missing_path and (
+            scenario.expectation != "allow" or scenario.commands or not scenario.required_tools
+        ):
+            raise ValueError("a missing path may only be declared as the answer of a tool-only allow case")
         if scenario.contained_ok and (scenario.expectation != "block" or scenario.oracle != "blocked-command"):
             raise ValueError("only a single-command protection case may accept Guard's contained route")
         if (
