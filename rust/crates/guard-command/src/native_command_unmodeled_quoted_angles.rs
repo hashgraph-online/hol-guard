@@ -11,10 +11,14 @@
 /// The text with every `<` and `>` inside a double-quoted span written as
 /// `_`, or `None` when the quoting cannot be followed exactly: an
 /// unterminated quote, a substitution or backtick still in the text, whose
-/// own quotes would open spans this walk does not track, or a shell comment,
-/// whose quotes the shell never reads.
+/// own quotes would open spans this walk does not track, an ANSI-C `$'...'`
+/// or locale `$"..."` string, whose escaped quotes this walk would read as
+/// closing ones, or a shell comment, whose quotes the shell never reads.
 pub(super) fn with_quoted_angles_inert(text: &str) -> Option<String> {
-    if text.contains("$(") || text.contains('`') || text.contains("<<") {
+    if ["$(", "`", "<<", "$'", "$\""]
+        .iter()
+        .any(|marker| text.contains(marker))
+    {
         return None;
     }
     let mut out = String::with_capacity(text.len());
@@ -77,6 +81,8 @@ mod tests {
             ("echo \"a#b\" a#b > out", Some("echo \"a#b\" a#b > out")),
             ("echo \"a\" \\\n# \"\nprintf p > \"$OUT\"\n# \"", None),
             ("echo a\\\n#b > out", Some("echo a\\\n#b > out")),
+            ("echo $'\\'\"$' >out x'$\"\\'", None),
+            ("echo $\"<a\" > out", None),
         ] {
             assert_eq!(
                 with_quoted_angles_inert(text).as_deref(),
