@@ -849,7 +849,12 @@ fn probe(
                         && key == "diff.astextplain.textconv"
                         && value == "astextplain")
             }
-            key if key.starts_with("filter.") => filtered && !value.is_empty() && !filters_unused,
+            // `merge.renormalize` makes a merge run each blob it merges
+            // through the clean and smudge filters, so a conflict check with
+            // any filter configured keeps its review.
+            key if key.starts_with("filter.") => {
+                !value.is_empty() && ((filtered && !filters_unused) || operation == "merge-tree")
+            }
             "format.pretty" => {
                 signature_requested |= verifies && value.contains("%G");
                 false

@@ -104,6 +104,18 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
             assert_eq!(decision, "allow", "{harness}: {command}: {reason_code}");
         }
     }
+    // `merge.renormalize` runs merged blobs through the configured filters,
+    // so a check with any filter defined keeps its review.
+    git(
+        &repository,
+        &["config", "filter.custom.clean", "./scripts/clean"],
+    );
+    for harness in HARNESSES {
+        let command = "git merge-tree --write-tree HEAD origin/main";
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_ne!(decision, "allow", "{harness}: {command}: {reason_code}");
+    }
+    git(&repository, &["config", "--unset", "filter.custom.clean"]);
     // A configured merge driver is a program the merge can start, so the
     // check keeps its review once one is defined.
     git(

@@ -40473,6 +40473,24 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-git-merge-tree-route-name-only-head-head",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge-tree --write-tree --name-only HEAD HEAD 2>&1 | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "git-merge-file-stdout-worktree",
       "fix_area": "git-merge-file",
       "harnesses": [
