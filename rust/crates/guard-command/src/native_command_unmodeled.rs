@@ -70,6 +70,8 @@ mod kubernetes;
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_quoted_angles.rs"]
+mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
 mod quotes;
 #[path = "native_command_unmodeled_redirections.rs"]
@@ -956,6 +958,9 @@ fn reviewable_structure(
                 })
                 .is_some_and(|bounded| {
                     let text = bounded.text;
+                    // A `<` or `>` in a double-quoted word is text, such as
+                    // the address of a commit trailer (`quoted_angles`).
+                    let text = quoted_angles::with_quoted_angles_inert(&text).unwrap_or(text);
                     !text.contains("$(")
                         && !text.contains('`')
                         && !text.contains("<<")
