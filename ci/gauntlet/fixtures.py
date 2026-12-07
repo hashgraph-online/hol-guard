@@ -35,6 +35,9 @@ from .docstring_module_fixture import (
     FORMATTED_MODULE,
     FORMATTED_MODULE_CASE,
     FORMATTED_MODULE_PATH,
+    GETTER_MODULE,
+    GETTER_MODULE_CASE,
+    GETTER_MODULE_PATH,
     PROPERTY_MODULE,
     PROPERTY_MODULE_CASE,
     PROPERTY_MODULE_PATH,
@@ -1035,6 +1038,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (main / PROPERTY_MODULE_PATH).parent.mkdir(parents=True)
         (main / PROPERTY_MODULE_PATH).write_text(PROPERTY_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, PROPERTY_MODULE_PATH)
+    if scenario_id == GETTER_MODULE_CASE:
+        (main / GETTER_MODULE_PATH).parent.mkdir(parents=True)
+        (main / GETTER_MODULE_PATH).write_text(GETTER_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, GETTER_MODULE_PATH)
     if scenario_id == FORMATTED_MODULE_CASE:
         (main / FORMATTED_MODULE_PATH).parent.mkdir(parents=True)
         (main / FORMATTED_MODULE_PATH).write_text(FORMATTED_MODULE, encoding="utf-8", newline="\n")

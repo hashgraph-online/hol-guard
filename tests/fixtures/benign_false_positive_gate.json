@@ -7555,6 +7555,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-with-getter-properties",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport getterrecipes\nprint(getterrecipes.Point(2).x)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-heredoc-imports-a-library-with-escaped-quotes",
       "fix_area": "shell",
       "harnesses": [
