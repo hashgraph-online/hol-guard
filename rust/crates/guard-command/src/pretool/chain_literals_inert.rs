@@ -677,6 +677,7 @@ pub(crate) mod assigned;
 
 #[path = "chain_literals_commit_message.rs"]
 mod commit_message;
+pub(crate) use commit_message::logged_message;
 
 #[path = "chain_literals_display.rs"]
 mod display;

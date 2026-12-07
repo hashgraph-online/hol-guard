@@ -229,7 +229,7 @@ const MESSAGE_FORMATS: [&str; 3] = ["%B", "%s", "%b"];
 /// `-1` (or `-n 1`, `-n1`, `--max-count=1`), one message format and an
 /// optional `HEAD` are accepted, so the body cannot name a path, a pager or an
 /// output file.
-pub(super) fn logged_message(body: &str) -> bool {
+pub(crate) fn logged_message(body: &str) -> bool {
     let words: Vec<&str> = body.split_whitespace().collect();
     let [git, log, rest @ ..] = &words[..] else {
         return false;
