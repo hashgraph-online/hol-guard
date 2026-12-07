@@ -43,11 +43,13 @@ const UNDIGESTED_ARGS: [&str; 1] = ["integrity_key_b64"];
 
 pub(crate) fn request_digest(request: &GuardStoreRequestV1) -> Result<String, &'static str> {
     let mut material = serde_json::to_value(request).map_err(|_| "native_guard_store_invalid")?;
+    let is_pause_effect =
+        material.get("method").and_then(Value::as_str) == Some("hook_review_pause_effect");
     if let Some(args) = material.get_mut("args").and_then(Value::as_object_mut) {
         for field in UNDIGESTED_ARGS {
             args.remove(field);
         }
-        if material.get("method").and_then(Value::as_str) == Some("hook_review_pause_effect") {
+        if is_pause_effect {
             if let Some(nested) = args.get_mut("args").and_then(Value::as_object_mut) {
                 for field in UNDIGESTED_ARGS {
                     nested.remove(field);
