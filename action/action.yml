@@ -243,6 +243,7 @@ runs:
         elif [ "$INSTALL_SOURCE" = "pypi" ]; then
           SCANNER_VERSION_FILE="$GITHUB_ACTION_PATH/scanner-version.txt"
           SCANNER_SHA256_FILE="$GITHUB_ACTION_PATH/scanner-sha256.txt"
+          GUARD_SHA256_FILE="$GITHUB_ACTION_PATH/guard-sha256.txt"
           CISCO_VERSION_FILE="$GITHUB_ACTION_PATH/cisco-version.txt"
           PYPI_ATTESTATIONS_VERSION_FILE="$GITHUB_ACTION_PATH/pypi-attestations-version.txt"
           PYPI_ATTESTATIONS_REQUIREMENTS_FILE="$GITHUB_ACTION_PATH/pypi-attestations-requirements.txt"
@@ -288,6 +289,44 @@ runs:
             exit 1
           fi
 
+          # Newer plugin-scanner wheels carry only metadata and take their modules from the
+          # exact hol-guard release they require. Fetch that release's pure wheel and check it
+          # the same way: pinned digest, then PyPI provenance.
+          GUARD_WHEEL_PATH=""
+          GUARD_REQUIREMENT="$(
+            WHEEL_PATH="$WHEEL_PATH" python3 -P -c "import os, zipfile; wheel = zipfile.ZipFile(os.environ['WHEEL_PATH']); metadata = [n for n in wheel.namelist() if n.endswith('.dist-info/METADATA')]; lines = wheel.read(metadata[0]).decode('utf-8').splitlines() if len(metadata) == 1 else []; print('\\n'.join(line.split(':', 1)[1].strip() for line in lines if line.startswith('Requires-Dist:') and line.split(':', 1)[1].strip().startswith('hol-guard') and 'extra ==' not in line))"
+          )"
+          if [ -n "$GUARD_REQUIREMENT" ]; then
+            if [ "$GUARD_REQUIREMENT" != "hol-guard==${SCANNER_VERSION}" ]; then
+              echo "plugin-scanner==${SCANNER_VERSION} requires an unexpected hol-guard release: ${GUARD_REQUIREMENT}" >&2
+              exit 1
+            fi
+            if [ ! -f "$GUARD_SHA256_FILE" ]; then
+              echo "guard-sha256.txt is missing from the Marketplace bundle." >&2
+              exit 1
+            fi
+            EXPECTED_GUARD_SHA256="$(tr -d '[:space:]' < "$GUARD_SHA256_FILE")"
+            GUARD_DIST_DIR="$ACTION_RUNTIME_DIR/hol-guard-dist"
+            mkdir -p "$GUARD_DIST_DIR"
+            python3 -P -m pip download --only-binary=:all: --no-deps --platform any --dest "$GUARD_DIST_DIR" "hol-guard==${SCANNER_VERSION}"
+            GUARD_WHEEL_PATH="$(
+              GUARD_DIST_DIR="$GUARD_DIST_DIR" python3 -P -c "import os, sys; from pathlib import Path; candidates = sorted(Path(os.environ['GUARD_DIST_DIR']).glob('hol_guard-*-py3-none-any.whl')); (len(candidates) == 1) or sys.exit(f'Expected exactly one downloaded hol-guard wheel, found {len(candidates)}'); print(candidates[0])"
+            )"
+            ACTUAL_GUARD_SHA256="$(
+              GUARD_WHEEL_PATH="$GUARD_WHEEL_PATH" python3 -P -c "import hashlib, os; from pathlib import Path; print(hashlib.sha256(Path(os.environ['GUARD_WHEEL_PATH']).read_bytes()).hexdigest())"
+            )"
+            if [ "$ACTUAL_GUARD_SHA256" != "$EXPECTED_GUARD_SHA256" ]; then
+              echo "Downloaded hol-guard wheel SHA256 does not match guard-sha256.txt." >&2
+              exit 1
+            fi
+            if ! python3 -P -m pypi_attestations verify pypi \
+              --repository "$SCANNER_REPOSITORY" \
+              "$GUARD_WHEEL_PATH"; then
+              echo "Failed to verify PyPI provenance for hol-guard==${SCANNER_VERSION}." >&2
+              exit 1
+            fi
+          fi
+
           if [ "$INSTALL_CISCO" = "true" ]; then
             if ! grep -q "^cisco-ai-skill-scanner==${CISCO_VERSION} " "$SCANNER_CISCO_RUNTIME_REQUIREMENTS_FILE"; then
               echo "Cisco runtime requirements lock does not match cisco-version.txt." >&2
@@ -296,6 +335,9 @@ runs:
             python3 -P -m pip install --no-deps --require-hashes --only-binary=:all: -r "$SCANNER_CISCO_RUNTIME_REQUIREMENTS_FILE"
           else
             python3 -P -m pip install --no-deps --require-hashes --only-binary=:all: -r "$SCANNER_RUNTIME_REQUIREMENTS_FILE"
+          fi
+          if [ -n "$GUARD_WHEEL_PATH" ]; then
+            python3 -P -m pip install --no-deps "$GUARD_WHEEL_PATH"
           fi
           python3 -P -m pip install --no-deps "$WHEEL_PATH"
         else
