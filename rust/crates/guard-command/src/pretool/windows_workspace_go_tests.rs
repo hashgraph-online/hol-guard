@@ -123,7 +123,11 @@ fn a_module_joined_by_a_go_work_keeps_the_review() {
     // imports through the workspace, which the sandbox turns off.
     for above in [false, true] {
         let (_temp, root) = module_root(LOCAL_MODULE);
-        let place = if above { root.parent().unwrap() } else { root.as_path() };
+        let place = if above {
+            root.parent().unwrap()
+        } else {
+            root.as_path()
+        };
         write(
             &place.join("go.work"),
             "go 1.21\n\nuse (\n\t./app\n\t./b\n)\n",
