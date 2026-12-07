@@ -232,6 +232,7 @@ pub mod pretool_github_conversation;
 pub mod pretool_github_file_bodies;
 pub mod pretool_github_metadata;
 pub mod pretool_github_reads;
+pub mod pretool_github_temporary_body_files;
 pub mod pretool_glob_file_predicates;
 pub mod pretool_glob_reads_unusual_names;
 pub mod pretool_glob_word_listings;

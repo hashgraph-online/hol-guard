@@ -55,6 +55,35 @@ pub(in crate::pretool) fn private_temporary_parent(
     owned_temporary_directory(parent, context) || private_temporary_root(parent, context)
 }
 
+/// Whether canonical `file` sits directly in a sticky shared temporary root
+/// and belongs to the home owner, with no group or other write access. The
+/// sticky bit keeps another user from renaming, removing or replacing it, and
+/// its mode keeps them from changing what it holds.
+#[cfg(unix)]
+pub(in crate::pretool) fn owned_file_in_shared_root(
+    file: &std::path::Path,
+    context: super::super::PathContext<'_>,
+) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Some(parent), Some(owner)) = (file.parent(), home_owner(context)) else {
+        return false;
+    };
+    owned_temporary_roots()
+        .iter()
+        .any(|root| root == parent && sticky_shared_root(root, context))
+        && std::fs::symlink_metadata(file).is_ok_and(|metadata| {
+            metadata.is_file() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
+        })
+}
+
+#[cfg(not(unix))]
+pub(in crate::pretool) fn owned_file_in_shared_root(
+    _file: &std::path::Path,
+    _context: super::super::PathContext<'_>,
+) -> bool {
+    false
+}
+
 /// A sticky shared root owned by root or the home owner, so entries another
 /// user creates there can never be renamed or removed out from under ours.
 #[cfg(unix)]

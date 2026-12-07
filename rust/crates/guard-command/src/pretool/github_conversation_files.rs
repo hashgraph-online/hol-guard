@@ -1,5 +1,6 @@
 //! The `--body-file` of a review-conversation write: one plain, bounded
-//! UTF-8 file in the work tree or in an owned temporary directory.
+//! UTF-8 file in the work tree, in an owned temporary directory, or owned by
+//! the home owner directly in the sticky shared temporary root.
 
 use std::io::Read;
 use std::path::Path;
@@ -36,13 +37,16 @@ pub(super) fn body_file_text(
             .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
     });
     // System roots, another user's home, credential families and
-    // credential-named files stay out even inside the work tree.
-    if !(in_work_tree || private_temporary(&canonical, context))
+    // credential-named files stay out even inside the work tree. The macOS
+    // private temporary directory sits below `/private/var`; once it is
+    // proven the home owner's own, the system-root screen does not apply.
+    let temporary = private_temporary(&canonical, context);
+    if !(in_work_tree || temporary)
         || !super::super::read_paths::resolved_location_allowed(
             &canonical,
             context.home_dir,
             context.cwd,
-            false,
+            temporary,
         )
     {
         return None;
@@ -71,10 +75,14 @@ fn single_link(_metadata: &std::fs::Metadata) -> bool {
     true
 }
 
-/// A file in a directory below `/tmp` that the home owner owns and no one
-/// else can write, down from `/tmp`.
+/// A file in a temporary directory no other user can add an entry to: one
+/// below `/tmp` that the home owner owns and no one else can write, down from
+/// `/tmp`, or the home owner's private macOS temporary directory. A file the
+/// home owner owns and alone can write, directly in the sticky `/tmp`, counts
+/// too: another user can neither replace it nor change what it holds.
 fn private_temporary(canonical: &Path, context: super::super::PathContext<'_>) -> bool {
     canonical
         .parent()
-        .is_some_and(|parent| super::super::git_routes::owned_temporary_directory(parent, context))
+        .is_some_and(|parent| super::super::git_routes::private_temporary_parent(parent, context))
+        || super::super::git_routes::owned_file_in_shared_root(canonical, context)
 }

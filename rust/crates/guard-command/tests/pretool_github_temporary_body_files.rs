@@ -1,0 +1,136 @@
+#![cfg(unix)]
+//! A pull-request or issue body drafted in the shared temporary root, such as
+//! `/tmp/pr-body.md`, or in the per-user temporary directory is a common way
+//! for an agent to hand Markdown to `gh`. A plain file the user owns, that no
+//! one else may write, directly in the sticky shared root now counts as a
+//! private body file. A file others may write, a symbolic link, or a file in a
+//! nested shared directory keeps the review.
+
+use crate::git_helper_fixture as fixture;
+use fixture::FixtureCleanup;
+use serde_json::json;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+struct FileCleanup(Vec<PathBuf>);
+
+impl Drop for FileCleanup {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
+    let root = std::env::temp_dir().join(format!(
+        "guard-gh-temporary-bodies-{label}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    for arguments in [
+        &["init", "--quiet"][..],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example-org/app-portal.git",
+        ][..],
+    ] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(arguments)
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("HOME", &root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {arguments:?}");
+    }
+    let root = root.canonicalize().unwrap();
+    (root.clone(), FixtureCleanup(root))
+}
+
+fn body(path: &Path, mode: u32) {
+    std::fs::write(path, "## Summary\n\nThe parser now rejects empty input.\n").unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn decide(root: &Path, harness: &str, command: &str) -> String {
+    let controls = fixture::github_controls("default");
+    let result = fixture::evaluate_pre_tool_envelope_with_context(
+        harness,
+        "PreToolUse",
+        &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+        Some(&controls),
+        None,
+        root.to_str(),
+        root.join("project").to_str(),
+    );
+    format!("{} {}", result.decision, result.reason_code)
+}
+
+#[test]
+fn an_owned_body_file_in_a_temporary_root_is_allowed() {
+    let (root, _cleanup) = checkout("allow");
+    let id = std::process::id();
+    let shared = PathBuf::from(format!("/tmp/guard-gh-body-{id}.md"));
+    let private = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("guard-gh-body-private-{id}.md"));
+    let _files = FileCleanup(vec![shared.clone(), private.clone()]);
+    body(&shared, 0o644);
+    body(&private, 0o600);
+    for file in [shared.display().to_string(), private.display().to_string()] {
+        for command in [
+            format!("gh pr create --title 'fix: reject empty input' --body-file {file}"),
+            format!("gh pr comment 12 --body-file {file}"),
+            format!("gh pr edit 12 --body-file {file}"),
+            format!("gh issue comment 7 --body-file {file}"),
+            format!("gh api repos/example-org/app-portal/issues/12/comments -F body=@{file}"),
+        ] {
+            for harness in ["qoder", "claude-code", "codex", "omp"] {
+                let decision = decide(&root, harness, &command);
+                assert!(
+                    decision.starts_with("allow"),
+                    "{harness}: {command}: {decision}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shared_or_linked_temporary_body_file_keeps_the_review() {
+    let (root, _cleanup) = checkout("review");
+    let id = std::process::id();
+    let writable = PathBuf::from(format!("/tmp/guard-gh-body-writable-{id}.md"));
+    let linked = PathBuf::from(format!("/tmp/guard-gh-body-linked-{id}.md"));
+    let nested = PathBuf::from(format!("/tmp/guard-gh-body-dir-{id}"));
+    let _files = FileCleanup(vec![writable.clone(), linked.clone()]);
+    let _nested = FixtureCleanup(nested.clone());
+    body(&writable, 0o666);
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o777)).unwrap();
+    body(&nested.join("body.md"), 0o644);
+    let _ = std::fs::remove_file(&linked);
+    std::os::unix::fs::symlink(nested.join("body.md"), &linked).unwrap();
+    for file in [
+        writable.display().to_string(),
+        linked.display().to_string(),
+        nested.join("body.md").display().to_string(),
+    ] {
+        for command in [
+            format!("gh pr comment 12 --body-file {file}"),
+            format!("gh api repos/example-org/app-portal/issues/12/comments -F body=@{file}"),
+        ] {
+            let decision = decide(&root, "qoder", &command);
+            assert!(!decision.starts_with("allow"), "{command}: {decision}");
+        }
+    }
+}

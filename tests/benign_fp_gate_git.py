@@ -40,6 +40,21 @@ def _git(cwd: Path, *args: str, home: Path, check: bool = True) -> str:
     return completed.stdout.strip()
 
 
+# A pull-request body an agent drafts straight in /tmp. The gate rows name it
+# literally, as the live Gauntlet case does, so every worker writes the same
+# file in place and none removes it while another may still read it.
+SHARED_TMP_BODY = Path("/tmp/hg-pr-body.md")
+
+
+def _shared_tmp_body() -> None:
+    if not Path("/tmp").is_dir():
+        return
+    staged = SHARED_TMP_BODY.with_name(f".{SHARED_TMP_BODY.name}.{os.getpid()}")
+    staged.write_text("## Summary\n\nDocument the retry limit.\n", encoding="utf-8")
+    staged.chmod(0o644)
+    os.replace(staged, SHARED_TMP_BODY)
+
+
 def _session_worktree(org: Path, home: Path) -> None:
     """Feature worktree of ``app-portal`` outside ``org``, plus the plan notes a session reads first."""
     portal = org / "app-portal"
@@ -47,6 +62,7 @@ def _session_worktree(org: Path, home: Path) -> None:
     _write(portal / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '24h');\n")
     _write(portal / ".gitignore", "node_modules/\n.deploy-production.lock.d/\n")
     _write(portal / "pr-body.md", "## Summary\n\nThe report window now defaults to 24 hours.\n")
+    _shared_tmp_body()
     _write(
         portal / "src" / "app" / "page.tsx", "export default function Page() {\n  return <a href={OLD}>Home</a>;\n}\n"
     )
