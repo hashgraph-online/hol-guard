@@ -57,9 +57,28 @@ fn quiet_stderr_tail(segment: &crate::CommandSegmentV1) -> Option<&'static str> 
 pub(crate) fn without_quiet_stderr(
     segment: &crate::CommandSegmentV1,
 ) -> Option<crate::CommandSegmentV1> {
-    quiet_stderr_tail(segment)?;
     let mut quiet = segment.clone();
-    while let Some(redirect) = quiet_stderr_tail(&quiet) {
+    let mut peeled = false;
+    loop {
+        // The redirect is the last word, or the parser already took it out
+        // of the words and only the text still carries it.
+        let (redirect, in_words) = match quiet_stderr_tail(&quiet) {
+            Some(redirect) => (redirect, true),
+            None => match ["2>&1", STDERR_DISCARD].into_iter().find(|redirect| {
+                quiet.text.ends_with(redirect)
+                    && quiet
+                        .tokens
+                        .last()
+                        .is_some_and(|token| !token.ends_with(redirect))
+                    && quiet
+                        .arguments
+                        .last()
+                        .is_none_or(|word| !word.ends_with(redirect))
+            }) {
+                Some(redirect) => (redirect, false),
+                None => break,
+            },
+        };
         let Some(text) = quiet.text.strip_suffix(redirect) else {
             break;
         };
@@ -67,9 +86,12 @@ pub(crate) fn without_quiet_stderr(
         if command.len() == text.len() || command.ends_with('\\') {
             break;
         }
-        quiet.arguments.pop();
-        quiet.tokens.pop();
+        if in_words {
+            quiet.arguments.pop();
+            quiet.tokens.pop();
+        }
         quiet.text = command.to_owned();
+        peeled = true;
     }
-    Some(quiet)
+    peeled.then_some(quiet)
 }
