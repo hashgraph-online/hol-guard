@@ -163,4 +163,21 @@ fn patterns_hold_no_quote_and_never_start_as_an_option() {
     assert!(arguments_admitted(&["test", "-run", "-exec", "."]).is_none());
     assert!(arguments_admitted(&["test", "-run"]).is_none());
     assert!(arguments_admitted(&["test", "-count", "1;2", "."]).is_none());
+    for pattern in [
+        "C:/work/app",
+        "-run=C:/work/app",
+        "/work/app",
+        "\\work\\app",
+    ] {
+        let (option, value) = pattern.split_once('=').unwrap_or(("-run", pattern));
+        assert!(
+            arguments_admitted(&["test", &format!("{option}={value}"), "."]).is_none(),
+            "{pattern}"
+        );
+        assert!(
+            arguments_admitted(&["test", option, value, "."]).is_none(),
+            "{pattern}"
+        );
+    }
+    assert!(arguments_admitted(&["test", "-run", "TestSlug/sub_case$", "."]).is_some());
 }

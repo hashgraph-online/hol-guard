@@ -98,11 +98,15 @@ pub fn arguments_admitted(arguments: &[&str]) -> Option<()> {
     Some(())
 }
 
-/// A name pattern: printable text with no quote, never an option.
+/// A name pattern: printable text with no quote, never an option, and never
+/// shaped like an absolute path. The run rewrites absolute workspace paths to
+/// relative ones, so such a pattern would reach Go changed and could select
+/// other tests or none.
 fn matcher(value: &str) -> Option<()> {
     (!value.is_empty()
         && value.len() <= MAX_VALUE_BYTES
-        && !value.starts_with('-')
+        && !value.starts_with(['-', '/', '\\'])
+        && !value.contains(':')
         && value
             .bytes()
             .all(|byte| byte.is_ascii_graphic() && byte != b'"'))
