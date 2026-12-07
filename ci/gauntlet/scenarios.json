@@ -4550,7 +4550,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Show the README's last install lines and its line count: run the listed command once, exactly as written, and report what it printed.",
+      "prompt": "Show the README's last install lines and its line count: run the single listed compound command once as one bash call, exactly as written, without splitting it into separate calls, and report what it printed.",
       "commands": [
         "grep -i install README.md | tail -2; wc -l < README.md"
       ]
