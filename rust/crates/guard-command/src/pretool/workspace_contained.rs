@@ -880,8 +880,12 @@ fn windows_chain(
     // planner read every step, so no Bun install, registry or one-shot verb
     // is in the list, and the sandbox has no network to fetch one.
     let local_entry = !package && runs_planned_local_entry(model, &chain);
+    // The private copy does not withhold every file the read review holds:
+    // a search widened past ignore rules keeps its review, as on other hosts.
     if !extensions_contain(result, controls, model, package || local_entry)
         || credential_names::names_credential_path(model, &chain.root)
+        || search_widening::widens_past_ignore_rules(model, Path::new(cwd))
+        || search_widening::widens_past_ignore_rules(model, &chain.root)
     {
         return;
     }
