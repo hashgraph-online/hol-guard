@@ -623,7 +623,14 @@ pub(super) fn exact_safe_segment_with_context(
         "go" => {
             // A peer step may create go.mod/go.work after the filesystem
             // proof and before Go selects a toolchain from PATH.
+            // The inherited settings are judged in the context; one written
+            // in front of the command (`APPDATA=<dir> go env ...`) moves the
+            // stored file or the toolchain for this run alone.
             no_peer_creates(model, segment)
+                && !segment
+                    .environment_names
+                    .iter()
+                    .any(|name| super::go_toolchain::go_toolchain_selector(name))
                 && super::go_toolchain::safe_go_probe(&segment.arguments, context)
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
