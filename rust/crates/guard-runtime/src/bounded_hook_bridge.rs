@@ -302,7 +302,7 @@ pub(crate) fn route_hook_from(
     restarted_route(
         config,
         prepared,
-        hinted,
+        &hinted,
         deadline,
         budget,
         failed.as_ref(),
@@ -340,7 +340,7 @@ fn successor_route(
 fn restarted_route(
     config: &BridgeConfig,
     prepared: Prepared,
-    hinted: String,
+    hinted: &str,
     deadline: Instant,
     budget: Duration,
     failed: Option<&DaemonTarget>,
@@ -367,7 +367,7 @@ fn restarted_route(
     });
     let answer = started.and_then(|target| {
         let transport = transport_deadline(deadline, remaining(deadline), budget)?;
-        post_hook(&target, &config.harness, &hinted, transport, Some(miss))
+        post_hook(&target, &config.harness, hinted, transport, Some(miss))
     });
     let Some(answer) = answer else {
         return paused_route(config, &prepared, deadline, budget);
