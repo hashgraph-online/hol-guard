@@ -242,6 +242,7 @@ mod media_reads;
 mod metadata_reads;
 mod network_facts;
 mod npm_environment;
+mod npm_git_neighbors;
 mod npm_reads;
 mod npmrc_keys;
 mod path_lookup_program;

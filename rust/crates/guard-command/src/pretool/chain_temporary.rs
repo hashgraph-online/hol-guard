@@ -16,11 +16,14 @@ pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
 use crate::CanonicalCommandV1;
 use std::path::{Component, Path, PathBuf};
 
-/// Segments that print, filter or copy a file. None changes directory,
-/// renames a file or creates a link.
+/// Segments that print, filter or copy a file, or set a limit or a
+/// file-creation mask on the shell itself. None changes directory, renames a
+/// file or creates a link. `ulimit` and `umask` still need their own proof,
+/// which takes only a mask that keeps group and other write bits off, so a
+/// file a later step creates is never more open than it would be alone.
 const CHAIN_PEERS: &[&str] = &[
     "cat", "cmp", "cp", "cut", "diff", "echo", "grep", "head", "jq", "ls", "nl", "printf", "rg",
-    "sort", "tail", "tr", "true", "uniq", "wc",
+    "sort", "tail", "tr", "true", "ulimit", "umask", "uniq", "wc",
 ];
 
 /// Scratch editors that may also share a chain. Each segment is still proven

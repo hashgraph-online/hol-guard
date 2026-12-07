@@ -164,6 +164,11 @@ mod evidence;
 use evidence::persist_evidence;
 #[path = "supply_chain_package_eval/targets.rs"]
 mod targets;
+#[path = "supply_chain_package_eval/uv_sync_install_set.rs"]
+mod uv_sync_install_set;
+#[cfg(test)]
+#[path = "supply_chain_package_eval/uv_sync_install_set_tests.rs"]
+mod uv_sync_install_set_tests;
 use targets::{cloud_evaluation_targets, evaluation_targets, sha256_hex};
 #[path = "supply_chain_package_eval/target_integrity.rs"]
 mod target_integrity;

@@ -53523,7 +53523,6 @@
   "CREATE INDEX idx_approval_policy_action on approval_requests(policy_action)",
   "CREATE INDEX idx_approval_status_watch_last_seen on approval_requests(status, watch_only_observation, last_seen_at desc, request_id desc)",
   "CREATE INDEX idx_approval_resolution on approval_requests(resolution_action, resolved_at)",
-  "CREATE INDEX idx_receipts_harness_artifact on runtime_receipts(harness, artifact_id)",
   "CREATE INDEX idx_receipts_timestamp_harness on runtime_receipts(timestamp, harness)",
   "CREATE INDEX idx_receipts_timestamp_desc on runtime_receipts(timestamp desc)",
   "CREATE INDEX idx_receipts_harness_timestamp_desc on runtime_receipts(harness, timestamp desc)",
