@@ -44,6 +44,11 @@ pub(in crate::pretool) fn repository_inert(
     if descends && !super::submodules_are_inert(base, arguments, deadline)? {
         return Some(false);
     }
+    if operation == "merge-tree"
+        && !super::super::git_merge_tree_read::submodules_absent(base, arguments, deadline)?
+    {
+        return Some(false);
+    }
     let roots = super::super::git_routes::owned_temporary_roots();
     // Without a hook to find and with no route into a shared temporary
     // directory there is nothing left to inspect, so no process is started.

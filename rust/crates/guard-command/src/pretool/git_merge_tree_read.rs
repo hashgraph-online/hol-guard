@@ -7,9 +7,13 @@
 //! in the object store as unreferenced objects that `git gc` prunes. Agents
 //! run it to ask whether two branches merge cleanly.
 //!
-//! The merge can start one program: a `merge.<driver>.driver` a
-//! `.gitattributes` rule selects. The configuration probe refuses the read
-//! when any such driver is configured, so only Git's built-in drivers run.
+//! The merge can start a program in two ways: a `merge.<driver>.driver` a
+//! `.gitattributes` rule selects, and, with `merge.renormalize`, the
+//! `filter.<name>` programs each merged blob passes through. The
+//! configuration probe refuses the read when any driver or filter is
+//! configured, so only Git's built-in drivers run. A gitlink both sides
+//! changed makes Git open that submodule's repository, under configuration
+//! the probe never read, so a repository with submodules keeps its review.
 //! `--stdin` reads its operands from a pipe this proof never sees, and a
 //! strategy option (`-X`) is outside the grammar too, as is every option it
 //! does not name.
@@ -60,6 +64,44 @@ pub(crate) fn read_form(arguments: &[String]) -> bool {
         }
     }
     write_tree && operands == 2
+}
+
+/// Whether the repository `base` points at has no submodule a merge could
+/// open: its index records no gitlink and Git keeps no submodule repository
+/// under `modules/` in the Git directory. A merge of two commits that both
+/// changed a gitlink looks for a merge of the submodule commits inside that
+/// submodule's repository, under its own configuration, which can name a
+/// promisor remote the merge would fetch from.
+pub(crate) fn submodules_absent(
+    base: &std::process::Command,
+    arguments: &[String],
+    deadline: std::time::Instant,
+) -> Option<bool> {
+    if !super::git_probe::submodules_are_inert(base, arguments, deadline)? {
+        return Some(false);
+    }
+    let mut lookup = super::git_probe::copy_command(base)?;
+    lookup.args([
+        "--no-pager",
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "modules",
+    ]);
+    let (status, bytes) = super::git_probe::output(&mut lookup, deadline, 4096)?;
+    if !status.success() {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    let modules = std::path::Path::new(text.trim_end_matches(['\n', '\r']));
+    if !modules.is_absolute() {
+        return None;
+    }
+    match std::fs::symlink_metadata(modules) {
+        Ok(_) => Some(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(true),
+        Err(_) => None,
+    }
 }
 
 /// A commit name a merge operand can carry: a ref, an object name or a

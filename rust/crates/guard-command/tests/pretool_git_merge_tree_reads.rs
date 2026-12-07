@@ -28,17 +28,6 @@ fn decide(
     (result.decision, result.reason_code)
 }
 
-fn git(repository: &std::path::Path, arguments: &[&str]) {
-    assert!(std::process::Command::new("git")
-        .arg("-C")
-        .arg(repository)
-        .args(arguments)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .unwrap()
-        .success());
-}
-
 /// The root lives under `target/`: on macOS `$TMPDIR` resolves into a
 /// location the sensitive-root screen refuses, which would decide the `allow`
 /// cases for a reason of its own.
@@ -53,7 +42,7 @@ fn repository_fixture(name: &str) -> (FixtureCleanup, std::path::PathBuf, std::p
     let repository = cleanup.0.join("workspace/storefront");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&repository).unwrap();
-    git(&repository, &["init", "--quiet"]);
+    fixture::git(&home, &repository, &["init", "--quiet"]);
     (cleanup, home, repository)
 }
 
@@ -106,7 +95,8 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
     }
     // `merge.renormalize` runs merged blobs through the configured filters,
     // so a check with any filter defined keeps its review.
-    git(
+    fixture::git(
+        &home,
         &repository,
         &["config", "filter.custom.clean", "./scripts/clean"],
     );
@@ -115,10 +105,49 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
         let (decision, reason_code) = decide(harness, command, &home, &repository);
         assert_ne!(decision, "allow", "{harness}: {command}: {reason_code}");
     }
-    git(&repository, &["config", "--unset", "filter.custom.clean"]);
+    fixture::git(
+        &home,
+        &repository,
+        &["config", "--unset", "filter.custom.clean"],
+    );
+    // A merge that meets a gitlink both sides changed opens the submodule's
+    // repository under its own configuration, so a repository with a
+    // recorded gitlink or a kept submodule repository keeps its review.
+    let command = "git merge-tree --write-tree HEAD origin/main";
+    fixture::git(
+        &home,
+        &repository,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,0123456789abcdef0123456789abcdef01234567,vendor/widgets",
+        ],
+    );
+    for harness in HARNESSES {
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_ne!(decision, "allow", "{harness}: gitlink: {reason_code}");
+    }
+    fixture::git(
+        &home,
+        &repository,
+        &["rm", "--cached", "--quiet", "vendor/widgets"],
+    );
+    let modules = repository.join(".git/modules/widgets");
+    std::fs::create_dir_all(&modules).unwrap();
+    for harness in HARNESSES {
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_ne!(decision, "allow", "{harness}: modules: {reason_code}");
+    }
+    std::fs::remove_dir_all(repository.join(".git/modules")).unwrap();
+    for harness in HARNESSES {
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_eq!(decision, "allow", "{harness}: no submodules: {reason_code}");
+    }
     // A configured merge driver is a program the merge can start, so the
     // check keeps its review once one is defined.
-    git(
+    fixture::git(
+        &home,
         &repository,
         &[
             "config",
@@ -130,5 +159,12 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
         let command = "git merge-tree --write-tree HEAD origin/main";
         let (decision, reason_code) = decide(harness, command, &home, &repository);
         assert_ne!(decision, "allow", "{harness}: {command}: {reason_code}");
+    }
+    // Only a merge-tree check asks for merge drivers: a driver record does
+    // not hold another read of the same repository.
+    for harness in HARNESSES {
+        let command = "git log -1 --oneline";
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_eq!(decision, "allow", "{harness}: {command}: {reason_code}");
     }
 }

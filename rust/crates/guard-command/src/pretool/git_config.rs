@@ -514,17 +514,20 @@ fn probe(
         .env("HOME", git_home)
         .env("USERPROFILE", git_home);
     let mut query = super::git_probe::copy_command(&command)?;
+    // Only a merge-tree check starts a merge driver, so only its probe asks
+    // for them: a driver record elsewhere must not hold an unrelated read.
+    let pattern = if operation == "merge-tree" {
+        concat!(
+            "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor",
+            "|merge\\..*\\.driver)$"
+        )
+    } else {
+        "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor)$"
+    };
     let bounded = super::git_probe::output_bounded(
-        query
-        .args([
-            "--no-pager",
-            "config",
-            "--null",
-            "--get-regexp",
-            "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor|merge\\..*\\.driver)$",
-        ])
-,
-        deadline, CONFIG_LIMIT,
+        query.args(["--no-pager", "config", "--null", "--get-regexp", pattern]),
+        deadline,
+        CONFIG_LIMIT,
     );
     let (status, output) = match bounded {
         super::git_probe::Bounded::Completed(status, output) => (status, output),
