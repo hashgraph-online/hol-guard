@@ -132,7 +132,7 @@ pub enum DaemonRouteQueryV1 {
         path: String,
         claims: Box<DaemonSessionClaimsV1>,
         #[serde(default)]
-        payload: Option<DaemonSessionPayloadV1>,
+        payload: Option<Box<DaemonSessionPayloadV1>>,
         #[serde(default)]
         header_nonce: Option<String>,
         #[serde(default)]
