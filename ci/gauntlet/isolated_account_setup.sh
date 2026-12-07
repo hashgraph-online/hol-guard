@@ -59,8 +59,15 @@ mv -T "$ROOT/account/home.next" "$ROOT/account/home"
 chown -h "$ACCOUNT:$ACCOUNT" "$ROOT/account/home"
 chown -h "$ACCOUNT:$ACCOUNT" "$ROOT/account"
 
-# Sign a new pair when either half is missing or the certificate expires within a day.
-if [ ! -s "$ROOT/tls/github.pem" ] || [ ! -s "$ROOT/tls/github.key" ] ||
+pair_matches() {
+	cert_key="$(openssl x509 -noout -pubkey -in "$ROOT/tls/github.pem" 2>/dev/null)" || return 1
+	private_key="$(openssl pkey -pubout -in "$ROOT/tls/github.key" 2>/dev/null)" || return 1
+	[ -n "$cert_key" ] && [ "$cert_key" = "$private_key" ]
+}
+
+# Sign a new pair when either half is missing, the halves do not match (an
+# interrupted renewal), or the certificate expires within a day.
+if [ ! -s "$ROOT/tls/github.pem" ] || [ ! -s "$ROOT/tls/github.key" ] || ! pair_matches ||
 	! openssl x509 -checkend 86400 -noout -in "$ROOT/tls/github.pem" >/dev/null 2>&1; then
 	scratch="$(mktemp -d)"
 	trap 'rm -rf "$scratch"' EXIT

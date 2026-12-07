@@ -734,7 +734,8 @@ def run_suite(
                             attempt=retries.attempt(scenario.id),
                             lane=lane,
                         )
-                    if not want_retry(scenario.id, case):
+                    # A failed home restore is never retried: the retry's record would hide it.
+                    if "isolated_account_teardown_error" in case or not want_retry(scenario.id, case):
                         break
                 record(scenario, case)
                 if "isolated_account_teardown_error" in case:
