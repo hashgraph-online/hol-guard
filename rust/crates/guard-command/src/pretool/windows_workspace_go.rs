@@ -28,14 +28,15 @@ const FLAGS: &[&str] = &[
 ];
 /// Options whose value is a pattern the test binary matches names against.
 const PATTERNS: &[&str] = &["-run", "-bench", "-skip", "-list"];
-/// Options whose value is a count, a duration or a short word list.
+/// Options whose value is a count, a duration or a short word list. `-p` is
+/// not one: the sandbox fixes how many builds run at once so the compiler
+/// workers fit its process limit.
 const SETTINGS: &[&str] = &[
     "-count",
     "-benchtime",
     "-timeout",
     "-cpu",
     "-parallel",
-    "-p",
     "-shuffle",
     "-tags",
     "-covermode",
@@ -81,7 +82,7 @@ pub fn arguments_admitted(arguments: &[&str]) -> Option<()> {
             return None;
         }
         // Only `go test` hands these to the test binary or reads them.
-        if !test && option != "-tags" && option != "-p" {
+        if !test && option != "-tags" {
             return None;
         }
         let value = match attached {
@@ -145,10 +146,19 @@ fn package(value: &str) -> Option<()> {
 
 /// Whether the module the run stands in needs nothing from outside the root:
 /// the nearest `go.mod` from `current` up to `root` lies inside the root and
-/// requires, replaces and names as tools no other module.
+/// requires, replaces and names as tools no other module, and no `go.work`
+/// from `current` up to the drive root joins it to other modules. The sandbox
+/// runs with workspaces off, so a run that a `go.work` resolves would fail.
 pub fn workspace_admitted(current: &Path, root: &Path) -> Option<()> {
     let root = root.canonicalize().ok()?;
-    let mut probe = current.canonicalize().ok()?;
+    let current = current.canonicalize().ok()?;
+    if current
+        .ancestors()
+        .any(|folder| std::fs::symlink_metadata(folder.join("go.work")).is_ok())
+    {
+        return None;
+    }
+    let mut probe = current;
     let module = loop {
         if !probe.starts_with(&root) {
             return None;

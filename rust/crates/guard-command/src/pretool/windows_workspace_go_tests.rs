@@ -90,6 +90,8 @@ fn options_that_start_programs_or_write_outside_keep_the_review() {
         "go env -w GOFLAGS=-toolexec=x",
         "go mod tidy",
         "go build -run X ./...",
+        "go test -p 64 ./...",
+        "go build -p=64 ./...",
     ] {
         assert_eq!(go_arguments(plan(&root, "", command)), None, "{command}");
     }
@@ -108,6 +110,28 @@ fn a_module_that_needs_another_module_keeps_the_review() {
             go_arguments(plan(&root, "", "go test ./...")),
             None,
             "{module}"
+        );
+    }
+}
+
+#[test]
+fn a_module_joined_by_a_go_work_keeps_the_review() {
+    // A standalone module is admitted.
+    let (_temp, root) = module_root(LOCAL_MODULE);
+    assert!(go_arguments(plan(&root, "", "go test ./...")).is_some());
+    // A go.work in the module's folder or above the root makes go resolve
+    // imports through the workspace, which the sandbox turns off.
+    for above in [false, true] {
+        let (_temp, root) = module_root(LOCAL_MODULE);
+        let place = if above { root.parent().unwrap() } else { root.as_path() };
+        write(
+            &place.join("go.work"),
+            "go 1.21\n\nuse (\n\t./app\n\t./b\n)\n",
+        );
+        assert_eq!(
+            go_arguments(plan(&root, "", "go test ./...")),
+            None,
+            "above={above}"
         );
     }
 }

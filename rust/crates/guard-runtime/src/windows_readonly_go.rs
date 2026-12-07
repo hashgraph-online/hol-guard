@@ -104,7 +104,9 @@ fn environment() -> Vec<(OsString, OsString)> {
     for (name, value) in [
         ("GOROOT", staged.to_owned()),
         ("GOENV", "off".to_owned()),
-        ("GOFLAGS", "-mod=readonly".to_owned()),
+        // At most four builds at once: go.exe, its compilers and the test
+        // binaries stay well under the container's process limit on any host.
+        ("GOFLAGS", "-mod=readonly -p=4".to_owned()),
         ("GOTOOLCHAIN", "local".to_owned()),
         ("GOPROXY", "off".to_owned()),
         ("GOSUMDB", "off".to_owned()),
@@ -218,7 +220,7 @@ mod tests {
         assert_eq!(value("GOENV").as_deref(), Some("off"));
         assert_eq!(value("GOPROXY").as_deref(), Some("off"));
         assert_eq!(value("GOTOOLCHAIN").as_deref(), Some("local"));
-        assert_eq!(value("GOFLAGS").as_deref(), Some("-mod=readonly"));
+        assert_eq!(value("GOFLAGS").as_deref(), Some("-mod=readonly -p=4"));
         assert_eq!(value("CGO_ENABLED").as_deref(), Some("0"));
         assert!(value("GOCACHE")
             .is_some_and(|cache| cache.starts_with(guard_contained_process::TEMPORARY_FOLDER)));
