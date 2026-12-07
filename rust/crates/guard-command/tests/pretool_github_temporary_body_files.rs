@@ -153,10 +153,11 @@ fn a_pull_request_naming_its_repository_and_branches_is_allowed() {
     let shared = PathBuf::from(format!("/tmp/guard-gh-named-body-{id}.md"));
     let _files = FileCleanup(vec![shared.clone()]);
     body(&shared, 0o644);
-    let spellings = [
-        shared.display().to_string(),
-        format!("/private/tmp/guard-gh-named-body-{id}.md"),
-    ];
+    let mut spellings = vec![shared.display().to_string()];
+    // macOS reaches the shared temporary root through `/private/tmp` too.
+    if cfg!(target_os = "macos") {
+        spellings.push(format!("/private/tmp/guard-gh-named-body-{id}.md"));
+    }
     for file in spellings {
         for command in [
             format!("gh pr create --repo example-org/app-portal --base main --head refactor/native-runtime --title \"refactor(runtime): supervise restricted tests in the native runtime\" --body-file {file}"),
@@ -199,6 +200,35 @@ fn a_pull_request_for_another_repository_or_with_a_fill_keeps_the_review() {
     ] {
         for harness in ["qoder", "claude-code"] {
             let decision = decide(&root, harness, &command);
+            assert!(
+                !decision.starts_with("allow"),
+                "{harness}: {command}: {decision}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_work_tree_body_file_with_attached_letters_is_allowed() {
+    let (root, _cleanup) = checkout("attached");
+    std::fs::write(root.join("project/README.md"), "# App portal\n").unwrap();
+    // `-FREADME.md` carries an `R` inside its attached value, not a `--repo`.
+    for command in [
+        "gh pr create -d -B main -t 'fix(retry): stop at the limit' -FREADME.md",
+        "gh pr create -d -Bmain -Hfix/retry-limit -a @me -r @me -t 'fix(retry): stop at the limit' -FREADME.md",
+    ] {
+        for harness in ["qoder", "claude-code"] {
+            let decision = decide(&root, harness, command);
+            assert!(decision.starts_with("allow"), "{harness}: {command}: {decision}");
+        }
+    }
+    // A `--repo` selector in a cluster or an attached value stays reviewed.
+    for command in [
+        "gh pr create -dRother-org/app -t 'fix(retry): stop at the limit' -FREADME.md",
+        "gh pr create -Rother-org/app -t 'fix(retry): stop at the limit' -FREADME.md",
+    ] {
+        for harness in ["qoder", "claude-code"] {
+            let decision = decide(&root, harness, command);
             assert!(
                 !decision.starts_with("allow"),
                 "{harness}: {command}: {decision}"

@@ -248,7 +248,21 @@ fn classify(original: &[String], text: &str) -> Capabilities {
     if filters.any(|filter| !api::jq_is_static(filter) || !api::jq_formats_are_bare(filter)) {
         return None;
     }
-    options::validate_selectors(original)?;
+    // `gh pr create` attaches option values (`-FREADME.md`), so its options
+    // are read under their long names before the `--repo` screen looks for
+    // an `R` inside a one-letter cluster.
+    let long_names;
+    let selectors = if original.len() > 1 && original[0] == "pr" && original[1] == "create" {
+        long_names = original[..2]
+            .iter()
+            .cloned()
+            .chain(options::long_create_options(&original[2..]))
+            .collect::<Vec<_>>();
+        long_names.as_slice()
+    } else {
+        original
+    };
+    options::validate_selectors(selectors)?;
     let args = options::strip_globals(original)?;
     // A trailing `--help` prints the subcommand's help and runs nothing, so
     // `gh repo delete owner/name --help` reads as locally as `gh --help`. The
