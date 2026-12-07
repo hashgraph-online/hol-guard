@@ -316,6 +316,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     }
     container.grant(&home, true, true)?;
     container.grant(&temp, true, true)?;
+    // Python and pytest stat the folder above the one a run works in; the
+    // run may read that folder's attributes, never its listing.
+    container.allow_attributes(staging.path())?;
     // Windows points an AppContainer's TEMP and LOCALAPPDATA at its package
     // folder under the supplied LOCALAPPDATA; create it inside private HOME.
     fs::create_dir_all(home.join("Packages").join(&name).join("AC").join("Temp"))?;

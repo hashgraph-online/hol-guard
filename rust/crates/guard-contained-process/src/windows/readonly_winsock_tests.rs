@@ -147,3 +147,43 @@ fn winsock_needs_the_restricted_token_of_a_registry_read_run() {
     container.allow_winsock().unwrap();
     assert!(!container.lpac());
 }
+
+/// Stats the folder above the run's working folder, as pytest does when it
+/// collects, then tries what that stat must not open.
+const PARENT: &str = r#"
+import os
+up = os.path.dirname(os.getcwd())
+os.stat(up)
+print('stat ok')
+def probe(name, action):
+    try:
+        action()
+        print(name, 'open')
+    except OSError as error:
+        print(name, 'closed', type(error).__name__)
+probe('list', lambda: os.listdir(up))
+probe('create', lambda: open(os.path.join(up, 'planted.txt'), 'w').close())
+probe('above', lambda: os.listdir(os.path.dirname(up)))
+"#;
+
+#[test]
+fn a_run_stats_the_folder_above_its_own_but_cannot_list_or_write_it() {
+    let (_directory, workspace) = workspace();
+    for winsock in [true, false] {
+        let Some(output) = run(&workspace, PARENT, &[], winsock) else {
+            return;
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.exit_code, Some(0), "{winsock}: {stdout} {stderr}");
+        assert!(stdout.contains("stat ok"), "{winsock}: {stdout} {stderr}");
+        for name in ["list", "create", "above"] {
+            assert!(
+                stdout
+                    .lines()
+                    .any(|line| line.starts_with(&format!("{name} closed"))),
+                "{winsock} {name}: {stdout} {stderr}"
+            );
+        }
+    }
+}

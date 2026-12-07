@@ -262,6 +262,85 @@ impl AppContainer {
         Ok(())
     }
 
+    /// Lets the run read the attributes of one folder above what it was
+    /// granted: Python's `pathlib` and pytest stat the parent of the folder a
+    /// run works in, and a denied stat aborts them. The entry is added beside
+    /// the folder's own and is not inherited, so nothing in the folder, and
+    /// not its listing, opens with it.
+    pub fn allow_attributes(&self, path: &Path) -> io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_READ_ATTRIBUTES: u32 = 0x0080;
+        let file = std::fs::OpenOptions::new()
+            .access_mode(0x0002_0000 | 0x0004_0000)
+            .share_mode(1 | 2)
+            .custom_flags(0x0020_0000 | 0x0200_0000)
+            .open(path)?;
+        let metadata = file.metadata()?;
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 || !metadata.is_dir() {
+            return Err(crate::bound_fs::changed());
+        }
+        let handle = file.as_raw_handle() as HANDLE;
+        let mut dacl: PACL = null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        let status = unsafe {
+            GetSecurityInfo(
+                handle,
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                &mut dacl,
+                null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != 0 {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        struct Local(*mut std::ffi::c_void);
+        impl Drop for Local {
+            fn drop(&mut self) {
+                unsafe {
+                    LocalFree(self.0);
+                }
+            }
+        }
+        let _descriptor = Local(descriptor);
+        let mut entries: [EXPLICIT_ACCESS_W; 2] = unsafe { zeroed() };
+        for (entry, sid) in entries.iter_mut().zip([self.sid, self.run_sid]) {
+            entry.grfAccessPermissions = FILE_READ_ATTRIBUTES;
+            entry.grfAccessMode = GRANT_ACCESS;
+            entry.grfInheritance = 0;
+            entry.Trustee.pMultipleTrustee = null_mut();
+            entry.Trustee.MultipleTrusteeOperation = NO_MULTIPLE_TRUSTEE;
+            entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            entry.Trustee.TrusteeType = TRUSTEE_IS_USER;
+            entry.Trustee.ptstrName = sid.cast();
+        }
+        let mut acl: PACL = null_mut();
+        let status = unsafe { SetEntriesInAclW(2, entries.as_mut_ptr(), dacl, &mut acl) };
+        if status != 0 {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let _acl = Local(acl.cast());
+        let status = unsafe {
+            SetSecurityInfo(
+                handle,
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                acl,
+                null_mut(),
+            )
+        };
+        if status != 0 {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        Ok(())
+    }
+
     pub fn close(&mut self) -> io::Result<()> {
         if !self.closed {
             let status = unsafe { DeleteAppContainerProfile(self.name.as_ptr()) };
