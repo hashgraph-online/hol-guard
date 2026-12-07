@@ -563,8 +563,6 @@ def main(argv: list[str] | None = None) -> int:
         for ecosystem in _list_supported_ecosystems():
             print(ecosystem)
         return 0
-    if getattr(args, "diff_base", None):
-        parser.error("--diff-base is not implemented yet. Remove the flag and rerun without diff-aware gating.")
     return _dispatch_scanner_command(args, parser)
 
 
