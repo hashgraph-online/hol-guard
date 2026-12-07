@@ -22,7 +22,12 @@ impl Drop for FixtureCleanup {
 
 #[test]
 fn go_queries_stay_quiet_under_the_default_appdata_only() {
-    let root = std::env::temp_dir().join(format!("guard-go-appdata-{}", std::process::id()));
+    // Under the build tree rather than the system temp folder: a profile
+    // path with a space would make the fixture HOME a spelling the shell
+    // proof refuses, whatever APPDATA says.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/pretool-go-toolchain-appdata-default")
+        .join(std::process::id().to_string());
     let _cleanup = FixtureCleanup(root.clone());
     let home = root.join("home");
     let workspace = root.join("workspace");

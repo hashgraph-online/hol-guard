@@ -117,6 +117,11 @@ pub fn appdata_default(home: Option<&str>, appdata: Option<&str>) -> bool {
     let Some(home) = home.filter(|value| !value.is_empty()) else {
         return false;
     };
+    // A relative value names a folder below whatever directory the process
+    // runs in, never the profile's own folder.
+    if !std::path::Path::new(home).is_absolute() || !std::path::Path::new(appdata).is_absolute() {
+        return false;
+    }
     let trimmed = |value: &str| {
         if cfg!(windows) {
             value
