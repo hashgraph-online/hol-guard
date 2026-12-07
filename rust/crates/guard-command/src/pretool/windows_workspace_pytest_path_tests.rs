@@ -203,3 +203,45 @@ fn an_inline_python_program_carries_one_workspace_relative_pythonpath() {
         assert_eq!(python_run(&root, command), None, "{command}");
     }
 }
+
+#[test]
+fn an_inline_python_program_drops_the_inherited_pythonpath_entry() {
+    let (_temp, root) = root();
+    write(&root.join("src/pkg.py"), "");
+    write(&root.join("node_modules/pkg.py"), "");
+    for command in [
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=src:${PYTHONPATH} python -c 'print(1)'",
+    ] {
+        // The sandbox starts with no `PYTHONPATH`, so only the folder is kept.
+        assert_eq!(
+            python_run(&root, command),
+            Some((
+                "print(1)".to_owned(),
+                vec![("PYTHONPATH".to_owned(), "src".to_owned())]
+            )),
+            "{command}"
+        );
+    }
+    for command in [
+        // The inherited value alone, or ahead of the folder.
+        "PYTHONPATH=$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=$PYTHONPATH:src python3 -c 'print(1)'",
+        // Folders the plain setting refuses.
+        "PYTHONPATH=/tmp:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=../x:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=missing:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=node_modules:$PYTHONPATH python3 -c 'print(1)'",
+        // More than one folder, or another expansion.
+        "PYTHONPATH=src:lib:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=$HOME:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=src:$HOME python3 -c 'print(1)'",
+        // Anything but one inline program after it.
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)' extra",
+        "PYTHONPATH=src:$PYTHONPATH python3 -m pytest",
+        "PYTHONPATH=src:$PYTHONPATH python3 -c \"$(cat x)\"",
+        "PYTHONPATH=src:$PYTHONPATH node -e 'console.log(1)'",
+    ] {
+        assert_eq!(python_run(&root, command), None, "{command}");
+    }
+}
