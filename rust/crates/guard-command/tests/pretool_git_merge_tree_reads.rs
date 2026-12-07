@@ -246,4 +246,34 @@ fn a_merge_whose_operand_changed_a_gitlink_keeps_its_review() {
             }
         }
     }
+    // A path named like the operand, or a submodule `ignore` setting, does
+    // not hide the operand's gitlink change.
+    let command = "git merge-tree --write-tree feature/vendor feature/docs";
+    std::fs::create_dir_all(repository.join("feature/vendor")).unwrap();
+    std::fs::write(repository.join("feature/vendor/notes.txt"), "notes\n").unwrap();
+    for harness in HARNESSES {
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_ne!(
+            decision, "allow",
+            "{harness}: same-named path: {reason_code}"
+        );
+    }
+    std::fs::remove_dir_all(repository.join("feature")).unwrap();
+    std::fs::write(
+        repository.join(".gitmodules"),
+        "[submodule \"widgets\"]\n\tpath = vendor/widgets\n\tignore = all\n",
+    )
+    .unwrap();
+    fixture::git(
+        &home,
+        &repository,
+        &["config", "submodule.widgets.ignore", "all"],
+    );
+    for harness in HARNESSES {
+        let (decision, reason_code) = decide(harness, command, &home, &repository);
+        assert_ne!(
+            decision, "allow",
+            "{harness}: ignored submodule: {reason_code}"
+        );
+    }
 }

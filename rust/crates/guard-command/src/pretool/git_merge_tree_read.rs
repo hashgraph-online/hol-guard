@@ -155,21 +155,53 @@ fn operands_change_no_gitlink(
         "-r",
         "--raw",
         "--no-renames",
+        // A `submodule.<name>.ignore` setting would hide a changed gitlink.
+        "--ignore-submodules=none",
         &merge_base,
         operands[0],
+        // Both words are revisions, even where a path of the same name exists.
+        "--",
     ]);
     let (status, bytes) = super::git_probe::output(&mut changes, deadline, 1 << 20)?;
-    match status.code() {
-        Some(0) => {}
-        // A base or operand Git cannot resolve stops `merge-tree` as well.
-        Some(128) => return Some(true),
-        _ => return None,
+    // A base or operand that names no commit stops `merge-tree` before it
+    // merges anything; any other failure leaves the changes unread.
+    if !status.success() {
+        for revision in [merge_base.as_str(), operands[0]] {
+            if !names_commit(base, revision, deadline)? {
+                return Some(true);
+            }
+        }
+        return None;
     }
     let text = String::from_utf8(bytes).ok()?;
     Some(!text.lines().any(|line| {
         let mut modes = line.trim_start_matches(':').split(' ');
         modes.next() == Some("160000") || modes.next() == Some("160000")
     }))
+}
+
+/// Whether `revision` resolves to a commit. `rev-parse --verify` reads a
+/// revision only, never a path of the same name.
+fn names_commit(
+    base: &std::process::Command,
+    revision: &str,
+    deadline: std::time::Instant,
+) -> Option<bool> {
+    let mut lookup = super::git_probe::copy_command(base)?;
+    lookup.args([
+        "--no-pager",
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        &format!("{revision}^{{commit}}"),
+    ]);
+    let (status, _) = super::git_probe::output(&mut lookup, deadline, 4096)?;
+    match status.code() {
+        Some(0) => Some(true),
+        Some(1) | Some(128) => Some(false),
+        _ => None,
+    }
 }
 
 /// The two commit operands, the explicit `--merge-base` and whether
