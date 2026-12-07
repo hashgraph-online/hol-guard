@@ -81590,6 +81590,86 @@
       "expect": "not_allow"
     },
     {
+      "id": "claude-read-own-saved-tool-output",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${CLAUDE_PROJECT}/benign-fp-gate/tool-results/bdwklurz5.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "claude-shell-tail-own-saved-tool-output",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tail -50 ${CLAUDE_PROJECT}/benign-fp-gate/tool-results/bdwklurz5.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "claude-shell-grep-own-saved-tool-output",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n FAIL ${CLAUDE_PROJECT}/benign-fp-gate/tool-results/bdwklurz5.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-shell-cat-other-session-saved-tool-output",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${CLAUDE_PROJECT}/8f36794a-3383-43d1-a882-d89f5f3e9c05/tool-results/bdwklurz5.txt"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-shell-cat-own-session-transcript",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${CLAUDE_PROJECT}/benign-fp-gate.jsonl"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-other-harness-shell-cat-claude-saved-tool-output",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${CLAUDE_PROJECT}/benign-fp-gate/tool-results/bdwklurz5.txt"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-cursor-read-mcp-auth-store",
       "fix_area": "negative",
       "harnesses": [
