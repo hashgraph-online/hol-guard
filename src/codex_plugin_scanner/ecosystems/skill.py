@@ -39,9 +39,7 @@ class SkillAdapter:
             for key in ("name", "description", "license")
             if isinstance(value := frontmatter.get(key), str) and value.strip()
         }
-        declared_fields = {
-            key: frontmatter[key] for key in CAPABILITY_MANIFEST_KEYS if key in frontmatter
-        }
+        declared_fields = {key: frontmatter[key] for key in CAPABILITY_MANIFEST_KEYS if key in frontmatter}
         return NormalizedPackage(
             ecosystem=Ecosystem.SKILL,
             package_kind=candidate.package_kind,

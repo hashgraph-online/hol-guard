@@ -138,6 +138,17 @@ def _summarize_codex_plugin(plugin_dir: Path) -> PackageSummary:
     return _summarize_package(package)
 
 
+def _declared_codex_child_capabilities(plugin_dir: Path) -> tuple[str, ...]:
+    """Project host-owned MCP and skill declarations without adding scan targets."""
+    adapters = _build_adapter_map()
+    child_packages = [
+        adapters[ecosystem].parse(candidate)
+        for ecosystem in (Ecosystem.MCP, Ecosystem.SKILL)
+        for candidate in adapters[ecosystem].detect(plugin_dir)
+    ]
+    return extract_declared_capabilities(child_packages)
+
+
 def _rebase_finding(finding: Finding, plugin_dir: Path, repo_root: Path) -> Finding:
     if not finding.file_path:
         return finding
@@ -195,6 +206,9 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
 
 def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
     package_summary = _summarize_codex_plugin(plugin_dir)
+    declared_capabilities = limit_capabilities(
+        (*package_summary.declared_capabilities, *_declared_codex_child_capabilities(plugin_dir))
+    )
     skill_security_context = resolve_skill_security_context(plugin_dir, options)
     mcp_security_context = resolve_mcp_security_context(plugin_dir, options)
     categories: list[CategoryResult] = [
@@ -229,7 +243,7 @@ def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
         trust_report=trust_report,
         ecosystems=("codex",),
         packages=(package_summary,),
-        declared_capabilities=package_summary.declared_capabilities,
+        declared_capabilities=declared_capabilities,
     )
 
 
