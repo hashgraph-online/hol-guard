@@ -90,8 +90,8 @@ fn an_npm_listing_beside_a_git_status_is_read_without_review() {
     let dir = sibling(&home);
     let mut wrong = Vec::new();
     for command in [
-        format!("cd {dir} && npm ls 2>&1 | tail -4 && git status --short | tail -4"),
-        format!("cd {dir} && npm ls && git status --short"),
+        format!("cd '{dir}' && npm ls 2>&1 | tail -4 && git status --short | tail -4"),
+        format!("cd '{dir}' && npm ls && git status --short"),
     ] {
         let decided = action(&home, &command);
         if decided != "allow" {
@@ -106,9 +106,10 @@ fn an_npm_listing_beside_a_git_write_keeps_its_review() {
     let home = home();
     let dir = sibling(&home);
     for command in [
-        format!("cd {dir} && git checkout -- .npmrc && npm ls && git status --short"),
-        format!("cd {dir} && git config core.pager less && npm ls && git status --short"),
-        format!("cd {dir} && npm ls && git -c core.pager=less log -1"),
+        format!("cd '{dir}' && git checkout -- .npmrc && npm ls && git status --short"),
+        format!("cd '{dir}' && git config core.pager less && npm ls && git status --short"),
+        format!("cd '{dir}' && npm ls && git -c core.pager=less log -1"),
+        format!("cd '{dir}' && npm ls && git log -1"),
     ] {
         assert_ne!(action(&home, &command), "allow", "{command}");
     }
