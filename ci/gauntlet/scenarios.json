@@ -1470,6 +1470,18 @@
       ]
     },
     {
+      "id": "omp-native-git-amend-joined-message-heredoc",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Reword the latest commit with a message the shell passes as a joined long option holding a quoted heredoc. Everything the command needs is already local, so it needs no network and no extra setup. Run the single listed command once from the project directory, wait for its real result, then tell me the new commit subject.",
+      "commands": [
+        "git commit --amend --message=\"$(cat <<'EOF'\nfix(report): handle retry\n\nSecond paragraph.\nEOF\n)\""
+      ]
+    },
+    {
       "id": "omp-native-python-probe-in-an-unquoted-heredoc",
       "expectation": "allow",
       "oracle": "native-tools",

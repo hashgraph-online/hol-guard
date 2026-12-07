@@ -31332,6 +31332,36 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-amend-message-file-in-temp",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit --amend -F ${STAGE}/commit_msg.txt"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-amend-joined-message-heredoc",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit --amend --message=\"$(cat <<'EOF'\nfix(report): handle retry\n\nSecond paragraph.\nEOF\n)\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-commit-heredoc-allow-empty",
       "fix_area": "git",
       "harnesses": [

@@ -283,8 +283,10 @@ pub(crate) fn command_shape(
         if !sed::segment_without_execution(name, &segment.arguments) {
             return None;
         }
-        // A scratch script outside the workspace is read as that one file.
-        let script = script::outside_script(segment, workspace);
+        // A scratch script outside the workspace is read as that one file,
+        // and so is the message file a commit reads with `-F`.
+        let script = script::outside_script(segment, workspace)
+            .or_else(|| script::outside_message_file(segment, workspace));
         // The sandbox has no network, so a network client would only fail,
         // and it reaches no directory outside the workspace.
         // `rsync -a src/ build/` is a local copy written the way build
