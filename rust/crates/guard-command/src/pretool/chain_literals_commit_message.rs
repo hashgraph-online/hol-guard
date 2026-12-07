@@ -234,7 +234,13 @@ pub(crate) fn logged_message(body: &str) -> bool {
     let [git, log, rest @ ..] = &words[..] else {
         return false;
     };
-    if *git != "git" || *log != "log" || body.contains(['\'', '"', '\\', '$', '`']) {
+    // A newline inside the substitution separates commands, so any word
+    // after it would run as a command of its own.
+    if *git != "git"
+        || *log != "log"
+        || body.contains(['\'', '"', '\\', '$', '`'])
+        || body.trim().contains(['\n', '\r'])
+    {
         return false;
     }
     let (mut count, mut format) = (false, false);

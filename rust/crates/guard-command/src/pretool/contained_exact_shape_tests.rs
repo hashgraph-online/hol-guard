@@ -201,6 +201,7 @@ fn a_logged_commit_message_plans_as_the_message_it_passes() {
         "git commit -m \"$(git log -1 --format=%B; whoami)\"",
         "git commit -F \"$(git log -1 --format=%B)\"",
         "git commit -m \"$(git log --format=%B)\"",
+        "git commit -m \"$(git log -1 --format=%B\nHEAD)\"",
     ] {
         assert!(!shaped(command, &ws), "{command}");
     }
