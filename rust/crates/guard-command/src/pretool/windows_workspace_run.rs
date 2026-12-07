@@ -235,6 +235,9 @@ fn program<'a>(
             tail,
         ));
     }
+    if bare(first, "cargo") {
+        return super::cargo_step::program(rest, current, root);
+    }
     if bare(first, "bun") {
         let (entry, tail) = rest.split_first()?;
         return Some((

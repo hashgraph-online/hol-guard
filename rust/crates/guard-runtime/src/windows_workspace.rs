@@ -147,6 +147,29 @@ fn run_plan(
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
     }
+    // The crate's own toolchain, on the private copy: the runner copies the
+    // toolchain beside the snapshot and starts its `cargo.exe`.
+    if let Program::Cargo { toolchain } = &run.program {
+        let cargo = crate::windows_readonly::cargo::resolve(
+            search_path,
+            toolchain.as_deref(),
+            &workspace,
+            &cwd,
+        )?;
+        let mut command = vec![cargo.to_string_lossy().into_owned()];
+        command.extend(run.arguments.iter().cloned());
+        return Ok(json!({
+            "profile_version": PROFILE,
+            "backend": BACKEND,
+            "backend_executable": backend,
+            "workspace": workspace,
+            "cwd": cwd,
+            "executable": cargo,
+            "command": command,
+            "allowed_executables": [cargo],
+            "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+        }));
+    }
     let staged = dependencies(&workspace, &cwd)?;
     let named;
     let executable = match &run.program {
@@ -170,6 +193,7 @@ fn run_plan(
         Program::Python { .. }
         | Program::PythonScript { .. }
         | Program::Reader { .. }
+        | Program::Cargo { .. }
         | Program::Pytest { .. } => return Err(unavailable()),
     };
     let (runtime, entry) = match &run.program {
@@ -199,6 +223,7 @@ fn run_plan(
         Program::Python { .. }
         | Program::PythonScript { .. }
         | Program::Reader { .. }
+        | Program::Cargo { .. }
         | Program::Pytest { .. } => return Err(unavailable()),
     };
     if staged_entry(

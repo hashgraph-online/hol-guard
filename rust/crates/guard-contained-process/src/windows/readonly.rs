@@ -30,6 +30,7 @@ use crate::{CapturedOutput, Isolation, PinnedCommand};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -100,12 +101,22 @@ pub struct GitMetadata<'a> {
 /// The directory beside the snapshot that holds a staged environment, so a run
 /// names it as `..\environment` from the snapshot root.
 pub const STAGED_ENVIRONMENT: &str = "environment";
+/// Stands in an environment value for the staged environment folder, which
+/// only exists once the run has begun.
+pub const ENVIRONMENT_FOLDER: &str = "{hol-guard-environment}";
+/// Stands in an environment value for the run's private temporary folder.
+pub const TEMPORARY_FOLDER: &str = "{hol-guard-temp}";
 
 /// A virtual environment the run imports from that does not sit in the
 /// workspace. It is copied whole, links included: it is an installed tree, not
 /// a checkout that could hold a second name for a withheld file.
 pub struct StagedEnvironment<'a> {
     pub source: &'a Path,
+    /// An environment-relative program the run starts from the copy instead
+    /// of the run's own `executable`, such as a toolchain's `bin\cargo.exe`.
+    /// The copy is not on the workspace, so the caller names it relative to
+    /// the environment and the runner anchors it once the copy exists.
+    pub executable: Option<&'a Path>,
     /// Environment-relative paths that never enter the copy.
     pub withhold: &'a dyn Fn(&Path) -> bool,
     pub max_entries: usize,
@@ -190,6 +201,10 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     // The loader and Winsock need `registryRead`; the restricted token the run
     // starts under keeps HKCU closed (see the module notes).
     container.allow_registry_read()?;
+    let staged_program = run
+        .staged_environment
+        .as_ref()
+        .is_some_and(|environment| environment.executable.is_some());
     if run.build.is_some() {
         // Granted while empty, so every copied object inherits write access.
         container.grant(&snapshot, true, true)?;
@@ -253,6 +268,10 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             &mut Budget::default(),
         )?;
         grant_snapshot(&container, &target)?;
+        if let Some(program) = environment.executable {
+            bound_fs::relative_components(program)?;
+            executable = target.join(program);
+        }
     }
     if run.stage_executable
         || run
@@ -287,7 +306,15 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     // Windows points an AppContainer's TEMP and LOCALAPPDATA at its package
     // folder under the supplied LOCALAPPDATA; create it inside private HOME.
     fs::create_dir_all(home.join("Packages").join(&name).join("AC").join("Temp"))?;
-    let mut environment = private_environment(run.environment, &home, &temp);
+    // Only the caller's own values carry folder markers: the paths this
+    // runner generates are never searched for them.
+    let mut caller_environment = run.environment.to_vec();
+    anchor_folders(
+        &mut caller_environment,
+        &staging.path().join(STAGED_ENVIRONMENT),
+        &temp,
+    );
+    let mut environment = private_environment(&caller_environment, &home, &temp);
     // Git looks for a repository in every folder above the run's directory.
     // The staging folder above the snapshot is not granted, so the search
     // must stop below it: Git then reports that it finds no repository
@@ -308,7 +335,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             ("GIT_CONFIG_VALUE_0".into(), "*".into()),
         ]);
     }
-    if run.build.is_some() {
+    if run.build.is_some() && !staged_program {
         staged_search_path(&mut environment, &executable);
     }
     anchored_launcher(&mut environment, &snapshot.join(&cwd));
@@ -546,6 +573,45 @@ fn private_environment(
         environment.push((name.into(), temp.as_os_str().to_owned()));
     }
     environment
+}
+
+/// Fills the folder names a caller could not know before the staging folder
+/// existed into the values that spell them. The values are read as the wide
+/// text Windows keeps, so a value that is not valid Unicode still gets its
+/// markers filled and keeps every other unit as it was, and one pass over the
+/// caller's text never rescans what it has just written.
+fn anchor_folders(environment: &mut [(OsString, OsString)], staged: &Path, temp: &Path) {
+    let markers: [(Vec<u16>, Vec<u16>); 2] = [
+        (
+            ENVIRONMENT_FOLDER.encode_utf16().collect(),
+            staged.as_os_str().encode_wide().collect(),
+        ),
+        (
+            TEMPORARY_FOLDER.encode_utf16().collect(),
+            temp.as_os_str().encode_wide().collect(),
+        ),
+    ];
+    for (_, value) in environment.iter_mut() {
+        let wide: Vec<u16> = value.encode_wide().collect();
+        let mut anchored = Vec::with_capacity(wide.len());
+        let mut changed = false;
+        let mut index = 0;
+        'scan: while index < wide.len() {
+            for (marker, replacement) in &markers {
+                if wide[index..].starts_with(marker) {
+                    anchored.extend_from_slice(replacement);
+                    index += marker.len();
+                    changed = true;
+                    continue 'scan;
+                }
+            }
+            anchored.push(wide[index]);
+            index += 1;
+        }
+        if changed {
+            *value = OsString::from_wide(&anchored);
+        }
+    }
 }
 
 fn budget_exceeded() -> io::Error {
