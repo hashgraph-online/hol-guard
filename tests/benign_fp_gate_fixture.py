@@ -56,6 +56,8 @@ from ci.gauntlet.docstring_module_fixture import (
     DOCSTRING_MODULE_PATH,
     FORMATTED_MODULE,
     FORMATTED_MODULE_PATH,
+    GETTER_MODULE,
+    GETTER_MODULE_PATH,
     PROPERTY_MODULE,
     PROPERTY_MODULE_PATH,
     QUOTING_MODULE,
@@ -345,6 +347,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / CACHED_MODULE_PATH, CACHED_MODULE)
     # A library that copies a docstring beside a read-only property.
     _write(worktree / PROPERTY_MODULE_PATH, PROPERTY_MODULE)
+    _write(worktree / GETTER_MODULE_PATH, GETTER_MODULE)
     # A library that formats with f-strings and mentions doctest in a comment.
     _write(worktree / FORMATTED_MODULE_PATH, FORMATTED_MODULE)
     # A library whose strings escape their own quotes beside a doctest comment.
