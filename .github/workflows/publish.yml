@@ -1154,11 +1154,45 @@ jobs:
       - name: Build scanner package (plugin-scanner)
         # plugin-scanner carries metadata and console scripts only and pins the exact
         # hol-guard release, so the two projects never install the same files twice.
+        # A stable repair can check out a release tag older than the staging script;
+        # those sources keep the full scanner build they shipped with.
+        env:
+          HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
         run: |
-          stage_dir="$RUNNER_TEMP/plugin-scanner"
-          rm -rf "$stage_dir"
-          python3 scripts/build_plugin_scanner_dist.py --output-dir "$stage_dir"
-          uv run --no-sync python -m build --outdir dist "$stage_dir"
+          if [[ -f scripts/build_plugin_scanner_dist.py ]]; then
+            stage_dir="$RUNNER_TEMP/plugin-scanner"
+            rm -rf "$stage_dir"
+            python3 scripts/build_plugin_scanner_dist.py --output-dir "$stage_dir"
+            uv run --no-sync python -m build --outdir dist "$stage_dir"
+            exit 0
+          fi
+          cp pyproject.toml pyproject.toml.bak
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("pyproject.toml")
+          text = path.read_text(encoding="utf-8")
+          text = text.replace('name = "hol-guard"', 'name = "plugin-scanner"', 1)
+          text, description_count = re.subn(
+              r'^description = ".*"$',
+              'description = "Lint, verify, and gate plugin ecosystems for maintainers, CI, and publish workflows."',
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if description_count != 1:
+              raise RuntimeError("Expected one project description in pyproject.toml")
+          start = text.index("[project.scripts]")
+          end = text.index("\n\n[project.urls]")
+          scripts = "[project.scripts]\n" \
+              'plugin-scanner = "codex_plugin_scanner.cli:main"\n' \
+              'plugin-ecosystem-scanner = "codex_plugin_scanner.cli:main"'
+          text = text[:start] + scripts + text[end:]
+          path.write_text(text, encoding="utf-8")
+          PY
+          uv run --no-sync python -m build
+          mv pyproject.toml.bak pyproject.toml
       - name: Verify distributions
         env:
           CHANNEL: ${{ steps.version.outputs.channel }}

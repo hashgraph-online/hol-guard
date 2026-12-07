@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -64,8 +68,57 @@ def test_release_build_uses_the_thin_scanner_distribution() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8"))
     steps = workflow["jobs"]["build"]["steps"]
     step = next(step for step in steps if step.get("name") == "Build scanner package (plugin-scanner)")
-    assert "scripts/build_plugin_scanner_dist.py" in step["run"]
-    assert 'name = "plugin-scanner"' not in step["run"]
+    run = step["run"]
+    staged, legacy = run.split("exit 0\n", 1)
+    assert staged.startswith("if [[ -f scripts/build_plugin_scanner_dist.py ]]; then")
+    assert "python3 scripts/build_plugin_scanner_dist.py --output-dir" in staged
+    # Release tags older than the staging script keep the full build they shipped with.
+    assert 'name = "plugin-scanner"' in legacy
+
+
+def _guard_digest_step() -> str:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/publish-action-repo.yml").read_text(encoding="utf-8"))
+    steps = [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
+    return next(step for step in steps if step.get("id") == "guard_sha256")["run"]
+
+
+def _scanner_wheel(path: Path, requirements: list[str]) -> Path:
+    metadata = "Metadata-Version: 2.4\nName: plugin-scanner\nVersion: 9.9.9\n"
+    metadata += "".join(f"Requires-Dist: {requirement}\n" for requirement in requirements)
+    with zipfile.ZipFile(path, "w") as wheel:
+        wheel.writestr("plugin_scanner-9.9.9.dist-info/METADATA", metadata)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("requirements", "returncode", "digest"),
+    [
+        ([], 0, "0" * 64),
+        (['hol-guard[cisco]==9.9.9; extra == "cisco"'], 0, "0" * 64),
+        (["hol-guard==9.9.8"], 1, None),
+    ],
+)
+def test_guard_digest_follows_the_scanner_wheel_requirement(
+    tmp_path: Path, requirements: list[str], returncode: int, digest: str | None
+) -> None:
+    if shutil.which("bash") is None:
+        pytest.skip("bash is required to run the workflow step")
+    wheel = _scanner_wheel(tmp_path / "plugin_scanner-9.9.9-py3-none-any.whl", requirements)
+    output = tmp_path / "github-output"
+    output.touch()
+    env = {
+        **os.environ,
+        "SCANNER_VERSION": "9.9.9",
+        "SCANNER_WHEEL_PATH": str(wheel),
+        "GITHUB_OUTPUT": str(output),
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    result = subprocess.run(
+        ["bash", "-e", "-c", _guard_digest_step()], env=env, capture_output=True, text=True, timeout=60, check=False
+    )
+    assert result.returncode == returncode, result.stderr
+    if digest is not None:
+        assert output.read_text(encoding="utf-8") == f"sha256={digest}\n"
 
 
 def test_scanner_extras_forward_to_the_matching_guard_extras(tmp_path: Path) -> None:
