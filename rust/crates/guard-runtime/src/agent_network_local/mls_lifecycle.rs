@@ -63,9 +63,6 @@ pub(crate) fn key_package(home: &Path) -> (u16, Value) {
             Err(_) => return (500, json!({"error":"network_mls_identity_failed"})),
         },
     };
-    let Some(member) = member else {
-        return (500, json!({"error":"network_mls_identity_failed"}));
-    };
     let Ok(bundle) = member.key_package() else {
         return (500, json!({"error":"network_mls_key_package_failed"}));
     };
