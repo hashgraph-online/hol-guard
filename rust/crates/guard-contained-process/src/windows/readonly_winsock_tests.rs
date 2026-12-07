@@ -103,6 +103,11 @@ probe('tcp', tcp)
 probe('udp', udp)
 probe('dns', lambda: socket.getaddrinfo('example.com', 443))
 probe('host', host)
+def udp_host():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: s.sendto(b'leak', ('127.0.0.1', int(sys.argv[3])))
+    finally: s.close()
+probe('udp-host', udp_host)
 probe('hkcu', lambda: winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment'))
 probe('profile', lambda: os.listdir(sys.argv[1]))
 "#;
@@ -117,10 +122,29 @@ fn a_winsock_run_still_reaches_no_network_profile_or_user_registry() {
     // uses to wake its loop, is not loopback to anything else.)
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = OsString::from(listener.local_addr().unwrap().port().to_string());
+    // A datagram receiver outside the container: `sendto` may return without
+    // error, so what counts is whether anything arrives.
+    let receiver = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let udp_port = OsString::from(receiver.local_addr().unwrap().port().to_string());
     let (_directory, workspace) = workspace();
-    let Some(output) = run(&workspace, REACH, &[profile, port], true) else {
+    let Some(output) = run(&workspace, REACH, &[profile, port, udp_port], true) else {
         return;
     };
+    receiver
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut buffer = [0u8; 64];
+    assert!(
+        receiver.recv_from(&mut buffer).is_err(),
+        "a datagram from the contained run reached the host"
+    );
+    // The receiver itself works: a datagram from outside the container arrives.
+    let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    sender
+        .send_to(b"control", receiver.local_addr().unwrap())
+        .unwrap();
+    let (length, _) = receiver.recv_from(&mut buffer).unwrap();
+    assert_eq!(&buffer[..length], b"control");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.exit_code, Some(0), "{stdout} {stderr}");
