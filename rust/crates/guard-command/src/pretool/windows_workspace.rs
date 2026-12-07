@@ -89,6 +89,16 @@ pub enum Program {
         runtime_arguments: Vec<String>,
         script: String,
     },
+    /// `python3 [-u] [-I] [-S] -m unittest ...`: the standard library test
+    /// runner, started by the same all-users Python on the private copy. The
+    /// run's directory comes first on the import path, so a `unittest` of the
+    /// workspace would shadow it; that is the same workspace code a script
+    /// step starts, and it runs in the same sandbox. No other module is read.
+    PythonModule {
+        interpreter: String,
+        runtime_arguments: Vec<String>,
+        module: String,
+    },
     /// A read-only search or listing pipeline, each stage a program and its
     /// words. No program starts: `hol-guard-runtime` runs the stages in
     /// process against the live workspace, so it must itself keep every read

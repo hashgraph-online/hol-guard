@@ -1437,6 +1437,8 @@ mod windows_readonly;
 mod windows_trusted_directories;
 #[cfg(windows)]
 mod windows_workspace;
+#[cfg(windows)]
+mod windows_workspace_python;
 #[cfg(any(windows, test))]
 mod windows_workspace_read;
 mod workspace_assessment_sync;
