@@ -28,7 +28,8 @@ db-urls = ["https://github.com/RustSec/advisory-db"]
 yanked = "deny"
 unmaintained = "all"
 # An entry here needs the advisory id and the reason the code path does not
-# reach us.
+# reach us. Remove entries as soon as cargo-deny reports them as absent because
+# advisory-not-detected warnings fail the supply-chain gate.
 ignore = [
     { id = "RUSTSEC-2023-0071", reason = "the Marvin attack recovers a key from the timing of RSA private-key operations; Guard only ever verifies signatures with rsa, so no private key and no decryption reaches the crate outside its own tests, and the advisory has no fixed release" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant is marked unmaintained because zbus 6 absorbed it as its wire module, with no known vulnerability. It reaches Guard only through secret-service 5, the Linux Secret Service client the policy-integrity key mint uses, which still depends on zbus 5. Remove this entry once secret-service moves to zbus 6" },
