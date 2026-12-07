@@ -223,21 +223,52 @@ fn evaluate_mode(
         crate::codex_live_wait_build::prepare(method, request_args, Path::new(&request.guard_home));
     // A warm call reuses a kept connection: reopening parsed the whole schema
     // on every call (see `guard_store_write_cache`).
-    let connection = crate::guard_store_write_cache::open_read_write_cached(&path)?;
+    let mut connection = crate::guard_store_write_cache::open_read_write_cached(&path)?;
     connection.busy_timeout(Duration::from_millis(busy_timeout_ms))?;
-    apply_pragmas(&connection)?;
+    apply_pragmas(&mut connection)?;
     // A total read only writes for the one-time rebuild a migration requests;
     // every other call stays lock-free.
     let args = Args(prepared.as_ref().unwrap_or(request_args));
     // A retry's block check alone writes nothing: it keeps the lock-free read
-    // the separate block lookup had. A receipt redaction check that would
-    // change nothing is also a read.
+    // the separate block lookup had. A receipt redaction check or outbox
+    // binding refresh that would change nothing is also a read.
     // The no-op check is the whole call: it is not dispatched, so a marker a
     // concurrent writer changes in between is left to the next sync's check
     // rather than written outside a transaction.
-    let skipped = method == "receipt_redaction_bookkeeping"
-        && crate::guard_store_receipt_redaction::is_noop(&connection, &args)?;
-    let kind = if (method == "settle_native_review_reuse" && !args.flag("spend")?) || skipped {
+    let skipped_payload = match method {
+        "receipt_redaction_bookkeeping"
+            if crate::guard_store_receipt_redaction::is_noop(&connection, &args)? =>
+        {
+            Some(Value::Null)
+        }
+        "refresh_review_event_outbox_binding"
+            if crate::guard_store_outbox_binding::refresh_is_noop(
+                &connection,
+                &request.source,
+                None,
+            )? =>
+        {
+            Some(json!(0))
+        }
+        "refresh_review_event_outbox_binding_for_identity" => {
+            let supplied = crate::guard_store_outbox_binding::normalized_binding([
+                args.str("oauth_subject_hash")?,
+                args.str("workspace_id")?,
+                args.str("machine_id")?,
+                args.str("machine_installation_id")?,
+            ])?;
+            crate::guard_store_outbox_binding::refresh_is_noop(
+                &connection,
+                &request.source,
+                Some(&supplied),
+            )?
+            .then(|| json!(0))
+        }
+        _ => None,
+    };
+    let kind = if (method == "settle_native_review_reuse" && !args.flag("spend")?)
+        || skipped_payload.is_some()
+    {
         Kind::Read
     } else if (method == "count_receipts"
         && kind == Kind::Read
@@ -258,8 +289,8 @@ fn evaluate_mode(
         Kind::Snapshot => connection.execute_batch("BEGIN")?,
         Kind::Read => {}
     }
-    let outcome = if skipped {
-        Ok(Value::Null)
+    let outcome = if let Some(payload) = skipped_payload {
+        Ok(payload)
     } else {
         dispatch(
             &connection,
@@ -328,14 +359,24 @@ fn evaluate_mode(
     Ok((payload, generation))
 }
 
-fn apply_pragmas(connection: &Connection) -> StoreResult<()> {
-    let journal: String = connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
-    if journal.eq_ignore_ascii_case("wal") {
-        connection.execute_batch("pragma synchronous=NORMAL")?;
+fn apply_pragmas(
+    connection: &mut crate::guard_store_write_cache::CachedConnection,
+) -> StoreResult<()> {
+    let state = *connection.pragmas_mut();
+    if !state.wal_synchronous_applied {
+        let journal: String =
+            connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        if journal.eq_ignore_ascii_case("wal") {
+            connection.execute_batch("pragma synchronous=NORMAL")?;
+            connection.pragmas_mut().wal_synchronous_applied = true;
+        }
     }
-    connection.execute_batch(&format!(
-        "pragma cache_size=-{CACHE_SIZE_KIB}; pragma mmap_size={MMAP_SIZE_BYTES};"
-    ))?;
+    if !state.base_applied {
+        connection.execute_batch(&format!(
+            "pragma cache_size=-{CACHE_SIZE_KIB}; pragma mmap_size={MMAP_SIZE_BYTES};"
+        ))?;
+        connection.pragmas_mut().base_applied = true;
+    }
     Ok(())
 }
 
