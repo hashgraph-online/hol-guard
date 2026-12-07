@@ -23405,6 +23405,39 @@
       "expect": "allow"
     },
     {
+      "id": "git-log-patch-output-option-then-list",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -p -2 --output=/tmp/hg-gate-log-lane.txt && git log --oneline -2"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-redirected-to-temp-file-then-stat",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff > /tmp/hg-gate-diff-copy.patch && git diff --stat"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-redirected-to-temp-file-then-list",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --oneline -3 > /tmp/hg-gate-log-copy.txt && git log --oneline -1"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-git-log-redirected-to-temp-file-then-run",
       "fix_area": "git",
       "harnesses": ["claude-code", "codex", "omp", "zcode"],
