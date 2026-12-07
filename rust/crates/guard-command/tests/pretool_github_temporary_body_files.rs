@@ -145,3 +145,64 @@ fn a_shared_or_linked_temporary_body_file_keeps_the_review() {
         }
     }
 }
+
+#[test]
+fn a_pull_request_naming_its_repository_and_branches_is_allowed() {
+    let (root, _cleanup) = checkout("named");
+    let id = std::process::id();
+    let shared = PathBuf::from(format!("/tmp/guard-gh-named-body-{id}.md"));
+    let _files = FileCleanup(vec![shared.clone()]);
+    body(&shared, 0o644);
+    let spellings = [
+        shared.display().to_string(),
+        format!("/private/tmp/guard-gh-named-body-{id}.md"),
+    ];
+    for file in spellings {
+        for command in [
+            format!("gh pr create --repo example-org/app-portal --base main --head refactor/native-runtime --title \"refactor(runtime): supervise restricted tests in the native runtime\" --body-file {file}"),
+            format!("gh pr create -R example-org/app-portal -B main -H refactor/native-runtime -t 'fix(shell): read line breaks' -F {file}"),
+            format!("gh pr create --base main --head refactor/native-runtime --title 'chore: tidy' --body-file {file}"),
+            format!("gh pr create --repo example-org/app-portal --title 'chore: tidy' --body-file {file}"),
+            format!("gh pr create --draft --repo example-org/app-portal --base main --title 'chore: tidy' --body-file {file}"),
+            format!("gh pr create -d -B main -Hrefactor/native-runtime -a @me -l bug -r @me -t 'chore: tidy' -F{file}"),
+            format!("gh pr create --assignee @me -t 'chore: tidy' -F {file}"),
+            format!("gh pr create -a octo -t 'chore: tidy' -F {file}"),
+            format!("gh pr create -a @me -t 'chore: tidy' -F {file}"),
+            format!("gh pr create -t 'chore: tidy' -F{file}"),
+            "gh pr create -R example-org/app-portal -B main -t 'chore: tidy' -b 'Static summary'".to_owned(),
+        ] {
+            for harness in ["qoder", "claude-code", "codex", "omp", "cursor"] {
+                let decision = decide(&root, harness, &command);
+                assert!(
+                    decision.starts_with("allow"),
+                    "{harness}: {command}: {decision}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pull_request_for_another_repository_or_with_a_fill_keeps_the_review() {
+    let (root, _cleanup) = checkout("named-review");
+    let id = std::process::id();
+    let shared = PathBuf::from(format!("/tmp/guard-gh-named-review-{id}.md"));
+    let _files = FileCleanup(vec![shared.clone()]);
+    body(&shared, 0o644);
+    let file = shared.display().to_string();
+    for command in [
+        format!("gh pr create -R other-org/app-portal -B main -t 'chore: tidy' -F {file}"),
+        format!("gh pr create -t 'chore: tidy' -f -F {file}"),
+        format!("gh pr create -t 'chore: tidy' -b 'inline' -F {file}"),
+        format!("gh pr create -t 'chore: tidy' -w -F {file}"),
+        format!("gh pr create -t 'chore: tidy' -T template.md -F {file}"),
+    ] {
+        for harness in ["qoder", "claude-code"] {
+            let decision = decide(&root, harness, &command);
+            assert!(
+                !decision.starts_with("allow"),
+                "{harness}: {command}: {decision}"
+            );
+        }
+    }
+}

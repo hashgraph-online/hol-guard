@@ -50,12 +50,7 @@ fn a_draft_flag_given_a_value_is_not_read_as_the_flag() {
 fn a_pull_request_with_one_body_file_and_inline_title_names_the_file() {
     let parse = |arguments: &[&str]| {
         let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
-        file_proposal(&arguments).map(|proposal| {
-            (
-                proposal.selector.map(str::to_owned),
-                proposal.file.to_owned(),
-            )
-        })
+        file_proposal(&arguments).map(|proposal| (proposal.selector, proposal.file.to_owned()))
     };
     for (arguments, selector) in [
         (
@@ -108,7 +103,6 @@ fn a_pull_request_with_one_body_file_and_inline_title_names_the_file() {
         &["pr", "create", "--title", "x", "--body", "y"][..],
         &["pr", "create", "--title", "x", "-F", "a.md", "-F", "b.md"][..],
         &["pr", "create", "--title", "x", "--body", "y", "-F", "a.md"][..],
-        &["pr", "create", "--title", "x", "-Fa.md"][..],
         &["pr", "create", "--title", "x", "-F", "a.md", "--fill"][..],
         &[
             "pr",
@@ -163,4 +157,62 @@ fn a_body_file_proposal_reads_every_title_past_other_option_values() {
             "{arguments:?}"
         );
     }
+}
+
+#[test]
+fn one_letter_create_options_read_like_their_long_names() {
+    let long = |arguments: &[&str]| {
+        let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
+        super::long_create_options(&arguments)
+    };
+    assert_eq!(
+        long(&["-R", "org/app", "-Bmain", "-H=topic", "-t", "-F", "-F", "b.md", "-d"]),
+        [
+            "--repo",
+            "org/app",
+            "--base",
+            "main",
+            "--head",
+            "topic",
+            "--title",
+            "-F",
+            "--body-file",
+            "b.md",
+            "--draft"
+        ]
+    );
+    // A value is never read as an option, and grouped or unknown letters are
+    // left for the walk to refuse.
+    assert_eq!(
+        long(&["--title", "-B", "-dw", "-x"]),
+        ["--title", "-B", "-dw", "-x"]
+    );
+    let parsed = |arguments: &[&str]| {
+        let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
+        file_proposal(&arguments)
+            .map(|proposal| (proposal.selector, proposal.file, proposal.titles))
+    };
+    assert_eq!(
+        parsed(&[
+            "pr", "create", "-R", "org/app", "-B", "main", "-H", "topic", "-t", "fix: x", "-F",
+            "b.md"
+        ]),
+        Some((
+            Some("org/app".to_owned()),
+            "b.md".to_owned(),
+            vec!["fix: x".to_owned()]
+        ))
+    );
+    assert_eq!(
+        parsed(&["pr", "create", "-tfix", "-Fb.md", "-a", "@me", "-l", "bug", "-r", "octo"]),
+        Some((None, "b.md".to_owned(), vec!["fix".to_owned()]))
+    );
+    // An inline body beside the file, or a fill, is still refused.
+    assert!(parsed(&["pr", "create", "-t", "x", "-b", "y", "-F", "b.md"]).is_none());
+    assert!(parsed(&["pr", "create", "-t", "x", "-f", "-F", "b.md"]).is_none());
+    assert_eq!(
+        inline_proposal(&long(&["-t", "x", "-b", "y", "-B", "main", "-H", "topic"])),
+        Some(true)
+    );
+    assert_eq!(inline_proposal(&long(&["-t", "x", "-f"])), Some(false));
 }

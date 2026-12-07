@@ -35,8 +35,27 @@ fn names_signed_in_user(original: &[String], index: usize) -> bool {
         && index
             .checked_sub(1)
             .and_then(|option| original.get(option))
-            .is_some_and(|option| USER_OPTIONS.contains(&option.as_str()))
+            .is_some_and(|option| {
+                USER_OPTIONS.contains(&option.as_str()) || short_user_option(original, option)
+            })
         && !original[..index].iter().any(|value| value == "--")
+}
+
+/// gh's one-letter user options, which mean a user only on these
+/// subcommands: `-a` is `--assignee` on `pr`/`issue` `create` and `list`,
+/// `-r` is `--reviewer` on `pr create`, and `-A` is `--author` on `pr` and
+/// `issue` `list`.
+fn short_user_option(original: &[String], option: &str) -> bool {
+    let (Some(top), Some(subcommand)) = (original.first(), original.get(1)) else {
+        return false;
+    };
+    let pr_or_issue = matches!(top.as_str(), "pr" | "issue");
+    match option {
+        "-a" => pr_or_issue && matches!(subcommand.as_str(), "create" | "list"),
+        "-r" => top == "pr" && subcommand == "create",
+        "-A" => pr_or_issue && subcommand == "list",
+        _ => false,
+    }
 }
 
 /// `probe` is where native proofs run the segment (after a verified leading
@@ -61,9 +80,13 @@ pub(super) fn observe(
                 } else if options::file_proposal(&segment.arguments).is_some_and(|proposal| {
                     crate::pretool::github_conversation::current_repository_proposal(
                         segment,
-                        proposal.selector,
-                        proposal.file,
-                        &proposal.titles,
+                        proposal.selector.as_deref(),
+                        &proposal.file,
+                        &proposal
+                            .titles
+                            .iter()
+                            .map(String::as_str)
+                            .collect::<Vec<_>>(),
                         probe,
                     )
                 }) {
@@ -346,7 +369,7 @@ fn classify(original: &[String], text: &str) -> Capabilities {
         }
     }
     if top == "pr" && subcommand == "create" {
-        return match options::inline_proposal(tail) {
+        return match options::inline_proposal(&options::long_create_options(tail)) {
             Some(true) => one("propose_remote"),
             Some(false) => one("content_remote"),
             None => None,
