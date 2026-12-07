@@ -426,7 +426,10 @@ fn printf_value(
     substitution: &ShellCommandSubstitution,
     message: bool,
 ) -> Option<String> {
-    if !message || substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution, message) {
+    if !message
+        || substitution.kind != "dollar"
+        || !double_quoted_word(quote_scan, substitution, message)
+    {
         return None;
     }
     let inner: String = chars
@@ -526,14 +529,7 @@ fn double_quoted_word(
     if !double || opened_at != Some(opens) || chars.get(substitution.end) != Some(&'"') {
         return false;
     }
-    // A commit message slot may also be the joined `--message="$(...)"`
-    // word, which `message_slot` already read as the whole flag and value.
-    let word_starts = if message {
-        commit_message::joined_message_start(chars, opens).unwrap_or(opens)
-    } else {
-        opens
-    };
-    let before = word_starts
+    let before = commit_message::quoted_word_start(chars, opens, message)
         .checked_sub(1)
         .map(|at| chars[at])
         .is_none_or(|character| character.is_ascii_whitespace());

@@ -109,12 +109,25 @@ pub(super) fn message_slot(
 /// The flag of the joined `--message=<value>` spelling, up to its value.
 const JOINED_MESSAGE: &str = "--message=";
 
+/// Where the shell word holding a double-quoted substitution starts. A commit
+/// message slot may also be the joined `--message="$(...)"` word, which
+/// `message_slot` already read as the whole flag and value.
+pub(super) fn quoted_word_start(chars: &[char], opens: usize, message: bool) -> usize {
+    message
+        .then(|| joined_message_start(chars, opens))
+        .flatten()
+        .unwrap_or(opens)
+}
+
 /// Where the joined `--message=` flag begins when it ends right before the
 /// quote at `opens`.
 pub(super) fn joined_message_start(chars: &[char], opens: usize) -> Option<usize> {
-    opens
-        .checked_sub(JOINED_MESSAGE.len())
-        .filter(|start| chars[*start..opens].iter().copied().eq(JOINED_MESSAGE.chars()))
+    opens.checked_sub(JOINED_MESSAGE.len()).filter(|start| {
+        chars[*start..opens]
+            .iter()
+            .copied()
+            .eq(JOINED_MESSAGE.chars())
+    })
 }
 
 /// Split shell words while keeping single- and double-quoted strings intact

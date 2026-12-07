@@ -33,11 +33,31 @@ pub(super) fn outside_script(
 /// Agents write a long message to a temporary file and commit with it. Git
 /// reads that file only as message text, so the sandbox may read it on the
 /// same terms as a scratch script: one plain file, never a directory, a link,
-/// a hidden path or one the secret-path screen names. `-F -` reads standard
-/// input and names no file.
+/// a hidden path or one the secret-path screen names. The file must also sit
+/// in a system temporary directory: a message read from anywhere else, such
+/// as a document in the home folder, would enter the repository's history
+/// without review. `-F -` reads standard input and names no file.
 pub(super) fn outside_message_file(
     segment: &CommandSegmentV1,
     workspace: &Path,
+) -> Option<(String, PathBuf)> {
+    outside_message_file_within(segment, workspace, &temp_roots())
+}
+
+/// The system temporary directories a commit message file may come from,
+/// resolved through the macOS `/private` root link. `TMPDIR` is not trusted
+/// here: a caller could point it at the home folder.
+fn temp_roots() -> Vec<PathBuf> {
+    ["/tmp", "/var/tmp", "/var/folders"]
+        .into_iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .collect()
+}
+
+fn outside_message_file_within(
+    segment: &CommandSegmentV1,
+    workspace: &Path,
+    temp_roots: &[PathBuf],
 ) -> Option<(String, PathBuf)> {
     let executable = segment.executable.as_deref()?;
     if super::super::executable_basename(executable) != "git" {
@@ -57,7 +77,11 @@ pub(super) fn outside_message_file(
     if operands.next().is_some() || operand == "-" {
         return None;
     }
-    grantable_file(operand, workspace).map(|canonical| (operand.to_owned(), canonical))
+    let canonical = grantable_file(operand, workspace)?;
+    temp_roots
+        .iter()
+        .any(|root| canonical.starts_with(root) && canonical != *root)
+        .then(|| (operand.to_owned(), canonical))
 }
 
 fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<PathBuf> {

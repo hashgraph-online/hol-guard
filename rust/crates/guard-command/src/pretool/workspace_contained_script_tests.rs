@@ -1,4 +1,4 @@
-use super::{outside_message_file, outside_script};
+use super::{outside_message_file, outside_message_file_within, outside_script};
 use crate::{parse_command, CommandModelRequestV1};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -47,6 +47,19 @@ impl Scratch {
     }
 
     fn message_grant(&self, command: &str) -> Option<PathBuf> {
+        let model = parse_command(&CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        let temp = [self.root.join("scratch")];
+        outside_message_file_within(&model.segments[0], &self.workspace(), &temp)
+            .map(|(_, path)| path)
+    }
+
+    fn message_grant_system_temp(&self, command: &str) -> Option<PathBuf> {
         let model = parse_command(&CommandModelRequestV1 {
             command: command.to_owned(),
             dialect: "posix".into(),
@@ -313,7 +326,11 @@ fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
         format!("git commit --amend -F {}", message.display()),
         format!("git commit --amend --file {}", message.display()),
     ] {
-        assert_eq!(scratch.message_grant(&command), Some(message.clone()), "{command}");
+        assert_eq!(
+            scratch.message_grant(&command),
+            Some(message.clone()),
+            "{command}"
+        );
     }
     for command in [
         "git commit -F -".to_owned(),
@@ -324,9 +341,27 @@ fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
         format!("git commit -F {}", secret.display()),
         format!("git commit -F {}", link.display()),
         format!("git commit -F {}", inside.display()),
-        format!("git commit -F {}/missing.txt", scratch.root.join("scratch").display()),
+        format!(
+            "git commit -F {}/missing.txt",
+            scratch.root.join("scratch").display()
+        ),
         "git commit -F $TMPDIR/msg.txt".to_owned(),
     ] {
         assert_eq!(scratch.message_grant(&command), None, "{command}");
+    }
+    // A document outside every temporary directory, such as one in the home
+    // folder, is not a scratch message: committing it would publish it.
+    let document = scratch.write("documents/meeting.txt", "Notes\n");
+    let command = format!("git commit --amend -F {}", document.display());
+    assert_eq!(scratch.message_grant(&command), None, "{command}");
+    if !super::temp_roots()
+        .iter()
+        .any(|root| document.starts_with(root))
+    {
+        assert_eq!(
+            scratch.message_grant_system_temp(&command),
+            None,
+            "{command}"
+        );
     }
 }
