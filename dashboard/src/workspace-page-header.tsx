@@ -8,6 +8,8 @@ type WorkspacePageHeaderBase = {
   title: string;
   description?: string;
   actions?: ReactNode;
+  /** Size the tabs to their labels and keep them at the left of the toolbar, instead of stretching them across it. */
+  compactTabs?: boolean;
 };
 
 type WorkspacePageHeaderTabConfig<T extends string> = {
@@ -27,6 +29,7 @@ export type WorkspacePageHeaderProps<T extends string> =
 function WorkspacePageHeaderToolbar<T extends string>(props: {
   tabConfig: WorkspacePageHeaderTabConfig<T> | null;
   actions?: ReactNode;
+  compactTabs?: boolean;
 }) {
   if (!props.tabConfig && !props.actions) {
     return null;
@@ -35,7 +38,7 @@ function WorkspacePageHeaderToolbar<T extends string>(props: {
   return (
     <div className="guard-page-header__toolbar">
       {props.tabConfig ? (
-        <div className="guard-page-header__tabs">
+        <div className={props.compactTabs ? "guard-page-header__tabs guard-page-header__tabs--compact" : "guard-page-header__tabs"}>
           <TabBar
             tabs={props.tabConfig.tabs}
             active={props.tabConfig.activeTab}
@@ -51,7 +54,7 @@ function WorkspacePageHeaderToolbar<T extends string>(props: {
 }
 
 export function WorkspacePageHeader<T extends string>(props: WorkspacePageHeaderProps<T>) {
-  const { eyebrow, title, description, actions } = props;
+  const { eyebrow, title, description, actions, compactTabs } = props;
   const tabConfig =
     props.tabs !== undefined
       ? {
@@ -71,7 +74,7 @@ export function WorkspacePageHeader<T extends string>(props: WorkspacePageHeader
           <h1 className="text-2xl font-semibold tracking-tight text-brand-dark">{title}</h1>
           {description ? <p className="text-sm text-slate-500">{description}</p> : null}
         </div>
-        <WorkspacePageHeaderToolbar tabConfig={tabConfig} actions={actions} />
+        <WorkspacePageHeaderToolbar tabConfig={tabConfig} actions={actions} compactTabs={compactTabs} />
       </div>
     </div>
   );

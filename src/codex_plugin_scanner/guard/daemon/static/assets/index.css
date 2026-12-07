@@ -13111,6 +13111,18 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   }
 }
 
+/* Two-tab headers (Extensions and Browser) keep their tabs the same size and place on every page. */
+.guard-page-header__tabs--compact [role="tablist"] {
+  min-width: 0;
+}
+
+@container guard-page-header (min-width: 58rem) {
+  .guard-page-header__tabs--compact {
+    flex: 0 1 auto;
+    margin-right: auto;
+  }
+}
+
 /* Settings navigation switches from rail to tabs using workspace width. */
 .guard-settings-shell {
   min-width: 0;

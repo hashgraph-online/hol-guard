@@ -1,5 +1,5 @@
 import { r as reactExports, d0 as fetchExtensionCatalog, d1 as ExtensionControlApiError, d2 as normalizeExtensionCatalogSummary, d3 as normalizeExtensionPermission, d4 as ExtensionControlProtocolError, d5 as normalizeExtensionCatalogItem, d6 as guardApiCacheScope, d7 as fetchExtensionCatalogV2Api, d8 as localPermissionDraftState, d9 as setLocalPermissionDraftState, da as extensionPolicyAuthorityUnchanged, db as newExtensionPolicyDraftIdentity, dc as extensionPolicyDraftIsDirty, dd as setLocalPermissionDraftStates, de as buildExtensionPolicyDraftMutation, df as fetchEffectiveExtensionControls, dg as previewExtensionMutation, dh as isCurrentExtensionPolicyDraft, di as applyExtensionMutation, dj as fetchExtensionControlHistory, j as jsxRuntimeExports, dk as managedPermissionState, aA as HiMiniSparkles, a0 as HiMiniCheckCircle, U as HiMiniNoSymbol, w as HiMiniLockClosed, aG as HiMiniExclamationTriangle, dl as controlProvenance, dm as treatmentLabel, bF as isApprovalProofSubmitDisabled, aB as HiMiniXMark, bE as ApprovalProofFieldInputs, dn as useResolvedApprovalGate, dp as groupPermissionsByFamily, k as HiMiniArrowPath, x as HiMiniShieldCheck, dq as HiMiniInformationCircle, bG as buildApprovalProofCredentials, dr as LocalCliApiError, ds as hasSuggestedRules, dt as approvalProofRecentlySatisfied, h as HiMiniMagnifyingGlass, du as StyledSelect, dv as bulkCommandState, L as HiMiniChevronRight, dw as fetchLocalCliApi, dx as ExtensionBrandMark, R as HiMiniChevronDown, dy as fetchMcpProviderActions, dz as connectorSetupReady, dA as shortIdentity, dB as customExtensionDisplayName, dC as previewLocalCliMutation, dD as applyLocalCliMutation, dE as LOCAL_CLI_CAPABILITIES, dF as loadLocalCliCommands, dG as DiscoveryFailure, dH as readJson, dI as enrollablePackageScriptCommands, dJ as seenSuggestionMeta, H as HiMiniPlus, dK as looksLikeProjectRelocatePaste, dL as packageScriptFilterNeedle, T as HiMiniCheck, dM as initialAddCommand, dN as suggestedPackageScriptExtensions, dO as filterExtensionSuggestions, dP as suggestedHarnessExtensions, dQ as suggestedSeenExtensions, dR as keepsPackageScriptCatalog, dS as prefillSuggestedStates, dT as recognizeLocalCli, dU as preferredPackageScriptExtension, dV as looksLikePackageScriptPaste, dW as enrollmentCommandStates, dX as isBulkApproveGateReady, cb as HiMiniArrowLeft, dY as fetchLocalCliList, dZ as normalizeLocalCliList, d_ as unreviewedToolChangeCount, d$ as connectorSetupMatch, e0 as refreshMcpInventory, e1 as connectorGroupOutcome, e2 as allowedEarlierVersion, e3 as startGuardCloudConnect, e4 as extensionEffectiveState, e5 as permissionEffectiveState, bJ as HiMiniArrowTopRightOnSquare, aD as HiMiniCloud, e6 as fetchExtensionControlApi, e7 as permissionForRule, e8 as refreshEffectiveExtensionControls, b8 as HiMiniClipboardDocumentCheck, b9 as HiMiniClipboard, bb as ApprovalProofModal, e9 as discoveryFamily, ea as fetchExtensionDiscoveryApi, eb as discoveryMeasurementPath, a2 as HiMiniArrowRight, ec as featuredWindowLabel, ed as sponsoredCardLabel, c0 as HiMiniClock, ee as useProviderPlacements, ef as shelfCells, eg as advertiseUrl, aa as createCommandActivityClient, ab as fetchCommandActivityApi, eh as startCancelableDiscoveryJob, ei as waitForMcpDiscoveryJob, ej as isLocalCliId, cq as guardAwareHref, ek as localCliHref, bW as isGuardDemoMode, el as fetchPluginUpdatesApi, em as filterCodexHostApps, en as connectorWorkspaceItems, eo as customExtensionNeedsReview, ep as profileSetupCommand, eq as customExtensionBadge, bA as HiMiniAdjustmentsHorizontal, er as extensionDisplayName, es as catalogRowSecondLine, et as extensionStateLabel, bB as HiMiniGlobeAlt, eu as HiMiniFunnel, ev as discoveryFailureMessage, ew as orderCatalogRows, ex as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, ey as inFeedSlotIndexes, W as WorkspacePageHeader, ez as fetchDiscoveryPlacements, eA as refreshCodexHostInventory, eB as CODEX_HOST_FALLBACK, eC as CONFIGURED_CONNECTIONS_FALLBACK, eD as readExtensionDetailUrlState, eE as parseProtectionRoute, eF as canonicalExtensionId, eG as extensionDetailHref, eH as DEFAULT_EXTENSION_DETAIL_URL_STATE, eI as addCustomExtensionPrefillHref, eJ as acknowledgeDegradedExtensionControlAuthority, eK as recoverExtensionControlAuthority, eL as connectorSetupLinkFromSearch, eM as addCustomExtensionHref, eN as HiMiniCog6Tooth, eO as HiMiniWindow, aE as HiMiniQuestionMarkCircle, eP as HiMiniSignal, eQ as HiMiniUserCircle, c$ as HiMiniKey } from "../guard-dashboard.js";
-import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, u as useConfirmDialog, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, n as useDiscoveryFeed, o as useJoinedDiscovery, r as replaceExtensionHistory, q as pushExtensionHistory, s as ExtensionsNotFound, t as BROWSER_SETTINGS_HREF, v as BROWSER_AREA_DENSITIES, w as densityLabel, x as settledMessage, g as browserErrorMessage, y as applyBrowserChange, z as previewQuestion, D as previewRevoke, G as previewForget, H as previewBlock, e as BrowserProtectionApiError, S as Section, J as Empty, R as RowList, K as Row, L as sessionHeadline, M as profileModeLabel, N as profileModeDetail, O as Details, Q as Identifier, T as targetLabel, U as remainingLabel, V as shortHash, A as ACTION, W as Group, X as promptCountText, Y as SITE_GRANT_SUGGESTION, Z as siteRowLabel, _ as hiddenSitesNote, $ as fetchBrowserArea, a0 as browserHeroSummary, a1 as siteSections, a2 as isBrowserAreaPath, a3 as parseIntegrationsRoute, a4 as IntegrationsWorkspace } from "./integrations-workspace-Bj1DI2xr.js";
+import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, u as useConfirmDialog, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, n as navigateExtensions, B as BROWSER_AREA_HREF, o as useDiscoveryFeed, q as useJoinedDiscovery, r as replaceExtensionHistory, s as pushExtensionHistory, t as ExtensionsNotFound, v as BROWSER_SETTINGS_HREF, w as BROWSER_AREA_DENSITIES, x as densityLabel, y as settledMessage, g as browserErrorMessage, z as applyBrowserChange, D as previewQuestion, G as previewRevoke, H as previewForget, J as previewBlock, e as BrowserProtectionApiError, S as Section, K as Empty, R as RowList, L as Row, M as sessionHeadline, N as profileModeLabel, O as profileModeDetail, Q as Details, T as Identifier, U as targetLabel, V as remainingLabel, W as shortHash, A as ACTION, X as Group, Y as promptCountText, Z as SITE_GRANT_SUGGESTION, _ as siteRowLabel, $ as hiddenSitesNote, a0 as fetchBrowserArea, a1 as browserHeroSummary, a2 as siteSections, a3 as isBrowserAreaPath, a4 as parseIntegrationsRoute, a5 as IntegrationsWorkspace } from "./integrations-workspace-DL5MfbH6.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -9390,20 +9390,55 @@ function ConnectorDiscoveryNotice(props) {
     )
   ] }) : null });
 }
-function BrowserAreaHeaderLink() {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "a",
-    {
-      className: "guard-extensions-chip inline-flex items-center gap-1.5",
-      "data-testid": "browser-area-action",
-      href: BROWSER_AREA_HREF,
-      onClick: (event) => followExtensionsLink(event, BROWSER_AREA_HREF),
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniGlobeAlt, { className: "size-4", "aria-hidden": "true" }),
-        "Browser"
-      ]
-    }
-  );
+const EXTENSIONS_AREA_TABS = [
+  { value: "extensions", label: "Extensions", id: "extensions-area-tab-extensions" },
+  { value: "browser", label: "Browser", id: "extensions-area-tab-browser" }
+];
+const EXTENSIONS_AREA_HREFS = {
+  extensions: "/extensions",
+  browser: BROWSER_AREA_HREF
+};
+function openExtensionsArea(area, current) {
+  if (area !== current) navigateExtensions(EXTENSIONS_AREA_HREFS[area]);
+}
+const EXTENSION_DOCS = "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/extensions";
+const COMMAND_EXTENSION_CONTRIBUTE_HREF = `${EXTENSION_DOCS}/contributing.md`;
+const BROWSER_DRIVER_CONTRIBUTE_HREF = `${EXTENSION_DOCS}/browser-driver-contributing.md`;
+function ExtensionPromoteActions(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "a",
+      {
+        className: "guard-extensions-chip gap-1.5",
+        "data-testid": "contribute-extension-action",
+        href: props.contributeHref,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        referrerPolicy: "no-referrer",
+        children: [
+          props.contributeLabel,
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowTopRightOnSquare, { className: "size-3.5", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "(opens in a new tab)" })
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "a",
+      {
+        className: "guard-extensions-chip gap-1.5",
+        "data-testid": "sponsor-extension-action",
+        href: advertiseUrl("extensions_header"),
+        target: "_blank",
+        rel: "noopener noreferrer",
+        referrerPolicy: "no-referrer",
+        children: [
+          "Sponsor an extension",
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowTopRightOnSquare, { className: "size-3.5", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "(opens in a new tab)" })
+        ]
+      }
+    )
+  ] });
 }
 function ExtensionsOverview(props) {
   const discoveryFeed = useDiscoveryFeed(props.active, fetchDiscoveryPlacements);
@@ -9585,21 +9620,17 @@ function ExtensionsOverview(props) {
         eyebrow: "On this device",
         title: PROTECTION_TERMS.pageTitle,
         description: "Choose an Extension to review its permissions and effective protection.",
-        actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserAreaHeaderLink, {}),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "a",
-            {
-              className: "guard-extensions-chip",
-              "data-testid": "sponsor-extension-action",
-              href: "https://hol.org/guard/extensions/advertise?source=guard_local&intent=extension-promotion&placement=extensions_header",
-              target: "_blank",
-              rel: "noopener noreferrer",
-              referrerPolicy: "no-referrer",
-              children: "Sponsor an extension"
-            }
-          )
-        ] })
+        tabs: EXTENSIONS_AREA_TABS,
+        compactTabs: true,
+        activeTab: "extensions",
+        onTabChange: (area) => openExtensionsArea(area, "extensions"),
+        actions: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ExtensionPromoteActions,
+          {
+            contributeHref: COMMAND_EXTENSION_CONTRIBUTE_HREF,
+            contributeLabel: "Contribute an extension"
+          }
+        )
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-testid": "extensions-surface", children: [
@@ -10385,24 +10416,10 @@ function BrowserSettingsAction() {
       href: BROWSER_SETTINGS_HREF,
       "data-testid": "browser-settings-action",
       onClick: (event) => followExtensionsLink(event, BROWSER_SETTINGS_HREF),
-      className: "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-brand-dark/15 bg-white px-4 text-sm font-semibold text-brand-dark transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40",
+      className: "guard-extensions-chip gap-1.5",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCog6Tooth, { className: "size-4", "aria-hidden": "true" }),
         "Browser settings"
-      ]
-    }
-  );
-}
-function BackToExtensions() {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "a",
-    {
-      href: "/extensions",
-      onClick: (event) => followExtensionsLink(event, "/extensions"),
-      className: "inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-blue",
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowLeft, { className: "size-4", "aria-hidden": "true" }),
-        "Extensions"
       ]
     }
   );
@@ -10680,22 +10697,33 @@ function BrowserAreaWorkspace() {
   }, [attempt]);
   const { start } = change;
   const onChange = reactExports.useCallback((request2) => void start(request2), [start]);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-auto max-w-4xl space-y-6", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(BackToExtensions, {}),
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full space-y-6", "data-testid": "browser-area-workspace", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       WorkspacePageHeader,
       {
+        eyebrow: "On this device",
         title: "Browser",
         description: "What agents do in a browser, and what Guard remembers for each site.",
+        tabs: EXTENSIONS_AREA_TABS,
+        compactTabs: true,
+        activeTab: "browser",
+        onTabChange: (area) => openExtensionsArea(area, "browser"),
         actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSettingsAction, {}),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ExtensionPromoteActions,
+            {
+              contributeHref: BROWSER_DRIVER_CONTRIBUTE_HREF,
+              contributeLabel: "Contribute a driver profile"
+            }
+          )
         ] })
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserChangePanel, { change }),
     load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserHero, { summary: browserHeroSummary(load.data) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-10", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SessionsSection, { sessions: load.data.sessions, density }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(GrantsSection, { grants: load.data.grants, density, busy: change.busy, onChange }),
