@@ -116,6 +116,22 @@ fn go_queries_stay_quiet_under_the_default_appdata_only() {
         }
     }
 
+    // A setting written in front of the command moves the folder for that
+    // run alone, whatever the stamp says about the inherited value.
+    let moved = elsewhere.display().to_string().replace('\\', "/");
+    let mut inline = vec![format!("GOENV={moved}/env go version")];
+    if cfg!(windows) {
+        inline.push(format!("APPDATA={moved} go version"));
+        inline.push(format!("APPDATA={moved} go env GOPATH"));
+    }
+    for command in &inline {
+        assert_ne!(
+            decide(command, &stamp(&["APPDATA"], true)),
+            "allow",
+            "{command}"
+        );
+    }
+
     if cfg!(windows) {
         // The file below the default folder is still read: one that picks a
         // toolchain keeps the review.
