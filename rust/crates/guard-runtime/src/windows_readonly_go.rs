@@ -16,13 +16,27 @@ const UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 /// The program a staged Go root starts, relative to the root.
 pub(super) const PROGRAM: &str = "bin\\go.exe";
 
-/// The Go `GOOS_GOARCH` folder of this machine's tools.
-pub(super) fn host_tools() -> Option<&'static str> {
+/// The Go `GOOS_GOARCH` tool folders this build of Guard can start, its own
+/// first. An x64 Guard on an ARM64 machine runs under emulation and starts
+/// the ARM64 Go the machine has natively; an ARM64 Guard never starts x64
+/// tools, which fail inside the container under emulation.
+fn runnable_tools() -> &'static [&'static str] {
     match std::env::consts::ARCH {
-        "x86_64" => Some("windows_amd64"),
-        "aarch64" => Some("windows_arm64"),
-        _ => None,
+        "x86_64" => &["windows_amd64", "windows_arm64"],
+        "aarch64" => &["windows_arm64"],
+        _ => &[],
     }
+}
+
+/// The tool folder of the Go root that this build of Guard can start.
+fn tools_of(root: &Path) -> Option<&'static str> {
+    runnable_tools().iter().copied().find(|tools| {
+        root.join("pkg")
+            .join("tool")
+            .join(tools)
+            .join("compile.exe")
+            .is_file()
+    })
 }
 
 pub(super) fn named(executable: &str) -> bool {
@@ -32,22 +46,16 @@ pub(super) fn named(executable: &str) -> bool {
 }
 
 /// The Go root a `go.exe` belongs to, when it is the distribution's own
-/// program: `bin\go.exe` over a standard library and the compiler tools for
-/// this machine. A shim or wrapper has none of that.
+/// program: `bin\go.exe` over a standard library and compiler tools this
+/// build of Guard can start. A shim or wrapper has none of that.
 fn root_of(go: &Path) -> Option<PathBuf> {
     let bin = go.parent()?;
     if !bin.file_name()?.eq_ignore_ascii_case("bin") {
         return None;
     }
     let root = bin.parent()?;
-    (root.join("src").join("runtime").is_dir()
-        && root
-            .join("pkg")
-            .join("tool")
-            .join(host_tools()?)
-            .join("compile.exe")
-            .is_file())
-    .then(|| root.to_path_buf())
+    (root.join("src").join("runtime").is_dir() && tools_of(root).is_some())
+        .then(|| root.to_path_buf())
 }
 
 /// The distribution's own `go.exe` found on `search_path`.
@@ -142,7 +150,7 @@ pub(super) fn launch(
     let words: Vec<&str> = rest.iter().map(String::as_str).collect();
     go_step::arguments_admitted(&words).ok_or_else(invalid)?;
     go_step::workspace_admitted(&cwd, &workspace).ok_or_else(invalid)?;
-    let tools = host_tools().ok_or_else(invalid)?;
+    let tools = tools_of(&root).ok_or_else(invalid)?;
     if go.strip_prefix(&root).ok() != Some(Path::new(PROGRAM)) {
         return Err(invalid());
     }
@@ -236,11 +244,35 @@ mod tests {
         let root = temp.path().join("go");
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::create_dir_all(root.join("src").join("runtime")).unwrap();
-        let tools = root.join("pkg").join("tool").join(host_tools().unwrap());
+        let tools = root.join("pkg").join("tool").join(runnable_tools()[0]);
         std::fs::create_dir_all(&tools).unwrap();
         std::fs::write(root.join("bin").join("go.exe"), b"").unwrap();
         assert!(root_of(&root.join("bin").join("go.exe")).is_none());
         std::fs::write(tools.join("compile.exe"), b"").unwrap();
         assert_eq!(root_of(&root.join("bin").join("go.exe")), Some(root));
+    }
+
+    #[test]
+    fn an_x64_guard_on_arm_starts_the_arm64_go_and_never_the_reverse() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("go");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("src").join("runtime")).unwrap();
+        std::fs::write(root.join("bin").join("go.exe"), b"").unwrap();
+        // A Go that has only the other machine's tools.
+        let other = match std::env::consts::ARCH {
+            "x86_64" => "windows_arm64",
+            _ => "windows_amd64",
+        };
+        let tools = root.join("pkg").join("tool").join(other);
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::write(tools.join("compile.exe"), b"").unwrap();
+        let found = root_of(&root.join("bin").join("go.exe"));
+        if std::env::consts::ARCH == "x86_64" {
+            assert_eq!(found, Some(root.clone()));
+            assert_eq!(tools_of(&root), Some("windows_arm64"));
+        } else {
+            assert_eq!(found, None);
+        }
     }
 }
