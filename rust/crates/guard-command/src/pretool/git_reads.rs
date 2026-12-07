@@ -253,6 +253,7 @@ pub(super) fn safe_git_arguments(
     let index_objects = super::git_listing_reads::index_stage_object_positions(arguments, context);
     if arguments.iter().enumerate().any(|(index, value)| {
         !search_text.contains(&index)
+            && !super::git_format_value::format_value_at(arguments, index)
             && replacement != Some(index)
             && !exclusion_pathspec(arguments, index)
             && !tree_glob_pathspec(arguments, index)
