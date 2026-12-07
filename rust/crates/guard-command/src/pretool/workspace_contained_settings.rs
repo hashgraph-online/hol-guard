@@ -196,7 +196,7 @@ pub(super) fn inherited_pythonpath_exported(
         Some(environment) => environment
             .environment_names
             .iter()
-            .any(|name| name == "PYTHONPATH"),
+            .any(|name| name.eq_ignore_ascii_case("PYTHONPATH")),
         None => std::env::var_os("PYTHONPATH").is_some_and(|value| !value.is_empty()),
     }
 }

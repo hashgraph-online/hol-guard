@@ -26,8 +26,32 @@ pub(super) fn without_inherited_pythonpath(command: &str) -> Option<String> {
                     '$' | '`' | '\'' | '"' | '\\' | ':' | '{' | '}' | '*' | '?' | '['
                 )
         });
+    // Only spaces and tabs: a line break before the program ends the
+    // assignment, and Python would then not receive the setting.
+    let program = program.trim_start_matches([' ', '\t']);
     let inline = ["python3 -c ", "python -c "]
         .iter()
-        .any(|start| program.trim_start().starts_with(start));
-    (plain && inline).then(|| format!("PYTHONPATH={folder} {}", program.trim_start()))
+        .any(|start| program.starts_with(start));
+    (plain && inline).then(|| format!("PYTHONPATH={folder} {program}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_inherited_pythonpath as read;
+
+    #[test]
+    fn reads_an_inline_program_behind_the_inherited_entry() {
+        assert_eq!(
+            read("PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'").as_deref(),
+            Some("PYTHONPATH=src python3 -c 'print(1)'")
+        );
+    }
+
+    #[test]
+    fn a_line_break_before_the_program_ends_the_assignment() {
+        assert_eq!(
+            read("PYTHONPATH=src:$PYTHONPATH \npython3 -c 'print(1)'"),
+            None
+        );
+    }
 }
