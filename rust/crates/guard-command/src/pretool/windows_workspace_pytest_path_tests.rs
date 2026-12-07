@@ -179,6 +179,7 @@ fn python_run(root: &Path, command: &str) -> Option<(String, Vec<(String, String
 fn an_inline_python_program_carries_one_workspace_relative_pythonpath() {
     let (_temp, root) = root();
     write(&root.join("src/pkg.py"), "");
+    write(&root.join("node_modules/pkg.py"), "");
     assert_eq!(
         python_run(&root, "PYTHONPATH=src python3 -c 'print(1)'"),
         Some((
@@ -194,6 +195,10 @@ fn an_inline_python_program_carries_one_workspace_relative_pythonpath() {
         "PYTHONPATH=src PYTHONPATH=lib python3 -c 'print(1)'",
         "PYTHONPATH=src python3 -c 'print(1)' extra",
         "PYTHONPATH=src python3 -m pytest",
+        // A folder the private copy does not hold: missing, or withheld.
+        "PYTHONPATH=missing python3 -c 'print(1)'",
+        "PYTHONPATH=node_modules python3 -c 'print(1)'",
+        "PYTHONPATH=src/pkg.py python3 -c 'print(1)'",
     ] {
         assert_eq!(python_run(&root, command), None, "{command}");
     }

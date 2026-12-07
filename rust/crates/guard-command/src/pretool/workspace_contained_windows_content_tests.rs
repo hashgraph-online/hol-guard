@@ -90,6 +90,7 @@ fn a_heredoc_behind_a_workspace_pythonpath_is_read_with_its_setting() {
     for command in [
         "PYTHONPATH=src python3 -c 'print(open(\"/etc/passwd\").read())'",
         "PYTHONPATH=/tmp python3 -c 'print(1)'",
+        "PYTHONPATH=missing python3 -c 'print(1)'",
         "PYTHONPATH=src python3 - <<'EOF'\nprint(open('/etc/passwd').read())\nEOF",
         "PYTHONPATH=/tmp python3 - <<'EOF'\nimport json\nEOF",
         "PYTHONPATH=../x python3 - <<'EOF'\nimport json\nEOF",

@@ -33,7 +33,10 @@ pub(super) fn carried<'a>(
             source,
             environment,
             timeout_seconds,
-        } if environment.is_empty() && workspace_relative(value) => {
+        } if environment.is_empty()
+            && workspace_relative(value)
+            && copied_folder(&current.join(value), current) =>
+        {
             return Some((
                 Program::Python {
                     interpreter,
@@ -86,13 +89,7 @@ fn copied(folder: &str, launcher: &str, current: &Path) -> bool {
     if lower(&entry).starts_with(&lower(&environment)) {
         return false;
     }
-    if lower(&entry)
-        .iter()
-        .skip(lower(current).len())
-        .any(|part| WITHHELD.contains(&part.as_str()))
-        || credential_path(&entry, current)
-        || !plain_directory(&entry, current)
-    {
+    if !copied_folder(&entry, current) {
         return false;
     }
     // A link or junction elsewhere that leads into the environment.
@@ -104,6 +101,18 @@ fn copied(folder: &str, launcher: &str, current: &Path) -> bool {
         (Err(_), _) => true,
         (Ok(_), Err(_)) => false,
     }
+}
+
+/// Whether the private copy holds `entry`: no part of its path below
+/// `current` is a folder the snapshot withholds or matches a credential
+/// pattern, and it is an existing directory reached through no link.
+fn copied_folder(entry: &Path, current: &Path) -> bool {
+    !lower(entry)
+        .iter()
+        .skip(lower(current).len())
+        .any(|part| WITHHELD.contains(&part.as_str()))
+        && !credential_path(entry, current)
+        && plain_directory(entry, current)
 }
 
 /// Whether the folder's path below `current` matches a credential pattern:
