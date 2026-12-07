@@ -38,4 +38,4 @@ Before opening a PR, run no-plaintext scans over all changed files, inspect the 
 
 The Rust supply-chain job treats an advisory exception that no longer matches the current advisory database as a failure. Keep `rust/deny.toml` exceptions current, run the cargo-deny advisories check on the exact PR head, and do not silence an `advisory-not-detected` result.
 
-When the repository ruleset requires last-push approval, push the reviewed head with the implementation account and submit the approval with a different reviewer account. Verify the approval and pusher identities before enabling exact-head auto-merge.
+When the repository ruleset requires last-push approval, push the reviewed head and stop. Request review from an independent maintainer. Never submit the approval yourself or with another account you control. Enable exact-head auto-merge only after that maintainer approves the exact pushed head.
