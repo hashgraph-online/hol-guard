@@ -64,48 +64,6 @@ pub(crate) fn request_digest(request: &GuardStoreRequestV1) -> Result<String, &'
 }
 
 #[cfg(test)]
-mod request_digest_tests {
-    use super::request_digest;
-    use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
-    use serde_json::{json, Value};
-
-    fn request(method: &str, args: Value) -> GuardStoreRequestV1 {
-        serde_json::from_value(json!({
-            "schema": GUARD_STORE_REQUEST_SCHEMA,
-            "request_id": "digest",
-            "store_path": "/guard-home/guard.db",
-            "guard_home": "/guard-home",
-            "method": method,
-            "source": "guard",
-            "busy_timeout_ms": 5000,
-            "args": args,
-        }))
-        .expect("valid GuardStore request")
-    }
-
-    #[test]
-    fn integrity_key_digest_is_ignored_inside_pause_effect_envelope() {
-        let base = request(
-            "hook_review_pause_effect",
-            json!({
-                "action": "saved_decision",
-                "method": "record_native_review_admission",
-                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "c2VjcmV0"},
-            }),
-        );
-        let other = request(
-            "hook_review_pause_effect",
-            json!({
-                "action": "saved_decision",
-                "method": "record_native_review_admission",
-                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "ZGlmZmVyZW50"},
-            }),
-        );
-        assert_eq!(request_digest(&base), request_digest(&other));
-    }
-}
-
-#[cfg(test)]
 pub(crate) fn evaluate_guard_store_request(
     request: &GuardStoreRequestV1,
 ) -> Result<Vec<u8>, String> {
@@ -474,4 +432,46 @@ fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
 #[cfg(test)]
 pub(crate) fn method_is_snapshot_for_test(method: &str) -> bool {
     method_kind(method) == Some(Kind::Snapshot)
+}
+
+#[cfg(test)]
+mod request_digest_tests {
+    use super::request_digest;
+    use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
+    use serde_json::{json, Value};
+
+    fn request(method: &str, args: Value) -> GuardStoreRequestV1 {
+        serde_json::from_value(json!({
+            "schema": GUARD_STORE_REQUEST_SCHEMA,
+            "request_id": "digest",
+            "store_path": "/guard-home/guard.db",
+            "guard_home": "/guard-home",
+            "method": method,
+            "source": "guard",
+            "busy_timeout_ms": 5000,
+            "args": args,
+        }))
+        .expect("valid GuardStore request")
+    }
+
+    #[test]
+    fn integrity_key_digest_is_ignored_inside_pause_effect_envelope() {
+        let base = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "c2VjcmV0"},
+            }),
+        );
+        let other = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "ZGlmZmVyZW50"},
+            }),
+        );
+        assert_eq!(request_digest(&base), request_digest(&other));
+    }
 }
