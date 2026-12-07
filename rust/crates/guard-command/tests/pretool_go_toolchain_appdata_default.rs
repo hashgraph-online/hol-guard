@@ -28,8 +28,14 @@ fn go_queries_stay_quiet_under_the_default_appdata_only() {
     let workspace = root.join("workspace");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    // A shell never spells HOME with the verbatim `\\?\` prefix that
+    // canonicalize gives on Windows.
+    let plain = |path: &std::path::Path| {
+        let text = std::fs::canonicalize(path).unwrap().display().to_string();
+        std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+    };
+    let home = plain(&home);
+    let workspace = plain(&workspace);
     let home_text = home.to_str().unwrap().to_owned();
     let roaming = home.join("AppData").join("Roaming");
     let default_appdata = guard_contracts::appdata_default(Some(&home_text), roaming.to_str());
