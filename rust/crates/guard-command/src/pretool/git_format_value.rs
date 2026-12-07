@@ -52,6 +52,7 @@ const BUILTIN_COMMIT_FORMATS: [&str; 9] = [
 /// modifiers Git reads before the letter.
 pub(super) fn commit_format(value: &str) -> bool {
     !value.is_empty()
+        && !glob_word(value)
         && (BUILTIN_COMMIT_FORMATS.contains(&value)
             || value.starts_with("format:")
             || value.starts_with("tformat:")
@@ -64,7 +65,16 @@ pub(super) fn commit_format(value: &str) -> bool {
 /// `for-each-ref` expands only ref and object fields. An atom that starts a
 /// program, such as `%(signature)` or `%(describe)`, keeps its review.
 pub(super) fn ref_format(value: &str) -> bool {
-    !value.is_empty() && !super::git_ref_listings::starts_program(value)
+    !value.is_empty() && !glob_word(value) && !super::git_ref_listings::starts_program(value)
+}
+
+/// Whether a format value holds a pattern character. The words reach this
+/// proof with their quotes removed, so an unquoted `--format=%*` cannot be
+/// told from a quoted one, and the shell expands the unquoted word over the
+/// directory first: a planted file named `--format=%GK` would reach Git as a
+/// signature check. A value holding `*`, `?` or `[` keeps its review.
+fn glob_word(value: &str) -> bool {
+    value.contains(['*', '?', '['])
 }
 
 /// Whether the word at `index` in a Git command's `arguments` is such a
@@ -120,6 +130,9 @@ mod tests {
         assert!(!commit_format("%h %G?"));
         assert!(!commit_format("format:%GK"));
         assert!(!commit_format("%+GK"));
+        assert!(!commit_format("%*"));
+        assert!(!commit_format("format:%h?"));
+        assert!(!commit_format("%[GK]"));
         assert!(!commit_format("%-G?"));
         assert!(!commit_format("% GS"));
     }
