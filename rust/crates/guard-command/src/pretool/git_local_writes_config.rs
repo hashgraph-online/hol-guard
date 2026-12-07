@@ -68,34 +68,6 @@ pub(super) fn diff_drivers_disarmed(
         .unwrap_or((false, false))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn config(pairs: &[(&str, &str)]) -> GitConfig {
-        let mut config = GitConfig::new();
-        for (key, value) in pairs {
-            config
-                .entry((*key).to_string())
-                .or_default()
-                .push((*value).to_string());
-        }
-        config
-    }
-
-    #[test]
-    fn only_the_git_for_windows_text_conversion_is_quiet() {
-        let installer = config(&[("diff.astextplain.textconv", "astextplain")]);
-        let empty = config(&[]);
-        assert_eq!(inert_with(&installer, &empty, false, false), cfg!(windows));
-        assert!(!inert_with(&installer, &installer, false, false));
-        let other = config(&[("diff.astextplain.textconv", "astextplain; calc")]);
-        assert!(!inert_with(&other, &empty, false, false));
-        let renamed = config(&[("diff.pdf.textconv", "astextplain")]);
-        assert!(!inert_with(&renamed, &empty, false, false));
-    }
-}
-
 /// Whether the effective configuration signs commits without `-S`.
 pub(in crate::pretool) fn signs_by_default(effective: &GitConfig) -> bool {
     effective.get("commit.gpgsign").is_some_and(|values| {
@@ -134,4 +106,32 @@ pub(super) fn may_download(
                 Some("add" | "rm" | "commit")
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(pairs: &[(&str, &str)]) -> GitConfig {
+        let mut config = GitConfig::new();
+        for (key, value) in pairs {
+            config
+                .entry((*key).to_string())
+                .or_default()
+                .push((*value).to_string());
+        }
+        config
+    }
+
+    #[test]
+    fn only_the_git_for_windows_text_conversion_is_quiet() {
+        let installer = config(&[("diff.astextplain.textconv", "astextplain")]);
+        let empty = config(&[]);
+        assert_eq!(inert_with(&installer, &empty, false, false), cfg!(windows));
+        assert!(!inert_with(&installer, &installer, false, false));
+        let other = config(&[("diff.astextplain.textconv", "astextplain; calc")]);
+        assert!(!inert_with(&other, &empty, false, false));
+        let renamed = config(&[("diff.pdf.textconv", "astextplain")]);
+        assert!(!inert_with(&renamed, &empty, false, false));
+    }
 }

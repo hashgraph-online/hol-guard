@@ -29,7 +29,7 @@
 
 use super::git_session_probe::Probe;
 use crate::native_command_controls::CompiledNativeCommandControls;
-use crate::{CanonicalCommandV1, CommandSegmentV1};
+use crate::CanonicalCommandV1;
 use guard_contracts::{
     GuardExecutionEnvironmentV1, NativeCommandPermissionObservationV1, PreToolActionTypeV1,
     PreToolResultV1,
