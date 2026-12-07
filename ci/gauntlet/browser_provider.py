@@ -43,6 +43,8 @@ VERIFY_PATHS = frozenset({VERIFY_PATH, SENTINEL_VERIFY_PATH})
 DECLARED_SHARES = frozenset({"origin"})
 # Longer than the fixture manifest's 1200 ms provider deadline.
 TIMEOUT_DELAY_MS = 3000
+# The fixture manifest's minimum answer TTL. The lapsing case waits past it before its second call.
+LAPSING_TTL_SECONDS = 60
 
 # The stub script for each provider script name. Verdict words are the fixture manifest's own:
 # ``clean``, ``suspicious`` and ``malicious`` map to ``ok``, ``caution`` and ``danger``; any other
@@ -56,6 +58,8 @@ SCRIPTS: dict[str, dict[str, Any]] = {
     # Both providers flag every origin. The stub answers the sentinel from the same entry.
     "two-providers-caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
     "danger": {"default": {"verdict": "malicious", "reasons": ["phishing"]}},
+    # The same answer with the shortest TTL the fixture manifest allows, so it lapses mid-case.
+    "danger-lapsing": {"default": {"verdict": "malicious", "reasons": ["phishing"], "ttl": LAPSING_TTL_SECONDS}},
 }
 
 # The fixture providers each script connects. ``caution`` is the same answer as
@@ -69,6 +73,7 @@ SCRIPT_PROVIDERS: dict[str, tuple[str, ...]] = {
     "caution": (VERIFIED_FIXTURE_ID,),
     "two-providers-caution": (PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID),
     "danger": (PROVIDER_FIXTURE_ID,),
+    "danger-lapsing": (PROVIDER_FIXTURE_ID,),
 }
 
 # The lookup path each fixture provider asks on, so a judge can tell which providers were consulted.
@@ -84,6 +89,7 @@ PRESET_SCRIPTS: dict[str, str] = {
     "two-providers": "two-providers-caution",
     "provider-danger": "danger",
     "provider-danger-enforced": "danger",
+    "provider-danger-lapsing": "danger-lapsing",
 }
 
 # Presets whose operator raises the provider's origin reputation to ``enforce`` once it connects.
