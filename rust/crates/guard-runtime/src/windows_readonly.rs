@@ -315,6 +315,9 @@ struct Launch {
     /// A workspace-contained cargo launch: the toolchain copied beside the
     /// snapshot, and the environment the run starts with.
     cargo: Option<cargo::CargoLaunch>,
+    /// A workspace-contained go launch: the Go root copied beside the
+    /// snapshot, and the environment the run starts with.
+    go: Option<go::GoLaunch>,
 }
 
 /// The staged dependencies and published outputs of a node build launch.
@@ -459,6 +462,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             workspace_writes: false,
             python_path: None,
             cargo: None,
+            go: None,
         });
     }
     if !build {
@@ -480,6 +484,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             workspace_writes: false,
             python_path: None,
             cargo: None,
+            go: None,
         });
     }
     // A workspace-contained Python run: an all-users interpreter on the
@@ -503,12 +508,18 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             workspace_writes,
             python_path,
             cargo: None,
+            go: None,
         });
     }
     // A workspace-contained cargo run: the toolchain's own `cargo.exe`, which
     // the planner resolved, on the private copy of the crate.
     if workspace_writes && cargo::named(executable) {
         return cargo::launch(workspace, cwd, timeout, executable, rest);
+    }
+    // A workspace-contained go run: the distribution's own `go.exe`, which
+    // the planner resolved, on the private copy of the module.
+    if workspace_writes && go::named(executable) {
+        return go::launch(workspace, cwd, timeout, executable, rest);
     }
     if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
         return Ok(launch);
@@ -579,6 +590,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         workspace_writes,
         python_path: None,
         cargo: None,
+        go: None,
     })
 }
 
@@ -780,9 +792,10 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     };
     let withhold_dependency = dependency_withheld(&patterns);
     let withhold_outside = outside_environment_withheld(&patterns);
-    let mut environment = match &launch.cargo {
-        Some(cargo) => cargo.environment.clone(),
-        None => environment(
+    let mut environment = match (&launch.cargo, &launch.go) {
+        (Some(cargo), _) => cargo.environment.clone(),
+        (None, Some(go)) => go.environment.clone(),
+        (None, None) => environment(
             &launch.executable,
             launch.node,
             launch.environment_binaries.as_deref(),
@@ -806,8 +819,21 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .cargo
         .as_ref()
         .map(|cargo| toolchain_withheld(cargo.host, &patterns));
-    let outside = match (&launch.cargo, &withhold_toolchain) {
-        (Some(cargo), Some(withhold_toolchain)) => {
+    let withhold_go = launch.go.as_ref().map(|go| {
+        let unneeded = go::withheld(go.tools);
+        let credentials = dependency_withheld(&patterns);
+        move |relative: &Path| unneeded(relative) || credentials(relative)
+    });
+    let go_program = Path::new(go::PROGRAM);
+    let outside = match (&launch.cargo, &withhold_toolchain, &launch.go, &withhold_go) {
+        (_, _, Some(go), Some(withhold_go)) => Some(guard_contained_process::StagedEnvironment {
+            source: &go.root,
+            executable: Some(go_program),
+            withhold: withhold_go,
+            max_entries: MAX_DEPENDENCY_ENTRIES,
+            max_bytes: MAX_DEPENDENCY_BYTES,
+        }),
+        (Some(cargo), Some(withhold_toolchain), _, _) => {
             Some(guard_contained_process::StagedEnvironment {
                 source: &cargo.sysroot,
                 executable: Some(&cargo.program),
@@ -952,6 +978,8 @@ mod bun;
 pub(crate) mod cargo;
 #[path = "windows_readonly_git.rs"]
 mod git;
+#[path = "windows_readonly_go.rs"]
+pub(crate) mod go;
 #[path = "windows_readonly_import_folder.rs"]
 mod import_folder;
 #[path = "windows_readonly_pytest.rs"]

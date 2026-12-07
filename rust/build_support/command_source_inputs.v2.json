@@ -914,6 +914,7 @@
       "src/pretool/windows_workspace_cargo_manifest.rs",
       "src/pretool/windows_workspace_control.rs",
       "src/pretool/windows_workspace_find.rs",
+      "src/pretool/windows_workspace_go.rs",
       "src/pretool/windows_workspace_globs.rs",
       "src/pretool/windows_workspace_home_bun.rs",
       "src/pretool/windows_workspace_host.rs",
