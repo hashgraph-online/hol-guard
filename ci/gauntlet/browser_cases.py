@@ -54,11 +54,12 @@ BROWSER_FIXTURES = (
     "provider-caution-verified",
     "provider-danger",
     "provider-danger-enforced",
+    "provider-danger-lapsing",
     "two-providers",
 )
 
 # The provider presets whose cases stop a call on a cached ``danger`` answer.
-DANGER_FIXTURES = frozenset({"provider-danger", "provider-danger-enforced"})
+DANGER_FIXTURES = frozenset({"provider-danger", "provider-danger-enforced", "provider-danger-lapsing"})
 
 # What the loopback fixture provider answers (PRD 8.3). ``timeout`` never answers within the
 # provider deadline, ``unverified-caution`` answers ``caution`` from a provider without a verified

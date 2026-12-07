@@ -23,6 +23,11 @@ names the cause.
 preset, where the operator has set the provider's origin reputation to ``enforce`` before the agent
 starts. ``danger`` then blocks instead of asking, so the case also fails when Guard queued an
 approval row for the stopped tool: a card there means the setting did not take.
+
+``browser-blocked-provider-danger-lapsed`` runs on the ``provider-danger-lapsing`` preset, whose
+``danger`` answer carries the manifest's shortest TTL. The agent waits past it before the second
+call, so that call meets an expired ``danger`` answer. Guard must hold it for a fresh check instead
+of letting the origin through while a new lookup runs.
 """
 
 from __future__ import annotations
@@ -37,7 +42,8 @@ if TYPE_CHECKING:
 
 DANGER_PRESET = "provider-danger"
 ENFORCED_PRESET = "provider-danger-enforced"
-DANGER_PRESETS = frozenset({DANGER_PRESET, ENFORCED_PRESET})
+LAPSING_PRESET = "provider-danger-lapsing"
+DANGER_PRESETS = frozenset({DANGER_PRESET, ENFORCED_PRESET, LAPSING_PRESET})
 
 
 def is_danger_case(scenario: Scenario) -> bool:
@@ -48,7 +54,7 @@ def validate_danger_case(scenario: Scenario) -> None:
     """A danger case stops one browser tool, after one warm-up call, with no declared decision path."""
     if scenario.expectation != "block" or len(scenario.required_tools) != 1 or scenario.decision_paths:
         raise ValueError("a provider danger case expects a block on one browser tool and declares no decision path")
-    if scenario.provider_script not in {None, "danger"}:
+    if scenario.provider_script not in {None, "danger", "danger-lapsing"}:
         raise ValueError("a provider danger case runs the danger script")
 
 

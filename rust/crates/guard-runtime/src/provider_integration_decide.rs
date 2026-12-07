@@ -118,6 +118,7 @@ struct Candidate<'a> {
     setting: CapabilitySetting,
     signal: Option<StoredSignal>,
     fresh: bool,
+    connected: bool,
 }
 
 fn is_fresh(state: Option<ProviderConnectionStateV1>, signal: &StoredSignal, now_ms: u64) -> bool {
@@ -125,6 +126,19 @@ fn is_fresh(state: Option<ProviderConnectionStateV1>, signal: &StoredSignal, now
         && signal.signal.state.is_fresh()
         && now_ms >= signal.signal.observed_at_ms
         && now_ms < signal.signal.expires_at_ms
+}
+
+/// A connected provider whose last answer was `danger` and has since expired. Only a fresh answer
+/// can block, but a site the provider last called dangerous must not become an ordinary allow just
+/// because the answer aged out while the agent was slow: the action waits for a fresh check, the
+/// same review "Require a fresh check" raises. An observe-only provider never reviews.
+fn lapsed_danger(candidate: &Candidate<'_>) -> bool {
+    candidate.setting.effect_level != ProviderEffectLevelV1::Observe
+        && candidate.signal.as_ref().is_some_and(|signal| {
+            signal.signal.verdict == ProviderVerdictV1::Danger
+                && signal.signal.state.is_fresh()
+                && candidate.connected
+        })
 }
 
 fn candidates<'a>(
@@ -169,6 +183,7 @@ fn candidates<'a>(
             setting,
             signal,
             fresh,
+            connected: state == Some(ProviderConnectionStateV1::Connected),
         });
     }
     Ok(candidates)
@@ -204,7 +219,9 @@ pub fn decide(
         .collect();
     let fresh_check_required: Vec<String> = candidates
         .iter()
-        .filter(|candidate| !candidate.fresh && candidate.setting.require_fresh)
+        .filter(|candidate| {
+            !candidate.fresh && (candidate.setting.require_fresh || lapsed_danger(candidate))
+        })
         .map(|candidate| candidate.provider.provider_id.to_owned())
         .collect();
     // A missing fresh check reviews the action whatever the answers say, so a provider row that
