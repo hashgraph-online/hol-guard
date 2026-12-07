@@ -182,7 +182,7 @@ def test_claimed_allow_denies_when_the_resident_gives_no_answer(
 
     def unavailable(method: str, _args: object) -> object:
         if method == "hook_review_pause_effect" and isinstance(_args, dict):
-            effect_args = _args.get("args")
+            effect_args = _args
             calls.append(str(effect_args.get("method")) if isinstance(effect_args, dict) else method)
         else:
             calls.append(method)
@@ -210,7 +210,7 @@ def test_claimed_allow_provisions_the_resident_verifier_before_settling(
 
     def settle(method: str, _args: object) -> object:
         if method == "hook_review_pause_effect" and isinstance(_args, dict):
-            effect_args = _args.get("args")
+            effect_args = _args
             steps.append(effect_args.get("method") if isinstance(effect_args, dict) else method)
         else:
             steps.append(method)
@@ -238,7 +238,7 @@ def test_a_mismatched_verifier_leaves_the_block_check_and_the_spend(
         observed_method = method
         observed_args = args
         if method == "hook_review_pause_effect":
-            effect_args = args.get("args")
+            effect_args = args
             if isinstance(effect_args, dict):
                 observed_method = str(effect_args.get("method"))
                 nested_args = effect_args.get("args")
@@ -280,7 +280,7 @@ def test_a_resident_without_the_combined_settle_is_not_asked_step_by_step(
 
     def unknown(method: str, _args: dict[str, object]) -> object:
         if method == "hook_review_pause_effect":
-            effect_args = _args.get("args")
+            effect_args = _args
             calls.append(str(effect_args.get("method")) if isinstance(effect_args, dict) else method)
         else:
             calls.append(method)

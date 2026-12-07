@@ -38,8 +38,8 @@ fn guard_store_bridge_requires_a_method_and_argument_object() {
     args.insert("method".into(), json!("queue_native_review"));
     args.insert("args".into(), json!({"review_input": {}}));
     let effect = store_effect(&args).unwrap();
-    assert_eq!(effect.action, "queue");
     assert_eq!(effect.method, "queue_native_review");
+    assert_eq!(effect.args["review_input"], json!({}));
     assert!(store_effect(&Map::new()).is_err());
 }
 

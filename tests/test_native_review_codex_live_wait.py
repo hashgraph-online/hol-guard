@@ -430,7 +430,7 @@ def test_the_request_its_waiting_operation_and_resume_record_are_one_store_call(
         observed_method = method
         observed_args = args
         if method == "hook_review_pause_effect":
-            effect_args = args.get("args")
+            effect_args = args
             if isinstance(effect_args, dict):
                 observed_method = str(effect_args.get("method"))
                 nested_args = effect_args.get("args")
@@ -487,11 +487,19 @@ def test_a_wait_that_cannot_be_linked_is_queued_as_a_manual_retry(
     native_store_call = store._native_store_call
 
     def unlinkable(method: str, args: dict[str, object]) -> object:
-        if method == "queue_native_review":
+        observed_method = method
+        observed_args = args
+        if method == "hook_review_pause_effect":
+            effect_args = args.get("args")
+            if isinstance(effect_args, dict):
+                observed_method = str(args.get("method"))
+                observed_args = effect_args
+        if observed_method == "queue_native_review":
             # An older hook's prebuilt wait the resident refuses to link; the
             # queue write still runs.
-            args = {key: value for key, value in args.items() if key != "codex_live_wait_payload"}
-            args["codex_live_wait"] = {"workspace": None}
+            rewritten = {key: value for key, value in observed_args.items() if key != "codex_live_wait_payload"}
+            rewritten["codex_live_wait"] = {"workspace": None}
+            args = {**args, "args": rewritten} if method == "hook_review_pause_effect" else rewritten
         return native_store_call(method, args)
 
     monkeypatch.setattr(store, "_native_store_call", unlinkable)

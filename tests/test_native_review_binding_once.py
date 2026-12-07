@@ -67,7 +67,7 @@ def test_native_review_queues_and_reads_its_row_in_one_resident_call(
         observed_method = method
         observed_args = args
         if method == "hook_review_pause_effect":
-            effect_args = args.get("args")
+            effect_args = args
             if isinstance(effect_args, dict):
                 observed_method = str(effect_args.get("method"))
                 nested_args = effect_args.get("args")
