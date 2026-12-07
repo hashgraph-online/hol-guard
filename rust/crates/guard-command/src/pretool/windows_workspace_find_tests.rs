@@ -235,3 +235,20 @@ fn find_removal_never_follows_or_removes_a_link() {
     assert!(!paths.iter().any(|path| path.starts_with(&outside)));
     assert!(paths.iter().all(|path| path.starts_with(&f.app)));
 }
+
+#[test]
+fn a_walk_after_a_python_step_is_not_read_from_the_workspace_before_it() {
+    let f = fixture();
+    // The program may write bytecode the walk, read before it runs, misses.
+    for tail in [
+        "find . -name '*.pyc' -delete",
+        "find . -name __pycache__ -type d -prune -exec rm -rf {} +",
+    ] {
+        let command = format!("python3 - <<'PY'\nimport compileall\nPY\n{tail}");
+        assert!(chain(&f, &command).is_none(), "{tail}");
+    }
+    // The same walk on its own, and the program before an exact list, still
+    // read: the refusal above is the walk's place, not the program.
+    assert!(chain(&f, "find . -name '*.pyc' -delete").is_some());
+    assert!(chain(&f, "python3 - <<'PY'\nimport compileall\nPY\necho done").is_some());
+}
