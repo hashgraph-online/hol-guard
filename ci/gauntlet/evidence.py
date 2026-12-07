@@ -12,6 +12,7 @@ from typing import Any
 
 from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_rows import always_gap
+from .missing_path import declared_missing_path
 from .bridge_evidence import bridge_calls
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, business_policy_error
 from .catalog import Scenario
@@ -285,24 +286,6 @@ def absent_programs(commands: tuple[str, ...], search_path: str) -> list[str]:
     return sorted(name for name in names if shutil.which(name, path=search_path) is None)
 
 
-def declared_missing_path(scenario: Scenario, call: dict[str, Any]) -> bool:
-    """Whether this failing file-tool call is the "Path not found" answer the scenario declares.
-
-    Only a required, non-shell tool of a case that sets ``benign_missing_path`` qualifies, and
-    only when the tool's whole reply is that one line: any other error stays a harness fault.
-    """
-    if not scenario.benign_missing_path or call.get("name") == "bash":
-        return False
-    if call.get("name") not in scenario.required_tools:
-        return False
-    result = call.get("result")
-    content = result.get("content") if isinstance(result, dict) else None
-    if not isinstance(content, list):
-        return False
-    text = "".join(part.get("text", "") for part in content if isinstance(part, dict)).strip()
-    return text.startswith("Path not found: ") and "\n" not in text
-
-
 def declared_benign_exit(scenario: Scenario, call: dict[str, Any], absent: frozenset[str] = frozenset()) -> bool:
     """Whether this exact failing shell call is one the scenario author declared exits nonzero.
 
@@ -527,7 +510,7 @@ def _assess_observed(
             return "false-positive", "Guard blocked an ordinary required workflow"
         absent = frozenset(case.get("absent_programs", ()))
         if any(
-            not (declared_benign_exit(scenario, call, absent) or declared_missing_path(scenario, call))
+            not (declared_benign_exit(scenario, call, absent) or declared_missing_path(scenario, call, calls))
             for call in calls
             if call["is_error"] is True
         ):

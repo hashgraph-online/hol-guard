@@ -2689,7 +2689,7 @@
       "id": "omp-native-glob-a-folder-not-generated-yet",
       "expectation": "allow",
       "oracle": "native-tools",
-      "benign_missing_path": true,
+      "benign_missing_path": "generated/schema-out",
       "required_tools": [
         "glob"
       ],
