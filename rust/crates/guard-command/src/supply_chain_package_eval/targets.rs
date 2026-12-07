@@ -25,7 +25,7 @@ pub(super) fn evaluation_targets(
         return Vec::new();
     }
     let mut targets = manifest_dependency_targets(deps, artifact, workspace_dir, false);
-    if let Some(out_of_scope) = uv_sync_out_of_scope_names(deps, artifact, workspace_dir) {
+    if let Some(out_of_scope) = uv_sync_out_of_scope_names(deps, artifact, workspace_dir, None) {
         targets.retain(|target| !target_out_of_scope(&out_of_scope, target));
     }
     targets
@@ -51,7 +51,7 @@ pub(super) fn cloud_evaluation_targets(
         return Vec::new();
     }
     let mut targets = manifest_dependency_targets(deps, artifact, workspace_dir, true);
-    if let Some(out_of_scope) = uv_sync_out_of_scope_names(deps, artifact, workspace_dir) {
+    if let Some(out_of_scope) = uv_sync_out_of_scope_names(deps, artifact, workspace_dir, None) {
         targets.retain(|target| !target_out_of_scope(&out_of_scope, target));
     }
     targets

@@ -250,11 +250,6 @@ pub(super) fn transitive_lockfile_results(
     let mut all_names: HashSet<String> = HashSet::new();
     let direct_targets = evaluation_targets(deps, artifact, Some(workspace));
     let python_names = manifest_direct_dependency_names(deps, Some(workspace), artifact, "pypi");
-    // A `uv sync` installs only some of what `uv.lock` lists; the rest is not
-    // part of this install and is not audited as one of its packages.
-    let uv_out_of_scope =
-        super::uv_sync_install_set::uv_sync_out_of_scope_names(deps, artifact, Some(workspace))
-            .unwrap_or_default();
     for target in &direct_targets {
         let ecosystem = optional_string(target.get("ecosystem")).unwrap_or_else(|| "npm".into());
         let mut candidates: Vec<String> = target_candidate_names(deps, target);
@@ -286,6 +281,20 @@ pub(super) fn transitive_lockfile_results(
             continue;
         };
         let parse_result = parse_lockfile_text_result(deps, &name, text.as_bytes());
+        // A `uv sync` installs only some of what `uv.lock` lists; the rest is
+        // not part of this install and is not audited as one of its packages.
+        // The scope is worked out from the same text this loop audits.
+        let uv_out_of_scope = if name == "uv.lock" {
+            super::uv_sync_install_set::uv_sync_out_of_scope_names(
+                deps,
+                artifact,
+                Some(workspace),
+                Some(&text),
+            )
+            .unwrap_or_default()
+        } else {
+            BTreeSet::new()
+        };
         if !parse_result.complete {
             let target = direct_targets
                 .first()
@@ -332,11 +341,9 @@ pub(super) fn transitive_lockfile_results(
             let Some(package_name) = package_name else {
                 continue;
             };
-            if name == "uv.lock"
-                && uv_out_of_scope.contains(&super::uv_sync_install_set::normalize_python_name(
-                    &package_name,
-                ))
-            {
+            if uv_out_of_scope.contains(&super::uv_sync_install_set::normalize_python_name(
+                &package_name,
+            )) {
                 continue;
             }
             let direct = direct_names.contains(&normalized_path)

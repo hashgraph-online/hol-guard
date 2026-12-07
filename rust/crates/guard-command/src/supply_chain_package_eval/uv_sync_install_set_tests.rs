@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use super::uv_sync_install_set::{normalize_python_name, uv_sync_install_set};
+use super::uv_sync_install_set::{
+    normalize_python_name, uv_environment_is_neutral, uv_sync_install_set,
+};
 
 const PYPROJECT: &str = r#"
 [project]
@@ -188,6 +190,9 @@ fn anything_unmodelled_keeps_the_whole_lock_in_review() {
         "uv sync --frozen --config-file custom.toml",
         "uv pip sync --frozen",
         "uv sync --frozen --extra",
+        "uv sync --frozen --python $SYNC_ARGS",
+        "uv sync --frozen --python `pick`",
+        "uv sync --frozen --group ci-*",
     ] {
         assert_eq!(installed(command), None, "{command}");
     }
@@ -296,4 +301,28 @@ fn a_group_that_names_the_project_pulls_in_its_dependencies() {
         set.contains("flagged-llm-client"),
         "project extra named by the group"
     );
+}
+
+#[test]
+fn a_uv_setting_that_can_select_packages_keeps_the_whole_lock_in_review() {
+    let env = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    };
+    assert!(uv_environment_is_neutral(env(&[
+        ("PATH", "/usr/bin"),
+        ("UV_CACHE_DIR", "/tmp/cache"),
+        ("UV_PYTHON", "3.12"),
+        ("UV_PROJECT", ""),
+    ])));
+    for name in [
+        "UV_PROJECT",
+        "UV_CONFIG_FILE",
+        "UV_NO_DEV",
+        "UV_SOME_FUTURE_SETTING",
+    ] {
+        assert!(!uv_environment_is_neutral(env(&[(name, "x")])), "{name}");
+    }
 }

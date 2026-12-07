@@ -65,6 +65,44 @@ const NEUTRAL_VALUE_FLAGS: &[&str] = &[
     "--output-format",
 ];
 
+/// `UV_*` settings that change nothing about which packages are installed.
+/// Any other `UV_*` variable (`UV_PROJECT`, `UV_CONFIG_FILE`, `UV_NO_DEV`, a
+/// future selection setting) keeps the whole lock in review.
+const NEUTRAL_UV_ENV: &[&str] = &[
+    "UV_CACHE_DIR",
+    "UV_COMPILE_BYTECODE",
+    "UV_CONCURRENT_BUILDS",
+    "UV_CONCURRENT_DOWNLOADS",
+    "UV_CONCURRENT_INSTALLS",
+    "UV_FROZEN",
+    "UV_HTTP_TIMEOUT",
+    "UV_LINK_MODE",
+    "UV_LOCKED",
+    "UV_NATIVE_TLS",
+    "UV_NO_CACHE",
+    "UV_NO_PROGRESS",
+    "UV_OFFLINE",
+    "UV_PROJECT_ENVIRONMENT",
+    "UV_PYTHON",
+    "UV_PYTHON_DOWNLOADS",
+    "UV_PYTHON_INSTALL_DIR",
+    "UV_PYTHON_PREFERENCE",
+    "UV_TOOL_DIR",
+];
+
+/// Whether the environment the sync runs in leaves package selection to the
+/// command line.
+pub(super) fn uv_environment_is_neutral<I>(vars: I) -> bool
+where
+    I: IntoIterator<Item = (String, String)>,
+{
+    vars.into_iter().all(|(name, value)| {
+        !name.to_ascii_uppercase().starts_with("UV_")
+            || value.trim().is_empty()
+            || NEUTRAL_UV_ENV.contains(&name.to_ascii_uppercase().as_str())
+    })
+}
+
 #[derive(Debug, Default)]
 struct Selection {
     extras: BTreeSet<String>,
@@ -115,6 +153,14 @@ fn parse_selection(tokens: &[String]) -> Option<Selection> {
         name == "uv" || name == "uv.exe"
     })?;
     if uv_at != 0 || program.len() != 1 {
+        return None;
+    }
+    // A shell expansion can turn one token into several flags (`--python $ARGS`
+    // holding `3.12 --all-extras`), so any token that may expand is unmodelled.
+    if tokens
+        .iter()
+        .any(|token| token.contains(['$', '`', '*', '?', '[', '{', '~', '(', '<', '>']))
+    {
         return None;
     }
     let mut selection = Selection::default();
@@ -352,13 +398,18 @@ fn lock_package_names(lock_text: &str) -> Option<BTreeSet<String>> {
 
 /// The names `uv.lock` lists that this `uv sync` does not install. The
 /// firewall leaves them out of its direct and transitive review. `None` (and
-/// an empty set) means every lockfile package stays in review.
+/// an empty set) means every lockfile package stays in review. A caller that
+/// already holds the lock text it reviews passes it as `lock_snapshot`.
 pub(super) fn uv_sync_out_of_scope_names(
     deps: &SupplyChainEvalDeps<'_>,
     artifact: &GuardArtifact,
     workspace_dir: Option<&Path>,
+    lock_snapshot: Option<&str>,
 ) -> Option<BTreeSet<String>> {
     let workspace = workspace_dir?;
+    if !uv_environment_is_neutral(std::env::vars()) {
+        return None;
+    }
     if optional_string(artifact.metadata.get("package_manager")).as_deref() != Some("uv")
         || optional_string(artifact.metadata.get("intent_kind")).as_deref() != Some("sync")
     {
@@ -380,7 +431,12 @@ pub(super) fn uv_sync_out_of_scope_names(
     let command = optional_string(artifact.metadata.get("redacted_command"))?;
     let tokens = crate::command_launcher_floors::shlex_split(&command).ok()?;
     let pyproject_text = deps.workspace_io.read_text(workspace, &manifest)?;
-    let lock_text = deps.workspace_io.read_text(workspace, &lockfile)?;
+    // The audit passes the lock text it reviews, so the scope describes the
+    // same snapshot.
+    let lock_text = match lock_snapshot {
+        Some(text) => text.to_owned(),
+        None => deps.workspace_io.read_text(workspace, &lockfile)?,
+    };
     let installed = uv_sync_install_set(&tokens, Some(&pyproject_text), &lock_text)?;
     let listed = lock_package_names(&lock_text)?;
     Some(listed.difference(&installed).cloned().collect())
