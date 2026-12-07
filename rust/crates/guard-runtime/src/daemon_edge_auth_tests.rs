@@ -194,6 +194,7 @@ fn writes_as_the_session_verdict_decides() {
     let path = "/v1/requests/req-1/approve";
     for (key, value, allowed) in [
         ("surface", json!("protection-repair"), false),
+        ("surface", json!("browser-connect"), false),
         ("surface", json!("package-firewall"), false),
         ("aud", json!("someone-else"), false),
         ("expires_at", json!("2000-01-01T00:00:00+00:00"), false),
@@ -296,6 +297,13 @@ fn refreshes_a_local_session_within_its_week() {
         refreshed(&repair, "dashboard").unwrap()["surface"],
         json!("protection-repair")
     );
+    // A browser connect link's session stays scoped to the connect page.
+    let mut connect = claims.clone();
+    connect["surface"] = json!("browser-connect");
+    assert_eq!(
+        refreshed(&connect, "dashboard").unwrap()["surface"],
+        json!("browser-connect")
+    );
     // Near the end of the week, the refreshed session ends with it.
     let mut late = claims.clone();
     late["session_started_at"] = json!(iso(now - SESSION_MAX_AGE_MICROS + 600_000_000));
@@ -362,6 +370,9 @@ fn takes_a_local_session_for_session_and_operation_writes() {
     let mut repair = dashboard_claims();
     repair["surface"] = json!("protection-repair");
     assert!(!writes(&repair, "/v1/sessions/start"));
+    let mut connect = dashboard_claims();
+    connect["surface"] = json!("browser-connect");
+    assert!(!writes(&connect, "/v1/sessions/start"));
     let mut bound = approval_center.clone();
     bound["request_id"] = json!("req-1");
     assert!(!writes(&bound, "/v1/sessions/start"));

@@ -7,14 +7,15 @@
 //! verdict.
 
 use crate::daemon_route_paths::{
-    hosted_dashboard_api_path, protection_repair_session_allowed, segments, session_path,
-    supply_chain_claim_action,
+    browser_connect_session_allowed, hosted_dashboard_api_path, protection_repair_session_allowed,
+    segments, session_path, supply_chain_claim_action,
 };
 use guard_contracts::{DaemonRoutePayloadV1, DaemonSessionClaimsV1, DaemonSessionPayloadV1};
 
 const HOSTED_ORIGINS: &[&str] = &["https://hol.org", "https://www.hol.org"];
 const LOCAL_SURFACES: &[&str] = &["approval-center", "dashboard", "cloud-dashboard"];
 const PROTECTION_REPAIR_SURFACE: &str = "protection-repair";
+const BROWSER_CONNECT_SURFACE: &str = "browser-connect";
 const APPROVAL_CENTER_SURFACE: &str = "approval-center";
 /// Writes a request-bound session may make besides deciding its own request:
 /// the dashboard marks what the user has seen while the page is open.
@@ -110,6 +111,12 @@ fn decide(request: &SessionRequest<'_>) -> (bool, Option<String>) {
     if surface == Some(PROTECTION_REPAIR_SURFACE) {
         return (
             protection_repair_session_allowed(request.method, request.path),
+            None,
+        );
+    }
+    if surface == Some(BROWSER_CONNECT_SURFACE) {
+        return (
+            browser_connect_session_allowed(request.method, request.path),
             None,
         );
     }

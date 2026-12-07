@@ -107,6 +107,48 @@ Every change shows a preview first and asks you to confirm, and the confirmation
 Forgetting a site removes its block and every grant on it. A site that is already blocked or already
 forgotten is left as it is.
 
+## Connect a browser driver
+
+When an agent needs browser tools that are not connected yet, Guard connects them for you from a
+link. You do not edit MCP settings by hand.
+
+1. Ask the agent for browser work, or ask it to set up browser tools. If no browser driver is
+   connected to that AI tool, Guard hands the agent a link to the connect page, and the agent passes
+   it on to you. You can also open the page yourself from **Connect a driver** under **Browser
+   sessions** in the Browser area.
+2. The page (`/extensions/browser/connect/<driver>/<ai-tool>`) shows the exact change: the settings
+   file, the server name and the entry Guard adds. Switch between **Claude Code**, **Codex** and
+   **Cursor** at the top of the page.
+3. Press **Connect**. Guard writes that one entry and keeps the rest of the file, including comments
+   and layout, as it was. A copy of the previous file is kept in Guard's backups.
+4. Restart the AI tool or start a new agent session. A session that is already running does not load
+   new MCP servers.
+
+| Driver              | Entry Guard adds                                  |
+| ------------------- | ------------------------------------------------- |
+| Playwright MCP      | `npx -y @playwright/mcp@latest --isolated`        |
+| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@latest --isolated`    |
+
+| AI tool     | Settings file                                                  |
+| ----------- | -------------------------------------------------------------- |
+| Claude Code | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`)        |
+| Codex       | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`)          |
+| Cursor      | `~/.cursor/mcp.json`                                           |
+
+Both drivers start with `--isolated`, so each session gets a fresh browser profile and the agent
+never reaches the browser you are signed in to.
+
+Guard writes nothing when:
+
+- the driver is already connected, under any server name. The page says so.
+- the file already has a different entry with the same server name, or Guard cannot read the file.
+  The page shows the problem and the entry it would have added.
+- the file changed after you opened the preview. Press **Review again** to see the new preview.
+
+Each confirmation is valid once. The connect routes refuse requests from agent shells, so an agent
+cannot connect a driver for itself. A link opens only the connect page and expires like any other
+Guard dashboard link.
+
 ## From the terminal
 
 ```bash
@@ -140,6 +182,17 @@ hol-guard browser grants revoke <decision-id>
 A site is an origin (`https://shop.example.test`) or a registrable domain (`example.test`). Commands
 that change something show the preview and ask before applying; `--yes` skips the question and
 `--json` prints machine-readable output.
+
+To get a connect link from the terminal:
+
+```bash
+hol-guard browser connect playwright --harness claude-code
+```
+
+It prints the change and a link to confirm it in the dashboard. Nothing is written from the terminal.
+`--json` prints the same preview as JSON with the link in `confirm_url`. The driver is `playwright`,
+`chrome-devtools` or a profile id such as `browser.playwright-mcp`, and `--harness` is
+`claude-code`, `codex` or `cursor`.
 
 To see what Guard would decide for a call without running it:
 

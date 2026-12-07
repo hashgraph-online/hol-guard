@@ -21,7 +21,9 @@ use crate::policy_bundle_time::micros_to_utc_isoformat;
 
 pub(crate) const APPROVAL_CENTER_SURFACE: &str = "approval-center";
 /// `PROTECTION_REPAIR_DASHBOARD_SURFACE` (`local_dashboard_session.py`).
-const PROTECTION_REPAIR_SURFACE: &str = "protection-repair";
+pub(crate) const PROTECTION_REPAIR_SURFACE: &str = "protection-repair";
+/// The session a browser driver connect link opens: the connect page and its routes only.
+pub(crate) const BROWSER_CONNECT_SURFACE: &str = "browser-connect";
 const SESSION_PREFIX: &str = "gld1";
 const SESSION_AUDIENCE: &str = "guard-local-daemon";
 const SESSION_VERSION: &str = "guard-local-daemon-session.v1";
@@ -404,12 +406,13 @@ pub(crate) enum RepairPage {
     Unreproducible,
 }
 
-/// `command_policy_repair_page_url` from the page the locator's daemon URL
-/// names, with `auth_token` what `load_guard_daemon_auth_token` would read.
-/// Both of Python's `is_loopback_approval_url` checks fall out of the link
-/// shape: signing leaves the host alone, so a loopback page stays loopback.
-pub(crate) fn repair_page_url(
+/// A loopback page signed for one scoped `surface`: `command_policy_repair_page_url`
+/// for the repair surface, with `auth_token` what `load_guard_daemon_auth_token`
+/// would read. Both of Python's `is_loopback_approval_url` checks fall out of the
+/// link shape: signing leaves the host alone, so a loopback page stays loopback.
+pub(crate) fn signed_page_url(
     page: &str,
+    surface: &str,
     auth_token: impl FnOnce() -> Option<String>,
     now_micros: i64,
 ) -> RepairPage {
@@ -426,7 +429,7 @@ pub(crate) fn repair_page_url(
     let Some(token) = auth_token() else {
         return RepairPage::Absent;
     };
-    match browser_url(&link, &token, PROTECTION_REPAIR_SURFACE, now_micros) {
+    match browser_url(&link, &token, surface, now_micros) {
         Some(url) => RepairPage::Signed(url),
         None => RepairPage::Unreproducible,
     }

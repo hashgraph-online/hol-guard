@@ -38,6 +38,8 @@ const EXPIRY_MARGIN_MICROS: i128 = 1_000_000;
 const SESSION_VERSION: &str = "guard-local-daemon-session.v1";
 const STARTED_AT_CLAIM: &str = "session_started_at";
 const REPAIR_SURFACE: &str = "protection-repair";
+/// Link sessions refreshed as themselves: repair and browser driver connect.
+const LINK_SURFACES: [&str; 2] = [REPAIR_SURFACE, "browser-connect"];
 /// How long a refreshed session lasts, at most.
 const SESSION_TTL_MICROS: i128 = 12 * 60 * 60 * 1_000_000;
 /// How long after it was first opened a session may still be refreshed.
@@ -128,7 +130,8 @@ fn holds_link_bound_session(request: &Request<'_>, token: &[u8]) -> bool {
         candidates.into_iter().any(|candidate| {
             signed_payload(candidate, token, now - REFRESH_GRACE_MICROS).is_some_and(|claims| {
                 text(&claims, "surface").is_some_and(|surface| {
-                    DASHBOARD_SURFACES.contains(&surface.as_str()) || surface == REPAIR_SURFACE
+                    DASHBOARD_SURFACES.contains(&surface.as_str())
+                        || LINK_SURFACES.contains(&surface.as_str())
                 }) && claims
                     .get("request_id")
                     .is_some_and(|bound| !bound.is_null())
@@ -203,7 +206,8 @@ pub(super) fn refreshed_session(
         .find_map(|candidate| {
             let claims = signed_payload(candidate, token, now - REFRESH_GRACE_MICROS)?;
             let refreshable = text(&claims, "surface").is_some_and(|surface| {
-                DASHBOARD_SURFACES.contains(&surface.as_str()) || surface == REPAIR_SURFACE
+                DASHBOARD_SURFACES.contains(&surface.as_str())
+                    || LINK_SURFACES.contains(&surface.as_str())
             });
             refreshable.then_some(claims)
         })?;
@@ -227,8 +231,12 @@ pub(super) fn refreshed_session(
     if remaining < 1_000_000 {
         return None;
     }
-    let refreshed_surface = if text(&claims, "surface").as_deref() == Some(REPAIR_SURFACE) {
-        REPAIR_SURFACE
+    let scoped = text(&claims, "surface");
+    let link = LINK_SURFACES
+        .iter()
+        .find(|own| scoped.as_deref() == Some(**own));
+    let refreshed_surface = if let Some(own) = link {
+        own
     } else if DASHBOARD_SURFACES.contains(&surface) {
         surface
     } else {

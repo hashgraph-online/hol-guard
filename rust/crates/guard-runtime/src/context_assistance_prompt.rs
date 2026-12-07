@@ -157,6 +157,7 @@ fn harness_response_inner(
         // Guard's Claude Code notice outside Watch; the typed result's reason is always text.
         let _ = crate::hook_direct::claude_prompt_text::brand(&mut response, result);
     }
+    response::browser_note(&mut response, envelope, harness, store);
     // With Guard off for an app (Watch), CIGAR still answers its prompts
     // unless CIGAR is off for that app too.
     let workspace = prompt_cwd(envelope).map(Path::new);
