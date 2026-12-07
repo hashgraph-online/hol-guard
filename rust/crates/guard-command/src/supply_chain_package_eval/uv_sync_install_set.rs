@@ -54,9 +54,6 @@ const NEUTRAL_VALUE_FLAGS: &[&str] = &[
     "--color",
     "--cache-dir",
     "--link-mode",
-    "--directory",
-    "--project",
-    "--config-file",
     "--resolution",
     "--prerelease",
     "--exclude-newer",
@@ -287,7 +284,15 @@ pub(super) fn uv_sync_install_set(
         queue.extend(named_entries(root.get("dev-dependencies"), group)?.iter());
     }
 
-    let mut installed = BTreeSet::from([root_name]);
+    // `installed` is what gets reviewed; `walked` is whose dependencies have
+    // been queued. The project's own dependencies are queued above unless an
+    // `--only-*` option leaves them out, in which case a group that names the
+    // project itself still pulls them in.
+    let mut installed = BTreeSet::from([root_name.clone()]);
+    let mut walked: BTreeSet<String> = BTreeSet::new();
+    if !selection.only {
+        walked.insert(root_name);
+    }
     let mut visited_extras: BTreeSet<(String, String)> = BTreeSet::new();
     while let Some(entry) = queue.pop_front() {
         let name = normalize_python_name(entry.get("name")?.as_str()?);
@@ -299,7 +304,8 @@ pub(super) fn uv_sync_install_set(
                 .map(|item| item.as_str().map(normalize_python_name))
                 .collect::<Option<_>>()?,
         };
-        let first_visit = installed.insert(name.clone());
+        installed.insert(name.clone());
+        let first_visit = walked.insert(name.clone());
         let matching: Vec<&TomlValue> = packages
             .iter()
             .filter(|package| {
@@ -312,16 +318,19 @@ pub(super) fn uv_sync_install_set(
         if matching.is_empty() {
             return None;
         }
+        // A lock can list several versions of one name; uv may install any of
+        // them, so every version's dependencies and requested extras count.
+        let new_extras: Vec<&String> = requested_extras
+            .iter()
+            .filter(|extra| visited_extras.insert((name.clone(), (*extra).clone())))
+            .collect();
         for package in matching {
             if first_visit {
                 if let Some(dependencies) = package.get("dependencies") {
                     queue.extend(dependencies.as_array()?.iter());
                 }
             }
-            for extra in &requested_extras {
-                if !visited_extras.insert((name.clone(), extra.clone())) {
-                    continue;
-                }
+            for extra in &new_extras {
                 if let Some(entries) = named_entries(package.get("optional-dependencies"), extra) {
                     queue.extend(entries.iter());
                 }

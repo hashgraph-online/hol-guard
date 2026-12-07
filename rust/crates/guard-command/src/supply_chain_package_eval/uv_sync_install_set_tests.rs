@@ -183,6 +183,9 @@ fn anything_unmodelled_keeps_the_whole_lock_in_review() {
         "uv sync --frozen --no-dev=true",
         "UV_EXTRA=x uv sync --frozen",
         "uv --directory sub sync --frozen",
+        "uv sync --frozen --directory member",
+        "uv sync --frozen --project=member",
+        "uv sync --frozen --config-file custom.toml",
         "uv pip sync --frozen",
         "uv sync --frozen --extra",
     ] {
@@ -258,4 +261,39 @@ fn only_python_targets_named_out_of_scope_are_dropped() {
         &out,
         &target("npm", "flagged-llm-client")
     ));
+}
+
+#[test]
+fn every_locked_version_of_a_name_contributes_its_requested_extra() {
+    let lock = LOCK.replace(
+        "[[package]]\nname = \"cert-bundle\"",
+        "[[package]]\nname = \"http-client\"\nversion = \"3.0.0\"\nsource = { registry = \"https://pypi.org/simple\" }\n\n[package.optional-dependencies]\nsocks = [{ name = \"type-checker\" }]\n\n[[package]]\nname = \"cert-bundle\"",
+    );
+    let set = uv_sync_install_set(
+        &tokens("uv sync --frozen --no-dev --extra proxy"),
+        Some(PYPROJECT),
+        &lock,
+    )
+    .expect("two locked versions");
+    assert!(set.contains("socks-proxy"), "first version's extra");
+    assert!(set.contains("type-checker"), "second version's extra");
+}
+
+#[test]
+fn a_group_that_names_the_project_pulls_in_its_dependencies() {
+    let lock = LOCK.replace(
+        "ci-test = [{ name = \"test-runner\" }]",
+        "ci-test = [{ name = \"test-runner\" }, { name = \"demo-app\", extra = [\"scanner\"] }]",
+    );
+    let set = uv_sync_install_set(
+        &tokens("uv sync --frozen --only-group ci-test"),
+        Some(PYPROJECT),
+        &lock,
+    )
+    .expect("self-referencing group");
+    assert!(set.contains("http-client"), "project dependencies");
+    assert!(
+        set.contains("flagged-llm-client"),
+        "project extra named by the group"
+    );
 }
