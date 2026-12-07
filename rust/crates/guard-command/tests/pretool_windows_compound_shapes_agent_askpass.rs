@@ -8,8 +8,9 @@
 //! write proof refused to answer under `SSH_ASKPASS`, and the run stopped
 //! with the Git execution-context review. Git runs that program only to ask
 //! for a password, which a local write that pushes and signs nothing never
-//! does, so both receipts now agree. A chain that signs or pushes, or a
-//! variable that moves the repository Git reads, keeps its review.
+//! does, so both receipts now agree. A chain that signs or pushes, a write
+//! that may start a downloading filter (Git LFS on checkout), or a variable
+//! that moves the repository Git reads, keeps its review.
 
 use guard_command::native_command_controls::CompiledNativeCommandControls;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
@@ -94,13 +95,22 @@ fn fixture() -> Fixture {
 /// The packaged program with the Git permissions these chains use enabled.
 fn git_allowed() -> CompiledNativeCommandControls {
     let program = guard_command::native_command_program::packaged_command_program().unwrap();
-    let controls: Vec<_> = ["add", "status", "diff", "index-inspection", "log"]
-        .iter()
-        .map(|name| {
-            json!({"target_kind":"permission",
+    let controls: Vec<_> = [
+        "add",
+        "status",
+        "diff",
+        "index-inspection",
+        "log",
+        "stash",
+        "switch",
+        "branch",
+    ]
+    .iter()
+    .map(|name| {
+        json!({"target_kind":"permission",
                 "target_id":format!("command.git.permission.{name}"), "state":"enabled"})
-        })
-        .collect();
+    })
+    .collect();
     let mut binding: guard_contracts::NativeCommandControlBindingV1 =
         serde_json::from_value(json!({
             "schema":"guard.native-command-control-binding.v1",
@@ -183,4 +193,36 @@ fn askpass_still_keeps_signing_pushing_and_moved_repositories_in_review() {
             );
         }
     }
+}
+
+/// The filter `git lfs install` writes into the user's global configuration.
+const LFS: &str = "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n";
+
+#[test]
+fn askpass_keeps_review_for_a_write_that_may_download_through_git_lfs() {
+    let f = fixture();
+    std::fs::write(Path::new(&f.home).join(".gitconfig"), LFS).unwrap();
+    let mut flipped = 0;
+    for harness in HARNESSES {
+        // Staging only cleans files into the object store: no download.
+        let staged = verdict(&f, harness, "git add -A", &[]);
+        assert!(settled(&staged), "{harness}: {staged:?}");
+        assert_eq!(verdict(&f, harness, "git add -A", &AGENT_SHELL), staged);
+        // A stash or a branch switch writes files from history, which the
+        // LFS smudge filter may fetch, asking through `SSH_ASKPASS`.
+        for command in ["git stash", "git switch -c lane"] {
+            if !settled(&verdict(&f, harness, command, &[])) {
+                continue;
+            }
+            flipped += 1;
+            let judged = verdict(&f, harness, command, &AGENT_SHELL);
+            assert!(
+                !matches!(judged.0.as_str(), "allow" | "warn"),
+                "{harness}: {command}: {judged:?}"
+            );
+        }
+    }
+    // The check above is not vacuous: some write settles without the
+    // agent shell's variables and keeps its review with them.
+    assert!(flipped > 0);
 }

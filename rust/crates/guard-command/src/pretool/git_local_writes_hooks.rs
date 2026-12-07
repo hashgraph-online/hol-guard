@@ -43,7 +43,7 @@ pub(super) fn write_hooks(
         || segment.pipeline_index != 0
         || segment.path_overridden
         || !segment.wrapper_chain.is_empty()
-        || !super::identity_only(segment)
+        || !identity_only(segment)
         || segment.text.contains(['$', '`', '\r'])
         // A quoted `<` or `>` (`--author="A <a@example.test>"`) is data, and
         // so is a quoted line break in a multi-line `-m` message. Unquoted,
@@ -81,4 +81,13 @@ pub(super) fn write_hooks(
     }
     let point = start::start_point(&segment.arguments)?;
     Some((CHECKOUT_HOOKS, Some(point)))
+}
+
+/// Whether every setting in front of the Git step only names the commit
+/// identity or adjusts output; none can choose a program Git runs.
+pub(super) fn identity_only(segment: &CommandSegmentV1) -> bool {
+    segment
+        .environment_names
+        .iter()
+        .all(|name| crate::command_compatibility::inert_git_environment_name(name))
 }

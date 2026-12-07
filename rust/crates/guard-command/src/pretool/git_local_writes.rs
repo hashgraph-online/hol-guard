@@ -27,7 +27,6 @@
 //! permissions already let run alone. Every step keeps the proof it has on
 //! its own; anything else in the chain keeps the review.
 
-use super::git_remote_config::GitConfig;
 use super::git_session_probe::Probe;
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
@@ -54,8 +53,9 @@ mod signing;
 #[path = "git_local_writes_start.rs"]
 mod start;
 
+pub(in crate::pretool) use config::{inert, signs_by_default};
 use forms::{created_branch, moves_head};
-use hooks::{write_hooks, CHECKOUT_HOOKS, COMMIT_HOOKS};
+use hooks::{identity_only, write_hooks, CHECKOUT_HOOKS, COMMIT_HOOKS};
 
 pub(crate) const REASON: &str = "native_exact_safe_git_local_write";
 pub(crate) const PUBLISH_REASON: &str = "native_exact_safe_git_publish_chain";
@@ -394,9 +394,10 @@ fn proven(
         || !rebases
             .iter()
             .all(|index| rebase::proven(&probe, &model.segments[*index], &effective))
-        // A signing program or a push may ask for a passphrase through
-        // `SSH_ASKPASS`, a program Guard did not prove.
-        || (probe.askpass_declared() && (signs || published))
+        // A signing program, a push or a downloading filter may ask for a
+        // passphrase through `SSH_ASKPASS`, a program Guard did not prove.
+        || (probe.askpass_declared()
+            && (signs || published || config::may_download(&effective, model, &writes)))
         || (signs
             && !signing::trusted(
                 &effective,
@@ -491,29 +492,4 @@ pub(in crate::pretool) fn index_or_commit(words: &[&str]) -> bool {
         "commit" => forms::commit_form(rest) == Some(false),
         _ => false,
     }
-}
-
-/// Whether every setting in front of the Git step only names the commit
-/// identity or adjusts output; none can choose a program Git runs.
-fn identity_only(segment: &CommandSegmentV1) -> bool {
-    segment
-        .environment_names
-        .iter()
-        .all(|name| crate::command_compatibility::inert_git_environment_name(name))
-}
-
-/// Whether the effective configuration signs commits without `-S`.
-pub(in crate::pretool) fn signs_by_default(effective: &GitConfig) -> bool {
-    effective.get("commit.gpgsign").is_some_and(|values| {
-        values
-            .iter()
-            .any(|value| !super::git_remote_ops::pull::disabled(value))
-    })
-}
-
-/// Whether the effective configuration lets these writes start no program.
-/// Commit signing is left to the caller: only a write that creates a commit
-/// runs the signing program, and [`signs_by_default`] reports it.
-pub(in crate::pretool) fn inert(effective: &GitConfig, repository: &GitConfig) -> bool {
-    config::inert_with(effective, repository, false, false)
 }

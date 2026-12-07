@@ -95,3 +95,43 @@ mod tests {
         assert!(!inert_with(&renamed, &empty, false, false));
     }
 }
+
+/// Whether the effective configuration signs commits without `-S`.
+pub(in crate::pretool) fn signs_by_default(effective: &GitConfig) -> bool {
+    effective.get("commit.gpgsign").is_some_and(|values| {
+        values
+            .iter()
+            .any(|value| !super::super::git_remote_ops::pull::disabled(value))
+    })
+}
+
+/// Whether the effective configuration lets these writes start no program.
+/// Commit signing is left to the caller: only a write that creates a commit
+/// runs the signing program, and [`signs_by_default`] reports it.
+pub(in crate::pretool) fn inert(effective: &GitConfig, repository: &GitConfig) -> bool {
+    inert_with(effective, repository, false, false)
+}
+
+/// Whether a write may start a filter that downloads, as Git LFS does when a
+/// checkout needs an object it lacks: the configuration defines a smudge or
+/// process filter and some write puts files from history into the working
+/// tree. `git add`, `git rm` and `git commit` only clean files into the
+/// object store, and a clean filter fetches nothing.
+pub(super) fn may_download(
+    effective: &GitConfig,
+    model: &CanonicalCommandV1,
+    writes: &[(usize, &'static [&'static str])],
+) -> bool {
+    let downloads = effective.iter().any(|(key, values)| {
+        key.starts_with("filter.")
+            && (key.ends_with(".smudge") || key.ends_with(".process"))
+            && values.iter().any(|value| !value.trim().is_empty())
+    });
+    downloads
+        && writes.iter().any(|(index, _)| {
+            !matches!(
+                model.segments[*index].arguments.first().map(String::as_str),
+                Some("add" | "rm" | "commit")
+            )
+        })
+}
