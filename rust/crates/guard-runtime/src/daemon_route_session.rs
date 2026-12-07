@@ -115,10 +115,10 @@ fn decide(request: &SessionRequest<'_>) -> (bool, Option<String>) {
         );
     }
     if surface == Some(BROWSER_CONNECT_SURFACE) {
-        return (
-            browser_connect_session_allowed(request.method, request.path),
-            None,
-        );
+        let allowed = browser_connect_session_allowed(request.method, request.path)
+            && (!browser_connect_write(request.method, request.path)
+                || connect_target_matches(claims, request.payload));
+        return (allowed, None);
     }
     if surface == Some(APPROVAL_CENTER_SURFACE) {
         if let Some(bound) = claims.request_id.as_deref() {
@@ -148,6 +148,28 @@ fn decide(request: &SessionRequest<'_>) -> (bool, Option<String>) {
         return supply_chain_authorize(request, action_path, &action);
     }
     (false, None)
+}
+
+fn browser_connect_write(method: &str, path: &str) -> bool {
+    method == "POST"
+        && matches!(
+            path,
+            "/v1/browser/drivers/connect/preview" | "/v1/browser/drivers/connect"
+        )
+}
+
+/// A connect link's session previews and connects only the driver and AI
+/// tool its link named. A session without both claims connects nothing.
+fn connect_target_matches(
+    claims: &DaemonSessionClaimsV1,
+    payload: Option<&DaemonSessionPayloadV1>,
+) -> bool {
+    let (Some(driver), Some(harness), Some(payload)) =
+        (claims.driver.as_deref(), claims.harness.as_deref(), payload)
+    else {
+        return false;
+    };
+    payload.driver.as_deref() == Some(driver) && payload.harness.as_deref() == Some(harness)
 }
 
 /// What a session opened from an agent-handed approval link may do.

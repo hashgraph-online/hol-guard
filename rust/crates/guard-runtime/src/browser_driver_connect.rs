@@ -307,9 +307,10 @@ pub(crate) fn connect_page_path(driver: &Driver, harness: &str) -> String {
 
 /// A signed link to the connect page on the running daemon; `None` when Guard
 /// is not running or the link cannot be signed. The session it opens reaches
-/// only the connect page and its routes.
+/// only the connect page and its routes, and may preview and connect only
+/// this driver in this AI tool.
 pub(crate) fn connect_link(guard_home: &Path, driver: &Driver, harness: &str) -> Option<String> {
-    use crate::native_review_link::{signed_page_url, RepairPage, BROWSER_CONNECT_SURFACE};
+    use crate::native_review_link::{signed_bound_page_url, RepairPage, BROWSER_CONNECT_SURFACE};
     let daemon = crate::daemon_policy_authority::approval_center_daemon_url(guard_home)
         .filter(|url| !url.is_empty())?;
     let page = format!(
@@ -319,7 +320,8 @@ pub(crate) fn connect_link(guard_home: &Path, driver: &Driver, harness: &str) ->
     );
     let now = crate::native_review_link::now_micros()?;
     let load = || crate::daemon_policy_authority::load_guard_daemon_auth_token(guard_home);
-    match signed_page_url(&page, BROWSER_CONNECT_SURFACE, load, now) {
+    let bindings = [("driver", driver.id), ("harness", harness)];
+    match signed_bound_page_url(&page, BROWSER_CONNECT_SURFACE, &bindings, load, now) {
         RepairPage::Signed(url) => Some(url),
         RepairPage::Absent | RepairPage::Unreproducible => None,
     }

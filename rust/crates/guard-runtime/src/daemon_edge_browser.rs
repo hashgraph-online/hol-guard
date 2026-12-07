@@ -53,6 +53,21 @@ fn connect_answer(config: &ReadConfig, now_ms: u64, path: &str, body: &[u8]) -> 
     connect_routes::answer(&mut ledger, &context, path, body)
 }
 
+/// The driver and AI tool a connect request names, the driver by profile id,
+/// for the session check that holds a connect link to the pair it named.
+fn connect_target(body: &[u8]) -> serde_json::Map<String, Value> {
+    let fields: serde_json::Map<String, Value> = serde_json::from_slice(body).unwrap_or_default();
+    let mut target = serde_json::Map::new();
+    if let Some(name) = fields.get("driver").and_then(Value::as_str) {
+        let id = crate::browser_driver_connect::driver(name).map_or(name, |found| found.id);
+        target.insert("driver".to_owned(), Value::from(id));
+    }
+    if let Some(harness) = fields.get("harness").and_then(Value::as_str) {
+        target.insert("harness".to_owned(), Value::from(harness));
+    }
+    target
+}
+
 fn lock_ledger() -> std::sync::MutexGuard<'static, ProofLedger> {
     static LEDGER: OnceLock<Mutex<ProofLedger>> = OnceLock::new();
     LEDGER
@@ -91,7 +106,12 @@ pub(super) fn response(
     if super::discovery::query_names_token(request.query) {
         return refused(refusals::Refusal::QueryToken);
     }
-    let Some(caller) = authorize_token(request, &config.token) else {
+    let caller = if request.method == "POST" && connect_routes::owns(request.method, request.path) {
+        super::super::auth::authorize_write_with(request, &config.token, &connect_target(body))
+    } else {
+        authorize_token(request, &config.token)
+    };
+    let Some(caller) = caller else {
         return refused(refusals::Refusal::Unauthorized);
     };
     reads.report_activity();

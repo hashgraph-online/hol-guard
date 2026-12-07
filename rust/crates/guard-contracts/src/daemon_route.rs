@@ -83,6 +83,9 @@ pub struct DaemonSessionClaimsV1 {
     /// The one approval request an agent-handed link session may act on.
     #[serde(default)]
     pub request_id: Option<String>,
+    /// The one browser driver a driver connect link session may connect.
+    #[serde(default)]
+    pub driver: Option<String>,
 }
 
 /// The request-body fields a claim may be compared against.
@@ -105,6 +108,8 @@ pub struct DaemonSessionPayloadV1 {
     pub daemon_origin_camel: Option<String>,
     #[serde(default)]
     pub dashboard_session_nonce: Option<String>,
+    #[serde(default)]
+    pub driver: Option<String>,
     pub managers: DaemonListFieldV1,
 }
 

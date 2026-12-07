@@ -14,7 +14,7 @@ function connectFailureMessage(error) {
       return "This link names a driver or AI tool Guard cannot connect. Ask the agent for a new link.";
     }
     if (error.status === 401 || error.status === 403) {
-      return "This link has expired. Ask the agent for a new one, or run hol-guard browser connect again.";
+      return "This link has expired, or it was made for a different driver or AI tool. Ask the agent for a new one, or run hol-guard browser connect again.";
     }
     if (error.message && error.message !== error.code) return error.message;
   }

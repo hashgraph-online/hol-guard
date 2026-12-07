@@ -194,7 +194,7 @@ pub(super) fn authorize_session_write(request: &Request<'_>, token: &[u8]) -> Op
 ///
 /// A session that expired within the grace window still refreshes, but never
 /// past seven days from when it was first opened, and one bound to a single
-/// request ends with the link that opened it.
+/// request or driver ends with the link that opened it.
 pub(super) fn refreshed_session(
     request: &Request<'_>,
     token: &[u8],
@@ -211,9 +211,10 @@ pub(super) fn refreshed_session(
             });
             refreshable.then_some(claims)
         })?;
-    if claims
-        .get("request_id")
-        .is_some_and(|bound| !bound.is_null())
+    // A refresh carries only the surface, so a bound session is never refreshed.
+    if ["request_id", "driver"]
+        .iter()
+        .any(|claim| claims.get(*claim).is_some_and(|bound| !bound.is_null()))
     {
         return None;
     }
@@ -441,6 +442,7 @@ fn session_payload(payload: &Map<String, Value>) -> DaemonSessionPayloadV1 {
         daemon_origin: text("daemon_origin"),
         daemon_origin_camel: text("daemonOrigin"),
         dashboard_session_nonce: text("dashboard_session_nonce"),
+        driver: text("driver"),
         managers,
     }
 }
@@ -591,6 +593,7 @@ fn verified_claims(session: &str, token: &[u8], now: i128) -> Option<DaemonSessi
         allowed_action_paths: strings(&claims, "allowed_action_paths"),
         managers: strings(&claims, "managers"),
         request_id: text(&claims, "request_id"),
+        driver: text(&claims, "driver"),
     })
 }
 

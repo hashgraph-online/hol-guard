@@ -155,8 +155,9 @@ Guard writes nothing when:
 - the file changed after you opened the preview. Press **Review again** to see the new preview.
 
 Each confirmation is valid once. The connect routes refuse requests from agent shells, so an agent
-cannot connect a driver for itself. A link opens only the connect page and expires like any other
-Guard dashboard link.
+cannot connect a driver for itself. A link opens only the connect page, connects only the driver and
+AI tool it names, and expires like any other Guard dashboard link. To connect a different pair, ask
+the agent for a new link or open the page from the Browser area.
 
 ## From the terminal
 

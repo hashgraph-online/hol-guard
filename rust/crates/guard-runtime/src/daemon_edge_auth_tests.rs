@@ -335,6 +335,11 @@ fn refreshes_no_bound_scoped_or_spent_session() {
     let mut bound = claims.clone();
     bound["request_id"] = json!("req-1");
     assert!(refreshed(&bound, "dashboard").is_none());
+    let mut connect = claims.clone();
+    connect["surface"] = json!("browser-connect");
+    connect["driver"] = json!("browser.playwright-mcp");
+    connect["harness"] = json!("codex");
+    assert!(refreshed(&connect, "dashboard").is_none());
     let mut scoped = claims.clone();
     scoped["surface"] = json!("package-firewall");
     assert!(refreshed(&scoped, "dashboard").is_none());
@@ -376,4 +381,53 @@ fn takes_a_local_session_for_session_and_operation_writes() {
     let mut bound = approval_center.clone();
     bound["request_id"] = json!("req-1");
     assert!(!writes(&bound, "/v1/sessions/start"));
+}
+
+#[test]
+fn holds_a_connect_link_to_its_driver_and_ai_tool() {
+    let key = std::str::from_utf8(TOKEN).unwrap();
+    let now = i64::try_from(now_micros()).unwrap();
+    let bound = crate::native_review_link::bound_session_token(
+        key,
+        "browser-connect",
+        &[("driver", "browser.playwright-mcp"), ("harness", "codex")],
+        now,
+    )
+    .unwrap();
+    let unbound = crate::native_review_link::session_token(key, "browser-connect", now).unwrap();
+    let writes = |session: &str, path: &str, driver: Option<&str>, harness: Option<&str>| {
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Guard-Dashboard-Session: {session}\r\n\r\n"
+        );
+        let request = parse_request(head.as_bytes()).unwrap();
+        let mut body = Map::new();
+        for (field, value) in [("driver", driver), ("harness", harness)] {
+            if let Some(value) = value {
+                body.insert(field.to_owned(), json!(value));
+            }
+        }
+        authorize_write_with(&request, TOKEN, &body).is_some()
+    };
+    for path in [
+        "/v1/browser/drivers/connect/preview",
+        "/v1/browser/drivers/connect",
+    ] {
+        let playwright = Some("browser.playwright-mcp");
+        assert!(writes(&bound, path, playwright, Some("codex")), "{path}");
+        for (driver, harness) in [
+            (Some("browser.chrome-devtools-mcp"), Some("codex")),
+            (playwright, Some("cursor")),
+            (playwright, Some("claude-code")),
+            (Some("browser.chrome-devtools-mcp"), Some("cursor")),
+            (None, Some("codex")),
+            (playwright, None),
+        ] {
+            assert!(
+                !writes(&bound, path, driver, harness),
+                "{path} {driver:?} {harness:?}"
+            );
+        }
+        // A connect session that names no driver connects nothing.
+        assert!(!writes(&unbound, path, playwright, Some("codex")), "{path}");
+    }
 }
