@@ -3,10 +3,12 @@ from __future__ import annotations
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 from codex_plugin_scanner.guard import native_local_cli_reallow as reallow
 from codex_plugin_scanner.guard import native_store_policy
 from codex_plugin_scanner.guard.native_context import _canonical_request_sha256
+from codex_plugin_scanner.guard.store import GuardStore
 
 
 def _bound_response(request: dict[str, object], *, status: str, code: str, payload: object) -> dict[str, object]:
@@ -31,7 +33,7 @@ def test_bound_refusal_and_store_failure_have_distinct_resident_health(monkeypat
         "native_record_resident_failure",
         lambda *_args, **kwargs: failures.append(kwargs["reason"]),
     )
-    request = {"request_id": "reallow-test", "schema": "guard-local-cli-reallow-request.v1"}
+    request: dict[str, object] = {"request_id": "reallow-test", "schema": "guard-local-cli-reallow-request.v1"}
     refusal = _bound_response(
         request,
         status="error",
@@ -69,7 +71,7 @@ def test_bound_refusal_and_store_failure_have_distinct_resident_health(monkeypat
 
 
 def test_reallow_bridge_passes_existing_store_to_prerequisite(monkeypatch, tmp_path: Path) -> None:
-    store = SimpleNamespace(guard_home=tmp_path, path=tmp_path / "guard.db")
+    store = cast(GuardStore, cast(object, SimpleNamespace(guard_home=tmp_path, path=tmp_path / "guard.db")))
     captured: list[object] = []
     monkeypatch.setattr(
         reallow,
@@ -98,7 +100,7 @@ def test_malformed_phase_payload_counts_as_invalid(monkeypatch, tmp_path: Path) 
         "native_record_resident_failure",
         lambda *_args, **kwargs: failures.append(kwargs["reason"]),
     )
-    request = {"request_id": "reallow-test", "schema": "guard-local-cli-reallow-request.v1"}
+    request: dict[str, object] = {"request_id": "reallow-test", "schema": "guard-local-cli-reallow-request.v1"}
     response = _bound_response(request, status="ok", code="ok", payload={"status": "allowed"})
     assert (
         native_store_policy._payload(

@@ -129,12 +129,14 @@ def _payload(
     bound = response.get("request_id") == request["request_id"] and response.get("request_sha256") == digest
     status, payload = response.get("status"), response.get("payload")
     ok_reply = status == "ok" and response.get("code") == "ok"
-    usable = ok_reply and isinstance(payload, dict)
-    if usable and payload_validator is not None:
-        try:
-            usable = payload_validator(payload)
-        except (TypeError, ValueError, KeyError):
-            usable = False
+    usable = False
+    if ok_reply and isinstance(payload, dict):
+        usable = True
+        if payload_validator is not None:
+            try:
+                usable = payload_validator(payload)
+            except (TypeError, ValueError, KeyError):
+                usable = False
     code = response.get("code")
     bound_error = status == "error" and isinstance(code, str) and code not in bound_error_failure_codes
     healthy = bound and (usable or bound_error)
