@@ -90,9 +90,9 @@ you to do so.
 
 ## The Browser area
 
-Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. Browser is the second
-tab in the Extensions header, next to **Extensions**, and both pages show the same tabs, so either one
-is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
+Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. The Extensions header
+holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
+one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
 
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can

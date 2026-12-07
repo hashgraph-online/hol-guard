@@ -3,9 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { WorkspacePageHeader } from "../workspace-page-header";
 import {
   BROWSER_DRIVER_CONTRIBUTE_HREF,
-  EXTENSIONS_AREA_TABS,
   ExtensionPromoteActions,
-  openExtensionsArea,
+  ExtensionsAreaNav,
 } from "../protection-center/extensions-area";
 import { ExtensionsLoadError, ExtensionsLoadingState } from "../protection-center/protection-workspace-states";
 import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } from "./browser-area-api";
@@ -50,10 +49,7 @@ export function BrowserAreaWorkspace() {
         eyebrow="On this device"
         title="Browser"
         description="What agents do in a browser, and what Guard remembers for each site."
-        tabs={EXTENSIONS_AREA_TABS}
-        compactTabs
-        activeTab="browser"
-        onTabChange={(area) => openExtensionsArea(area, "browser")}
+        navigation={<ExtensionsAreaNav active="browser" />}
         actions={
           <>
             <BrowserSettingsAction />

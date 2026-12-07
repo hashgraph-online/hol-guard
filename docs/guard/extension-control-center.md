@@ -8,7 +8,7 @@ Control semantics, precedence, migration rules, and non-goals are defined in [AD
 
 - `/extensions` — Protection Center overview
 - `/extensions/:extensionId` — canonical protection-module detail route
-- `/extensions/browser` — Browser area, the second tab beside the Extensions list: browser sessions and
+- `/extensions/browser` — Browser area, linked from the Extensions header beside the Extensions list: browser sessions and
   their profile posture, remembered sites and live grants. Driver profiles and providers are in
   Settings → Browser (see [Browser protection](browser-protection.md#the-browser-area))
 - `/extensions/integrations` — Integrations: connected and available providers

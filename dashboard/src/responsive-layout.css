@@ -107,15 +107,26 @@
   }
 }
 
-/* Two-tab headers (Extensions and Browser) keep their tabs the same size and place on every page. */
-.guard-page-header__tabs--compact [role="tablist"] {
-  min-width: 0;
+/*
+ * Links between sibling pages (Extensions and Browser) keep their natural size and place on every
+ * page. When the actions do not fit beside them, the actions wrap below instead of squeezing them.
+ */
+.guard-page-header__nav {
+  max-width: 100%;
 }
 
 @container guard-page-header (min-width: 58rem) {
-  .guard-page-header__tabs--compact {
-    flex: 0 1 auto;
+  .guard-page-header__toolbar--nav {
+    flex-wrap: wrap;
+  }
+
+  .guard-page-header__toolbar--nav .guard-page-header__nav {
+    flex: 0 0 auto;
     margin-right: auto;
+  }
+
+  .guard-page-header__toolbar--nav .guard-page-header__actions {
+    flex: 0 1 auto;
   }
 }
 

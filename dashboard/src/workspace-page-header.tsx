@@ -8,8 +8,11 @@ type WorkspacePageHeaderBase = {
   title: string;
   description?: string;
   actions?: ReactNode;
-  /** Size the tabs to their labels and keep them at the left of the toolbar, instead of stretching them across it. */
-  compactTabs?: boolean;
+  /**
+   * Links between sibling pages, shown at the left of the toolbar at their natural size. Use this,
+   * not `tabs`, when each entry is a page of its own: tabs switch content in place.
+   */
+  navigation?: ReactNode;
 };
 
 type WorkspacePageHeaderTabConfig<T extends string> = {
@@ -29,16 +32,17 @@ export type WorkspacePageHeaderProps<T extends string> =
 function WorkspacePageHeaderToolbar<T extends string>(props: {
   tabConfig: WorkspacePageHeaderTabConfig<T> | null;
   actions?: ReactNode;
-  compactTabs?: boolean;
+  navigation?: ReactNode;
 }) {
-  if (!props.tabConfig && !props.actions) {
+  if (!props.tabConfig && !props.actions && !props.navigation) {
     return null;
   }
 
   return (
-    <div className="guard-page-header__toolbar">
+    <div className={props.navigation ? "guard-page-header__toolbar guard-page-header__toolbar--nav" : "guard-page-header__toolbar"}>
+      {props.navigation ? <div className="guard-page-header__nav">{props.navigation}</div> : null}
       {props.tabConfig ? (
-        <div className={props.compactTabs ? "guard-page-header__tabs guard-page-header__tabs--compact" : "guard-page-header__tabs"}>
+        <div className="guard-page-header__tabs">
           <TabBar
             tabs={props.tabConfig.tabs}
             active={props.tabConfig.activeTab}
@@ -54,7 +58,7 @@ function WorkspacePageHeaderToolbar<T extends string>(props: {
 }
 
 export function WorkspacePageHeader<T extends string>(props: WorkspacePageHeaderProps<T>) {
-  const { eyebrow, title, description, actions, compactTabs } = props;
+  const { eyebrow, title, description, actions, navigation } = props;
   const tabConfig =
     props.tabs !== undefined
       ? {
@@ -74,7 +78,7 @@ export function WorkspacePageHeader<T extends string>(props: WorkspacePageHeader
           <h1 className="text-2xl font-semibold tracking-tight text-brand-dark">{title}</h1>
           {description ? <p className="text-sm text-slate-500">{description}</p> : null}
         </div>
-        <WorkspacePageHeaderToolbar tabConfig={tabConfig} actions={actions} compactTabs={compactTabs} />
+        <WorkspacePageHeaderToolbar tabConfig={tabConfig} actions={actions} navigation={navigation} />
       </div>
     </div>
   );

@@ -54,9 +54,8 @@ import {
 } from "./extensions-catalog-rows";
 import {
   COMMAND_EXTENSION_CONTRIBUTE_HREF,
-  EXTENSIONS_AREA_TABS,
   ExtensionPromoteActions,
-  openExtensionsArea,
+  ExtensionsAreaNav,
 } from "./extensions-area";
 
 export function ExtensionsOverview(props: {
@@ -300,10 +299,7 @@ export function ExtensionsOverview(props: {
         eyebrow="On this device"
         title={PROTECTION_TERMS.pageTitle}
         description="Choose an Extension to review its permissions and effective protection."
-        tabs={EXTENSIONS_AREA_TABS}
-        compactTabs
-        activeTab="extensions"
-        onTabChange={(area) => openExtensionsArea(area, "extensions")}
+        navigation={<ExtensionsAreaNav active="extensions" />}
         actions={
           <ExtensionPromoteActions
             contributeHref={COMMAND_EXTENSION_CONTRIBUTE_HREF}

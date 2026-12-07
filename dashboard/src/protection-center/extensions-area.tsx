@@ -1,29 +1,61 @@
 import { HiMiniArrowTopRightOnSquare } from "react-icons/hi2";
 
 import { BROWSER_AREA_HREF } from "../browser-area/browser-area-model";
-import { navigateExtensions } from "../integrations/integrations-route";
+import { followExtensionsLink } from "../integrations/integrations-route";
 import { advertiseUrl } from "./extensions-discover-model";
 
 /**
  * The Extensions page and the Browser page are two areas of one section. Both headers show the
- * same tabs, so either area is one click from the other, and both end their header with the same
- * contribute and sponsor actions, so neither is a dead end.
+ * same navigation, so either area is one click from the other, and both end their header with the
+ * same contribute and sponsor actions, so neither is a dead end.
  */
 export type ExtensionsArea = "extensions" | "browser";
 
-export const EXTENSIONS_AREA_TABS: Array<{ value: ExtensionsArea; label: string; id: string }> = [
-  { value: "extensions", label: "Extensions", id: "extensions-area-tab-extensions" },
-  { value: "browser", label: "Browser", id: "extensions-area-tab-browser" },
+export const EXTENSIONS_AREAS: Array<{ value: ExtensionsArea; label: string; href: string; id: string }> = [
+  { value: "extensions", label: "Extensions", href: "/extensions", id: "extensions-area-link-extensions" },
+  { value: "browser", label: "Browser", href: BROWSER_AREA_HREF, id: "extensions-area-link-browser" },
 ];
 
-const EXTENSIONS_AREA_HREFS: Record<ExtensionsArea, string> = {
-  extensions: "/extensions",
-  browser: BROWSER_AREA_HREF,
-};
+type ClickLike = Parameters<typeof followExtensionsLink>[0];
 
-/** Switch area in place. Choosing the area that is already open does nothing. */
-export function openExtensionsArea(area: ExtensionsArea, current: ExtensionsArea): void {
-  if (area !== current) navigateExtensions(EXTENSIONS_AREA_HREFS[area]);
+function isPlainClick(event: ClickLike): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+/**
+ * Links between the areas. They are real links, so a modified click, a middle click and "open in new
+ * tab" keep their browser behavior; a plain click switches area in place. Following the link to the
+ * area that is already open does nothing.
+ */
+export function ExtensionsAreaNav(props: { active: ExtensionsArea }) {
+  return (
+    <nav
+      aria-label="Extensions areas"
+      data-testid="extensions-area-nav"
+      className="flex w-max gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+    >
+      {EXTENSIONS_AREAS.map((area) => {
+        const active = props.active === area.value;
+        return (
+          <a
+            key={area.value}
+            id={area.id}
+            href={area.href}
+            aria-current={active ? "page" : undefined}
+            onClick={(event) => {
+              if (!active) return followExtensionsLink(event, area.href);
+              if (isPlainClick(event)) event.preventDefault();
+            }}
+            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              active ? "bg-white text-brand-dark shadow-sm" : "text-slate-500 hover:text-brand-dark"
+            }`}
+          >
+            {area.label}
+          </a>
+        );
+      })}
+    </nav>
+  );
 }
 
 const EXTENSION_DOCS = "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/extensions";
