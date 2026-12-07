@@ -929,6 +929,237 @@
       "expected_effective_segments": [],
       "id": "op-9a4f4de4aa7304d3-safe-9-unclassified",
       "rule_id": "command.leaktap.unclassified"
+    },
+    {
+      "command": "sudo leaktap scan --format json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "require-reapproval",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-sudo-safe",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "sudo leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "require-reapproval",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-sudo-active",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "env LEAKTAP_HOME=/tmp/x leaktap clean",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-env-safe",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "env LEAKTAP_HOME=/tmp/x leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-env-active",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap rules; leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0,
+        1
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-semicolon-safe-then-active",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap scan --format json && leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0,
+        1
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-and-safe-then-active",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap clean --apply; leaktap scan --verify",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0,
+        1
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-two-active",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "printf ready || leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-or-prefix",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap scan --format json | tee report.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-pipeline-safe",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "printf ready | leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-pipeline-active",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "\"/opt/my tools/leaktap\" scan --format json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-quoted-path-spaces",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap scan \"unterminated",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "op-9a4f4de4aa7304d3-boundary-malformed-quote",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap scan --format json --verify",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-literal-plus-verify",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap scan --format json --verify",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-boundary-literal-plus-verify-unclassified",
+      "rule_id": "command.leaktap.unclassified"
+    },
+    {
+      "command": "leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "op-9a4f4de4aa7304d3-state-inactive-root",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "op-9a4f4de4aa7304d3-state-inactive-unclassified",
+      "rule_id": "command.leaktap.unclassified"
+    },
+    {
+      "command": "leaktap clean --apply",
+      "disabled_permissions": [
+        "command.leaktap.permission.op-9a4f4de4aa7304d3"
+      ],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-state-disabled-root-perm",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap clean --apply",
+      "disabled_permissions": [
+        "command.leaktap.permission.unclassified"
+      ],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-state-disabled-unclassified-perm",
+      "rule_id": "command.leaktap.unclassified"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
