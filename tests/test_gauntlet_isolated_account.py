@@ -21,6 +21,7 @@ from ci.gauntlet.isolated_account import (
     CASES,
     PROFILE,
     PUSH_CASE,
+    PUSH_FOLLOWUP_BRANCH,
     PUSH_LOGIN,
     PUSH_ORIGIN,
     PUSH_USER,
@@ -136,6 +137,22 @@ def test_the_runner_never_writes_into_the_resting_home(tmp_path: Path) -> None:
     assert not any(lane.idle.iterdir())
 
 
+def test_a_second_run_on_the_same_lane_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import fcntl
+
+    root, passwd = _layout(tmp_path)
+    lane = _check(root, passwd)
+    monkeypatch.setattr(lane_module, "_RUN_LOCKS", {})
+    other = os.open(lane.work_root, os.O_RDONLY)
+    try:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(LaneError, match="another isolated-account run"):
+            use_runner_home(lane, {})
+        assert not (lane.work_root / "runner-home").exists()
+    finally:
+        os.close(other)
+
+
 def _git(*argv: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *argv], cwd=cwd, env=env, capture_output=True, text=True, check=False)
 
@@ -185,6 +202,7 @@ def test_the_standin_takes_a_push_only_through_the_github_cli_login(tmp_path: Pa
         )
         first = _git("-c", "credential.helper=", "-c", helper, "push", "origin", "HEAD", cwd=workspace, env=env)
         assert first.returncode == 0, first.stderr
+        assert _git("switch", "-q", "-c", PUSH_FOLLOWUP_BRANCH, cwd=workspace, env=env).returncode == 0
         second = _git(
             "-c",
             "credential.helper=",

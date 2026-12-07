@@ -66,14 +66,14 @@ from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_g
 from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
-from .isolated_account import Lane, case_lane, check_lane, use_runner_home
+from .isolated_account import Lane, LaneError, case_lane, check_lane, use_runner_home
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
 from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
-from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, validate_jobs
+from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, terminate_as_exit, validate_jobs
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
@@ -513,7 +513,12 @@ def run_case(
         (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")
     finally:
         lap(active_phase)
-        lane_stack.close()
+        try:
+            lane_stack.close()
+        except Exception as exc:
+            # The account home may still point at this fixture; the suite stops once this is recorded.
+            case["isolated_account_teardown_error"] = type(exc).__name__
+            case.setdefault("execution_error", type(exc).__name__)
         case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
         remove_scratch_checkout(fixture.root)
         if daemon is not None:
@@ -706,34 +711,38 @@ def run_suite(
         (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 
     if jobs == 1:
-        for scenario in selected:
-            while True:
-                while gate is not None and not gate():
-                    time.sleep(1)
-                lease = slot_pool.acquire() if slot_pool is not None else None
-                if lease is not None and gate is not None and not gate():
-                    # The host changed while this run waited for a slot; give it back and wait again.
-                    lease.release()
-                    continue
-                with lease if lease is not None else contextlib.nullcontext():
-                    case = run_case(
-                        scenario,
-                        root=root,
-                        public=output / "cases",
-                        executable=executable,
-                        identity=identity,
-                        provider=provider,
-                        timeout=model_timeout,
-                        attempt=retries.attempt(scenario.id),
-                        lane=lane,
-                    )
-                if not want_retry(scenario.id, case):
+        # SIGTERM/SIGHUP must unwind like an interrupt, so the lane restores the idle home.
+        with terminate_as_exit() if lane is not None else contextlib.nullcontext():
+            for scenario in selected:
+                while True:
+                    while gate is not None and not gate():
+                        time.sleep(1)
+                    lease = slot_pool.acquire() if slot_pool is not None else None
+                    if lease is not None and gate is not None and not gate():
+                        # The host changed while this run waited for a slot; give it back and wait again.
+                        lease.release()
+                        continue
+                    with lease if lease is not None else contextlib.nullcontext():
+                        case = run_case(
+                            scenario,
+                            root=root,
+                            public=output / "cases",
+                            executable=executable,
+                            identity=identity,
+                            provider=provider,
+                            timeout=model_timeout,
+                            attempt=retries.attempt(scenario.id),
+                            lane=lane,
+                        )
+                    if not want_retry(scenario.id, case):
+                        break
+                record(scenario, case)
+                if "isolated_account_teardown_error" in case:
+                    raise LaneError("the account home was not restored after a case")
+                if route_failed():
                     break
-            record(scenario, case)
-            if route_failed():
-                break
-            if fail_fast and disqualifying(case):
-                break
+                if fail_fast and disqualifying(case):
+                    break
     else:
         workdir = root / "workers"
         workdir.mkdir(mode=0o700)

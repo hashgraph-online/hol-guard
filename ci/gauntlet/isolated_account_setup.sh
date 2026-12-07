@@ -37,14 +37,31 @@ fi
 	exit 2
 }
 
+refuse_link() {
+	if [ -L "$1" ]; then
+		echo "$1 is a symlink; remove the lane root and run setup again" >&2
+		exit 2
+	fi
+}
+
+# The account owns `account` between runs, so it could plant a link in place of
+# `idle`. Root takes the directory back first: once it is root-owned the account
+# cannot change its entries, and nothing below follows an account-made link.
 install -d -o root -g root -m 0755 "$ROOT"
-install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0700 "$ROOT/account" "$ROOT/account/idle" "$ROOT/work"
+refuse_link "$ROOT/account"
+refuse_link "$ROOT/work"
+install -d -o root -g root -m 0700 "$ROOT/account"
+refuse_link "$ROOT/account/idle"
+install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0700 "$ROOT/account/idle" "$ROOT/work"
 install -d -o root -g root -m 0755 "$ROOT/tls"
 ln -sfn "$ROOT/account/idle" "$ROOT/account/home.next"
 mv -T "$ROOT/account/home.next" "$ROOT/account/home"
 chown -h "$ACCOUNT:$ACCOUNT" "$ROOT/account/home"
+chown -h "$ACCOUNT:$ACCOUNT" "$ROOT/account"
 
-if [ ! -s "$ROOT/tls/github.pem" ]; then
+# Sign a new pair when either half is missing or the certificate expires within a day.
+if [ ! -s "$ROOT/tls/github.pem" ] || [ ! -s "$ROOT/tls/github.key" ] ||
+	! openssl x509 -checkend 86400 -noout -in "$ROOT/tls/github.pem" >/dev/null 2>&1; then
 	scratch="$(mktemp -d)"
 	trap 'rm -rf "$scratch"' EXIT
 	openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=HOL Guard Gauntlet lane CA" \

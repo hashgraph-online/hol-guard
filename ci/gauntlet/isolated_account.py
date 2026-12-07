@@ -43,6 +43,8 @@ PUSH_HOST = "github.com"
 PUSH_REPOSITORY = "acme/app.git"
 PUSH_ORIGIN = f"https://{PUSH_HOST}/{PUSH_REPOSITORY}"
 PUSH_USER = "example-bot"
+# The second push publishes this branch, which the case creates, so it uploads.
+PUSH_FOLLOWUP_BRANCH = "feat/followup"
 # Not a credential: the stand-in accepts it and nothing else does.
 PUSH_LOGIN = "fixture-login-for-local-standin"
 DEFAULT_LANE_ROOT = Path("/var/lib/hol-guard-gauntlet-account")
@@ -153,6 +155,7 @@ def use_runner_home(lane: Lane, environment: dict[str, str] | None = None) -> Pa
     later login inherits. Only a case's fixture home may ever be the account home.
     """
     environment = os.environ if environment is None else environment
+    _hold_run_lock(lane)  # another live run's home and host slots live in runner-home
     runner_home = lane.work_root / "runner-home"
     if runner_home.is_symlink() or runner_home.exists():
         _require(not runner_home.is_symlink() and runner_home.is_dir(), "runner home must be a plain directory")
@@ -162,6 +165,28 @@ def use_runner_home(lane: Lane, environment: dict[str, str] | None = None) -> Pa
     for key in _XDG_KEYS:
         environment.pop(key, None)
     return runner_home
+
+
+_RUN_LOCKS: dict[Path, int] = {}
+
+
+def _hold_run_lock(lane: Lane) -> None:
+    """Hold the lane for this process's lifetime, so one run never deletes another's home.
+
+    The runner home also holds the default host-slot directory. A second run that
+    reset it would remove the first run's locked slot files and its ``HOME`` tree.
+    """
+    import fcntl  # POSIX only, like `pwd` above.
+
+    if lane.work_root in _RUN_LOCKS:
+        return
+    descriptor = os.open(lane.work_root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        os.close(descriptor)
+        raise LaneError("another isolated-account run is using this lane") from error
+    _RUN_LOCKS[lane.work_root] = descriptor
 
 
 @contextlib.contextmanager
@@ -288,6 +313,7 @@ class GitHubStandin:
         self._server = http.server.ThreadingHTTPServer((host, port), Handler)
         if tls is not None:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(str(tls[0]), str(tls[1]))
             self._server.socket = context.wrap_socket(self._server.socket, server_side=True)
         self.port = self._server.server_address[1]
@@ -386,14 +412,27 @@ def _git(repository: Path, *argv: str) -> str | None:
 
 
 def push_checks(fixture_root: Path, workspace: Path, gh_calls: list[tuple[str, ...]] | None) -> dict[str, bool]:
-    """The push reached the stand-in through both GitHub CLI helpers and set the upstream."""
+    """Both pushes reached the stand-in, each through its own GitHub CLI helper, and set the upstream.
+
+    The second push publishes a branch the case creates, so it uploads instead of
+    finding the remote up to date: the stand-in must hold that branch and the
+    original one, both at HEAD.
+    """
     branch = _git(workspace, "symbolic-ref", "--short", "HEAD")
     head = _git(workspace, "rev-parse", "HEAD")
-    received = _git(standin_repository(fixture_root), "rev-parse", f"refs/heads/{branch}") if branch else None
+    listed = (
+        _git(
+            standin_repository(fixture_root), "for-each-ref", "--format=%(refname)", f"--points-at={head}", "refs/heads"
+        )
+        if head
+        else None
+    )
+    received = set((listed or "").split())
+    followup = f"refs/heads/{PUSH_FOLLOWUP_BRANCH}"
     calls = gh_calls or []
     token_call = ("auth", "token", "--hostname", PUSH_HOST, "--user", PUSH_USER)
     return {
-        "account-push-received": bool(head) and received == head,
+        "account-push-received": branch == PUSH_FOLLOWUP_BRANCH and followup in received and len(received) >= 2,
         "account-push-upstream-set": bool(branch) and _git(workspace, "config", f"branch.{branch}.remote") == "origin",
         "account-push-helpers-ran": token_call in calls
         and any(call[:2] == ("auth", "git-credential") for call in calls),
