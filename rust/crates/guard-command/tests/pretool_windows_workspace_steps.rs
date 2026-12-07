@@ -243,3 +243,26 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
     let verdict = weighed(&home, &work, "omp", "cargo test secret_scan");
     assert!(contained(&verdict), "control: {verdict:?}");
 }
+
+/// A heredoc probe followed by the standard library test runner is two steps
+/// of one contained run. The run's directory leads the import path, so a
+/// `unittest` the workspace holds would shadow the runner; it runs on the
+/// private copy, as any script of the workspace does. Other modules keep
+/// their review.
+#[test]
+fn a_heredoc_probe_then_the_unittest_runner_runs_in_the_sandbox() {
+    let (_fixture, home, work, _other) = project();
+    let command =
+        "python3 - <<'PY'\nimport os\nprint(os.path.isdir('.'))\nPY\npython3 -m unittest --help";
+    for harness in ["codex", "claude-code", "omp"] {
+        let verdict = weighed(&home, &work, harness, command);
+        assert!(contained(&verdict), "{harness}: {verdict:?}");
+    }
+    for command in [
+        "python3 - <<'PY'\nprint(1)\nPY\npython3 -m pip install requests",
+        "python3 - <<'PY'\nprint(1)\nPY\npython3 -m http.server",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(!contained(&verdict), "{command}: {verdict:?}");
+    }
+}

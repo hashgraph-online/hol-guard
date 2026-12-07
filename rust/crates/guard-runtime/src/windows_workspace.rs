@@ -147,6 +147,35 @@ fn run_plan(
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
     }
+    // The standard library test runner: the same all-users Python on the
+    // private copy, started as `-m unittest` with the run's own arguments.
+    if let Program::PythonModule {
+        interpreter,
+        runtime_arguments,
+        module,
+    } = &run.program
+    {
+        let executable = crate::windows_readonly::resolve_executable(interpreter, search_path)?;
+        let mut command = vec![executable.to_string_lossy().into_owned()];
+        command.extend(runtime_arguments.iter().cloned());
+        command.push("-m".to_owned());
+        command.push(module.clone());
+        command.extend(run.arguments.iter().cloned());
+        return Ok(json!({
+            "profile_version": PROFILE,
+            "backend": BACKEND,
+            "backend_executable": backend,
+            "workspace": workspace,
+            "cwd": cwd,
+            "executable": executable,
+            "command": command,
+            "python_path": Value::Null,
+            "environment": serde_json::Map::<String, Value>::new(),
+            "timeout_seconds": Value::Null,
+            "allowed_executables": [executable],
+            "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+        }));
+    }
     // The crate's own toolchain, on the private copy: the runner copies the
     // toolchain beside the snapshot and starts its `cargo.exe`.
     if let Program::Cargo { toolchain } = &run.program {
@@ -192,6 +221,7 @@ fn run_plan(
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
         Program::Python { .. }
         | Program::PythonScript { .. }
+        | Program::PythonModule { .. }
         | Program::Reader { .. }
         | Program::Cargo { .. }
         | Program::Pytest { .. } => return Err(unavailable()),
@@ -222,6 +252,7 @@ fn run_plan(
         Program::Bun { entry, .. } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
         Program::Python { .. }
         | Program::PythonScript { .. }
+        | Program::PythonModule { .. }
         | Program::Reader { .. }
         | Program::Cargo { .. }
         | Program::Pytest { .. } => return Err(unavailable()),
