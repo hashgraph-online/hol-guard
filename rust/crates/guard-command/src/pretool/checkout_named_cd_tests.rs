@@ -46,12 +46,25 @@ fn committed_checkout(dir: &Path) {
 }
 
 fn fixture_home(names: &[&str]) -> (PathBuf, PathBuf) {
-    let root = Path::new("/tmp").join(format!("guard-checkout-cd-{}", std::process::id()));
+    // The system temporary folder on Windows; `/tmp` elsewhere, which is not
+    // the user's private temporary folder the cd proof treats as home.
+    let base = if cfg!(windows) {
+        std::env::temp_dir()
+    } else {
+        PathBuf::from("/tmp")
+    };
+    let root = base.join(format!("guard-checkout-cd-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for name in names.iter().chain(&["workspace"]) {
         committed_checkout(&root.join("home/Code").join(name));
     }
     (root.clone(), root.join("home").canonicalize().unwrap())
+}
+
+/// The path as a shell command spells it: forward slashes on every host,
+/// which Bash on Windows reads as the same folder.
+fn slashed(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
 }
 
 fn decision(home: &Path, command: &str) -> String {
@@ -77,7 +90,7 @@ fn a_cd_into_a_checkout_named_for_its_service_reads_like_any_checkout() {
     let tails = ["grep -rn export .", "find . -name \"*.ts\"", "ls -R"];
     for name in services {
         for tail in tails {
-            let command = format!("cd {}/Code/{name} && {tail}", home.display());
+            let command = format!("cd {}/Code/{name} && {tail}", slashed(&home));
             let outcome = decision(&home, &command);
             assert!(
                 outcome.starts_with("native_exact_safe_command"),
@@ -87,7 +100,7 @@ fn a_cd_into_a_checkout_named_for_its_service_reads_like_any_checkout() {
     }
     for name in held {
         for tail in tails {
-            let command = format!("cd {}/Code/{name} && {tail}", home.display());
+            let command = format!("cd {}/Code/{name} && {tail}", slashed(&home));
             let outcome = decision(&home, &command);
             assert!(
                 !outcome.starts_with("native_exact_safe_command"),
