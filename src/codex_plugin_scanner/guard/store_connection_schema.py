@@ -66,6 +66,7 @@ from .store_resume import ensure_resume_schema
 from .store_review_event_outbox_schema import ensure_review_event_outbox_schema
 from .store_secret_policy_integrity import _POLICY_INTEGRITY_LOOKUP_UNSET
 from .store_storage_maintenance import (
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
     STORAGE_MAINTENANCE_MIGRATION_VERSION,
     STORAGE_QUERY_INDEX_MIGRATION_VERSION,
     storage_maintenance_schema_statements,
@@ -190,6 +191,23 @@ _POLICY_INDEX_STATEMENTS = (
     on policy_decisions (harness, publisher, updated_at desc, decision_id desc)
     where scope = 'publisher' and action = 'allow'
     """,
+    """
+    create index if not exists idx_policy_decisions_artifact_harness
+    on policy_decisions (harness, artifact_id)
+    where scope = 'artifact'
+    """,
+    """
+    create index if not exists idx_policy_decisions_source
+    on policy_decisions (source)
+    """,
+)
+
+_RETIRED_REDUNDANT_INDEXES = (
+    "idx_guard_review_outbox_request",
+    "idx_receipts_harness_artifact",
+    "idx_evidence_request",
+    "idx_evidence_identity",
+    "idx_evidence_category_severity",
 )
 
 _RECEIPT_WARN_ROLLUP_MIGRATION_VERSION = 16
@@ -205,6 +223,7 @@ _REQUIRED_SCHEMA_MIGRATION_VERSIONS = (  # Keep retired-index databases on the p
     BASH_INVOCATION_MIGRATION_VERSION,
     WORKSPACE_ASSESSMENT_MIGRATION_VERSION,
     WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION,
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
 )
 
 
@@ -1273,6 +1292,25 @@ class StoreConnectionSchemaMixin:
                 connection,
                 version=STORAGE_QUERY_INDEX_MIGRATION_VERSION,
             )
+            if not self._schema_version_applied(
+                connection,
+                version=STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
+            ):
+                for retired_index in _RETIRED_REDUNDANT_INDEXES:
+                    connection.execute(f"drop index if exists {retired_index}")
+                try:
+                    connection.execute("pragma analysis_limit = 400")
+                    connection.execute("pragma optimize(0x10002)")
+                except sqlite3.OperationalError:
+                    with suppress(sqlite3.OperationalError):
+                        connection.execute("pragma optimize")
+                finally:
+                    with suppress(sqlite3.OperationalError):
+                        connection.execute("pragma analysis_limit = 0")
+                self._record_schema_version(
+                    connection,
+                    version=STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
+                )
             if not self._schema_version_applied(connection, version=2):
                 self._record_schema_version(connection, version=2)
             # Preserve the legacy wait-timeout recovery without reopening cards
