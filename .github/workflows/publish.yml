@@ -1170,7 +1170,8 @@ jobs:
           # canary versions never equal the release a record is promoted for.
           release_args=()
           if [[ "$CHANNEL" == "stable" ]]; then release_args+=(--release); fi
-          for wheel in dist/*.whl; do
+          # Only hol-guard wheels carry the coverage manifest; plugin-scanner ships metadata only.
+          for wheel in dist/hol_guard-*.whl; do
             uv run --no-sync python scripts/ci/validate_harness_version_coverage.py \
               "${release_args[@]}" --wheel "$wheel"
           done
@@ -2887,8 +2888,20 @@ jobs:
       - name: Skip plugin-scanner when its PyPI project is over quota
         id: scanner_quota
         if: steps.pypi.outputs.plugin_scanner_upload == 'true'
+        env:
+          GUARD_QUOTA_BLOCKED: ${{ steps.pypi_quota.outputs.blocked }}
         run: |
           set -euo pipefail
+          if [[ "$GUARD_QUOTA_BLOCKED" == "true" ]]; then
+            # plugin-scanner pins this exact hol-guard release, so it cannot be installed until Guard is on PyPI.
+            echo "blocked=true" >> "$GITHUB_OUTPUT"
+            echo "::warning title=plugin-scanner publication skipped::plugin-scanner was not uploaded because the hol-guard release it requires was deferred."
+            {
+              echo "### plugin-scanner publication"
+              echo "plugin-scanner was not uploaded because the hol-guard release it requires was deferred."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           quota_output=$(uv run --with packaging==25.0 python scripts/pypi_project_storage.py \
             --project plugin-scanner --pending-dir pypi-plugin-scanner)
           printf '%s\n' "$quota_output"

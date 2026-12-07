@@ -27,6 +27,8 @@ SCRIPTS = {
 }
 _COPIED_PROJECT_KEYS = ("requires-python", "license", "authors", "classifiers", "urls")
 _SAFE_TEXT = re.compile(r"[^\"\\\n]*")
+_EXTRA_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_UNPUBLISHED_EXTRAS = frozenset({"dev"})
 
 README = """# plugin-scanner
 
@@ -46,6 +48,15 @@ def _quote(value: str) -> str:
 
 def _string_list(values: list[str]) -> str:
     return "[" + ", ".join(_quote(value) for value in values) + "]"
+
+
+def _published_extras(project: dict) -> list[str]:
+    """Extras plugin-scanner users install, each forwarded to the same hol-guard extra."""
+    extras = sorted(name for name in project.get("optional-dependencies", {}) if name not in _UNPUBLISHED_EXTRAS)
+    for name in extras:
+        if _EXTRA_NAME.fullmatch(name) is None:
+            raise ValueError(f"Unsupported extra name: {name!r}")
+    return extras
 
 
 def render_pyproject(source: dict) -> str:
@@ -77,6 +88,12 @@ def render_pyproject(source: dict) -> str:
         f"keywords = {_string_list(['plugin security', 'plugin scanner', 'mcp security', 'cli'])}",
         f"classifiers = {_string_list(project['classifiers'])}",
         f"dependencies = {_string_list([f'{GUARD_PROJECT}=={version}'])}",
+        "",
+        "[project.optional-dependencies]",
+        *(
+            f"{extra} = {_string_list([f'{GUARD_PROJECT}[{extra}]=={version}'])}"
+            for extra in _published_extras(project)
+        ),
         "",
         "[project.scripts]",
         *(f"{name} = {_quote(target)}" for name, target in SCRIPTS.items()),
