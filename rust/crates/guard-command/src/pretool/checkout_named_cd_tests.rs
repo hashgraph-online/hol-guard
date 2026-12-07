@@ -58,7 +58,18 @@ fn fixture_home(names: &[&str]) -> (PathBuf, PathBuf) {
     for name in names.iter().chain(&["workspace"]) {
         committed_checkout(&root.join("home/Code").join(name));
     }
-    (root.clone(), root.join("home").canonicalize().unwrap())
+    (
+        root.clone(),
+        plain(root.join("home").canonicalize().unwrap()),
+    )
+}
+
+/// A canonical Windows path starts `\\?\`, which no command or hook carries.
+fn plain(path: PathBuf) -> PathBuf {
+    let text = path.display().to_string();
+    text.strip_prefix(r"\\?\")
+        .map(PathBuf::from)
+        .unwrap_or(path)
 }
 
 /// The path as a shell command spells it: forward slashes on every host,
