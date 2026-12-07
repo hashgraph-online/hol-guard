@@ -12,6 +12,7 @@ mod adapter_state_key;
 #[path = "adapters/adapter_vectors_tests.rs"]
 mod adapter_vectors_tests;
 #[cfg(feature = "agent_network_mls")]
+#[allow(dead_code)]
 mod agent_network_crypto;
 mod agent_network_local;
 #[cfg(feature = "agent_network_mls")]
@@ -970,6 +971,7 @@ mod hook_process_spawn;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;
+mod hook_review_pause_effect_op;
 mod hook_review_pause_op;
 mod insights_share_payload;
 mod installation_continuity;

@@ -14068,6 +14068,105 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-gh-pr-create-one-letter-options-readme-body",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -d -B main -H fix/retry-limit -t 'docs(settings): describe the retry limit' -F README.md"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-create-attached-letters-assign-me",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -d -Bmain -Hfix/retry-limit -a @me -r @me -t 'fix(retry): stop at the limit' -FREADME.md"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-create-one-letter-inline-body",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -d -B main -t 'fix(retry): stop at the limit' -b 'Stops retrying at the configured limit.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gh-pr-create-one-letter-repo-readme-body",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -R example-org/app-portal -B main -t 'refactor(runtime): supervise restricted tests' -F README.md"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gh-pr-list-author-me-one-letter",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr list -A @me"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gh-issue-list-assignee-me-one-letter",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh issue list -a @me"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-gh-pr-create-one-letter-other-repo",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -R other-org/app-portal -B main -t 'fix: x' -F README.md"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-gh-pr-create-one-letter-fill-beside-body-file",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -t 'fix: x' -f -F README.md"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-gh-pr-create-one-letter-inline-body-beside-file",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -t 'fix: x' -b 'inline' -F README.md"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "gh-api-patch-pull-body-file",
       "fix_area": "gh",
       "harnesses": [

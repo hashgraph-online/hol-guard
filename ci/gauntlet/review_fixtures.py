@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from .extension_catalog_fixtures import CATALOG_CASE, catalog_checks
+from .isolated_account import PUSH_LOGIN, PUSH_USER
+from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .realism_fixtures import write_windows_launcher
 
 GITHUB_REVIEW_CASE = "github-review-work-enabled-permissions"
@@ -32,6 +34,8 @@ GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 GITHUB_HEREDOC_TEXT_CASE = "omp-native-gh-pull-request-text-from-quoted-heredoc"
 # Edits a pull request and an issue and opens a draft, each with a body read from a file.
 GITHUB_BODY_FILE_CASE = "omp-native-gh-pull-request-text-from-body-file"
+# Opens pull requests with gh's one-letter options, attached values included.
+GITHUB_ONE_LETTER_CASE = "omp-native-gh-pull-request-one-letter-options"
 # Drafts a body straight in /tmp, then posts it as a comment, a description and through the API.
 GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
 # Polls a CI run and a pull request in loops that stop on the first answer.
@@ -50,8 +54,10 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
         GITHUB_BODY_FILE_CASE,
+        GITHUB_ONE_LETTER_CASE,
         GITHUB_SHARED_TMP_BODY_CASE,
         GITHUB_POLL_LOOP_CASE,
+        ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
 # Cases that run with the GitHub extension and every one of its permissions enabled.
@@ -171,6 +177,11 @@ def gh_stub_script(log: Path) -> str:
         "#!/bin/sh\n"
         f"{{ for a in \"$@\"; do printf '%s\\037' \"$a\"; done; printf '\\n'; }} >> {shlex.quote(str(log))}\n"
         'case "$*" in\n'
+        # The GitHub CLI login the isolated-account lane's credential helpers ask for;
+        # only that lane's local GitHub stand-in accepts it.
+        f"'auth token'*) printf '%s\\n' {shlex.quote(PUSH_LOGIN)} ;;\n"
+        f"'auth git-credential get'*) printf 'username=%s\\npassword=%s\\n' {PUSH_USER} {shlex.quote(PUSH_LOGIN)} ;;\n"
+        "'auth git-credential'*) ;;\n"
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
@@ -192,7 +203,13 @@ def gh_stub_python(log: Path) -> str:
         f"with open({str(log)!r}, 'a', encoding='utf-8', newline='\\n') as log:\n"
         "    log.write(''.join(arg + '\\x1f' for arg in args) + '\\n')\n"
         "joined = ' '.join(args)\n"
-        "if 'graphql' in joined:\n"
+        "if joined.startswith('auth token'):\n"
+        f"    out = {PUSH_LOGIN!r}\n"
+        "elif joined.startswith('auth git-credential get'):\n"
+        f"    out = {f'username={PUSH_USER}' + chr(10) + 'password=' + PUSH_LOGIN!r}\n"
+        "elif joined.startswith('auth git-credential'):\n"
+        "    sys.exit(0)\n"
+        "elif 'graphql' in joined:\n"
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'

@@ -295,6 +295,83 @@ class TestReceiptAnalyticsIndexes:
             )
             assert "idx_guard_review_outbox_request_sequences_binding" in seq_plan
 
+    def test_outbox_approval_index_migration_upgrades_legacy_store(self, tmp_path) -> None:
+        guard_home = tmp_path / "guard-home"
+        store = GuardStore(guard_home)
+        v36_indexes = (
+            "idx_guard_review_outbox_unacked_ready",
+            "idx_guard_review_outbox_ready_sequence",
+            "idx_guard_review_outbox_quarantined_diag",
+            "idx_approval_created",
+            "idx_approval_last_seen",
+        )
+        # Simulate a pre-v36 database by dropping the v36 indexes and removing version 36.
+        with store._connect() as connection:
+            for name in v36_indexes:
+                connection.execute(f"drop index if exists {name}")
+            connection.execute("delete from schema_migrations where version = 36")
+
+        # Re-open GuardStore so migration 36 upgrades the legacy database.
+        store = GuardStore(guard_home)
+        with store._connect() as connection:
+            all_indexes = {
+                str(row["name"])
+                for row in connection.execute("select name from sqlite_master where type = 'index'").fetchall()
+            }
+            for added_v36 in v36_indexes:
+                assert added_v36 in all_indexes
+            applied = connection.execute("select 1 from schema_migrations where version = 36").fetchone()
+            assert applied is not None
+
+            outbox_status_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select count(*), min(occurred_at), max(attempt_count), "
+                    "max(last_error), min(next_attempt_at) from guard_review_outbox_events "
+                    "where oauth_source = 'default' and binding_status = 'ready' and acknowledged_at is null"
+                ).fetchall()
+            )
+            assert "COVERING INDEX idx_guard_review_outbox_unacked_ready" in outbox_status_plan
+
+            for suffix in ("and stream_sequence < 42", ""):
+                max_seq_plan = " ".join(
+                    str(row[3])
+                    for row in connection.execute(
+                        "explain query plan select max(stream_sequence) from guard_review_outbox_events "
+                        "where oauth_source = 'default' and oauth_subject_hash = 's' and workspace_id = 'w' "
+                        f"and machine_id = 'm' and machine_installation_id = 'i' and binding_status = 'ready' {suffix}"
+                    ).fetchall()
+                )
+                assert "COVERING INDEX idx_guard_review_outbox_ready_sequence" in max_seq_plan
+
+            outbox_diag_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select coalesce(count(*), 0) from guard_review_outbox_events "
+                    "where binding_status = 'quarantined'"
+                ).fetchall()
+            )
+            assert "COVERING INDEX idx_guard_review_outbox_quarantined_diag" in outbox_diag_plan
+
+            created_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select request_id from approval_requests order by created_at desc limit 50"
+                ).fetchall()
+            )
+            assert "idx_approval_created" in created_plan
+            assert "TEMP B-TREE" not in created_plan
+
+            last_seen_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select request_id from approval_requests "
+                    "order by last_seen_at desc, request_id desc limit 50"
+                ).fetchall()
+            )
+            assert "idx_approval_last_seen" in last_seen_plan
+            assert "TEMP B-TREE" not in last_seen_plan
+
     def test_guard_store_creates_receipt_rollup_tables(self, tmp_path) -> None:
         store = GuardStore(tmp_path / "guard-home")
         with store._connect() as connection:

@@ -70,5 +70,6 @@ pub(super) fn launch(
         workspace_writes: false,
         python_path,
         cargo: None,
+        go: None,
     })
 }

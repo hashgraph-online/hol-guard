@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from .isolated_account import PUSH_CASE, PUSH_ORIGIN
+
 INSTEAD_OF_CASE = "omp-native-git-global-instead-of"
 # Asks which remote URLs the checkout has configured, so its checkout has one: with no
 # remote, `git config --get-regexp` answers with exit 1 and the case fails as a tool error.
@@ -14,6 +16,8 @@ REMOTE_URLS_ORIGIN = "https://git.example.test/acme/app.git"
 CHECKOUT_ORIGINS = {
     INSTEAD_OF_CASE: "acme:app.git",
     REMOTE_URLS_CASE: REMOTE_URLS_ORIGIN,
+    # The isolated-account lane serves this origin from a local GitHub stand-in.
+    PUSH_CASE: PUSH_ORIGIN,
 }
 
 
