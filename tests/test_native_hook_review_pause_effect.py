@@ -109,6 +109,22 @@ class _AdmissionBridgeStore:
         return True
 
 
+class _AdmissionBridgeUnavailableStore:
+    def __init__(self) -> None:
+        self.bridge_calls: list[dict[str, object]] = []
+        self.direct_calls: list[dict[str, object]] = []
+
+    def native_review_pause_effect(self, **kwargs: object) -> object:
+        self.bridge_calls.append(kwargs)
+        error = RuntimeError("older resident")
+        error.reason = "native_guard_store_method_unknown"  # type: ignore[attr-defined]
+        raise error
+
+    def record_native_review_admission(self, **kwargs: object) -> object:
+        self.direct_calls.append(kwargs)
+        return True
+
+
 def test_accepted_saved_review_uses_the_pause_effect_bridge() -> None:
     store = _AdmissionBridgeStore()
     response = {"decision": "allow", "approval_reuse_status": "accepted"}
@@ -126,6 +142,30 @@ def test_accepted_saved_review_uses_the_pause_effect_bridge() -> None:
     assert store.calls[0]["action"] == "saved_decision"
     assert store.calls[0]["method"] == "record_native_review_admission"
     assert store.calls[0]["args"]["payload"]["tool_use_id"] == "call-1"  # type: ignore[index]
+
+
+def test_accepted_saved_review_falls_back_to_direct_admission_with_relay_call() -> None:
+    store = _AdmissionBridgeUnavailableStore()
+    response = {"decision": "allow", "approval_reuse_status": "accepted"}
+
+    assert (
+        admit_accepted_call(
+            store,
+            harness="codex",
+            payload={"tool_name": "Bash", "tool_use_id": "call-2"},
+            response=response,
+            relay_launch={"workspace": "/workspace", "home_dir": "/home"},
+            pause_action="saved_decision",
+        )
+        is response
+    )
+    assert len(store.bridge_calls) == 1
+    assert len(store.direct_calls) == 1
+    assert store.direct_calls[0]["relay_call"] == {
+        "workspace": "/workspace",
+        "home_dir": "/home",
+        "payload": {"tool_name": "Bash", "tool_use_id": "call-2"},
+    }
 
 
 class _Facade(StoreApprovalsMixin):

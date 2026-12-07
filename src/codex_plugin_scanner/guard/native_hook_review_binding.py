@@ -384,8 +384,11 @@ def admit_accepted_call(
     if response is None or response.get("approval_reuse_status") != "accepted":
         return response
     record = getattr(store, "record_native_review_admission", None)
+    record_call = record if callable(record) else None
     pause_record = getattr(store, "native_review_pause_effect", None)
-    if callable(record) or (pause_action is not None and callable(pause_record)):
+    pause_record_call = pause_record if callable(pause_record) else None
+    use_pause_bridge = pause_action is not None and pause_record_call is not None
+    if record_call is not None or use_pause_bridge:
         relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
         record_args = {
             "harness": harness,
@@ -397,34 +400,42 @@ def admit_accepted_call(
             **relay_call,
         }
         try:
-            if pause_action is not None and callable(pause_record):
-                pause_record(
+            if pause_record_call is not None:
+                pause_record_call(
                     action=pause_action,
                     method="record_native_review_admission",
                     args=record_args,
                 )
-            elif callable(record):
-                record(**record_args)
+            elif record_call is not None:
+                record_call(**record_args)
         except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
             # Older residents expose only the accepted-call witness operation.
-            # Keep this fallback accepted-only so legacy runtimes never record
-            # blocked or pending responses as admissions.
-            if (
-                response.get("approval_reuse_status") == "accepted"
-                and getattr(error, "reason", None) == "native_guard_store_method_unknown"
-            ):
-                legacy_record = getattr(store, "record_native_admitted_call", None)
-                if callable(legacy_record):
-                    with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-                        legacy_record(
-                            harness=harness,
-                            payload={
-                                key: payload[key]
-                                for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
-                                if key in payload
-                            },
-                            now=datetime.now(tz=timezone.utc).isoformat(),
-                        )
+            # Retry the direct admission only when the new bridge explicitly
+            # reports that it is unknown. An uncertain bridge failure must not
+            # be replayed, and a successful direct admission must not be
+            # followed by the witness-only legacy operation.
+            if getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                return response
+            if use_pause_bridge and record_call is not None:
+                try:
+                    record_call(**record_args)
+                except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as direct_error:
+                    if getattr(direct_error, "reason", None) != "native_guard_store_method_unknown":
+                        return response
+                else:
+                    return response
+            legacy_record = getattr(store, "record_native_admitted_call", None)
+            if callable(legacy_record):
+                with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+                    legacy_record(
+                        harness=harness,
+                        payload={
+                            key: payload[key]
+                            for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
+                            if key in payload
+                        },
+                        now=datetime.now(tz=timezone.utc).isoformat(),
+                    )
     return response
 
 
