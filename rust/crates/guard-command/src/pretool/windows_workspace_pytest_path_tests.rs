@@ -241,6 +241,8 @@ fn an_inline_python_program_drops_the_inherited_pythonpath_entry() {
         "PYTHONPATH=src:$PYTHONPATH python3 -m pytest",
         "PYTHONPATH=src:$PYTHONPATH python3 -c \"$(cat x)\"",
         "PYTHONPATH=src:$PYTHONPATH node -e 'console.log(1)'",
+        // Whitespace inside the folder: the shell reads a different command.
+        "PYTHONPATH=src\t:$PYTHONPATH python3 -c 'print(1)'",
     ] {
         assert_eq!(python_run(&root, command), None, "{command}");
     }

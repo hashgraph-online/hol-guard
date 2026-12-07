@@ -29,6 +29,10 @@ mod remove;
 #[path = "windows_workspace_control.rs"]
 mod control;
 
+#[path = "windows_workspace_inherited_pythonpath.rs"]
+mod inherited_pythonpath;
+use inherited_pythonpath::without_inherited_pythonpath;
+
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;
 
@@ -773,35 +777,6 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
         }],
         root,
     })
-}
-
-/// `PYTHONPATH=<folder>:$PYTHONPATH python3 -c <source>` read without the
-/// inherited entry, as `PYTHONPATH=<folder> python3 -c <source>`.
-///
-/// The sandbox starts with no `PYTHONPATH`, so the entry is empty, and Python
-/// reads an empty entry as the working directory, which a `-c` program
-/// already imports from first. The hook keeps the review when the session
-/// exports a `PYTHONPATH`, so the entry never names anything else here. The
-/// folder itself still has to pass the checks the plain setting does.
-fn without_inherited_pythonpath(command: &str) -> Option<String> {
-    let (value, program) = command
-        .trim()
-        .strip_prefix("PYTHONPATH=")?
-        .split_once(' ')?;
-    let folder = value
-        .strip_suffix(":$PYTHONPATH")
-        .or_else(|| value.strip_suffix(":${PYTHONPATH}"))?;
-    let plain = !folder.is_empty()
-        && !folder.chars().any(|c| {
-            matches!(
-                c,
-                '$' | '`' | '\'' | '"' | '\\' | ':' | '{' | '}' | '*' | '?' | '['
-            )
-        });
-    let inline = ["python3 -c ", "python -c "]
-        .iter()
-        .any(|start| program.trim_start().starts_with(start));
-    (plain && inline).then(|| format!("PYTHONPATH={folder} {}", program.trim_start()))
 }
 
 /// Whether a `PYTHONPATH` value is one directory inside the workspace, named

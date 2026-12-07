@@ -145,7 +145,9 @@ fn plain_python_behind_local_path(
 /// Whether the session the hook runs for may export a `PYTHONPATH`. The
 /// execution environment names the variables it exports; without one, this
 /// process's own environment stands in for it.
-fn inherited_pythonpath_exported(environment: Option<&GuardExecutionEnvironmentV1>) -> bool {
+pub(super) fn inherited_pythonpath_exported(
+    environment: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
     match environment {
         Some(environment) => environment
             .environment_names
