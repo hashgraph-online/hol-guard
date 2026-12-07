@@ -188,6 +188,7 @@ fn a_git_add_that_discards_its_error_text_is_a_proven_local_write() {
         "git add -A 2>/dev/null",
         "git add -A 2>/dev/null; git log -1 --oneline",
         "git add -A 2>/dev/null 2>&1",
+        "git add -A 2>&1 2>/dev/null",
     ] {
         let (decided, reason) = action(&home, command);
         assert_eq!(decided, "allow", "{command}: {reason}");
@@ -208,4 +209,16 @@ fn a_git_add_that_writes_its_error_text_to_a_file_keeps_its_review() {
             "{decided}: {command}"
         );
     }
+}
+
+/// A quoted operand spelled like the redirect is data. The Windows parser
+/// takes the real redirect out of the words and keeps the operand, so taking
+/// the last word off with the redirect would drop the start point and prove
+/// a branch at `HEAD` that Git never creates.
+#[test]
+fn a_quoted_operand_spelled_like_the_redirect_is_never_dropped() {
+    let (_owner, home) = home();
+    let command = "git checkout -b fresh '2>/dev/null' 2>/dev/null";
+    let (decided, reason) = action(&home, command);
+    assert_ne!(decided, "allow", "{command}: {reason}");
 }

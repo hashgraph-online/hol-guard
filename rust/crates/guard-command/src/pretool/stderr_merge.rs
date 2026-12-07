@@ -54,31 +54,22 @@ fn quiet_stderr_tail(segment: &crate::CommandSegmentV1) -> Option<&'static str> 
 /// would otherwise refuse `git add -A 2>/dev/null` while it admits
 /// `git add -A >/dev/null`. A quoted or escaped copy leaves its quote or
 /// backslash in the text and stays.
+///
+/// Parsers differ on whether a redirect stays among the words: one keeps it
+/// as the last word, another (Windows) takes it out and leaves it only in the
+/// text. The redirect is read from the text. It is taken off the words only
+/// when every copy in the text is also a word, so a quoted operand with the
+/// same spelling (`checkout -b new '2>/dev/null' 2>/dev/null`) is never
+/// dropped in its place. Any other mix keeps the segment as it is.
 pub(crate) fn without_quiet_stderr(
     segment: &crate::CommandSegmentV1,
 ) -> Option<crate::CommandSegmentV1> {
     let mut quiet = segment.clone();
     let mut peeled = false;
-    loop {
-        // The redirect is the last word, or the parser already took it out
-        // of the words and only the text still carries it.
-        let (redirect, in_words) = match quiet_stderr_tail(&quiet) {
-            Some(redirect) => (redirect, true),
-            None => match ["2>&1", STDERR_DISCARD].into_iter().find(|redirect| {
-                quiet.text.ends_with(redirect)
-                    && quiet
-                        .tokens
-                        .last()
-                        .is_some_and(|token| !token.ends_with(redirect))
-                    && quiet
-                        .arguments
-                        .last()
-                        .is_none_or(|word| !word.ends_with(redirect))
-            }) {
-                Some(redirect) => (redirect, false),
-                None => break,
-            },
-        };
+    while let Some(redirect) = ["2>&1", STDERR_DISCARD]
+        .into_iter()
+        .find(|redirect| quiet.text.ends_with(redirect))
+    {
         let Some(text) = quiet.text.strip_suffix(redirect) else {
             break;
         };
@@ -86,9 +77,20 @@ pub(crate) fn without_quiet_stderr(
         if command.len() == text.len() || command.ends_with('\\') {
             break;
         }
-        if in_words {
+        let in_text = quiet.text.matches(redirect).count();
+        let in_words = quiet
+            .tokens
+            .iter()
+            .filter(|token| *token == redirect)
+            .count();
+        if quiet_stderr_tail(&quiet) == Some(redirect) {
+            if in_words != in_text {
+                return None;
+            }
             quiet.arguments.pop();
             quiet.tokens.pop();
+        } else if in_words + 1 != in_text {
+            return None;
         }
         quiet.text = command.to_owned();
         peeled = true;
