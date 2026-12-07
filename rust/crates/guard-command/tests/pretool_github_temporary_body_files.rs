@@ -55,9 +55,21 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     (root.clone(), FixtureCleanup(root))
 }
 
+/// Creates the file exclusively, so nothing planted at the name is written
+/// through, and sets its mode on the open handle.
 fn body(path: &Path, mode: u32) {
-    std::fs::write(path, "## Summary\n\nThe parser now rejects empty input.\n").unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .unwrap();
+    file.write_all(b"## Summary\n\nThe parser now rejects empty input.\n")
+        .unwrap();
+    file.set_permissions(std::fs::Permissions::from_mode(mode))
+        .unwrap();
 }
 
 fn decide(root: &Path, harness: &str, command: &str) -> String {
@@ -115,10 +127,9 @@ fn a_shared_or_linked_temporary_body_file_keeps_the_review() {
     let _files = FileCleanup(vec![writable.clone(), linked.clone()]);
     let _nested = FixtureCleanup(nested.clone());
     body(&writable, 0o666);
-    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir(&nested).unwrap();
     std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o777)).unwrap();
     body(&nested.join("body.md"), 0o644);
-    let _ = std::fs::remove_file(&linked);
     std::os::unix::fs::symlink(nested.join("body.md"), &linked).unwrap();
     for file in [
         writable.display().to_string(),
