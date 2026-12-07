@@ -23,7 +23,11 @@ pub(super) fn with_quoted_angles_inert(text: &str) -> Option<String> {
     for character in text.chars() {
         if escaped {
             escaped = false;
-            word_start = false;
+            // A backslash-newline is a line continuation the shell removes
+            // before splitting words, so it keeps the word-start state.
+            if character != '\n' {
+                word_start = false;
+            }
             out.push(character);
             continue;
         }
@@ -31,7 +35,9 @@ pub(super) fn with_quoted_angles_inert(text: &str) -> Option<String> {
         if character == '#' && !quoted && word_start {
             return None;
         }
-        word_start = !quoted && (character.is_whitespace() || ";&|()".contains(character));
+        if character != '\\' || quoted {
+            word_start = !quoted && (character.is_whitespace() || ";&|()".contains(character));
+        }
         match character {
             '\\' if !single => escaped = true,
             '\'' if !double => single = !single,
@@ -69,6 +75,8 @@ mod tests {
             ("echo \"x\" # \"\nprintf p > \"$OUT\"\n# \"", None),
             ("echo x;# \"\nprintf p > out", None),
             ("echo \"a#b\" a#b > out", Some("echo \"a#b\" a#b > out")),
+            ("echo \"a\" \\\n# \"\nprintf p > \"$OUT\"\n# \"", None),
+            ("echo a\\\n#b > out", Some("echo a\\\n#b > out")),
         ] {
             assert_eq!(
                 with_quoted_angles_inert(text).as_deref(),
