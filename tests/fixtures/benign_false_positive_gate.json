@@ -23405,6 +23405,17 @@
       "expect": "allow"
     },
     {
+      "id": "git-diff-stat-then-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --stat --output=/tmp/hg-gate-diff-lane.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "git-log-patch-output-option-then-list",
       "fix_area": "git",
       "harnesses": ["claude-code", "codex", "omp", "zcode"],
