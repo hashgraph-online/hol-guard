@@ -310,12 +310,14 @@ pub(crate) fn route_hook_from(
     )
 }
 
-/// The hook text a daemon post carries. Qoder's host waits 310 s for a hook
-/// that may carry an approval request, so the daemon admits its review for as
-/// long as this bridge will wait for it. Without the hint the daemon holds a
-/// qoder tool hook to the 3 s window the shorter-waiting routes get, which is
-/// under the scheduler's own service estimate and refuses the review before it
-/// starts. Every other harness keeps the payload it sent.
+/// The hook text a daemon post carries. Qoder's host timeout grows with the
+/// configured approval wait and is never below 30 s, so a hook that may carry
+/// an approval request waits far longer than the shorter-waiting routes do. The
+/// daemon therefore admits its review for as long as this bridge will wait for
+/// it. Without the hint the daemon holds a qoder tool hook to the 3 s window
+/// those routes get, which is under the scheduler's own service estimate and
+/// refuses the review before it starts. Every other harness keeps the payload
+/// it sent.
 fn hinted_data(harness: &str, data: &str, budget: Duration) -> String {
     if harness != "qoder" {
         return data.to_owned();
