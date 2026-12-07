@@ -235,6 +235,9 @@ fn a_getter_only_property_call_is_not_an_assignment_hook() {
         "class C:\n    @property(get)\n    def x(self):\n        return 1\n",
         "def property(f):\n    return f\nclass C:\n    x = property(get)\n",
         "class property(object):\n    pass\n",
+        "class C:\n    x = (lib.  # continuation\n        property(get))\n",
+        "class C:\n    @(property(get))\n    def x(self):\n        return 1\n",
+        "class C:\n    x = lib. \\\n        property(get)\n",
     ] {
         assert!(read_any(&[hook, copy]), "{hook}");
     }

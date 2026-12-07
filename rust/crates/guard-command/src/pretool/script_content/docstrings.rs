@@ -202,11 +202,19 @@ static READ_ONLY_PROPERTY: LazyLock<Regex> =
 
 /// A `property` call given only a getter named by one plain identifier
 /// (`return property(method)`). Like a bare `@property`, it makes a read-only
-/// attribute. A decorator with arguments (`@property(fget)`), a qualified
-/// name (`lib.property(f)`), a definition named `property`, a setter, a
-/// keyword or unpacked argument still counts.
+/// attribute. Only a call that a `return` or a plain `name =` begins on its
+/// own line is exempt (see [`PLAIN_PROPERTY_CONTEXT`]); a decorator, a
+/// qualified name (`lib.property(f)`, even split by a comment), a definition
+/// named `property`, a setter, a keyword or unpacked argument still counts.
 static GETTER_ONLY_PROPERTY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bproperty[ \t]*\([ \t]*[A-Za-z_]\w*[ \t]*\)").unwrap());
+
+/// The text a getter-only `property` call may follow on its line to be
+/// exempt: the line start, then `return` or one plain name and `=`. Anything
+/// else (a dot, a decorator, a bracket, a comment, a continued line) keeps
+/// the call counted.
+static PLAIN_PROPERTY_CONTEXT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t]*(?:return|[A-Za-z_]\w*[ \t]*=)[ \t]*$").unwrap());
 
 /// `source` without the read-only properties it makes: bare `@property`
 /// lines and getter-only `property(name)` calls.
@@ -215,11 +223,9 @@ fn without_read_only_properties(source: &str) -> String {
     let mut kept = String::with_capacity(source.len());
     let mut last = 0;
     for found in GETTER_ONLY_PROPERTY.find_iter(&source) {
-        let before =
-            source[..found.start()].trim_end_matches(|c: char| c.is_whitespace() || c == '\\');
-        let qualified =
-            before.ends_with(['.', '@']) || before.ends_with("def") || before.ends_with("class");
-        if !qualified {
+        let line_start = source[..found.start()].rfind('\n').map_or(0, |at| at + 1);
+        let continued = source[..line_start.saturating_sub(1)].ends_with('\\');
+        if !continued && PLAIN_PROPERTY_CONTEXT.is_match(&source[line_start..found.start()]) {
             kept.push_str(&source[last..found.start()]);
             last = found.end();
         }
