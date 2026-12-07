@@ -218,9 +218,16 @@ fn a_git_command_that_reaches_guard_itself_still_waits_for_review() {
 fn a_named_checkout_without_an_allow_keeps_its_default() {
     let (root, _cleanup) = checkout("default");
     let controls = fixture::github_controls("default");
+    std::fs::write(root.join("hol-guard/body.md"), "Retry once.\n").unwrap();
     for command in commands(
         &root,
-        &["git -C {root}/hol-guard-pr-12 push https://github.com/example-org/hol-guard.git HEAD:feature"],
+        &[
+            "git -C {root}/hol-guard-pr-12 push https://github.com/example-org/hol-guard.git HEAD:feature",
+            // A GitHub grant read the starting checkout's origin and its
+            // relative body file. After a `cd` the upload reads another file.
+            "git status --short && cd {root}/hol-guard-pr-12 && gh pr comment 12 --repo example-org/hol-guard --body-file body.md",
+            "gh pr view 12 && cd {root}/hol-guard-pr-12 && gh pr comment 12 --body-file body.md",
+        ],
     ) {
         let result = decide(&root, "omp", &command, &controls);
         assert_ne!(result.decision, "allow", "{command}");
