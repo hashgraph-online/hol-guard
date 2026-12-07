@@ -14,9 +14,56 @@ pub(super) fn pretty_format_value(subcommand: Option<&String>, argument: &str) -
     subcommand.is_some_and(|command| {
         matches!(
             command.as_str(),
-            "log" | "show" | "whatchanged" | "reflog" | "diff-tree" | "stash" | "for-each-ref"
+            "log"
+                | "show"
+                | "whatchanged"
+                | "reflog"
+                | "diff-tree"
+                | "stash"
+                | "for-each-ref"
+                | "rev-list"
+                | "shortlog"
+                | "branch"
+                | "tag"
         )
     }) && (argument.starts_with("--format=") || argument.starts_with("--pretty="))
+}
+
+/// The names `--pretty=` and `--format=` take for a built-in commit format.
+const BUILTIN_COMMIT_FORMATS: [&str; 9] = [
+    "oneline",
+    "short",
+    "medium",
+    "full",
+    "fuller",
+    "reference",
+    "email",
+    "mboxrd",
+    "raw",
+];
+
+/// Whether a commit-format value given to `rev-list` or `shortlog` is one
+/// Git reads from the command line alone: a built-in format, a
+/// `format:`/`tformat:` string, or a string with a `%` placeholder, which Git
+/// reads as `tformat:`. Any other word names a `pretty.<name>` alias from the
+/// configuration, whose text this proof never sees, so it keeps its review.
+/// A `%G` placeholder starts the configured signature program, so a format
+/// that carries one keeps its review.
+pub(super) fn commit_format(value: &str) -> bool {
+    !value.is_empty()
+        && (BUILTIN_COMMIT_FORMATS.contains(&value)
+            || value.starts_with("format:")
+            || value.starts_with("tformat:")
+            || value.contains('%'))
+        // `%G` placeholders verify signatures through the configured program.
+        && !value.contains("%G")
+}
+
+/// Whether a ref-filter `--format` value given to `branch`, `tag` or
+/// `for-each-ref` expands only ref and object fields. An atom that starts a
+/// program, such as `%(signature)` or `%(describe)`, keeps its review.
+pub(super) fn ref_format(value: &str) -> bool {
+    !value.is_empty() && !super::git_ref_listings::starts_program(value)
 }
 
 /// Whether the word at `index` in a Git command's `arguments` is such a
@@ -59,5 +106,17 @@ mod tests {
         assert!(!super::format_value_at(&read, 1));
         let pathspec = words("log -1 -- --format=*x");
         assert!(!super::format_value_at(&pathspec, 3));
+    }
+
+    #[test]
+    fn commit_formats_that_verify_signatures_or_name_an_alias_are_refused() {
+        use super::commit_format;
+        assert!(commit_format("oneline"));
+        assert!(commit_format("%h %s"));
+        assert!(commit_format("format:%an"));
+        assert!(!commit_format(""));
+        assert!(!commit_format("mine"));
+        assert!(!commit_format("%h %G?"));
+        assert!(!commit_format("format:%GK"));
     }
 }
