@@ -24,6 +24,7 @@ from .cargo_package_fixtures import (
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
+from .go_module_fixtures import add_go_module
 from .docstring_module_fixture import (
     CACHED_MODULE,
     CACHED_MODULE_CASE,
@@ -507,6 +508,7 @@ def create_fixture(
     add_design_token_documents(workspace, scenario_id)
     add_plan_document(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
+    add_go_module(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
     add_registry_crate(home, scenario_id)

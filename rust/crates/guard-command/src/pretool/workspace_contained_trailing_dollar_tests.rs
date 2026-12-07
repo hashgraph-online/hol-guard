@@ -1,0 +1,54 @@
+//! A `$` that ends its word is a regular expression anchor, not an expansion.
+//! Test filters spell it constantly (`go test -run '^$' -bench .`), and no
+//! shell, nor a program that re-expands the word, reads a name after it.
+use super::expands_variable;
+
+#[test]
+fn a_dollar_that_ends_its_word_expands_nothing() {
+    for text in [
+        "go test -run=^$ -bench=. ./...",
+        "go test -run '^$' -bench . ./...",
+        "go test -run \"TestParse$\" ./...",
+        "go test -run TestParse$ ./...",
+        "go test -run 'TestA$|TestB$' ./...",
+        "go test -run '^(TestA|TestB)$' ./...",
+        "go vet -printfuncs='logf$' ./...",
+        "npx vitest run -t 'parses input$'",
+        "go test -run=TestA$",
+        "go test -run TestA$; echo done",
+    ] {
+        assert!(!expands_variable(text, "go"), "{text}");
+    }
+}
+
+#[test]
+fn a_dollar_a_shell_or_the_program_could_expand_still_counts() {
+    for text in [
+        "go test -run $NAME ./...",
+        "go test -run \"$NAME\" ./...",
+        "go test -run '$HOME' ./...",
+        "go test -run 'x$'HOME ./...",
+        "go test -run 'x$'\"HOME\" ./...",
+        "go test -run x$'\\x2f' ./...",
+        "go test -run x$\"y\" ./...",
+        "go test -run ${NAME} ./...",
+        "go test -run $(id) ./...",
+        "go test -run $((1+1)) ./...",
+        "go test -run $1 ./...",
+        "go test -run $@ ./...",
+        "go test -run \\$HOME ./...",
+        "go test -run \"\\$HOME\" ./...",
+        "go test -run '$$' ./...",
+    ] {
+        assert!(expands_variable(text, "go"), "{text}");
+    }
+}
+
+#[test]
+fn pattern_tools_keep_their_single_quoted_programs() {
+    assert!(!expands_variable("awk '/x$/{f=1}' file", "awk"));
+    assert!(!expands_variable("grep -E 'A$' a.go", "grep"));
+    assert!(!expands_variable("grep -E A$ a.go", "grep"));
+    assert!(expands_variable("grep -E \"$PATTERN\" a.go", "grep"));
+    assert!(expands_variable("grep -E $PATTERN a.go", "grep"));
+}

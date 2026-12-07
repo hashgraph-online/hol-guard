@@ -336,37 +336,6 @@ fn expansion_end(characters: &[char], start: usize) -> Option<usize> {
     (characters.get(index) == Some(&'}')).then_some(index + 1)
 }
 
-/// Text tools whose programs use `$` as an anchor or a field reference.
-const PATTERN_TOOLS: &[&str] = &[
-    "awk", "gawk", "mawk", "nawk", "sed", "grep", "egrep", "fgrep", "rg", "jq",
-];
-
-/// A `$` the shell expands. Inside single quotes it is literal, and a pattern
-/// tool reads it as program text (`awk '/x$/{f=1}'`). Any other tool may hand
-/// its arguments to a shell or expand them itself, so every `$` counts there.
-pub(super) fn expands_variable(text: &str, name: &str) -> bool {
-    if !PATTERN_TOOLS.contains(&name) {
-        return text.contains('$');
-    }
-    let mut single = false;
-    let mut double = false;
-    let mut escaped = false;
-    for current in text.chars() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match current {
-            '\\' if !single => escaped = true,
-            '\'' if !double => single = !single,
-            '"' if !single => double = !double,
-            '$' if !single => return true,
-            _ => {}
-        }
-    }
-    false
-}
-
 /// Redirect targets live only in the segment text: `> out`, `2>>log`, `&>x`.
 ///
 /// A redirect glued to an operand, as in `out/>/dev/tcp/host/443`, still
@@ -492,6 +461,10 @@ pub(super) fn through_root_link(path: &Path, workspace: &Path) -> bool {
             .join(path.strip_prefix("/").unwrap_or(path))
             .starts_with(workspace)
 }
+
+#[path = "workspace_contained_dollar.rs"]
+mod dollar;
+pub(super) use dollar::expands_variable;
 
 #[path = "workspace_contained_name_patterns.rs"]
 mod name_patterns;
