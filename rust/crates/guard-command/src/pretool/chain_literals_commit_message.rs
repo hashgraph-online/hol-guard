@@ -44,11 +44,17 @@ pub(super) fn message_slot(
     let Some(opens) = substitution.start.checked_sub(1) else {
         return false;
     };
-    if chars.get(opens) != Some(&'"')
-        || !opens
-            .checked_sub(1)
-            .and_then(|before| chars.get(before))
-            .is_some_and(|before| *before == ' ' || *before == '\t')
+    if chars.get(opens) != Some(&'"') {
+        return false;
+    }
+    // `--message="$(...)"` is the same slot written as one word: the shell
+    // joins the flag and the quoted value, and Git splits them at `=`.
+    let joined = joined_message_start(chars, opens);
+    let word_ends = joined.unwrap_or(opens);
+    if !word_ends
+        .checked_sub(1)
+        .and_then(|before| chars.get(before))
+        .is_some_and(|before| *before == ' ' || *before == '\t')
     {
         return false;
     }
@@ -79,7 +85,7 @@ pub(super) fn message_slot(
     {
         return false;
     }
-    let segment: String = chars[begins..opens].iter().collect();
+    let segment: String = chars[begins..word_ends].iter().collect();
     // An escaped blank joins the words on either side into one, so the
     // words split here would not be the words the shell passes.
     if segment.contains("\\ ") || segment.contains("\\\t") {
@@ -92,9 +98,23 @@ pub(super) fn message_slot(
     if gh_text::text_flag(&raw_words) {
         return true;
     }
-    let owned = split_shell_words(&segment);
+    let mut owned = split_shell_words(&segment);
+    if joined.is_some() {
+        owned.push("--message".to_owned());
+    }
     let words: Vec<&str> = owned.iter().map(String::as_str).collect();
     commit_message_flag(&words)
+}
+
+/// The flag of the joined `--message=<value>` spelling, up to its value.
+const JOINED_MESSAGE: &str = "--message=";
+
+/// Where the joined `--message=` flag begins when it ends right before the
+/// quote at `opens`.
+pub(super) fn joined_message_start(chars: &[char], opens: usize) -> Option<usize> {
+    opens
+        .checked_sub(JOINED_MESSAGE.len())
+        .filter(|start| chars[*start..opens].iter().copied().eq(JOINED_MESSAGE.chars()))
 }
 
 /// Split shell words while keeping single- and double-quoted strings intact

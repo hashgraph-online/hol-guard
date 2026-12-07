@@ -604,6 +604,8 @@ def build_fixture(root: Path) -> BenignFixture:
     stage = Path(tempfile.mkdtemp(prefix="hg-fp-stage-", dir=_system_tmp())).resolve()
     _write(stage / "x.ts", "export const summary = 2;\n")
     _write(stage / "a.ts", "export const copied = 3;\n")
+    # A commit message an agent wrote to a file before committing with `-F`.
+    _write(stage / "commit_msg.txt", "fix(report): handle retry\n\nSecond paragraph.\n")
     fixture = BenignFixture(
         root,
         home,

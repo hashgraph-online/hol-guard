@@ -167,6 +167,7 @@ fn a_heredoc_commit_message_plans_as_the_message_it_passes() {
     for command in [
         "git commit -m \"$(cat <<'EOF'\nfeat(x): subject\n\nbody line\nEOF\n)\"",
         "git add README.md && git commit -m \"$(cat <<'EOF'\nAdd notes\n\nExplain the window.\nEOF\n)\"",
+        "git commit --amend --message=\"$(cat <<'EOF'\nAdd notes\n\nExplain the window.\nEOF\n)\"",
     ] {
         assert!(shaped(command, &ws), "{command}");
     }
@@ -177,6 +178,10 @@ fn a_heredoc_commit_message_plans_as_the_message_it_passes() {
         "git commit -m \"$(whoami)\"",
         "git commit -m \"$(cat notes.txt)\"",
         "git commit -m \"$(cat <<EOF\nsubject\nEOF\n)\"",
+        "git commit --message=\"$(whoami)\"",
+        "git commit -m=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+        "git commit x--message=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+        "git commit --author --message=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
     ] {
         assert!(!shaped(command, &ws), "{command}");
     }

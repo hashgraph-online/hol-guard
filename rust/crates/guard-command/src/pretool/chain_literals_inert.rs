@@ -365,7 +365,7 @@ fn heredoc_value(
     substitution: &ShellCommandSubstitution,
     message: bool,
 ) -> Option<String> {
-    if substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution) {
+    if substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution, message) {
         return None;
     }
     let inner: String = chars
@@ -426,7 +426,7 @@ fn printf_value(
     substitution: &ShellCommandSubstitution,
     message: bool,
 ) -> Option<String> {
-    if !message || substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution) {
+    if !message || substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution, message) {
         return None;
     }
     let inner: String = chars
@@ -495,7 +495,11 @@ fn message_character(character: char) -> bool {
 /// A quote inside a heredoc body is data the shell never reads as syntax, so
 /// scanning the raw command would carry that quote into the state this walk
 /// tracks and could read an unquoted substitution as a quoted word.
-fn double_quoted_word(chars: &[char], substitution: &ShellCommandSubstitution) -> bool {
+fn double_quoted_word(
+    chars: &[char],
+    substitution: &ShellCommandSubstitution,
+    message: bool,
+) -> bool {
     let Some(opens) = substitution.start.checked_sub(1) else {
         return false;
     };
@@ -522,7 +526,14 @@ fn double_quoted_word(chars: &[char], substitution: &ShellCommandSubstitution) -
     if !double || opened_at != Some(opens) || chars.get(substitution.end) != Some(&'"') {
         return false;
     }
-    let before = opens
+    // A commit message slot may also be the joined `--message="$(...)"`
+    // word, which `message_slot` already read as the whole flag and value.
+    let word_starts = if message {
+        commit_message::joined_message_start(chars, opens).unwrap_or(opens)
+    } else {
+        opens
+    };
+    let before = word_starts
         .checked_sub(1)
         .map(|at| chars[at])
         .is_none_or(|character| character.is_ascii_whitespace());

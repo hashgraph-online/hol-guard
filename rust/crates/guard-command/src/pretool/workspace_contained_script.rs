@@ -27,7 +27,48 @@ pub(super) fn outside_script(
         .then(|| (operand.to_owned(), canonical))
 }
 
+/// The operand and canonical file of the message file `git commit -F <file>`
+/// or `git commit --file <file>` reads when it lies outside `workspace`.
+///
+/// Agents write a long message to a temporary file and commit with it. Git
+/// reads that file only as message text, so the sandbox may read it on the
+/// same terms as a scratch script: one plain file, never a directory, a link,
+/// a hidden path or one the secret-path screen names. `-F -` reads standard
+/// input and names no file.
+pub(super) fn outside_message_file(
+    segment: &CommandSegmentV1,
+    workspace: &Path,
+) -> Option<(String, PathBuf)> {
+    let executable = segment.executable.as_deref()?;
+    if super::super::executable_basename(executable) != "git" {
+        return None;
+    }
+    let [commit, rest @ ..] = segment.arguments.as_slice() else {
+        return None;
+    };
+    if commit != "commit" {
+        return None;
+    }
+    let mut operands = rest
+        .windows(2)
+        .filter(|pair| pair[0] == "-F" || pair[0] == "--file")
+        .map(|pair| pair[1].as_str());
+    let operand = operands.next()?;
+    if operands.next().is_some() || operand == "-" {
+        return None;
+    }
+    grantable_file(operand, workspace).map(|canonical| (operand.to_owned(), canonical))
+}
+
 fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<PathBuf> {
+    let extension = Path::new(operand).extension()?.to_str()?;
+    if language == Language::Python && extension != "py" {
+        return None;
+    }
+    grantable_file(operand, workspace)
+}
+
+fn grantable_file(operand: &str, workspace: &Path) -> Option<PathBuf> {
     if operand.contains(['$', '~', '`', '*', '?', '[', '\\', '\n']) {
         return None;
     }
@@ -40,10 +81,6 @@ fn grantable(language: Language, operand: &str, workspace: &Path) -> Option<Path
             _ => false,
         })
     {
-        return None;
-    }
-    let extension = lexical.extension()?.to_str()?;
-    if language == Language::Python && extension != "py" {
         return None;
     }
     // The leaf itself may not be a link: a swap after the check would point
