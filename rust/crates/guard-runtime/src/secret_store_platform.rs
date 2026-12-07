@@ -86,9 +86,17 @@ pub(crate) fn read(account: &str) -> Result<Option<NativeSecret>, String> {
 pub(crate) fn write(account: &str, value: &str) -> Result<(), String> {
     validate_account(account)?;
     validate_plaintext(value)?;
-    let previous_key_id =
-        platform_read_native_secret(USER_SECRET_NAMESPACE, account, ENVELOPE_STORAGE_BYTES)?
-            .and_then(|stored| envelope_key_id(&stored));
+    let stored =
+        platform_read_native_secret(USER_SECRET_NAMESPACE, account, ENVELOPE_STORAGE_BYTES)?;
+    // On macOS every keychain change rewrites the whole login keychain file, and a
+    // write here makes three of them: the new wrapping key, the envelope and the old
+    // key's removal. Re-importing an env file of a hundred entries therefore became
+    // hundreds of file rewrites in a few minutes and left securityd starved. A stored
+    // envelope that already opens to this value is kept as it is.
+    if stored_value_unchanged(stored.as_deref(), account, value, open_envelope) {
+        return Ok(());
+    }
+    let previous_key_id = stored.as_deref().and_then(envelope_key_id);
     let envelope = seal_envelope(value, account)?;
     let new_key_id = envelope_key_id(&envelope);
     platform_write_native_secret(
@@ -141,6 +149,39 @@ pub(crate) fn delete(account: &str) -> Result<(), String> {
 pub(crate) fn delete(account: &str) -> Result<(), String> {
     validate_account(account)?;
     Err("native_secret_store_unavailable".to_owned())
+}
+
+/// Whether `stored` is an envelope for `account` that opens to exactly `value`.
+/// Anything that does not open, including a legacy or tampered record, is not
+/// unchanged, so the caller rewrites it.
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+fn stored_value_unchanged(
+    stored: Option<&str>,
+    account: &str,
+    value: &str,
+    open: impl FnOnce(&str, &str) -> Result<String, String>,
+) -> bool {
+    let Some(stored) = stored else {
+        return false;
+    };
+    match open(stored, account) {
+        Ok(current) => {
+            let current = Zeroizing::new(current);
+            bytes_equal_constant_time(current.as_bytes(), value.as_bytes())
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+fn bytes_equal_constant_time(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter()
+        .zip(right)
+        .fold(0_u8, |difference, (a, b)| difference | (a ^ b))
+        == 0
 }
 
 fn validate_plaintext(value: &str) -> Result<(), String> {
@@ -349,6 +390,60 @@ mod tests {
             open_envelope_with_key(&tampered, "ref.digest", &key_id, &key).unwrap_err(),
             "native_secret_store_integrity_failed"
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn rewriting_the_same_value_is_skipped_and_any_other_record_is_rewritten() {
+        let key = [7_u8; WRAPPING_KEY_BYTES];
+        let key_id = key_id_for(&key);
+        let open =
+            |stored: &str, account: &str| open_envelope_with_key(stored, account, &key_id, &key);
+        let stored =
+            seal_envelope_with_key("fixture-value-7", "ref.digest", &key_id, &key).unwrap();
+
+        assert!(stored_value_unchanged(
+            Some(&stored),
+            "ref.digest",
+            "fixture-value-7",
+            open
+        ));
+        assert!(!stored_value_unchanged(
+            Some(&stored),
+            "ref.digest",
+            "fixture-value-8",
+            open
+        ));
+        assert!(!stored_value_unchanged(
+            Some(&stored),
+            "ref.digest",
+            "fixture-value-77",
+            open
+        ));
+        assert!(!stored_value_unchanged(
+            Some(&stored),
+            "other.digest",
+            "fixture-value-7",
+            open
+        ));
+        assert!(!stored_value_unchanged(
+            None,
+            "ref.digest",
+            "fixture-value-7",
+            open
+        ));
+        assert!(!stored_value_unchanged(
+            Some("fixture-value-7"),
+            "ref.digest",
+            "fixture-value-7",
+            open
+        ));
+        assert!(!stored_value_unchanged(
+            Some(&stored),
+            "ref.digest",
+            "fixture-value-7",
+            |_: &str, _: &str| Err("native_secret_store_unavailable".to_owned())
+        ));
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
