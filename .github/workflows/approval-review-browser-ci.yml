@@ -60,3 +60,9 @@ jobs:
       - name: Verify the Extensions connector-scan banner names its failure
         working-directory: dashboard
         run: bunx playwright test e2e/extension-list-switch.spec.ts --project chromium
+
+      # Browser is a link away from Extensions and shares its layout, header
+      # links and contribute and sponsor actions. Layout needs a real browser.
+      - name: Verify Extensions and Browser share navigation and layout
+        working-directory: dashboard
+        run: bunx playwright test e2e/extensions-area-nav.spec.ts --project chromium

@@ -40429,6 +40429,168 @@
       "expect": "allow"
     },
     {
+      "id": "git-merge-tree-write-tree-worktree",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree --write-tree HEAD origin/main"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-write-tree-name-only-head",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree --write-tree --name-only HEAD origin/main 2>&1 | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-write-tree-route-other-project",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge-tree --write-tree --name-only HEAD origin/main 2>&1 | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-write-tree-route-reversed",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge-tree --write-tree origin/main HEAD"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-write-tree-no-messages-status",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree --write-tree --no-messages main feature/checkout; echo $?"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-write-tree-merge-base",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree --write-tree --merge-base=main~3 main feature/checkout"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-merge-tree-route-head-head",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge-tree --write-tree HEAD HEAD"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-cd-git-merge-tree-no-messages",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && git merge-tree --write-tree --no-messages HEAD HEAD; echo $?"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-merge-tree-route-name-only-head-head",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge-tree --write-tree --name-only HEAD HEAD 2>&1 | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "git-merge-file-stdout-worktree",
       "fix_area": "git-merge-file",
       "harnesses": [

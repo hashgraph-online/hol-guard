@@ -147,6 +147,8 @@ fn bounded_inspection(arguments: &[String]) -> bool {
     (command == "apply" && crate::pretool::git_apply_check::is_check_only(rest))
         // A printing three-way merge writes none of the files it reads.
         || (command == "merge-file" && crate::pretool::git_merge_file_read::is_read_only(rest))
+        // A merge-tree conflict check moves no ref, index or working file.
+        || (command == "merge-tree" && crate::pretool::git_merge_tree_read::read_form(rest))
         // A stash listing and a `show` of one entry print; every other
         // stash spelling moves work and keeps its workspace attribution.
         || (command == "stash" && crate::pretool::git_stash_reads::read_form(rest))
@@ -425,6 +427,9 @@ pub(super) fn inspection_arguments<'a>(
         // Without `-p` a three-way merge writes over its first file, so only
         // the printing spelling is admitted.
         Some("merge-file") => crate::pretool::git_merge_file_read::is_read_only(&remaining[1..]),
+        // Every merge-tree spelling but the `--write-tree` check of two
+        // commits is outside the grammar.
+        Some("merge-tree") => crate::pretool::git_merge_tree_read::read_form(&remaining[1..]),
         // `stash` reaches the worktree in every spelling but the two that
         // print: a listing and a `show` of one entry.
         Some("stash") => crate::pretool::git_stash_reads::read_form(&remaining[1..]),

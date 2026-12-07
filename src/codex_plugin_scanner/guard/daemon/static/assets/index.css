@@ -1632,6 +1632,10 @@
     width: 100%;
   }
 
+  .w-max {
+    width: max-content;
+  }
+
   .w-px {
     width: 1px;
   }
@@ -13108,6 +13112,29 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   .guard-page-header__actions {
     flex: 0 0 auto;
     justify-content: flex-end;
+  }
+}
+
+/*
+ * Links between sibling pages (Extensions and Browser) keep their natural size and place on every
+ * page. When the actions do not fit beside them, the actions wrap below instead of squeezing them.
+ */
+.guard-page-header__nav {
+  max-width: 100%;
+}
+
+@container guard-page-header (min-width: 58rem) {
+  .guard-page-header__toolbar--nav {
+    flex-wrap: wrap;
+  }
+
+  .guard-page-header__toolbar--nav .guard-page-header__nav {
+    flex: 0 0 auto;
+    margin-right: auto;
+  }
+
+  .guard-page-header__toolbar--nav .guard-page-header__actions {
+    flex: 0 1 auto;
   }
 }
 

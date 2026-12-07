@@ -1002,6 +1002,7 @@ mod local_cli_hook_contained;
 mod local_cli_hook_op;
 mod local_cli_identify;
 mod local_cli_observer;
+mod local_cli_reallow_op;
 mod local_cli_script_source;
 mod local_identity;
 mod local_mcp_grant_identity;
@@ -1437,6 +1438,8 @@ mod windows_readonly;
 mod windows_trusted_directories;
 #[cfg(windows)]
 mod windows_workspace;
+#[cfg(windows)]
+mod windows_workspace_python;
 #[cfg(any(windows, test))]
 mod windows_workspace_read;
 mod workspace_assessment_sync;
