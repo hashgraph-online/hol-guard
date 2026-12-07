@@ -229,7 +229,7 @@ fn apply_reallow_continuity(
     command_states: Map<String, Value>,
     request: &LocalCliReallowRequestV1,
 ) -> Result<i64, StoreError> {
-    let (active, active_item_order) = sync_payload(connection, "custom_extension_continuity")
+    let (active, stored_item_order) = sync_payload(connection, "custom_extension_continuity")
         .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
     let (removals, _) = sync_payload(connection, "custom_extension_continuity_local_removals")
         .map_err(|_| StoreError::Runtime(STORE_UNAVAILABLE.to_owned()))?;
@@ -250,7 +250,7 @@ fn apply_reallow_continuity(
     plan_request.insert("active".to_owned(), active.clone());
     plan_request.insert(
         "active_item_order".to_owned(),
-        active_item_order(&active, active_item_order.as_deref()),
+        active_item_order(&active, stored_item_order.as_deref()),
     );
     plan_request.insert("removals".to_owned(), removals.clone());
     plan_request.insert(
@@ -491,7 +491,7 @@ fn sync_payload(
         )
         .optional()?;
     let Some(bytes) = raw.flatten() else {
-        return Ok(Value::Null);
+        return Ok((Value::Null, None));
     };
     let Ok(text) = String::from_utf8(bytes) else {
         return Err(rusqlite::Error::InvalidQuery);
