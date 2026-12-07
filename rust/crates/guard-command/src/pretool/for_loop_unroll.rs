@@ -11,6 +11,8 @@ mod arithmetic;
 pub(super) mod body;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_home.rs"]
+mod home;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
 
@@ -97,7 +99,7 @@ fn unrolled<'a>(
     home_dir: Option<&str>,
     place: Place,
 ) -> Option<(String, &'a str)> {
-    let home = home_dir.and_then(header_home);
+    let home = home_dir.and_then(home::header_home);
     if command
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
@@ -360,30 +362,6 @@ pub(super) fn valid_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|first| first.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-/// The home directory as the loop's shell spells it, or `None` when the
-/// written-out text cannot carry it. A Windows home is a drive path such as
-/// `C:\Users\dev`, and the request's POSIX shell reads a backslash as an
-/// escape, so the text writes the forward-slash spelling of the same
-/// directory, `C:/Users/dev`, which Windows opens unchanged. A drive spelling
-/// counts only where the host reads it as absolute: elsewhere `C:/Users`
-/// names a relative directory, and the review stays.
-fn header_home(home: &str) -> Option<String> {
-    let bytes = home.as_bytes();
-    let drive = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-    let spelled = if drive {
-        home.replace('\\', "/")
-    } else {
-        home.to_owned()
-    };
-    let spelled = spelled.trim_end_matches('/');
-    let body = if drive { &spelled[2..] } else { spelled };
-    (body.starts_with('/')
-        && body.len() > 1
-        && safe_value(spelled)
-        && (!drive || std::path::Path::new(spelled).is_absolute()))
-    .then(|| spelled.to_owned())
 }
 
 fn safe_value(value: &str) -> bool {
