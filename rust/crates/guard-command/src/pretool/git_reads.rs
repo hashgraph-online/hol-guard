@@ -379,6 +379,11 @@ pub(super) fn safe_git_arguments(
                 })
             });
     }
+    if subcommand == "merge-tree" {
+        // The conflict check prints a tree, its conflicts and messages. The
+        // configuration probe clears the merge drivers and pager first.
+        return allow_helper_context && super::git_merge_tree_read::read_form(&arguments[1..]);
+    }
     if subcommand == "merge-file" {
         // `-p` prints the three-way merge of three files and writes none of
         // them, but `pager.merge-file` can still name a program, so the
