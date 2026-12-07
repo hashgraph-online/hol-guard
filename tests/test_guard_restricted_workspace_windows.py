@@ -38,11 +38,20 @@ def _plan(root: Path, name: str) -> dict[str, object]:
 
 
 def _run(
-    root: Path, name: str, *, link: str = "first", output=None, stderr: str = "keep", redirect: Path | None = None
+    root: Path,
+    name: str,
+    *,
+    link: str = "first",
+    output=None,
+    stderr: str = "keep",
+    redirect: Path | None = None,
+    scratch_log: bool | None = None,
 ) -> dict[str, object]:
     step = {"link": link, "kind": "run", "plan": _plan(root, name), "stderr": stderr, "output": output}
     if redirect is not None:
         step["redirect"] = str(redirect)
+    if scratch_log is not None:
+        step["scratch_log"] = scratch_log
     return step
 
 
@@ -974,6 +983,108 @@ def test_a_redirect_outside_the_root_or_in_git_never_starts_the_run(windows_sink
     assert not (root / ".git" / "config").exists()
 
 
+@pytest.fixture
+def profile_temp(monkeypatch, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("profile-temp")
+    monkeypatch.setenv("TEMP", str(folder))
+    monkeypatch.setenv("TMP", str(folder))
+    return folder
+
+
+def test_a_scratch_log_is_written_in_the_temporary_folder_beside_the_workspace(
+    windows_sink, profile_temp, capsys, monkeypatch
+):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    state["steps"] = [_run(root, "", stderr="merge", redirect=profile_temp / "tsc.log", scratch_log=True)]
+    assert call() == 0
+    assert (profile_temp / "tsc.log").read_text() == "out\nerr\n"
+    assert capsys.readouterr().err == ""
+    assert not (root / "tsc.log").exists()
+    # A regular file already there is replaced.
+    (profile_temp / "old.log").write_text("old\n")
+    state["steps"] = [_run(root, "", redirect=profile_temp / "old.log", scratch_log=True)]
+    assert call() == 0
+    assert (profile_temp / "old.log").read_text() == "out\n"
+
+
+def test_a_scratch_log_anywhere_else_never_starts_the_run(windows_sink, profile_temp, tmp_path_factory, monkeypatch):
+    state, _, call, root = windows_sink
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "keep.log").write_text("keep")
+    (profile_temp / "sub").mkdir()
+    (profile_temp / "folder.log").mkdir()
+    (profile_temp / "real.log").write_text("real")
+    (profile_temp / "linked.log").symlink_to(profile_temp / "real.log")
+    (profile_temp / "away").symlink_to(outside, target_is_directory=True)
+    os.link(outside / "keep.log", profile_temp / "twin.log")
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    for target in (
+        outside / "keep.log",
+        outside / "new.log",
+        root / "calc.log",
+        profile_temp / "sub" / "x.log",
+        profile_temp / ".hidden.log",
+        profile_temp / "folder.log",
+        profile_temp / "linked.log",
+        profile_temp / "away" / "new.log",
+        profile_temp / "twin.log",
+        profile_temp,
+        Path("tsc.log"),
+    ):
+        state["steps"] = [_run(root, "", redirect=target, scratch_log=True)]
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert launched == []
+    assert (outside / "keep.log").read_text() == "keep"
+    assert (profile_temp / "real.log").read_text() == "real"
+    assert not (outside / "new.log").exists()
+
+
+def test_a_scratch_log_needs_temp_and_tmp_to_name_its_folder(windows_sink, profile_temp, tmp_path_factory, monkeypatch):
+    state, _, call, root = windows_sink
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True)]
+    for name, value in (("TMP", str(elsewhere)), ("TEMP", str(elsewhere)), ("TMP", None)):
+        monkeypatch.setenv("TEMP", str(profile_temp))
+        monkeypatch.setenv("TMP", str(profile_temp))
+        if value is None:
+            monkeypatch.delenv(name)
+        else:
+            monkeypatch.setenv(name, value)
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert launched == []
+    assert not (profile_temp / "tsc.log").exists()
+
+
+def test_a_scratch_log_takes_two_spellings_of_the_same_temporary_folder(windows_sink, profile_temp, monkeypatch):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    monkeypatch.setenv("TEMP", str(profile_temp))
+    monkeypatch.setenv("TMP", str(profile_temp) + os.sep)
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True)]
+    assert call() == 0
+    assert (profile_temp / "tsc.log").exists()
+
+
+def test_a_scratch_flag_without_a_file_or_not_a_bool_is_refused(windows_sink, profile_temp, monkeypatch):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    for step in (
+        _run(root, "", scratch_log=True),
+        _run(root, "", redirect=profile_temp / "tsc.log", scratch_log="yes"),
+    ):
+        state["steps"] = [step]
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert launched == []
+
+
 def test_a_redirect_beside_an_output_filter_is_refused(windows_sink, monkeypatch):
     state, _, call, root = windows_sink
     launched: list[str] = []
@@ -1031,6 +1142,100 @@ def test_an_exit_with_no_status_saved_is_refused(windows_sink):
     state["codes"] = [0]
     with pytest.raises(RestrictedPytestError):
         call()
+
+
+def _report(*, success=None, failure=None, **changes):
+    return {
+        "kind": "all",
+        "count": 0,
+        "merge_stderr": False,
+        "status_label": None,
+        "status_from_core": False,
+        "success_label": success,
+        "failure_label": failure,
+        "stages": [],
+        "file": None,
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "arms", "printed", "status"),
+    [
+        (0, {"success": "CLEAN", "failure": "FAILED"}, "CLEAN\n", 0),
+        (2, {"success": "CLEAN", "failure": "FAILED"}, "FAILED\n", 0),
+        (0, {"success": "CLEAN"}, "CLEAN\n", 0),
+        (2, {"success": "CLEAN"}, "", 2),
+        (2, {"failure": "FAILED"}, "FAILED\n", 0),
+        (0, {"failure": "FAILED"}, "", 0),
+    ],
+)
+def test_a_trailing_report_prints_its_arm_after_the_scratch_log_is_written(
+    windows_sink, profile_temp, capsys, monkeypatch, code, arms, printed, status
+):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    monkeypatch.setattr(
+        windows,
+        "_run_backend_process",
+        lambda argv, **_: (windows.sys.stdout.write("out\n"), code)[1],
+    )
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True, output=_report(**arms))]
+    assert call() == status
+    assert (profile_temp / "tsc.log").read_text() == "out\n"
+    assert capsys.readouterr().out == printed
+
+
+@pytest.mark.parametrize(
+    ("arms", "printed", "status"), [({"failure": "FAILED"}, "FAILED\n", 0), ({"success": "CLEAN"}, "", 1)]
+)
+def test_a_scratch_log_that_cannot_be_created_still_prints_the_report(
+    windows_sink, profile_temp, capsys, monkeypatch, arms, printed, status
+):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    real = Path.write_bytes
+
+    def refuse(self, data):
+        if self.name == "tsc.log":
+            raise PermissionError(13, "Permission denied")
+        return real(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse)
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True, output=_report(**arms))]
+    assert call() == status
+    assert launched == []
+    assert capsys.readouterr().out == printed
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"kind": "tail", "count": 3},
+        {"merge_stderr": True},
+        {"stages": [["grep", "x"]]},
+        {"status_label": "exit="},
+        {"status_from_core": True},
+    ],
+)
+def test_a_redirect_takes_no_output_handling_beyond_a_trailing_report(windows_sink, profile_temp, monkeypatch, changes):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    state["steps"] = [
+        _run(
+            root,
+            "",
+            redirect=profile_temp / "tsc.log",
+            scratch_log=True,
+            output=_report(success="CLEAN", **changes),
+        )
+    ]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launched == []
+    assert not (profile_temp / "tsc.log").exists()
 
 
 def _relayed(script: str, deadline: float) -> tuple[str, int | None, BaseException | None]:

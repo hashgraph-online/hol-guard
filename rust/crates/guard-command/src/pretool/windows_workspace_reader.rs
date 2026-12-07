@@ -127,6 +127,7 @@ fn reader_at(tokens: &[Token], current: &Path, depth: usize) -> Option<Run> {
         },
         output,
         redirect: None,
+        scratch_log: false,
     })
 }
 

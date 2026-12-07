@@ -13,7 +13,7 @@ use crate::windows_node_build::{
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::pretool::windows_workspace::{
-    split_with_hosts, Action, Link, Program, Run, Stderr,
+    is_scratch_target, split_with_hosts, Action, Link, Program, Run, Stderr,
 };
 use guard_command::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
@@ -238,14 +238,30 @@ fn read_cwd(root: &Path, cwd: &Path) -> Result<PathBuf, RestrictedPytestError> {
     Ok(cwd.to_path_buf())
 }
 
-/// The file a run's `> file` writes, when its folder lies inside the root.
+/// The file a run's `> file` writes, when its folder lies inside the root, or
+/// when it is the scratch log the planner kept in the profile's temporary
+/// folder (`home` locates that folder).
 ///
 /// The sink checks the entry again before it writes, but a plan that names a
 /// file elsewhere is refused here, as a read step's folder is.
-fn redirect_file<'a>(root: &Path, run: &'a Run) -> Result<Option<&'a Path>, RestrictedPytestError> {
+fn redirect_file<'a>(
+    root: &Path,
+    run: &'a Run,
+    home: Option<&str>,
+) -> Result<Option<&'a Path>, RestrictedPytestError> {
     let Some(file) = run.redirect.as_deref() else {
         return Ok(None);
     };
+    if run.scratch_log {
+        return if is_scratch_target(file, home) {
+            Ok(Some(file))
+        } else {
+            Err(error(
+                INVALID,
+                "Protected runs require a local command list.",
+            ))
+        };
+    }
     let folder = file
         .parent()
         .ok_or_else(|| error(INVALID, "Protected runs require a local command list."))?;
@@ -384,7 +400,8 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref(), search_path)?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
-                "redirect": redirect_file(&chain.root, run)?,
+                "redirect": redirect_file(&chain.root, run, text(input, "home"))?,
+                "scratch_log": run.scratch_log,
             }),
         });
     }
@@ -435,16 +452,51 @@ mod tests {
             stderr: Stderr::Keep,
             output: None,
             redirect,
+            scratch_log: false,
         };
         let inside = root.join("calc.log");
         assert_eq!(
-            redirect_file(&root, &run(Some(inside.clone()))).unwrap(),
+            redirect_file(&root, &run(Some(inside.clone())), None).unwrap(),
             Some(inside.as_path())
         );
-        assert_eq!(redirect_file(&root, &run(None)).unwrap(), None);
+        assert_eq!(redirect_file(&root, &run(None), None).unwrap(), None);
         let outside = tempfile::tempdir().unwrap();
         let outside = std::fs::canonicalize(outside.path()).unwrap();
-        assert!(redirect_file(&root, &run(Some(outside.join("calc.log")))).is_err());
-        assert!(redirect_file(&root, &run(Some(root.join("missing/calc.log")))).is_err());
+        assert!(redirect_file(&root, &run(Some(outside.join("calc.log"))), None).is_err());
+        assert!(redirect_file(&root, &run(Some(root.join("missing/calc.log"))), None).is_err());
+    }
+
+    #[test]
+    fn a_scratch_log_step_names_only_the_planned_temporary_file() {
+        let base = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(base.path()).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let outside = std::fs::canonicalize(outside.path()).unwrap();
+        let run = |redirect: std::path::PathBuf| Run {
+            cwd: root.clone(),
+            program: Program::Shim {
+                tool: "tsc".to_owned(),
+            },
+            arguments: Vec::new(),
+            stderr: Stderr::Keep,
+            output: None,
+            redirect: Some(redirect),
+            scratch_log: true,
+        };
+        // No home, or a home whose temporary folder is not TEMP, plans no
+        // scratch log, so a step that claims one is refused wherever it points.
+        let home = outside.to_str();
+        for file in [
+            outside.join("x.log"),
+            root.join("x.log"),
+            outside
+                .join("AppData")
+                .join("Local")
+                .join("Temp")
+                .join("x.log"),
+        ] {
+            assert!(redirect_file(&root, &run(file.clone()), None).is_err());
+            assert!(redirect_file(&root, &run(file), home).is_err());
+        }
     }
 }

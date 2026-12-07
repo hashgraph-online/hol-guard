@@ -916,6 +916,7 @@
       "src/pretool/windows_workspace_reader_pattern.rs",
       "src/pretool/windows_workspace_remove.rs",
       "src/pretool/windows_workspace_run.rs",
+      "src/pretool/windows_workspace_scratch.rs",
       "src/pretool/workspace_contained.rs",
       "src/pretool/workspace_contained_cd.rs",
       "src/pretool/workspace_contained_cd_tests.rs",
