@@ -1299,6 +1299,22 @@
    "body": "3d33baed3530"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "Windows has no POSIX mode bits to carry over, so the rewritten AI tool settings file gets the default mode. The value is only passed to the create call; it makes no trust decision.",
+   "file": "rust/crates/guard-runtime/src/browser_driver_connect_write.rs",
+   "item": "fn mode_of(_path: &Path) -> u32",
+   "cfg": "not(unix)",
+   "body": "080a80f25161"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Drops the POSIX mode on Windows, where OpenOptions has no mode. The settings file is still created with create_new in the user's own folder and inherits that folder's ACL, so no access is widened.",
+   "file": "rust/crates/guard-runtime/src/browser_driver_connect_write.rs",
+   "item": "fn create_private -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "c501184ab441"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/cisco_containment.rs",
    "item": "fn mode_of(meta: &std::fs::Metadata) -> u32",
    "verdict": "posix-primitive",
