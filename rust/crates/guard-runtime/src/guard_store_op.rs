@@ -43,9 +43,18 @@ const UNDIGESTED_ARGS: [&str; 1] = ["integrity_key_b64"];
 
 pub(crate) fn request_digest(request: &GuardStoreRequestV1) -> Result<String, &'static str> {
     let mut material = serde_json::to_value(request).map_err(|_| "native_guard_store_invalid")?;
+    let is_pause_effect =
+        material.get("method").and_then(Value::as_str) == Some("hook_review_pause_effect");
     if let Some(args) = material.get_mut("args").and_then(Value::as_object_mut) {
         for field in UNDIGESTED_ARGS {
             args.remove(field);
+        }
+        if is_pause_effect {
+            if let Some(nested) = args.get_mut("args").and_then(Value::as_object_mut) {
+                for field in UNDIGESTED_ARGS {
+                    nested.remove(field);
+                }
+            }
         }
     }
     let mut bytes = Vec::new();
@@ -176,23 +185,36 @@ fn evaluate_mode(
     let path =
         crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
             .map_err(|_| StoreError::Invalid("native_guard_store_path_invalid"))?;
-    // A paused review's request is built here and queued by the write it
-    // names, so everything below sees that method.
+    // A paused review's effect carries the existing store method and its
+    // already-shaped arguments. Rust unwraps that handoff before choosing the
+    // transaction kind, so queueing, claim/settle and outbox finalization keep
+    // the same deadline and commit fences as direct store callers.
     let started = Instant::now();
-    let method = request.method.as_str();
-    if crate::native_admitted_call::declines(method, &request.args) {
+    let effect = if request.method == crate::hook_review_pause_effect_op::METHOD {
+        Some(
+            crate::hook_review_pause_effect_op::store_effect(&request.args)
+                .map_err(StoreError::Invalid)?,
+        )
+    } else {
+        None
+    };
+    let selected_method = effect
+        .as_ref()
+        .map_or(request.method.as_str(), |effect| effect.method);
+    let selected_args = effect.as_ref().map_or(&request.args, |effect| effect.args);
+    if crate::native_admitted_call::declines(selected_method, selected_args) {
         return Ok((Value::Bool(false), None));
     }
     let delegated = [
         native_review_queue::METHOD,
         native_review_queue::BOUND_BASH_METHOD,
     ]
-    .contains(&method)
+    .contains(&selected_method)
     .then(|| {
         let budget_ms = request.busy_timeout_ms;
         native_review_queue::delegate_with_request_id(
-            method,
-            &request.args,
+            selected_method,
+            selected_args,
             owner,
             budget_ms,
             Some(&request.request_id),
@@ -211,7 +233,7 @@ fn evaluate_mode(
     };
     let (method, request_args) = match &delegated {
         Some(delegated) => (delegated.method, &delegated.args),
-        None => (request.method.as_str(), &request.args),
+        None => (selected_method, selected_args),
     };
     let kind = match method_kind(method) {
         Some(kind) => kind,
@@ -451,4 +473,46 @@ fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
 #[cfg(test)]
 pub(crate) fn method_is_snapshot_for_test(method: &str) -> bool {
     method_kind(method) == Some(Kind::Snapshot)
+}
+
+#[cfg(test)]
+mod request_digest_tests {
+    use super::request_digest;
+    use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
+    use serde_json::{json, Value};
+
+    fn request(method: &str, args: Value) -> GuardStoreRequestV1 {
+        serde_json::from_value(json!({
+            "schema": GUARD_STORE_REQUEST_SCHEMA,
+            "request_id": "digest",
+            "store_path": "/guard-home/guard.db",
+            "guard_home": "/guard-home",
+            "method": method,
+            "source": "guard",
+            "busy_timeout_ms": 5000,
+            "args": args,
+        }))
+        .expect("valid GuardStore request")
+    }
+
+    #[test]
+    fn integrity_key_digest_is_ignored_inside_pause_effect_envelope() {
+        let base = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "c2VjcmV0"},
+            }),
+        );
+        let other = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "ZGlmZmVyZW50"},
+            }),
+        );
+        assert_eq!(request_digest(&base), request_digest(&other));
+    }
 }

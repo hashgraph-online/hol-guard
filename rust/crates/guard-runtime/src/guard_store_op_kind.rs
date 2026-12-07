@@ -236,6 +236,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "add_silent_native_review_approval_request"
         | "add_claude_native_review_approval_request"
         | "add_claude_approval_request"
+        | crate::hook_review_pause_effect_op::METHOD
         | "refresh_review_event_outbox_binding_for_identity"
         | "refresh_review_event_outbox_binding"
         | "reassign_quarantined_review_events"

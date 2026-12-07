@@ -32,6 +32,8 @@ GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 GITHUB_HEREDOC_TEXT_CASE = "omp-native-gh-pull-request-text-from-quoted-heredoc"
 # Edits a pull request and an issue and opens a draft, each with a body read from a file.
 GITHUB_BODY_FILE_CASE = "omp-native-gh-pull-request-text-from-body-file"
+# Opens pull requests with gh's one-letter options, attached values included.
+GITHUB_ONE_LETTER_CASE = "omp-native-gh-pull-request-one-letter-options"
 # Drafts a body straight in /tmp, then posts it as a comment, a description and through the API.
 GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
 # Polls a CI run and a pull request in loops that stop on the first answer.
@@ -50,6 +52,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
         GITHUB_BODY_FILE_CASE,
+        GITHUB_ONE_LETTER_CASE,
         GITHUB_SHARED_TMP_BODY_CASE,
         GITHUB_POLL_LOOP_CASE,
     }
