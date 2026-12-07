@@ -168,6 +168,24 @@ def test_accepted_saved_review_falls_back_to_direct_admission_with_relay_call() 
     }
 
 
+def test_accepted_saved_review_without_pause_action_uses_direct_admission() -> None:
+    store = _AdmissionBridgeUnavailableStore()
+    response = {"decision": "allow", "approval_reuse_status": "accepted"}
+
+    assert (
+        admit_accepted_call(
+            store,
+            harness="codex",
+            payload={"tool_name": "Bash", "tool_use_id": "call-3"},
+            response=response,
+        )
+        is response
+    )
+    assert store.bridge_calls == []
+    assert len(store.direct_calls) == 1
+    assert store.direct_calls[0]["payload"] == {"tool_name": "Bash", "tool_use_id": "call-3"}
+
+
 class _Facade(StoreApprovalsMixin):
     guard_home = Path("/guard-home")
 

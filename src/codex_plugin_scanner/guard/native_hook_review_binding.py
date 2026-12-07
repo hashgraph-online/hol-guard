@@ -400,7 +400,7 @@ def admit_accepted_call(
             **relay_call,
         }
         try:
-            if pause_record_call is not None:
+            if use_pause_bridge and pause_record_call is not None:
                 pause_record_call(
                     action=pause_action,
                     method="record_native_review_admission",
