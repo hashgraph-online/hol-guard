@@ -55,6 +55,44 @@ fn worktree_cleanup_chains_are_allowed() {
     }
 }
 
+/// Most developer machines carry the global filter `git lfs install` writes.
+/// Cleanup only removes sources and never binds a path to a filter, so the
+/// reads after it keep the proof they get alone. A global attributes file
+/// that a removed path holds is the exception.
+#[test]
+fn a_global_lfs_filter_does_not_hold_reads_after_cleanup() {
+    let session = session("ctxstops-lfs");
+    let (p, w) = (
+        session.primary.display().to_string(),
+        session.worktree.display().to_string(),
+    );
+    std::fs::write(
+        session.home.join(".gitconfig"),
+        "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\
+         \tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\
+         \trequired = true\n",
+    )
+    .unwrap();
+    for command in [
+        format!("git worktree remove {w} && git worktree prune && echo --- && git worktree list && git status --short"),
+        format!("git worktree remove {w} && git worktree prune && git worktree list && git branch --list fix/report-lane"),
+    ] {
+        let result = session.evaluate_at(&command, &session.primary);
+        assert_eq!(result.minimum_action, "allow", "{command}: {}", result.reason_code);
+    }
+    let result = session.evaluate_at("git worktree prune && git worktree list", &session.worktree);
+    assert_eq!(result.minimum_action, "allow", "{}", result.reason_code);
+    // An attributes file inside the worktree being removed can bind a path to
+    // the filter, and the removal takes it away.
+    let attributes = session.worktree.join("global.attributes");
+    std::fs::write(&attributes, "* -filter\n").unwrap();
+    session.config(&["core.attributesFile", attributes.to_str().unwrap()]);
+    let held = format!("git worktree remove {w} && git worktree prune && git status --short");
+    let result = session.evaluate_at(&held, &session.primary);
+    assert_ne!(result.minimum_action, "allow", "{held}");
+    let _ = p;
+}
+
 /// Each step is safe against the current config, but deleting a source can
 /// expose a setting that an earlier override had disabled.
 #[test]

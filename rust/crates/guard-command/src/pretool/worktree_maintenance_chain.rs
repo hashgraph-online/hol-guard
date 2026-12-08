@@ -112,9 +112,9 @@ fn unlink_paths(
     Some(paths)
 }
 
-/// Every path the maintenance may delete. For pruning, conservatively count
-/// the entire administrative registry; later commands that need a worktree
-/// entry must retain their review rather than relying on its current state.
+/// Every path the maintenance may delete. For pruning, that is each registry
+/// entry Git could drop; an entry that names a checkout still on disk, or is
+/// locked, stays, so a read from inside that checkout keeps its proof.
 fn cleanup_paths(
     segment: &CommandSegmentV1,
     context: super::super::PathContext<'_>,
@@ -148,9 +148,7 @@ fn cleanup_paths(
             };
             let registry = common.join("worktrees");
             match registry.symlink_metadata() {
-                Ok(metadata) if metadata.is_dir() => {
-                    Some(vec![std::fs::canonicalize(registry).ok()?])
-                }
+                Ok(metadata) if metadata.is_dir() => prunable_entries(&registry),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
                 _ => None,
             }
@@ -181,6 +179,38 @@ fn cleanup_paths(
             Some(vec![worktree, admin])
         }
     }
+}
+
+/// The registry entries `git worktree prune` may delete: anything that is not
+/// a directory, and any entry whose `gitdir` file is missing, unreadable or
+/// names a path that no longer exists, unless the entry is locked.
+fn prunable_entries(registry: &Path) -> Option<Vec<PathBuf>> {
+    const MAX_ENTRIES: usize = 256;
+    let registry = std::fs::canonicalize(registry).ok()?;
+    let mut prunable = Vec::new();
+    for (count, entry) in std::fs::read_dir(&registry).ok()?.enumerate() {
+        if count >= MAX_ENTRIES {
+            return None;
+        }
+        let path = entry.ok()?.path();
+        let is_directory = path.symlink_metadata().ok()?.is_dir();
+        if !is_directory || !registration_is_live(&path) {
+            prunable.push(path);
+        }
+    }
+    Some(prunable)
+}
+
+fn registration_is_live(entry: &Path) -> bool {
+    if entry.join("locked").symlink_metadata().is_ok() {
+        return true;
+    }
+    let Some(text) = super::super::worktree_writes::bounded_git_metadata(&entry.join("gitdir"))
+    else {
+        return false;
+    };
+    let text = text.trim();
+    !text.is_empty() && entry.join(text).symlink_metadata().is_ok()
 }
 
 /// A cleanup must not take a configuration source or its route away from a
@@ -240,13 +270,40 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
         {
             return false;
         }
-        // Attribute-dependent helpers may become active if cleanup removes
-        // an attribute source. Do not reuse that pre-cleanup proof.
-        if key.starts_with("filter.") || key == "core.attributesfile" {
+        // A filter is configured here but bound to paths by an attribute
+        // source, and cleanup only removes sources. The checkout's own tree
+        // and Git directory survive (checked above), so only a global
+        // attributes file under a removed path could change what applies.
+        if key == "core.attributesfile"
+            && !attributes_file_survives(
+                record.split_once('\n').map(|(_, value)| value),
+                &probe.home,
+                removed,
+            )
+        {
             return false;
         }
     }
     true
+}
+
+/// An attributes file that does not exist today cannot be taken away, and one
+/// that does must sit outside every removed path.
+fn attributes_file_survives(value: Option<&str>, home: &Path, removed: &[PathBuf]) -> bool {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let path = match value.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(value),
+    };
+    if !path.is_absolute() {
+        return false;
+    }
+    match path.symlink_metadata() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+        _ => path_survives(&path, removed),
+    }
 }
 
 /// Refuse a missing, symlinked or removed source, including an ancestor

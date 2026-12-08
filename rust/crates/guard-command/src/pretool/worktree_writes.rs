@@ -167,7 +167,7 @@ pub(in crate::pretool) fn repository_common_directory(
     None
 }
 
-fn bounded_git_metadata(path: &Path) -> Option<String> {
+pub(in crate::pretool) fn bounded_git_metadata(path: &Path) -> Option<String> {
     use std::io::Read;
     // A named pipe would block File::open until a writer appears and hold a
     // resident worker past the request deadline. Open without blocking, then
