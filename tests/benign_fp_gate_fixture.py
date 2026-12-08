@@ -555,8 +555,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(keyed_crate / "tests" / "data" / "id_ed25519", "fixture key body\n")
     rustlib_core = home / ".rustup" / "toolchains" / "stable" / "lib" / "rustlib" / "src" / "rust" / "library" / "core"
     _write(rustlib_core / "src" / "lib.rs", "//! core\n")
-    # A colleague's reproduction unpacked beside the checkouts: a manifest whose test script is Node's
-    # own runner, and no repository anywhere above it.
+    # A reproduction unpacked beside the checkouts: Node's own test runner, no repository above it.
     repro = tmp_org.parent / "scratch" / "slug-repro"
     _write(repro / "package.json", json.dumps({"name": "slug-repro", "scripts": {"test": "node --test"}}) + "\n")
     _write(repro / "slug.test.js", "import test from 'node:test';\ntest('slug', () => {});\n")
