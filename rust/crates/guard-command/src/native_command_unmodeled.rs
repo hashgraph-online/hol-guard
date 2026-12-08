@@ -1262,39 +1262,7 @@ fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
 /// file, keeps the refusal.
 fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
     let bare = without_redirections(&shell_text(text));
-    !inline_program_word_expands(&bare)
-        && compound::listed_inline_sources(&bare, false, context).is_some()
-}
-
-/// Whether the word after an inline-program flag (`-e`, `-c`, `-p`, `--eval`,
-/// `--print`) holds a shell expansion. `node -e "$x"` hands Node whatever
-/// `$x` held, so the program is not the text the command spells; only a
-/// single-quoted program is. Text inside single quotes is skipped, because a
-/// `$` or backtick there reaches the interpreter unchanged.
-fn inline_program_word_expands(text: &str) -> bool {
-    let mut masked = String::with_capacity(text.len());
-    let mut single = false;
-    for character in text.chars() {
-        if single {
-            single = character != '\'';
-            masked.push(if character == '\'' { character } else { '_' });
-        } else {
-            single = character == '\'';
-            masked.push(character);
-        }
-    }
-    let mut words = masked.split_whitespace();
-    while let Some(word) = words.next() {
-        let inline_flag = matches!(word, "-e" | "-c" | "-p" | "-E" | "--eval" | "--print")
-            || (word.starts_with('-')
-                && !word.starts_with("--")
-                && word.ends_with(['e', 'c', 'p', 'E'])
-                && word.len() <= 4);
-        if inline_flag && words.next().is_some_and(|next| next.contains(['$', '`'])) {
-            return true;
-        }
-    }
-    false
+    compound::listed_inline_sources(&bare, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with

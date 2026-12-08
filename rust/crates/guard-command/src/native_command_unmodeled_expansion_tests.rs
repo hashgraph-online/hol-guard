@@ -312,3 +312,37 @@ fn default_substitution_rewrite_preserves_shell_quoting() {
     assert_eq!(action, "block", "{escaped}: {code}");
     assert_eq!(code, FAILED, "{escaped}");
 }
+
+#[test]
+fn inline_source_and_syntax_check_relief_stays_bounded() {
+    let controls = controls(github("enabled", None), false);
+    let home = project_home();
+    for command in [
+        r#"latest=$(find .); for p in "$latest"; do node -e "console.log(1); $PAYLOAD" "$p"; done"#,
+        r#"latest=$(find .); for p in "$latest"; do node -e "'$PAYLOAD'" "$p"; done"#,
+        r#"latest=$(find .); for p in "$latest"; do node --eval="$PAYLOAD" "$p"; done"#,
+        r#"for p in $(printf example); do node --check src/main.js; trap "$p" EXIT; done"#,
+        r#"for p in $(printf example); do node --check src/main.js; rm -rf ./example; done"#,
+    ] {
+        let (action, code) = decision_in(&controls, home.path(), command);
+        assert_eq!(action, "block", "{command}: {code}");
+    }
+}
+
+#[test]
+fn defaults_do_not_prove_values_for_implicit_arithmetic_variables() {
+    for name in ["RANDOM", "OPTIND", "SECONDS"] {
+        let command = format!("{name}=${{X:-$(nproc)}}; echo ok");
+        assert!(super::substitution::with_default_substitutions_plain(&command).is_none());
+    }
+}
+
+#[test]
+fn heredoc_terminator_is_not_a_crlf_body_line() {
+    let source = "cat <<'EOF'\nEOF\r\nprintf example\nEOF\nprintf done";
+    assert_eq!(
+        super::shapes::data_heredocs(source).map(|(text, _)| text),
+        Some("cat\nprintf done".to_owned())
+    );
+    assert!(super::shapes::data_heredocs("cat <<'EOF'\nEOF\r\n").is_none());
+}

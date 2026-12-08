@@ -34,13 +34,21 @@ pub(crate) fn listed_inline_sources(
     }
     let mut sources = Vec::new();
     let mut checked = false;
+    let mut unproved_peer = false;
     for launch in commands {
         if !prefix::interpreter_launch_reads_a_file(launch, false) {
+            unproved_peer |= !syntax_check_peer(launch);
             continue;
+        }
+        if inline_source_expands(launch) {
+            return None;
         }
         // `node --check app.js` parses the file and runs none of it, so the
         // file names no program the launch starts.
         if node_syntax_check(launch) {
+            if !context.npm_config_inert {
+                return None;
+            }
             checked = true;
             continue;
         }
@@ -48,7 +56,100 @@ pub(crate) fn listed_inline_sources(
         let model = crate::parse_command(&request).ok()?;
         sources.extend(crate::pretool::sole_program_sources(&model, context)?);
     }
+    if checked && unproved_peer {
+        return None;
+    }
     (checked || !sources.is_empty()).then_some(sources)
+}
+
+/// A syntax check supplies no program source. It cannot vouch for other
+/// commands in the list. Only known listing/report and Git peers qualify;
+/// the owner checks still judge those programs separately.
+fn syntax_check_peer(command: &str) -> bool {
+    let first = command.split_whitespace().next().unwrap_or("");
+    matches!(
+        first,
+        "for" | "in" | "done" | "fi" | "echo" | "printf" | "test" | "["
+            | "true" | "false" | "git" | "find" | "ls" | "sort" | "uniq" | "head"
+            | "tail" | "wc" | "pwd" | "basename" | "dirname"
+    )
+}
+
+/// Read the full raw shell operand, rather than a whitespace-split prefix.
+/// Shell expansions in the executable source must not be replaced by the
+/// decoded text that the interpreter model reads.
+fn inline_source_expands(launch: &str) -> bool {
+    let Some(words) = split_unquoted(launch, char::is_whitespace) else {
+        return true;
+    };
+    let mut words = words.into_iter().filter(|word| !word.is_empty()).peekable();
+    while let Some(raw) = words.next() {
+        let Some((word, expanded)) = shell_word(raw) else {
+            return true;
+        };
+        if let Some((flag, _)) = word.split_once('=') {
+            if matches!(flag, "--eval" | "--print") && expanded {
+                return true;
+            }
+        }
+        let inline_flag = matches!(word.as_str(), "-e" | "-c" | "-p" | "-E" | "--eval" | "--print")
+            || (word.starts_with('-')
+                && !word.starts_with("--")
+                && word.ends_with(['e', 'c', 'p', 'E'])
+                && word.len() <= 4);
+        if inline_flag {
+            let Some((source, expanded)) = words.next().and_then(shell_word) else {
+                return true;
+            };
+            if expanded || source.contains("guard_substituted_output") {
+                return true;
+            }
+        }
+        if word.starts_with('-') && expanded {
+            return true;
+        }
+    }
+    false
+}
+
+/// The spelling and whether a shell word can expand into different text.
+/// Single quotes are literal only outside double quotes. Refuse escaped
+/// line continuations and ambiguous ANSI-C or locale quoting.
+fn shell_word(raw: &str) -> Option<(String, bool)> {
+    let mut word = String::new();
+    let mut quote = None;
+    let mut expanded = false;
+    let mut chars = raw.chars().peekable();
+    while let Some(character) = chars.next() {
+        match (quote, character) {
+            (Some(open), close) if open == close => quote = None,
+            (Some('\''), _) => word.push(character),
+            (_, '\\') => {
+                let next = chars.next()?;
+                if matches!(next, '\n' | '\r') {
+                    return None;
+                }
+                if quote == Some('"') && !matches!(next, '$' | '`' | '"' | '\\') {
+                    word.push('\\');
+                }
+                word.push(next);
+            }
+            (None, '\'' | '"') => quote = Some(character),
+            (_, '$' | '`') => {
+                if character == '$' && matches!(chars.peek(), Some('\'' | '"')) {
+                    return None;
+                }
+                expanded = true;
+                word.push(character);
+            }
+            (None, '*' | '?' | '[' | ']' | '{' | '}' | '~') => {
+                expanded = true;
+                word.push(character);
+            }
+            _ => word.push(character),
+        }
+    }
+    quote.is_none().then_some((word, expanded))
 }
 
 /// Whether `launch` is exactly `node --check <file>` (or `-c`): Node parses
@@ -111,7 +212,7 @@ pub(super) fn changes_directory(command: &str) -> bool {
         .is_some_and(|word| {
             matches!(
                 word.trim_matches(['\'', '"']),
-                "cd" | "pushd" | "popd" | "eval" | "source" | "."
+                "cd" | "pushd" | "popd" | "eval" | "source" | "." | "trap" | "alias"
             ) || word.contains(['$', '\\', '\'', '"'])
         })
 }
@@ -125,4 +226,38 @@ fn sets_a_variable(word: &str) -> bool {
                 .chars()
                 .all(|character| character.is_ascii_alphanumeric() || character == '_')
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_operands_are_checked_as_complete_shell_words() {
+        for launch in [
+            "node -e \"console.log(1); $PAYLOAD\"",
+            "node -e \"'$PAYLOAD'\"",
+            "node --eval=\"$PAYLOAD\"",
+            "node --print=\"$PAYLOAD\"",
+        ] {
+            assert!(inline_source_expands(launch), "{launch}");
+        }
+        for launch in [
+            "node -e 'console.log($value)'",
+            "node --eval='console.log(1)'",
+            "node -e \"console.log(1); console.log(2)\"",
+        ] {
+            assert!(!inline_source_expands(launch), "{launch}");
+        }
+    }
+
+    #[test]
+    fn syntax_check_requires_inert_startup_and_known_peers() {
+        let inert = PathContext { npm_config_inert: true, ..Default::default() };
+        let syntax = "node --check src/main.js";
+        assert_eq!(listed_inline_sources(syntax, false, inert), Some(Vec::new()));
+        assert!(listed_inline_sources(syntax, false, PathContext::default()).is_none());
+        assert!(listed_inline_sources("node --check src/main.js; rm -rf example", false, inert).is_none());
+        assert!(listed_inline_sources("node --check src/main.js; trap 'echo example' EXIT", false, inert).is_none());
+    }
 }

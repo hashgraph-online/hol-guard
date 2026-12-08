@@ -344,10 +344,27 @@ pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
         out.push(character);
         index += 1;
     }
-    if double || out != text && may_evaluate_quotes(&out) {
+    if double || out != text && (may_evaluate_quotes(&out) || implicit_arithmetic_assignment(&out)) {
         return None;
     }
     Some(out)
+}
+
+/// Some shell variables have an implicit arithmetic setter even without
+/// an explicit arithmetic expression. Rewriting a default cannot prove
+/// the inherited value is safe to assign to one of them.
+fn implicit_arithmetic_assignment(text: &str) -> bool {
+    text.match_indices('=').any(|(index, _)| {
+        let name = text[..index]
+            .trim_end_matches('+')
+            .rsplit(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
+            .next()
+            .unwrap_or_default();
+        matches!(name,
+            "RANDOM" | "SRANDOM" | "SECONDS" | "OPTIND" | "LINENO" | "HISTCMD"
+                | "HISTSIZE" | "SAVEHIST" | "TMOUT" | "SHLVL" | "BASH_SUBSHELL"
+                | "EPOCHSECONDS" | "EPOCHREALTIME" | "UID" | "EUID" | "PPID" | "BASHPID")
+    })
 }
 
 /// Find a complete non-nested substitution. The existing closing-parenthesis

@@ -15,13 +15,14 @@ pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         return Some((text.to_owned(), false));
     }
     let mut out: Vec<String> = Vec::new();
-    let mut lines = text.lines();
+    // Bash matches a delimiter byte-for-byte. Rust lines() strips CR before LF.
+    let mut lines = text.split_terminator('\n');
     while let Some(line) = lines.next() {
         let Some((before, after)) = line.split_once("<<") else {
             out.push(line.to_owned());
             continue;
         };
-        if after.starts_with('<') {
+        if after.starts_with('<') || line.ends_with('\r') {
             return None;
         }
         let earlier = out.join("\n");
