@@ -284,7 +284,10 @@ mod tests {
             assert_eq!(localize(source, &spellings), source, "{source:?}");
         }
         for unusual in [r"C:\work\a pp", r"C:\", r"\\server\share\app", "C:work"] {
-            assert!(super::spellings(Some(Path::new(unusual))).is_empty(), "{unusual:?}");
+            assert!(
+                super::spellings(Some(Path::new(unusual))).is_empty(),
+                "{unusual:?}"
+            );
         }
     }
 

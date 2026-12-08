@@ -59,7 +59,9 @@ fn plain_spelling(workspace: &str) -> bool {
 /// starts an escape.
 fn program_spelling(workspace: &Path) -> String {
     let text = workspace.to_str().unwrap();
-    text.strip_prefix(r"\\?\").unwrap_or(text).replace('\\', "/")
+    text.strip_prefix(r"\\?\")
+        .unwrap_or(text)
+        .replace('\\', "/")
 }
 
 fn outcome(root: &Path, command: &str) -> (String, String) {
