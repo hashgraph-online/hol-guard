@@ -76,11 +76,84 @@ pub fn popular_watched_npm_package(
         .is_some_and(|downloads| downloads >= POPULAR_WEEKLY_DOWNLOADS)
 }
 
+/// Recompute the popularity exception after current policy has settled the
+/// request. A cached marker is never sufficient: the cwd, registry files,
+/// and user's review settings may have changed since the prior evaluation.
+pub(super) fn apply_final_popularity(
+    deps: &SupplyChainEvalDeps<'_>,
+    artifact: &GuardArtifact,
+    workspace_dir: Option<&Path>,
+    triggers: Option<&ReviewTriggers>,
+    result: &mut PackageEvalResult,
+) {
+    for package in &mut result.packages {
+        package.remove(POPULAR_REGISTRY_PACKAGE_FIELD);
+    }
+    if result.decision != "monitor"
+        || !matches!(result.enforcement.as_str(), "free_local" | "local_fallback")
+        || !triggers.is_some_and(|triggers| {
+            triggers.decision(super::review_triggers::PACKAGE_UNKNOWN) == "monitor"
+                && triggers.decision("package_script") == "monitor"
+        })
+        || result.reasons.is_empty()
+        || !result.reasons.iter().all(|reason| {
+            reason.get("code").and_then(Value::as_str) == Some("no_cached_match")
+        })
+        || !registry_install_identity::registry_install_candidate(artifact, workspace_dir)
+    {
+        return;
+    }
+    let Some(directories) =
+        registry_install_identity::registry_project_directories(artifact, workspace_dir)
+    else {
+        return;
+    };
+    if !registry_install_tree::public_registry_project_sources(&directories) {
+        return;
+    }
+    // Only explicitly requested registry packages qualify. A matching
+    // result must represent exactly that target, not an alias or another
+    // selector of the same package.
+    let targets = targets_from_artifact(artifact);
+    if targets.is_empty()
+        || targets.iter().any(|target| {
+            registry_selector(target).is_none()
+                || optional_string(target.get("ecosystem")).as_deref() != Some("npm")
+        })
+    {
+        return;
+    }
+    for package in &mut result.packages {
+        if package.get("direct") != Some(&Value::Bool(true))
+            || package.get("scriptFreeRegistryInstall") == Some(&Value::Bool(true))
+        {
+            continue;
+        }
+        let mut matches = targets.iter().filter(|target| {
+            ["name", "namespace", "ecosystem"]
+                .iter()
+                .all(|key| target.get(*key) == package.get(*key))
+                && optional_string(package.get("requestedVersion"))
+                    == optional_string(target.get("range"))
+                        .or_else(|| optional_string(target.get("version")))
+        });
+        let Some(target) = matches.next() else {
+            continue;
+        };
+        if matches.next().is_none() && popular_watched_npm_package(deps, target, package) {
+            package.insert(POPULAR_REGISTRY_PACKAGE_FIELD.to_owned(), Value::Bool(true));
+        }
+    }
+}
+
 /// Whether the package's only reasons say Guard has no intelligence for it.
 /// Any other reason (an advisory, a malware or KEV match, a direct source)
 /// keeps the review regardless of popularity.
 fn only_unknown_package_reasons(package: &Map<String, Value>) -> bool {
-    dict_items(package.get("reasons"))
-        .iter()
-        .all(|reason| optional_string(reason.get("code")).as_deref() == Some("no_cached_match"))
+    package.get("reasons").and_then(Value::as_array).is_some_and(|reasons| {
+        !reasons.is_empty()
+            && reasons.iter().all(|reason| {
+                reason.get("code").and_then(Value::as_str) == Some("no_cached_match")
+            })
+    })
 }

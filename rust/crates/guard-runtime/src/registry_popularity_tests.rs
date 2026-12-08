@@ -101,6 +101,13 @@ fn a_risk_finding_keeps_the_review_whatever_the_downloads() {
 }
 
 #[test]
+fn empty_or_malformed_reasons_do_not_prove_an_unknown_package() {
+    for reasons in [json!([]), json!(null), json!([null]), json!([{"code": "no_cached_match"}, "invalid"])] {
+        assert!(!popular(count("zod", 477_413_943), &target("zod"), &watched(reasons)));
+    }
+}
+
+#[test]
 fn an_unreadable_count_keeps_the_review() {
     for fixtures in [
         json!({}),
