@@ -154,7 +154,8 @@ fn pretool_context_allowed(
 }
 
 /// Checks live CIGAR settings for a staged PreToolUse note before the direct
-/// deadline check without consuming the note; discards revoked notes early.
+/// deadline check without consuming the note; discards revoked notes early and
+/// returns the prepared note generation token for [`commit_pretool_handoff`].
 pub(crate) fn prepare_pretool_handoff(
     response: &Value,
     raw_payload: &Value,
@@ -162,9 +163,9 @@ pub(crate) fn prepare_pretool_handoff(
     store: &PolicySnapshotStore,
     cwd: Option<&str>,
     recording_only: bool,
-) -> bool {
+) -> Option<u64> {
     if !pretool::uses_handoff(harness) {
-        return false;
+        return None;
     }
     let workspace = cwd.map(Path::new);
     pretool::prepare(
@@ -178,8 +179,9 @@ pub(crate) fn prepare_pretool_handoff(
     )
 }
 
-/// Attaches a previously prepared PreToolUse note in memory after the direct
-/// deadline and evidence offer succeed, recording savings off the reply path.
+/// Attaches the previously prepared PreToolUse note matching
+/// `expected_generation` in memory after the direct deadline and evidence offer
+/// succeed, recording savings off the reply path.
 pub(crate) fn commit_pretool_handoff(
     response: &mut Value,
     raw_payload: &Value,
@@ -187,6 +189,7 @@ pub(crate) fn commit_pretool_handoff(
     store: &PolicySnapshotStore,
     cwd: Option<&str>,
     recording_only: bool,
+    expected_generation: u64,
 ) {
     if !pretool::uses_handoff(harness) {
         return;
@@ -198,6 +201,7 @@ pub(crate) fn commit_pretool_handoff(
         store.guard_home(),
         cwd,
         recording_only,
+        expected_generation,
     );
 }
 

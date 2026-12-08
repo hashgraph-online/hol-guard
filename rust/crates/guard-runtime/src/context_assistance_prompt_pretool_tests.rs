@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 
 use super::super::seen::{self, Session, Span};
 use super::{
-    allows_pretool_context, allows_prompt_staging, clear, clear_scope, deliver, savings_payload,
-    stage, staging_response, uses_handoff, StagedContext,
+    allows_pretool_context, allows_prompt_staging, clear, clear_scope, commit, deliver, prepare,
+    savings_payload, stage, staging_response, uses_handoff, StagedContext,
 };
 
 fn raw_payload(session_id: Option<&str>, cwd: &str) -> Value {
@@ -299,6 +299,126 @@ fn savings_payload_normalizes_camel_case_session_id() {
     assert_eq!(savings_payload(&camel)["session_id"], "grok-camel-9");
     let snake = json!({"session_id": "grok-snake-1", "sessionId": "ignored"});
     assert_eq!(savings_payload(&snake)["session_id"], "grok-snake-1");
+}
+
+#[test]
+fn prepare_and_commit_bind_to_staged_note_generation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let guard_home = tmp.path();
+    let raw = raw_payload(Some("grok-gen-1"), "/repo");
+
+    // Stage note A, prepare it, then replace with note B before commit.
+    stage(
+        guard_home,
+        &raw,
+        "grok",
+        Some("/repo"),
+        "note A".to_owned(),
+        6,
+        empty_context("/repo"),
+    );
+    let reply = allow_reply();
+    let gen_a = prepare(
+        &reply,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        false,
+        |_| true,
+    )
+    .expect("note A prepared");
+
+    stage(
+        guard_home,
+        &raw,
+        "grok",
+        Some("/repo"),
+        "note B".to_owned(),
+        6,
+        empty_context("/repo"),
+    );
+
+    // Committing note A's stale generation leaves note B untouched.
+    let mut stale_commit = allow_reply();
+    commit(
+        &mut stale_commit,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        false,
+        gen_a,
+    );
+    assert!(stale_commit["hookSpecificOutput"]
+        .get("additionalContext")
+        .is_none());
+
+    // Note B is still staged and delivers normally.
+    let mut fresh = allow_reply();
+    let gen_b = prepare(
+        &fresh,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        false,
+        |_| true,
+    )
+    .expect("note B still staged");
+    commit(
+        &mut fresh,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        false,
+        gen_b,
+    );
+    assert_eq!(fresh["hookSpecificOutput"]["additionalContext"], "note B");
+
+    // A failed prepare on note C never deletes a concurrent replacement note D.
+    stage(
+        guard_home,
+        &raw,
+        "grok",
+        Some("/repo"),
+        "note C".to_owned(),
+        6,
+        empty_context("/repo"),
+    );
+    let revoked = prepare(
+        &reply,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        false,
+        |_| {
+            stage(
+                guard_home,
+                &raw,
+                "grok",
+                Some("/repo"),
+                "note D".to_owned(),
+                6,
+                empty_context("/repo"),
+            );
+            false
+        },
+    );
+    assert!(revoked.is_none());
+    let mut after = allow_reply();
+    deliver(
+        &mut after,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        false,
+        |_| true,
+    );
+    assert_eq!(after["hookSpecificOutput"]["additionalContext"], "note D");
 }
 
 #[test]

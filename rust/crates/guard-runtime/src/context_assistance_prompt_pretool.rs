@@ -12,8 +12,11 @@
 //! and records savings.
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 use serde_json::{json, Value};
 
@@ -83,6 +86,7 @@ pub(super) struct StagedContext {
 
 #[derive(Clone, Debug)]
 struct PendingNote {
+    generation: u64,
     text: String,
     added: usize,
     context: StagedContext,
@@ -209,9 +213,11 @@ pub(super) fn stage(
     while queue.len() >= MAX_PENDING {
         queue.pop_front();
     }
+    let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
     queue.push_back((
         key,
         PendingNote {
+            generation,
             text,
             added,
             context,
@@ -249,8 +255,8 @@ pub(super) fn stage_from(
 
 /// Peeks any staged CIGAR note for this scope without popping it, runs
 /// `still_allowed` while the caller's deadline is still active, and discards
-/// the note immediately if project context was revoked. Returns `true` only
-/// when an eligible note remains staged for [`commit`].
+/// that exact note generation if project context was revoked. Returns
+/// `Some(generation)` only when that eligible note remains staged for [`commit`].
 pub(super) fn prepare(
     response: &Value,
     raw: &Value,
@@ -259,40 +265,36 @@ pub(super) fn prepare(
     cwd: Option<&str>,
     recording_only: bool,
     still_allowed: impl FnOnce(Option<&Path>) -> bool,
-) -> bool {
+) -> Option<u64> {
     if !uses_handoff(harness) || !allows_pretool_context(response, recording_only) {
-        return false;
+        return None;
     }
-    let Some(scope) = scope_key(raw, cwd) else {
-        return false;
-    };
+    let scope = scope_key(raw, cwd)?;
     let key = PendingKey {
         guard_home: guard_home.to_path_buf(),
         harness: harness.to_owned(),
         scope,
     };
-    let root = {
+    let (generation, root) = {
         let Ok(mut queue) = pending().lock() else {
-            return false;
+            return None;
         };
         prune_expired(&mut queue, Instant::now());
-        let Some((_, note)) = queue.iter().find(|(existing, _)| existing == &key) else {
-            return false;
-        };
-        note.context.project_root.clone()
+        let (_, note) = queue.iter().find(|(existing, _)| existing == &key)?;
+        (note.generation, note.context.project_root.clone())
     };
     if !still_allowed(root.as_deref()) {
         if let Ok(mut queue) = pending().lock() {
-            queue.retain(|(existing, _)| existing != &key);
+            queue.retain(|(existing, note)| existing != &key || note.generation != generation);
         }
-        return false;
+        return None;
     }
-    true
+    Some(generation)
 }
 
-/// Pops the already-prepared staged note and attaches it strictly in memory
-/// (no synchronous settings or disk I/O on the hot response path), persisting
-/// CIGAR savings on a detached background thread.
+/// Pops the already-prepared staged note matching `expected_generation` and
+/// attaches it strictly in memory (leaving any replacement note staged),
+/// persisting CIGAR savings on a detached background thread.
 pub(super) fn commit(
     response: &mut Value,
     raw: &Value,
@@ -300,6 +302,7 @@ pub(super) fn commit(
     guard_home: &Path,
     cwd: Option<&str>,
     recording_only: bool,
+    expected_generation: u64,
 ) {
     if !uses_handoff(harness) || !allows_pretool_context(response, recording_only) {
         return;
@@ -319,7 +322,7 @@ pub(super) fn commit(
         prune_expired(&mut queue, Instant::now());
         queue
             .iter()
-            .position(|(existing, _)| existing == &key)
+            .position(|(existing, note)| existing == &key && note.generation == expected_generation)
             .and_then(|index| queue.remove(index))
             .map(|(_, note)| note)
     };
