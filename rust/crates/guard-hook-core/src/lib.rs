@@ -710,7 +710,11 @@ fn review_source(
         }
         // Hosts may add line anchors or headers. Scan the entire presentation
         // independently, but never promote a partial excerpt to original output.
-        return review_presented_output(request, source, git_config.then_some((text, path.as_path())));
+        return review_presented_output(
+            request,
+            source,
+            git_config.then_some((text, path.as_path())),
+        );
     }
     if let Some(response) = output_instructions::injected_instructions(request, text) {
         return response;
@@ -793,7 +797,10 @@ fn review_presented_output(
     // presentation is credential-free. Accept the normal numbered rows and
     // headers only when the shown config lines match the screened source.
     if let Some((file, path)) = git_config {
-        let workspace = request.cwd.as_deref().and_then(|cwd| std::fs::canonicalize(cwd).ok());
+        let workspace = request
+            .cwd
+            .as_deref()
+            .and_then(|cwd| std::fs::canonicalize(cwd).ok());
         if !guard_command::pretool::repository_git_config_text_free(&output.text)
             || !source_slice::config_presentation_matches(
                 &output.text,
