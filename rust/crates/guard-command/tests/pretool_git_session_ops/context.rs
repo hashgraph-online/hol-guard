@@ -307,7 +307,15 @@ fn an_entered_init_keeps_review_when_lookups_depend_on_the_directory() {
             (session.home.to_str(), cwd.to_str(), true),
             path,
             None,
-            |environment| environment.xdg_config_home = xdg.map(str::to_owned),
+            |environment| {
+                environment.xdg_config_home = xdg.map(str::to_owned);
+                if xdg.is_some() {
+                    environment
+                        .environment_names
+                        .push("XDG_CONFIG_HOME".to_owned());
+                    environment.environment_names.sort();
+                }
+            },
         )
     };
     let quiet = evaluate(path.clone(), None);
@@ -320,7 +328,11 @@ fn an_entered_init_keeps_review_when_lookups_depend_on_the_directory() {
         (format!("bin:{path}"), None),
         (format!(":{path}"), None),
         (format!("{path}::"), None),
+        (format!("/proc/self/cwd/bin:{path}"), None),
+        (format!("/usr/../bin:{path}"), None),
         (path.clone(), Some("cfg")),
+        (path.clone(), Some("/proc/self/cwd/../cfg")),
+        (path.clone(), Some("/dev/fd/3/cfg")),
     ] {
         let result = evaluate(path.clone(), xdg);
         assert_ne!(
@@ -329,13 +341,18 @@ fn an_entered_init_keeps_review_when_lookups_depend_on_the_directory() {
             result.reason_code
         );
     }
-    let relative = "mkdir -p ./todo-app && cd ./todo-app && ./bin/git init";
-    let result = session.evaluate_at(relative, cwd);
-    assert_ne!(
-        result.minimum_action, "allow",
-        "{relative}: {}",
-        result.reason_code
-    );
+    for moving in [
+        "mkdir -p ./todo-app && cd ./todo-app && ./bin/git init",
+        "mkdir -p ./todo-app && cd ./todo-app && /usr/../proc/self/cwd/../bin/git init",
+        "mkdir -p ./todo-app && cd ./todo-app && /proc/self/cwd/bin/git init",
+    ] {
+        let result = session.evaluate_at(moving, cwd);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{moving}: {}",
+            result.reason_code
+        );
+    }
 }
 
 #[test]

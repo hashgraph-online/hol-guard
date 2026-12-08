@@ -121,13 +121,25 @@ pub(in crate::pretool) fn lookups_survive_cd(
         return false;
     };
     let executable = Path::new(executable);
-    (executable.is_absolute() || executable.components().count() == 1)
+    (steady(executable) || executable.components().count() == 1 && executable != Path::new(".."))
         && !environment.path.is_empty()
-        && std::env::split_paths(&environment.path).all(|directory| directory.is_absolute())
+        && std::env::split_paths(&environment.path).all(|directory| steady(&directory))
         && environment
             .xdg_config_home
             .as_deref()
-            .is_none_or(|directory| Path::new(directory).is_absolute())
+            .is_none_or(|directory| steady(Path::new(directory)))
+}
+
+/// An absolute path with no `..` component that does not start below
+/// `/proc` or `/dev/fd`: one that names the same place from any directory.
+/// A `..` after `/proc/self/cwd` would otherwise climb from the directory of
+/// whichever process resolves it.
+fn steady(path: &Path) -> bool {
+    path.is_absolute()
+        && !path
+            .components()
+            .any(|component| component == Component::ParentDir)
+        && !super::git_config_trust::process_relative(path)
 }
 
 /// The `git` executable and the directory of a chain of the shape above.
