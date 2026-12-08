@@ -107,6 +107,24 @@ fn resolved_session_id(raw: &Value) -> Option<&str> {
     None
 }
 
+/// Use the pending-note session identity for Grok seen history as well.
+/// Keep other harnesses' existing session field behavior.
+pub(super) fn session_for_prompt(raw: &Value, root: &Path, harness: &str) -> Option<Session> {
+    let id = if uses_handoff(harness) {
+        resolved_session_id(raw)?
+    } else {
+        raw.get("session_id")
+            .or_else(|| raw.get("sessionId"))?
+            .as_str()?
+            .trim()
+    };
+    (!id.is_empty()).then(|| Session {
+        root: root.to_path_buf(),
+        app: harness.to_owned(),
+        id: id.to_owned(),
+    })
+}
+
 fn scope_key(raw: &Value, cwd: Option<&str>) -> Option<String> {
     if let Some(id) = resolved_session_id(raw) {
         return Some(format!("session:{id}"));

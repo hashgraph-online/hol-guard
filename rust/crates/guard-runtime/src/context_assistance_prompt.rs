@@ -519,17 +519,7 @@ fn read_matched(
 
 /// The harness session this prompt belongs to, when its payload names one.
 fn session(envelope: &GuardHookEnvelopeV2, root: &Path, harness: &str) -> Option<Session> {
-    let id = envelope
-        .raw_payload
-        .get("session_id")
-        .or_else(|| envelope.raw_payload.get("sessionId"))?
-        .as_str()?
-        .trim();
-    (!id.is_empty()).then(|| Session {
-        root: root.to_path_buf(),
-        app: harness.to_owned(),
-        id: id.to_owned(),
-    })
+    pretool::session_for_prompt(&envelope.raw_payload, root, harness)
 }
 
 /// The files the search matched, best first, for a prompt CIGAR could not

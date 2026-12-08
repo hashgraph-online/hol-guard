@@ -300,3 +300,29 @@ fn savings_payload_normalizes_camel_case_session_id() {
     let snake = json!({"session_id": "grok-snake-1", "sessionId": "ignored"});
     assert_eq!(savings_payload(&snake)["session_id"], "grok-snake-1");
 }
+
+#[test]
+fn grok_seen_history_and_pending_notes_share_session_identity() {
+    let root = std::path::Path::new("example-project");
+    for (raw, expected) in [
+        (json!({"conversation_id": " conversation-example "}), "conversation-example"),
+        (
+            json!({"session_id": "snake", "sessionId": "camel", "conversation_id": "conversation"}),
+            "snake",
+        ),
+        (
+            json!({"session_id": " ", "sessionId": "camel", "conversation_id": "conversation"}),
+            "camel",
+        ),
+    ] {
+        let session = super::session_for_prompt(&raw, root, "grok").unwrap();
+        assert_eq!(session.id, expected);
+        assert_eq!(super::scope_key(&raw, None), Some(format!("session:{expected}")));
+    }
+    assert!(super::session_for_prompt(
+        &json!({"conversation_id": "conversation-example"}),
+        root,
+        "claude-code"
+    )
+    .is_none());
+}
