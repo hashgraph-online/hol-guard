@@ -2,7 +2,9 @@
 //! owner: heredocs that only feed data, plain `awk` filters and lookups that
 //! print where a program is without running it.
 
-use super::stdin_python::heredoc_python;
+#[path = "native_command_unmodeled_data_heredocs.rs"]
+mod data_heredocs;
+pub(super) use data_heredocs::data_heredocs;
 use super::SHELL_PREFIXES;
 
 /// Text a Python program needs to reach the operating system, load code it
@@ -77,139 +79,6 @@ pub(crate) fn python_is_builtin_only(body: &[&str]) -> bool {
                     .is_none_or(|before| before.is_whitespace() || matches!(before, ';' | ':'))
         })
     })
-}
-
-/// Every heredoc in the text feeds data, and the text without them. A heredoc
-/// is data when its delimiter is quoted or its body expands nothing and it is
-/// closed. A `python` or `python3` that reads its program from one Python
-/// reads as spelled is replaced by `true`: the program's words stay in the
-/// command text, which names the owners, so the launch adds none of its own.
-/// `None` for a heredoc that feeds anything but `cat` or such a program.
-/// The flag says whether text had any.
-pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
-    if !text.contains("<<") {
-        return Some((text.to_owned(), false));
-    }
-    let mut out: Vec<String> = Vec::new();
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let Some((before, after)) = line.split_once("<<") else {
-            out.push(line.to_owned());
-            continue;
-        };
-        if after.starts_with('<') {
-            return None;
-        }
-        let earlier = out.join("\n");
-        // A commit message heredoc may follow a command whose own words quote
-        // a substitution, which the plain split refuses. That split is only
-        // used for `git commit -F -`, checked below.
-        let (split, nested) = match super::heredoc_lead::command_start(&earlier, before) {
-            Some(split) => (split, false),
-            None => (
-                super::heredoc_lead::nested_command_start(&earlier, before)?,
-                true,
-            ),
-        };
-        let strip_tabs = after.starts_with('-');
-        let after = after.strip_prefix('-').unwrap_or(after).trim_start();
-        let quoted = after.starts_with(['\'', '"']);
-        let end = after[usize::from(quoted)..]
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .map_or(after.len(), |at| at + usize::from(quoted));
-        let delimiter = after[..end].trim_matches(['\'', '"']);
-        let mut rest = &after[end..];
-        if quoted {
-            rest = rest.strip_prefix(after.chars().next()?)?;
-        }
-        // `<<'E'O` closes on `EO`, not `E`: a delimiter word that goes on
-        // past the part read here would end the body somewhere else.
-        let ends_word = rest
-            .chars()
-            .next()
-            .is_none_or(|c| c.is_whitespace() || ";&|<>)".contains(c));
-        if delimiter.is_empty() || !ends_word || rest.contains("<<") {
-            return None;
-        }
-        let mut body = Vec::new();
-        loop {
-            let next = lines.next()?;
-            // The shell closes a heredoc only on the delimiter alone, after
-            // leading tabs for `<<-`.
-            let candidate = if strip_tabs {
-                next.trim_start_matches('\t')
-            } else {
-                next
-            };
-            if candidate == delimiter {
-                break;
-            }
-            body.push(next);
-        }
-        if !quoted && body.iter().any(|row| row.contains(['$', '`', '\\'])) {
-            return None;
-        }
-        let (lead, command) = before.split_at(split);
-        let command = command.trim();
-        // The program Python reads here is literal text that stays in the
-        // command, so its words name the owners the way an inline
-        // `python3 -c '…'` program's words do, and approving the command
-        // approves this exact program. Refusing every body with an `import`
-        // blocked ordinary edit scripts outright, with no approval left to
-        // give them, while the same program passed with `-c` was reviewed.
-        let read = heredoc_python(command) && python_reads_as_spelled(&body);
-        // Any other program may do more than read its input. `git commit -F -`
-        // reads a commit message, never a program, from a body the shell
-        // leaves literal behind a quoted delimiter.
-        let message = quoted && git_commit_reads_message(command);
-        if nested && !message {
-            return None;
-        }
-        if !read && command.split_whitespace().next() != Some("cat") && !message {
-            return None;
-        }
-        let command = if read { "true" } else { command };
-        out.push(format!("{lead}{command}{rest}"));
-    }
-    Some((out.join("\n"), true))
-}
-
-/// Whether `command` is `git commit` taking its message from standard input
-/// (`-F -`, `-F-`, `--file -` or `--file=-`).
-///
-/// The subcommand is found after git's own options, so a `commit` inside a
-/// `-c` value is not taken for it, and git never lets an alias replace a
-/// built-in command. A pipeline, a list or a redirect in the command leaves
-/// the body's reader unclear, so any operator refuses the shape.
-fn git_commit_reads_message(command: &str) -> bool {
-    let Some(pieces) = shell_pieces(command) else {
-        return false;
-    };
-    if pieces.iter().any(|(_, operator)| *operator) {
-        return false;
-    }
-    let words: Vec<&str> = pieces.iter().map(|(word, _)| word.as_str()).collect();
-    if words.first() != Some(&"git") {
-        return false;
-    }
-    let mut index = 1;
-    while let Some(word) = words.get(index) {
-        match *word {
-            "-c" | "-C" => index += 2,
-            "--no-pager" | "--no-optional-locks" | "--literal-pathspecs" => index += 1,
-            _ => break,
-        }
-    }
-    if words.get(index) != Some(&"commit") {
-        return false;
-    }
-    let options = &words[index + 1..];
-    options
-        .iter()
-        .any(|word| matches!(*word, "-F-" | "--file=-"))
-        || options
-            .windows(2)
-            .any(|pair| matches!(pair[0], "-F" | "--file") && pair[1] == "-")
 }
 
 /// One shell word or operator run, quoting kept, or `None` when a quote is
