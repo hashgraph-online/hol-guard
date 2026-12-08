@@ -653,3 +653,33 @@ def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
     assert decision is not None
     assert decision[:2] == ("review", "catalog-mcp-extension")
     assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_genealogy_tree_access_requires_local_opt_in() -> None:
+    manifest = _FILESYSTEM.with_name("mcp.genealogy-mcp.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["activation"] == "opt-in"
+    assert payload["trustClass"] == "external"
+    assert all(row["state"] != "allow" for row in payload["tools"])
+    assert mcp_tool_state(payload, "audit_tree") == "review"
+    assert mcp_tool_state(payload, "project_save") == "review"
+    assert mcp_tool_state(payload, "search_online") == "review"
+    assert mcp_tool_state(payload, "find_sources") == "inherit"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "inherit"
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json", command="uvx", args=("genealogy-mcp",), transport="stdio"
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex", server_name="genealogy-mcp", tool_name="audit_tree",
+        source_scope="project", config_path=".mcp.json", transport="stdio", server_identity=identity,
+    )
+    catalog_id = "command.mcp-genealogy-mcp"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud, artifact, "allow") is None
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(local, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(local, artifact, "block") is None
