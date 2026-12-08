@@ -237,10 +237,7 @@ fn signed_parent_harness(
 
 #[test]
 fn a_passthrough_name_without_system_identity_does_not_select_policy() {
-    let table = shim_table(&[
-        (48, "/tmp/bash"),
-        (41, "/usr/local/bin/devin"),
-    ]);
+    let table = shim_table(&[(48, "/tmp/bash"), (41, "/usr/local/bin/devin")]);
     assert_eq!(
         signed_parent_harness_with_trust(&table, 50, 49, devin_at(41), |_, _| false),
         None

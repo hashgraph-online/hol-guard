@@ -271,7 +271,8 @@ fn signed_parent(pid: i64, ppid: i64) -> Option<&'static str> {
         pid,
         ppid,
         guard_contained_process::process_signer::process_apple_system_program,
-    ) == Some((harness, harness_pid))).then_some(harness)
+    ) == Some((harness, harness_pid)))
+    .then_some(harness)
 }
 
 /// The harness found by `signed_walk` when `signed` vouches for its process.
@@ -317,9 +318,7 @@ fn signed_walk(
             return Some((harness, current));
         }
         let name = file_name(executable).trim_start_matches('-');
-        if !SIGNED_WALK_PASSTHROUGH.contains(&name)
-            || !trusted_passthrough(current, name)
-        {
+        if !SIGNED_WALK_PASSTHROUGH.contains(&name) || !trusted_passthrough(current, name) {
             return None;
         }
         current = parent;
