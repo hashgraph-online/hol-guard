@@ -360,6 +360,36 @@
       "expected_effective_segments": [],
       "id": "extension-inactive",
       "rule_id": "command.pithio.init"
+    },
+    {
+      "command": "pithio doctor",
+      "disabled_permissions": [
+        "command.pithio.permission.doctor"
+      ],
+      "enabled_extensions": [
+        "command.pithio"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "doctor-permission-off",
+      "rule_id": "command.pithio.doctor"
+    },
+    {
+      "command": "pithio init --agent claude-code --write",
+      "disabled_permissions": [
+        "command.pithio.permission.init"
+      ],
+      "enabled_extensions": [
+        "command.pithio"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "write-permission-off",
+      "rule_id": "command.pithio.init"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
