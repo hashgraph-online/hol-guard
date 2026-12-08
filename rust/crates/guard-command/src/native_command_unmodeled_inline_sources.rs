@@ -106,11 +106,32 @@ fn inline_source_expands(launch: &str) -> bool {
         return true;
     };
     let mut words = words.into_iter().filter(|word| !word.is_empty()).peekable();
-    let Some((executable, false)) = words.next().and_then(shell_word) else {
-        return true;
+    // The launch executable: the first word past assignments and the shell
+    // prefixes that only run the word after them. Only that word's own
+    // subcommand and options are the interpreter's, so a later argument that
+    // happens to be spelled `deno` is just text.
+    let name = loop {
+        let Some(raw) = words.next() else {
+            return false;
+        };
+        let Some((word, expanded)) = shell_word(raw) else {
+            return true;
+        };
+        if sets_a_variable(&word)
+            || matches!(
+                word.as_str(),
+                "builtin" | "command" | "time" | "nohup" | "exec" | "env"
+            )
+        {
+            continue;
+        }
+        if expanded {
+            return true;
+        }
+        break executable_name(&word);
     };
-    if runs_deno(&executable) {
-        // Only the actual launch executable determines the subcommand.
+    if name == "deno" {
+        // An expanded subcommand could be `eval` too.
         match words.peek().copied().map(shell_word) {
             Some(None) | Some(Some((_, true))) => return true,
             Some(Some((subcommand, false))) if subcommand == "eval" => {
@@ -120,10 +141,20 @@ fn inline_source_expands(launch: &str) -> bool {
             _ => {}
         }
     }
+    // A word that is the value of an option such as `python3 -X`, whatever
+    // it is spelled, even `--`, is not a flag and ends nothing.
+    let mut value_pending = false;
     while let Some(raw) = words.next() {
         let Some((word, expanded)) = shell_word(raw) else {
             return true;
         };
+        if value_pending {
+            value_pending = false;
+            if expanded {
+                return true;
+            }
+            continue;
+        }
         if word == "--" && !expanded {
             return false;
         }
@@ -131,13 +162,6 @@ fn inline_source_expands(launch: &str) -> bool {
             if matches!(flag, "--eval" | "--print") && expanded {
                 return true;
             }
-        }
-        if crate::pretool::inline_launch_option_takes_value(&executable, &word) {
-            // A value equal to `--` is not the end of the interpreter flags.
-            if expanded || !matches!(words.next().and_then(shell_word), Some((_, false))) {
-                return true;
-            }
-            continue;
         }
         let inline_flag = matches!(
             word.as_str(),
@@ -157,13 +181,14 @@ fn inline_source_expands(launch: &str) -> bool {
         if word.starts_with('-') && expanded {
             return true;
         }
+        value_pending = crate::pretool::interpreter_option_takes_value(&name, &word);
     }
     false
 }
 
-fn runs_deno(word: &str) -> bool {
+fn executable_name(word: &str) -> String {
     let name = word.rsplit('/').next().unwrap_or(word);
-    name.strip_suffix(".exe").unwrap_or(name) == "deno"
+    name.strip_suffix(".exe").unwrap_or(name).to_owned()
 }
 
 /// Whether the program `deno eval` runs, the first operand past its options,
@@ -327,14 +352,17 @@ mod tests {
             "/usr/bin/deno eval \"$PAYLOAD\"",
             "deno $SUB 'console.log(1)'",
             "python3 -X -- -c \"$PAYLOAD\"",
+            "python3 -W -- -c \"$PAYLOAD\"",
+            "node --require -- -e \"$PAYLOAD\"",
+            "command deno eval \"$PAYLOAD\"",
             "node --title -- -e \"$PAYLOAD\"",
+            "env deno eval \"$PAYLOAD\"",
+            "NO_COLOR=1 deno eval \"$PAYLOAD\"",
         ] {
             assert!(inline_source_expands(launch), "{launch}");
         }
         for launch in [
             "node -e 'console.log($value)'",
-            "node -e '1' deno \"$f\"",
-            "python3 -X -- -c 'print(1)'",
             "node --eval='console.log(1)'",
             "node -e \"console.log(1); console.log(2)\"",
             "node -e 'console.log(process.argv)' -- -p",
@@ -342,6 +370,11 @@ mod tests {
             "deno eval 'console.log(1)' \"$p\"",
             "deno eval --config cfg.json 'console.log(1)' \"$p\" -p",
             "deno eval --ext=js 'console.log(1)'",
+            "node -e '1' deno \"$f\"",
+            "node -e '1' deno eval \"$f\"",
+            "python3 -X dev -c 'print(1)' \"$f\"",
+            "python3 -X -- -c 'print(1)'",
+            "python3 -c 'print(1)' -- -c \"$f\"",
         ] {
             assert!(!inline_source_expands(launch), "{launch}");
         }

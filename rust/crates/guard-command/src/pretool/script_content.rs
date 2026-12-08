@@ -403,28 +403,18 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
         && structure(model, context).is_some()
 }
 
+/// Whether `option` takes the next word as its value for the interpreter
+/// `name` (a basename without `.exe`), so a `--` there is that value and not
+/// the end of the interpreter's flags.
+pub(crate) fn interpreter_option_takes_value(name: &str, option: &str) -> bool {
+    launch::option_takes_value(name, option)
+}
+
 /// Whether `deno eval` reads the next word as the value of `option`, so the
 /// word after it is not the program. Shared with the unmodeled floor, which
 /// must find the same operand this reader takes as the program.
 pub(crate) fn deno_eval_takes_value(option: &str) -> bool {
     launch::DENO_EVAL_VALUE_OPTIONS.contains(&option)
-}
-
-/// Match the value-taking options used by the launch reader before checking
-/// inline source flags in a raw shell command.
-pub(crate) fn inline_launch_option_takes_value(executable: &str, option: &str) -> bool {
-    let name = super::executable_basename(executable);
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    let python = name.strip_prefix("python").is_some_and(|version| {
-        version
-            .split('.')
-            .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
-    });
-    if python {
-        PYTHON_VALUE_OPTIONS.contains(&option)
-    } else {
-        NODE_VALUE_OPTIONS.contains(&option)
-    }
 }
 
 /// The sources of the program, when the command is one interpreter launch,

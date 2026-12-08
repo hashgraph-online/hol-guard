@@ -20,6 +20,24 @@ pub(super) const DENO_EVAL_VALUE_OPTIONS: &[&str] = &[
     "--log-level",
 ];
 
+fn is_python(name: &str) -> bool {
+    name.strip_prefix("python").is_some_and(|version| {
+        version
+            .split('.')
+            .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
+/// Whether `option` takes the next word as its value when passed to the
+/// interpreter `name`, so that word is not a flag or the program.
+pub(super) fn option_takes_value(name: &str, option: &str) -> bool {
+    if is_python(name) {
+        return PYTHON_VALUE_OPTIONS.contains(&option);
+    }
+    matches!(name, "node" | "nodejs" | "bun" | "tsx" | "deno")
+        && NODE_VALUE_OPTIONS.contains(&option)
+}
+
 /// The program an interpreter runs.
 pub(super) enum Program<'a> {
     Script(&'a str),
@@ -57,12 +75,7 @@ fn interpreter_program<'a>(
 ) -> Option<(Language, Program<'a>)> {
     let name = super::super::executable_basename(executable);
     let name = name.strip_suffix(".exe").unwrap_or(name);
-    let python = name.strip_prefix("python").is_some_and(|version| {
-        version
-            .split('.')
-            .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
-    });
-    if python {
+    if is_python(name) {
         let program = program(arguments, PYTHON_VALUE_OPTIONS, &["-c"], &["-m"])?;
         return Some((Language::Python, program));
     }

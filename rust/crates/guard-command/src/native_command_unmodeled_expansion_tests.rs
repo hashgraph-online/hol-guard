@@ -380,6 +380,7 @@ fn inline_source_flags_end_at_the_argument_boundary_and_deno_reads_its_operand()
     let home = project_home();
     for command in [
         "for f in a b; do node -e 'console.log(process.argv)' -- -p \"$f\"; done",
+        "for f in a b; do node -e '1' deno \"$f\"; done",
         r#"latest=$(find .); for p in "$latest"; do deno eval 'console.log(1)' "$p"; done"#,
         r#"latest=$(find .); for p in "$latest"; do deno eval --config cfg.json 'console.log(1)' "$p"; done"#,
     ] {
@@ -393,6 +394,8 @@ fn inline_source_flags_end_at_the_argument_boundary_and_deno_reads_its_operand()
         r#"latest=$(find .); for p in "$latest"; do deno eval --ext=js "console.log(1); $PAYLOAD" "$p"; done"#,
         r#"latest=$(find .); for p in "$latest"; do node -e "$PAYLOAD" -- -p; done"#,
         r#"latest=$(find .); for p in "$latest"; do deno $SUB "$PAYLOAD" "$p"; done"#,
+        r#"for f in a b; do python3 -X -- -c "$PAYLOAD"; done"#,
+        r#"for f in a b; do node --require -- -e "$PAYLOAD"; done"#,
     ] {
         let (action, code) = decision_in(&controls, home.path(), command);
         assert_eq!(action, "block", "{command}: {code}");
