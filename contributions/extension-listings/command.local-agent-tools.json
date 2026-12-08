@@ -30,7 +30,12 @@
       }
     }
   ],
-  "originalContributions": [],
+  "originalContributions": [
+    {
+      "kind": "pull-request",
+      "url": "https://github.com/hashgraph-online/hol-guard/pull/9526"
+    }
+  ],
   "upstream": {
     "name": "local-agent-tools",
     "url": "https://github.com/asjnaang/local-agent-tools"
