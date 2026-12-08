@@ -464,6 +464,7 @@ pub mod pretool_windows_sibling_checkout_reads;
 pub mod pretool_word_count;
 pub mod pretool_workspace_harness_config_writes;
 pub mod pretool_workspace_rg_grep_search;
+pub mod pretool_worktree_literal_and_link;
 pub mod pretool_wrangler_reads;
 pub mod pretool_zcode_dual_input;
 pub mod pretool_zcode_dx_paths;

@@ -47817,6 +47817,71 @@
       "expect": "allow"
     },
     {
+      "id": "session-ln-s-cd-sibling-wt-node-modules-then-list",
+      "fix_area": "queue",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && ln -s ../org/app-portal/node_modules node_modules && ls -la"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-ln-s-cd-sibling-wt-dot-git-then-list",
+      "fix_area": "queue",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && ln -s ../org/app-portal/.git deps && ls -la"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "session-git-worktree-add-literal-variable-destination",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "set -e; worktree=\"../app-portal-lit\"; git worktree add -b lit-lane \"$worktree\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-worktree-add-allexport-variable-destination",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "set -a; worktree=\"../app-portal-lit-a\"; git worktree add -b lit-lane-a \"$worktree\""
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-worktree-add-literal-variable-then-config-write",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "worktree=\"../app-portal-lit-b\"; git worktree add -b lit-lane-b \"$worktree\"; git config core.pager cat"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-ln-s-relative-sibling-wt-node-modules-then-branch",
       "fix_area": "queue",
       "harnesses": [
