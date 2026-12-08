@@ -605,6 +605,7 @@
       "src/pretool/git_worktree_tracking.rs",
       "src/pretool/github_conversation.rs",
       "src/pretool/github_conversation_files.rs",
+      "src/pretool/github_conversation_files_windows_tests.rs",
       "src/pretool/github_conversation_probe_tests.rs",
       "src/pretool/github_conversation_remotes.rs",
       "src/pretool/github_metadata_text.rs",

@@ -1,6 +1,7 @@
 //! The `--body-file` of a review-conversation write: one plain, bounded
 //! UTF-8 file in the work tree, in an owned temporary directory, or owned by
-//! the home owner directly in the sticky shared temporary root.
+//! the home owner directly in the sticky shared temporary root. On Windows a
+//! `/tmp/...` operand is checked at every path a shell may hand to `gh`.
 
 use std::io::Read;
 use std::path::Path;
@@ -20,17 +21,99 @@ pub(super) fn body_file_text(
     if value.is_empty() || value == "-" || value.starts_with('~') || value.len() > 4096 {
         return None;
     }
+    // Every file `gh` could open for this operand must exist-and-pass or be
+    // absent, at least one must exist, and all that exist must hold the same
+    // text: then whichever one the shell hands to `gh`, its content was read.
+    let mut found: Option<String> = None;
+    for candidate in candidate_paths(value, context)? {
+        match std::fs::symlink_metadata(&candidate) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+            Ok(_) => {}
+        }
+        let text = checked_text(&candidate, context, root)?;
+        if found.as_ref().is_some_and(|seen| *seen != text) {
+            return None;
+        }
+        found = Some(text);
+    }
+    found
+}
+
+/// The files `gh` may open for `value`. Off Windows that is the one path the
+/// shell resolves.
+#[cfg(not(windows))]
+fn candidate_paths(
+    value: &str,
+    context: super::super::PathContext<'_>,
+) -> Option<Vec<std::path::PathBuf>> {
     let path = Path::new(value);
-    let candidate = if path.is_absolute() {
+    Some(vec![if path.is_absolute() {
         path.to_path_buf()
     } else {
         Path::new(context.cwd?).join(path)
-    };
-    let metadata = std::fs::symlink_metadata(&candidate).ok()?;
+    }])
+}
+
+/// On Windows a rooted POSIX operand such as `/tmp/pr-body.md` names
+/// different files under different shells: Git Bash rewrites `/tmp` to the
+/// user's temporary directory before `gh.exe` starts, while a shell that
+/// passes argv through unchanged (Oh My Pi's embedded shell) leaves `gh.exe`
+/// to open `\tmp\pr-body.md` on the working directory's drive. The hook cannot
+/// tell which shell ran the command, so every reading is a candidate. Any
+/// other rooted operand without a drive, and a drive-relative `C:name`, is
+/// refused: its target depends on state the hook does not see.
+#[cfg(windows)]
+fn candidate_paths(
+    value: &str,
+    context: super::super::PathContext<'_>,
+) -> Option<Vec<std::path::PathBuf>> {
+    use std::path::{Component, PathBuf};
+    let path = Path::new(value);
+    let cwd = Path::new(context.cwd?);
+    if path.is_absolute() {
+        return Some(vec![path.to_path_buf()]);
+    }
+    match path.components().next() {
+        Some(Component::Prefix(_)) => return None,
+        Some(Component::RootDir) => {}
+        _ => return Some(vec![cwd.join(path)]),
+    }
+    let rest = value.strip_prefix("/tmp/")?;
+    if rest.is_empty() || !cwd.is_absolute() {
+        return None;
+    }
+    let mut candidates = vec![cwd.join(path)];
+    let profile = context
+        .home_dir
+        .map(|home| Path::new(home).join("AppData").join("Local").join("Temp"));
+    let inherited = ["TEMP", "TMP"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name))
+        .map(PathBuf::from);
+    for root in profile.into_iter().chain(inherited) {
+        if !root.is_absolute() {
+            return None;
+        }
+        let candidate = root.join(rest);
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
+    Some(candidates)
+}
+
+/// The text of one existing candidate, under every screen below.
+fn checked_text(
+    candidate: &Path,
+    context: super::super::PathContext<'_>,
+    root: &Path,
+) -> Option<String> {
+    let metadata = std::fs::symlink_metadata(candidate).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES || !single_link(&metadata) {
         return None;
     }
-    let canonical = std::fs::canonicalize(&candidate).ok()?;
+    let canonical = std::fs::canonicalize(candidate).ok()?;
     let in_work_tree = canonical.strip_prefix(root).is_ok_and(|relative| {
         !relative
             .components()
@@ -78,11 +161,16 @@ fn single_link(_metadata: &std::fs::Metadata) -> bool {
 /// A file in a temporary directory no other user can add an entry to: one
 /// below `/tmp` that the home owner owns and no one else can write, down from
 /// `/tmp`, or the home owner's private macOS temporary directory. A file the
-/// home owner owns and alone can write, directly in the sticky `/tmp`, counts
-/// too: another user can neither replace it nor change what it holds.
+/// home owner owns and alone can write, directly in the sticky `/tmp` (on
+/// Windows, a `<drive>:\tmp` only the user and administrators can change),
+/// counts too: another user can neither replace it nor change what it holds.
 fn private_temporary(canonical: &Path, context: super::super::PathContext<'_>) -> bool {
     canonical
         .parent()
         .is_some_and(|parent| super::super::git_routes::private_temporary_parent(parent, context))
         || super::super::git_routes::owned_file_in_shared_root(canonical, context)
 }
+
+#[cfg(all(test, windows))]
+#[path = "github_conversation_files_windows_tests.rs"]
+mod windows_tests;
