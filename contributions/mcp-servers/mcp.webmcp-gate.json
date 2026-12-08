@@ -31,15 +31,15 @@
   "tools": [
     {
       "name": "status",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "copy_connection",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "confirm_pairing",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "search",
@@ -55,7 +55,7 @@
     },
     {
       "name": "call",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "ask",
