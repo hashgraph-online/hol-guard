@@ -170,6 +170,10 @@ def build_protect_payload(
                         "version": 1,
                     }
                     refresh_state["additional_ready"] = True
+                    # The final authority must see the failure. Returning an
+                    # enforce config here looks like a successful refresh and
+                    # can consume a one-shot approval before the block.
+                    raise
             _ = refresh_additional_authority()
             if bool(refresh_state.get("force_block")):
                 assert current_config is not None
