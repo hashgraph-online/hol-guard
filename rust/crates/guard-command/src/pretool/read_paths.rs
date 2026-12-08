@@ -370,6 +370,12 @@ pub(super) fn resolved_path_allowed_in_scope(
     resolved_path_allowed_for_operation(canonical, home_dir, cwd, verified_temporary, false)
 }
 
+/// Whether the actual repository configuration text meets its credential
+/// and continued-line screens.
+pub fn repository_git_config_text_free(text: &str) -> bool {
+    allowances::git_config_text_free(text)
+}
+
 /// Whether `canonical`, a resolved file, is a document the repository the
 /// session works in keeps below a hidden directory, such as
 /// `.claude-plugin/plugin.json`, read from that checkout or from a linked

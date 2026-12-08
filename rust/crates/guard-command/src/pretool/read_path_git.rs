@@ -141,9 +141,16 @@ pub(in crate::pretool) fn git_config_document(
     crate::pretool::regular_file::open_regular(canonical)
         .and_then(|file| file.take(65_537).read_to_string(&mut content))
         .is_ok()
-        && content.len() <= 65_536
-        && !continued_line(&content)
-        && crate::pretool::git_config_reads::file_text_free(&content)
+        && git_config_text_free(&content)
+}
+
+/// Screen the bytes actually being reviewed, not just an earlier read of
+/// the file. The output hook repeats this check on its bounded read.
+pub(in crate::pretool) fn git_config_text_free(content: &str) -> bool {
+    content.len() <= 65_536
+        && !content.contains('\0')
+        && !continued_line(content)
+        && crate::pretool::git_config_reads::file_text_free(content)
 }
 
 /// Git joins a line that ends in a backslash with the next one, so a value can

@@ -264,3 +264,28 @@ fn a_git_config_with_a_continued_line_stays_withheld() {
     let result = review_post_tool(&read_result(&layout, &layout.main, &config, &continued));
     assert_ne!(result.model_output_action, "allow_original", "{result:?}");
 }
+
+#[test]
+fn config_output_must_match_the_screened_config_even_with_line_anchors() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    std::fs::write(&config, GIT_CONFIG_TEXT).unwrap();
+
+    let presentation = "[.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0\n…\n7:\tprecomposeunicode = true\n\n[Showing lines 1-2 of 7]";
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, presentation));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+
+    // The file on disk is clean again, but the host captured different text.
+    let continued = "[remote \"origin\"]\n\turl = https://agent:\\\nsynthetic@example.invalid/org/app.git\n";
+    for captured in [
+        continued,
+        "[credential]\n\thelper = store",
+        "[.git/config#ABCD]\n1:[credential]\n2:\thelper = store",
+        "[.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0\n[credential]\n\thelper = store",
+        "[.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = …",
+        "[.git/config#ABCD]\n1:[core]\n2:\thelper = store",
+    ] {
+        let result = review_post_tool(&read_result(&layout, &layout.main, &config, captured));
+        assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    }
+}

@@ -427,7 +427,7 @@ pub(crate) use git_read_after_allow::git_reads_after_allowed_steps;
 pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
-pub use read_paths::proven_repository_hidden_document;
+pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
 pub(crate) use script_content::launch_loopback_ports;

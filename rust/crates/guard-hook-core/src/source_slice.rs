@@ -63,6 +63,69 @@ pub(crate) fn covered_runs(output: &str, file: &str) -> Option<Vec<(usize, usize
     (!runs.is_empty()).then_some(runs)
 }
 
+/// A config's path allowance depends on its contents. Unlike a generic
+/// slice, every non-metadata row must repeat a complete line of the exact
+/// screened file. Unknown rows and stale or truncated line anchors cannot
+/// carry that allowance onto different bytes.
+pub(crate) fn config_presentation_matches(output: &str, file: &str, path: &str) -> bool {
+    let lines: Vec<&str> = file.lines().collect();
+    let mut shown = false;
+    for (index, row) in output.lines().enumerate() {
+        if row.trim().is_empty() || row.trim() == "…" {
+            continue;
+        }
+        if index == 0
+            && row.strip_prefix('[').and_then(|row| row.strip_suffix(']'))
+                .and_then(|row| row.rsplit_once('#'))
+                .is_some_and(|(name, hash)| {
+                    (name == path || name == ".git/config" || name == ".git\\config")
+                        && !hash.is_empty()
+                        && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+        {
+            continue;
+        }
+        if let Some(note) = row.strip_prefix('[').and_then(|row| row.strip_suffix(']')) {
+            if note.strip_suffix(" more lines").and_then(line_number).is_some()
+                || note.strip_prefix("Showing lines ")
+                    .and_then(|note| note.split_once(" of "))
+                    .is_some_and(|(range, total)| {
+                        range.split_once('-').is_some_and(|(first, last)| {
+                            match (line_number(first), line_number(last), line_number(total)) {
+                                (Some(first), Some(last), Some(total)) => {
+                                    first <= last && last <= total && total == lines.len()
+                                }
+                                _ => false,
+                            }
+                        })
+                    })
+            {
+                continue;
+            }
+        }
+        let Some((label, content)) = row.split_once(':') else {
+            return false;
+        };
+        if let Some((first, last)) = label.split_once('-') {
+            if content.trim() == "…"
+                && matches!((line_number(first), line_number(last)),
+                    (Some(first), Some(last)) if first <= last && last <= lines.len())
+            {
+                continue;
+            }
+            return false;
+        }
+        let Some(line) = line_number(label).and_then(|number| lines.get(number - 1)) else {
+            return false;
+        };
+        if content != *line && content.strip_prefix(' ') != Some(*line) {
+            return false;
+        }
+        shown = true;
+    }
+    shown
+}
+
 /// Whether a private key block overlaps lines `first..=last`.
 pub(crate) fn key_block_overlaps(file: &str, first: usize, last: usize) -> bool {
     let mut start = None;
