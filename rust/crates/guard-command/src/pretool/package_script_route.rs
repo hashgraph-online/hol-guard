@@ -36,6 +36,8 @@ const PACKAGE_TEST: &str = "native_package_test_readonly_containment_required";
 const NODE_TOOL: &str = "native_node_tool_readonly_containment_required";
 const NODE_BUILD: &str = "native_node_build_output_containment_required";
 const GIT: &str = "native_git_readonly_containment_required";
+#[cfg(unix)]
+const NODE_TEST: &str = "native_node_test_readonly_containment_required";
 #[cfg(not(unix))]
 const VITEST: &str = "native_vitest_readonly_containment_required";
 
@@ -173,11 +175,13 @@ pub(in crate::pretool) fn pytest_core(
     Some((core, core_cwd(model, context)))
 }
 
-/// The package-test route's own reading of a `cd` target that no repository
-/// roots: a project with a manifest roots that sandbox, and the answer is
-/// kept only when the run is in fact the package `test` script. Every other
-/// route still needs a repository, so a plain neighbouring directory does not
-/// become a place to run a build or a tool.
+/// The test routes' own reading of a `cd` target that no repository roots: a
+/// project with a manifest roots the read-only sandbox, and the answer is kept
+/// only when the run is in fact the package `test` script or Node's own test
+/// runner. A package `test` script whose body is `node --test` already runs
+/// as a Node test there, so the runner named directly takes the same sandbox.
+/// Every other route still needs a repository, so a plain neighbouring
+/// directory does not become a place to run a build or a tool.
 #[cfg(unix)]
 fn package_test_in_project(
     model: &CanonicalCommandV1,
@@ -186,7 +190,7 @@ fn package_test_in_project(
     let core = contained_core_in(model, context, ProjectRoots::RepositoryOrPackage)?;
     let cwd = core_cwd(model, context);
     let reason = super::readonly_test_reason(&core, cwd.as_deref())?;
-    if reason != PACKAGE_TEST {
+    if reason != PACKAGE_TEST && reason != NODE_TEST {
         return None;
     }
     resolved(&core, reason, cwd, context)

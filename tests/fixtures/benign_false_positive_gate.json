@@ -26490,6 +26490,38 @@
       "expect": "not_allow"
     },
     {
+      "id": "scratch-reproduction-node-test-runner",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${GAUNTLET_ROOT}/scratch/slug-repro && node --test 2>&1"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-node-test-runner-in-a-directory-without-a-manifest",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${GAUNTLET_ROOT}/scratch && node --test 2>&1"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-ls-scratch-checkout-bin",
       "fix_area": "scratch-checkout",
       "harnesses": [
