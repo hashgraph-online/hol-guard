@@ -265,7 +265,11 @@ def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
     monkeypatch.setattr(
         local_supply_chain_module,
         "evaluate_package_request_artifact",
-        lambda **_kwargs: _cloud_validation_block(),
+        lambda **_kwargs: replace(
+            _cloud_validation_block(),
+            decision="review",
+            policy_action="review",
+        ),
     )
     enforcing_config = GuardConfig(
         guard_home=guard_home,
@@ -276,17 +280,20 @@ def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
     watch_only_config = replace(enforcing_config, mode="observe")
     store = GuardStore(guard_home)
     command = ["npm", "install", "@modelcontextprotocol/server-memory@latest"]
-    blocked_payload, blocked_exit_code = build_protect_payload(
+    # The one-shot has to match this Watch request. A block verdict is not
+    # reusable, and an enforcing receipt hashes to a different request.
+    preview_payload, preview_exit_code = build_protect_payload(
         command=command,
         store=store,
         workspace_dir=workspace,
         dry_run=True,
         now="2026-08-08T03:10:00Z",
-        config=enforcing_config,
+        config=watch_only_config,
         unsafe_raw_output=False,
     )
-    assert blocked_exit_code == 2
-    receipt = blocked_payload["receipt"]
+    assert preview_exit_code == 0
+    assert preview_payload["executed"] is False
+    receipt = preview_payload["receipt"]
     assert isinstance(receipt, dict)
     approval_id = store.record_local_once_approval(
         request_id="watch-refresh-failure",
@@ -300,6 +307,27 @@ def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
         expires_at="2026-08-09T03:10:00Z",
     )
     assert approval_id is not None
+    pending: list[bool] = []
+    real_pending = local_supply_chain_module._evaluation_uses_saved_package_approval
+
+    def watch_pending(evaluation: object) -> bool:
+        result = real_pending(evaluation)
+        pending.append(result)
+        return result
+
+    monkeypatch.setattr(
+        local_supply_chain_module,
+        "_evaluation_uses_saved_package_approval",
+        watch_pending,
+    )
+    claims: list[bool] = []
+    original_claim = store.claim_approval_reuse_decision
+
+    def claim(*args: object, **kwargs: object) -> object:
+        claims.append(True)
+        return original_claim(*args, **kwargs)
+
+    monkeypatch.setattr(store, "claim_approval_reuse_decision", claim)
 
     def failed_config_refresh() -> GuardConfig:
         raise RuntimeError("simulated final authority refresh failure")
@@ -318,6 +346,8 @@ def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
     assert denied_exit_code == 2
     assert denied_payload["executed"] is False
     assert marker.exists() is False
+    assert True in pending
+    assert claims == []
     assert (
         store.resolve_policy_decision(
             "guard-cli",
