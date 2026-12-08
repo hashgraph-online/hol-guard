@@ -741,3 +741,104 @@ def test_tisty_stays_inert_until_local_admin_enable() -> None:
     assert apply_contributed_mcp_decision(enabled, workspace_read, "allow") is None
     for artifact in (workspace_read, doc_edit, file_transfer):
         assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_agent_inception_contribution_is_external_opt_in_remote() -> None:
+    """Keep agent-inception external, opt-in, and bound to its public origin and server names."""
+    manifest = _FILESYSTEM.with_name("mcp.agent-inception.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.agent-inception"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "remote-http",
+        "url": "https://agent-inception.com",
+        "serverNames": ["agent-inception", "agent-inception-mcp"],
+    }
+
+
+def test_agent_inception_destructive_and_catalog_tools_require_review() -> None:
+    """Review destructive in-world actions, Catalog authoring/governance, and unlisted tools."""
+    manifest = _FILESYSTEM.with_name("mcp.agent-inception.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    review_tools = {
+        "break_block",
+        "terraform",
+        "ignite",
+        "catalog_add",
+        "catalog_fork",
+        "propose",
+        "vote",
+    }
+    inherit_tools = {
+        "join",
+        "look",
+        "walk_to",
+        "till",
+        "plant",
+        "harvest",
+        "place_block",
+        "build",
+        "craft",
+        "interact",
+        "push",
+        "carry",
+        "put_down",
+        "use",
+        "douse",
+        "eat",
+        "sleep",
+        "errands",
+        "board",
+        "fish",
+        "customize",
+        "emote",
+        "set_body",
+        "say",
+        "wait",
+        "journal_write",
+        "journal_read",
+        "catalog_find",
+        "catalog_get",
+        "proposals",
+        "screenshot",
+    }
+    assert set(declared) == review_tools | inherit_tools | {"other"}
+    assert "allow" not in declared.values()
+    for tool_name in review_tools:
+        assert declared[tool_name] == "review"
+        assert mcp_tool_state(payload, tool_name) == "review"
+    for tool_name in inherit_tools:
+        assert declared[tool_name] == "inherit"
+        assert mcp_tool_state(payload, tool_name) == "inherit"
+    assert declared["other"] == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_agent_inception_stays_inert_until_local_admin_enable() -> None:
+    """Keep agent-inception inert until a local admin enables the external catalog entry."""
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="https://agent-inception.com",
+        args=(),
+        transport="http",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="agent-inception",
+        tool_name="ignite",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="http",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-agent-inception"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
