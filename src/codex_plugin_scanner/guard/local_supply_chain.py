@@ -24,7 +24,6 @@ from .approval_scope_support import package_request_runtime_workspace_scope
 from .cloud_audit_request import build_cloud_workspace_audit_request
 from .config import GuardConfig
 from .harness_context import HarnessContext
-from .harness_posture import config_for_harness
 from .mdm.network import managed_urlopen
 from .models import GuardAction, GuardArtifact
 from .native_mcp_proxy_decision import (
@@ -68,7 +67,6 @@ from .runtime.package_protect_projection import (
 from .runtime.package_protect_projection import (
     resolve_local_supply_chain_harness as _resolve_local_supply_chain_harness,
 )
-from .runtime.package_protect_projection import resolve_package_posture_harness
 from .runtime.restricted_archive_download import RestrictedArchiveDownload
 from .shims import package_shim_protection, package_shim_supported_managers
 from .store import GuardStore
@@ -356,7 +354,6 @@ class _PackageProtectAuthority:
     additional_policy_context: dict[str, object] | None
     observe_mode: bool
     invoking_harness: str = field(default_factory=_resolve_local_supply_chain_harness)
-    posture_harness: str | None = None
 
 
 _PackageApprovalClaimDisposition = Literal["consumed", "retained"]
@@ -488,13 +485,8 @@ def _build_package_protect_authority(
     additional_policy_context: dict[str, object] | None,
     external_archive_network_authorized: bool = False,
     invoking_harness: str | None = None,
-    posture_harness: str | None = None,
     redacted_command: str | None = None,
 ) -> _PackageProtectAuthority | None:
-    if invoking_harness is None:
-        invoking_harness = _resolve_local_supply_chain_harness()
-        posture_harness = resolve_package_posture_harness()
-    config = _harness_policy_config(config, posture_harness)
     try:
         launch_cwd = workspace_dir.expanduser().resolve(strict=True)
     except (OSError, RuntimeError):
@@ -588,8 +580,9 @@ def _build_package_protect_authority(
             additional_policy_context=additional_policy_context,
         )
         return _PackageProtectAuthority(
-            invoking_harness=invoking_harness,
-            posture_harness=posture_harness,
+            invoking_harness=invoking_harness
+            if invoking_harness is not None
+            else _resolve_local_supply_chain_harness(),
             intent=sanitized_intent,
             artifact=artifact,
             evaluation=evaluation,
@@ -606,18 +599,6 @@ def _build_package_protect_authority(
     except BaseException:
         _cleanup_external_archive_downloads(evaluation)
         raise
-
-
-def _harness_policy_config(config: GuardConfig | None, posture_harness: str | None) -> GuardConfig | None:
-    """Config as the attributed harness sees it, so a harness set to Watch only observes."""
-    if config is None or posture_harness is None:
-        return config
-    return config_for_harness(config, posture_harness)
-
-
-def _observes(config: GuardConfig, posture_harness: str | None) -> bool:
-    policy_config = _harness_policy_config(config, posture_harness)
-    return policy_config is not None and policy_config.mode == "observe"
 
 
 @binds_store_guard_home
@@ -654,7 +635,7 @@ def _final_package_protect_authority(
     if (
         saved_approval_pending
         and not config_refresh_failed
-        and (current_config is None or not _observes(current_config, initial.posture_harness))
+        and (current_config is None or current_config.mode != "observe")
     ):
         claimed_resolution = _resolve_stored_package_policy_override(
             initial_saved_evaluation,
@@ -708,7 +689,6 @@ def _final_package_protect_authority(
         additional_policy_context=additional_context,
         external_archive_network_authorized=saved_approval_claimed,
         invoking_harness=initial.invoking_harness,
-        posture_harness=initial.posture_harness,
         # The same argv redacts to the same text; reusing it keeps a resident
         # round-trip out of the window after a saved approval is claimed.
         redacted_command=initial.intent.redacted_command,

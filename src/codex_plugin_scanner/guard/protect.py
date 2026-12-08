@@ -101,6 +101,9 @@ def build_protect_payload(
 
     if len(command) == 0:
         raise ValueError("Guard protect requires a command to wrap.")
+    from .package_posture import package_posture_config
+
+    config, current_config_provider = package_posture_config(config, current_config_provider)
     request, cached_verdict = _native_protect(command, guard_home=None, store=store, cwd=workspace_dir)
     observe_mode = config is not None and config.mode == "observe"
     cached_gate = cached_verdict.blocking and not observe_mode

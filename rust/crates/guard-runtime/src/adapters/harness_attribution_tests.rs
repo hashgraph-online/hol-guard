@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use super::{
-    dispatch, environment_harness, harness_from_executable, parent_harness, runtime_hook_harness,
+    dispatch, environment_harness, harness_from_executable, parent_harness, parent_harness_process,
+    runtime_hook_harness, signed_parent_harness,
 };
 
 fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -203,6 +204,39 @@ fn an_executable_keeps_its_inner_spacing() {
     );
 }
 
+#[test]
+fn the_walk_names_the_process_id_of_the_nearest_harness() {
+    let table = "42 41 /bin/zsh\n41 40 /tmp/devin\n40 1 /opt/apps/claude";
+    assert_eq!(parent_harness_process(table, 42), Some(("devin", 41)));
+    assert_eq!(parent_harness_process(table, 40), Some(("claude-code", 40)));
+    assert_eq!(parent_harness_process("42 1 /bin/zsh", 42), None);
+}
+
+#[test]
+fn a_renamed_executable_is_not_a_signed_parent() {
+    // A copied binary named `devin` runs as this unsigned test process, and a
+    // real harness above it stays hidden behind the impostor.
+    let me = std::process::id();
+    let table = format!("42 {me} /bin/zsh\n{me} 40 /tmp/devin\n40 1 /opt/apps/devin");
+    assert_eq!(
+        signed_parent_harness(&table, 42, crate::harness_signer::signed_by_publisher),
+        None
+    );
+    assert_eq!(
+        signed_parent_harness(&table, 42, |harness, pid| harness == "devin" && pid == 40),
+        None
+    );
+    assert_eq!(
+        signed_parent_harness(&table, 42, |harness, pid| harness == "devin"
+            && pid == i64::from(me)),
+        Some("devin")
+    );
+    assert_eq!(
+        signed_parent_harness("42 1 /bin/zsh", 42, |_, _| true),
+        None
+    );
+}
+
 fn ask(request: &Value) -> Value {
     dispatch(request).expect("a valid request")
 }
@@ -250,6 +284,8 @@ fn malformed_requests_are_refused() {
         json!({"op": "environment", "env": {"A": 1}}),
         json!({"op": "parent"}),
         json!({"op": "parent", "ppid": "1"}),
+        json!({"op": "signed_parent"}),
+        json!({"op": "signed_parent", "ppid": "1"}),
         json!({"op": "runtime_hook", "env": {}}),
         json!({"op": "nonsense"}),
         json!({}),

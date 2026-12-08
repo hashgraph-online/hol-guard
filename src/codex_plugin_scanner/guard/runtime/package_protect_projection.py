@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from .harness_attribution import resolve_environment_harness, resolve_parent_process_harness
+from .harness_attribution import (
+    resolve_environment_harness,
+    resolve_parent_process_harness,
+    resolve_signed_parent_process_harness,
+)
 
 LOCAL_SUPPLY_CHAIN_HARNESS = "guard-cli"
 
@@ -25,9 +29,11 @@ def resolve_package_posture_harness() -> str | None:
     """The harness whose own protection posture an intercepted package command uses.
 
     A user can set one harness to Watch. Any command can set a harness's
-    environment markers, so the markers alone never select a posture: the
-    nearest harness among the parent processes must name the same harness.
-    Otherwise, or when attribution is unavailable, the global posture applies.
+    environment markers or run a binary renamed after it, so neither selects a
+    posture: the nearest harness among the parent processes must be the one
+    the markers name, and the kernel must report that process signed by the
+    harness's publisher. Otherwise, or when attribution is unavailable, the
+    global posture applies.
     """
 
     from ..native_runner_authority import NativeRunnerAuthorityError
@@ -36,7 +42,7 @@ def resolve_package_posture_harness() -> str | None:
         environment = resolve_environment_harness()
         if environment is None:
             return None
-        return environment if resolve_parent_process_harness() == environment else None
+        return environment if resolve_signed_parent_process_harness() == environment else None
     except NativeRunnerAuthorityError:
         return None
 

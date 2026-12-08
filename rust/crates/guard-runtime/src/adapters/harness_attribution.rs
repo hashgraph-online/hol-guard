@@ -8,12 +8,16 @@
 //!   which only it knows) and answers the nearest harness executable. Only
 //!   executable names are read, never arguments or process environments, and
 //!   the walk is bounded in depth and time. A failure leaves the origin unknown.
+//! - `signed_parent` answers the same nearest harness only when the kernel
+//!   reports that process's running image signed by that harness's publisher.
+//!   A renamed or copied executable keeps its own signer, so it fails.
 //! - `runtime_hook` answers the harness a hook runs as: Claude-compatible
 //!   hooks that run inside Cursor are Cursor's.
 //! - `origin_env` answers the variable that stamps a known harness onto a
 //!   Guard-spawned child.
 //!
-//! None of these answers is an authorization or a policy selector.
+//! Only `signed_parent` may select a policy; the other answers are display and
+//! request identity.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
@@ -196,6 +200,12 @@ fn row(line: &str) -> Option<(i64, (i64, &str))> {
 /// The nearest harness executable among the ancestors of `ppid` in a
 /// `pid ppid comm` table.
 fn parent_harness(table: &str, ppid: i64) -> Option<&'static str> {
+    parent_harness_process(table, ppid).map(|(harness, _)| harness)
+}
+
+/// The nearest harness executable among the ancestors of `ppid`, with the
+/// process id it runs as.
+fn parent_harness_process(table: &str, ppid: i64) -> Option<(&'static str, i64)> {
     let parents: HashMap<i64, (i64, &str)> = table.lines().filter_map(row).collect();
     let mut pid = ppid;
     let mut seen = HashSet::new();
@@ -205,10 +215,10 @@ fn parent_harness(table: &str, ppid: i64) -> Option<&'static str> {
         }
         seen.insert(pid);
         let (parent, executable) = parents[&pid];
-        pid = parent;
         if let Some(harness) = harness_from_executable(executable) {
-            return Some(harness);
+            return Some((harness, pid));
         }
+        pid = parent;
     }
     None
 }
@@ -216,6 +226,24 @@ fn parent_harness(table: &str, ppid: i64) -> Option<&'static str> {
 fn parent(ppid: i64) -> Option<&'static str> {
     let table = crate::posix_processes::parent_table(PARENT_TIMEOUT)?;
     parent_harness(&table, ppid)
+}
+
+/// The nearest harness ancestor, answered only when its running image is
+/// signed by that harness's publisher. See `harness_signer`.
+fn signed_parent(ppid: i64) -> Option<&'static str> {
+    let table = crate::posix_processes::parent_table(PARENT_TIMEOUT)?;
+    signed_parent_harness(&table, ppid, crate::harness_signer::signed_by_publisher)
+}
+
+/// The nearest harness ancestor in `table` when `signed` vouches for it. A
+/// nearer impostor hides any real harness above it, so the answer is unknown.
+fn signed_parent_harness(
+    table: &str,
+    ppid: i64,
+    signed: impl Fn(&str, i64) -> bool,
+) -> Option<&'static str> {
+    let (harness, pid) = parent_harness_process(table, ppid)?;
+    signed(harness, pid).then_some(harness)
 }
 
 fn env_field(args: &Map<String, Value>) -> Result<Env, &'static str> {
@@ -240,6 +268,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     match text_field(args, "op")? {
         "environment" => Ok(json!({ "harness": environment_harness(&env_field(args)?) })),
         "parent" => Ok(json!({ "harness": parent(ppid_field(args)?) })),
+        "signed_parent" => Ok(json!({ "harness": signed_parent(ppid_field(args)?) })),
         "runtime_hook" => {
             let requested = text_field(args, "requested")?;
             Ok(json!({ "harness": runtime_hook_harness(requested, &env_field(args)?) }))
