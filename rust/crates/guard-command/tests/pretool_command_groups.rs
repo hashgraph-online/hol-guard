@@ -379,11 +379,28 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             ("{ cat package.json >&1} ; } && ls", false),
             ("(cat package.json >& out) && ls", false),
             ("(cat package.json 2>/dev/null </dev/null) && ls", false),
-            // A sink after the group belongs to the child the blanked text loses.
-            ("(cat package.json) 2>/dev/null && ls", false),
+            // A sink after the group opens no file either. The blanked text
+            // hands it to the last command only, which changes where output
+            // goes and nothing the list inside can run.
+            ("(cat package.json) 2>/dev/null && ls", true),
+            ("ls -la && (cat package.json 2>/dev/null; ls) 2>&1", true),
+            ("(cat package.json; ls) 2>&1 && ls", true),
+            ("(cat package.json) >/dev/null 2>&1; ls", true),
+            ("{ cat package.json; ls; } 2>&1 && ls", true),
+            // A file sink, a pipe or a background job after the group, or a
+            // sink the shell reads as a file name, keeps the refusal.
+            ("(cat package.json) > out.txt && ls", false),
+            ("(cat package.json) 2>&1 > out.txt && ls", false),
+            ("(cat package.json) 2>/dev/nullx && ls", false),
+            ("(cat package.json) >&1} && ls", false),
+            ("(cat package.json) 2>&1 | cat", false),
+            ("(cat package.json) 2>&1 & ls", false),
+            ("(cat package.json) </dev/null && ls", false),
             // The list inside still decides.
             ("(cat .env 2>/dev/null) && ls", false),
+            ("(cat .env) 2>&1 && ls", false),
             ("(cat package.json 2>/dev/null; rm package.json) && ls", false),
+            ("(cat package.json; rm package.json) 2>&1 && ls", false),
         ] {
             assert_eq!(
                 evaluate(harness, command, &project) == "allow",

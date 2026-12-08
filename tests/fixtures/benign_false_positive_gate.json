@@ -9973,6 +9973,33 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-home-shell-profile-read-stays-reviewable",
+      "fix_area": "shell",
+      "harnesses": ["omp", "claude-code", "codex"],
+      "tool": "shell",
+      "tool_input": { "command": "ls -1 ~/.nvm/versions/node/ 2>&1; cat ~/.zshrc 2>&1" },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-home-shell-profile-quoted-read-stays-reviewable",
+      "fix_area": "shell",
+      "harnesses": ["omp", "claude-code", "codex"],
+      "tool": "shell",
+      "tool_input": { "command": "if [ -f \"$HOME/.zshrc\" ]; then cat \"$HOME/.zshrc\"; else echo missing; fi" },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-home-workflow-config-read-stays-reviewable",
+      "fix_area": "shell",
+      "harnesses": ["omp", "claude-code", "codex"],
+      "tool": "shell",
+      "tool_input": { "command": "cat ~/.github/workflows/nightly.yml" },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "shell-substitution-single-quoted-backtick-reviewed",
       "fix_area": "shell",
       "harnesses": [
@@ -90054,6 +90081,33 @@
       "harnesses": ["omp", "claude-code", "codex"],
       "tool": "shell",
       "tool_input": { "command": "(cat package.json 2>/dev/null; rm -rf src) && ls" },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "descriptor-sink-after-subshell-group",
+      "fix_area": "shell",
+      "harnesses": ["omp", "claude-code", "codex"],
+      "tool": "shell",
+      "tool_input": { "command": "ls -la && git status && git log --oneline | head -5 && (cat package.json 2>/dev/null; node -v; npm -v) 2>&1" },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-descriptor-sink-after-group-hides-delete",
+      "fix_area": "shell",
+      "harnesses": ["omp", "claude-code", "codex"],
+      "tool": "shell",
+      "tool_input": { "command": "ls -la && (cat package.json 2>/dev/null; rm -rf src) 2>&1" },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-file-sink-after-subshell-group",
+      "fix_area": "shell",
+      "harnesses": ["omp", "claude-code", "codex"],
+      "tool": "shell",
+      "tool_input": { "command": "ls -la && (cat package.json; node -v) 2>&1 > notes.txt" },
       "cwd": "worktree",
       "expect": "not_allow"
     },

@@ -304,14 +304,39 @@ fn opens_a_list_element(chars: &[char], last_significant: Option<usize>) -> bool
 /// it, or the operator that starts the next element does. A single `|` or `&`
 /// after the group keeps the child shell the blanked text loses, so the list
 /// inside would pipe or background only its own last command.
+///
+/// Descriptor sinks may sit between the group and that operator, as in
+/// `(cat package.json; node -v) 2>&1 && ls`. A sink that opens no file
+/// (`2>&1`, `>&2`, `>/dev/null`) only moves where the group's output goes, so
+/// it stays in the text the brackets leave behind and changes nothing the list
+/// inside can run. Any other redirect still ends the reading here.
 fn ends_a_list_element(chars: &[char], close: usize) -> bool {
-    let rest = &chars[close + 1..];
-    let Some(offset) = rest.iter().position(|value| !matches!(*value, ' ' | '\t')) else {
+    let mut index = close + 1;
+    loop {
+        while chars
+            .get(index)
+            .is_some_and(|value| matches!(*value, ' ' | '\t'))
+        {
+            index += 1;
+        }
+        let mut operator = index;
+        while chars.get(operator).is_some_and(char::is_ascii_digit) {
+            operator += 1;
+        }
+        if chars.get(operator) != Some(&'>') {
+            break;
+        }
+        let Some(end) = inert_sink_end(chars, operator) else {
+            return false;
+        };
+        index = end + 1;
+    }
+    let Some(value) = chars.get(index) else {
         return true;
     };
-    match rest[offset] {
+    match value {
         ';' | '\n' => true,
-        '&' | '|' => rest.get(offset + 1) == Some(&rest[offset]),
+        '&' | '|' => chars.get(index + 1) == Some(value),
         _ => false,
     }
 }
