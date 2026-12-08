@@ -54,7 +54,24 @@ pub(super) fn exact_safe_command(
 /// script on a failure. Each step must be followed by `;` or `&&`, and the
 /// add still has to prove on its own.
 fn without_leading_literals(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
-    let mut skip = 0;
+    let skip = inert_literal_prefix(model, 0)?;
+    if skip == 0 {
+        return None;
+    }
+    let mut rest = model.clone();
+    rest.segments.drain(..skip);
+    Some(rest)
+}
+
+/// How far a strict-mode `set` and shell-local literal assignments extend
+/// from `from`. Each consumed step is followed by `;` or `&&`.
+///
+/// `None` means one of those steps is followed by another separator. A
+/// partial strip would hide the step that made the chain opaque, so the
+/// caller keeps the whole prefix. The index is the first segment that is
+/// not part of the prefix. These steps do not move a Git reference.
+pub(super) fn inert_literal_prefix(model: &CanonicalCommandV1, from: usize) -> Option<usize> {
+    let mut skip = from;
     while skip + 1 < model.segments.len() {
         let segment = &model.segments[skip];
         let strict_set = segment.executable.as_deref() == Some("set")
@@ -77,12 +94,7 @@ fn without_leading_literals(model: &CanonicalCommandV1) -> Option<CanonicalComma
         }
         skip += 1;
     }
-    if skip == 0 {
-        return None;
-    }
-    let mut rest = model.clone();
-    rest.segments.drain(..skip);
-    Some(rest)
+    Some(skip)
 }
 
 /// The proof above, told whether a step the model does not carry may already

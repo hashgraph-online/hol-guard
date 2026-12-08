@@ -128,7 +128,13 @@ fn project(
     producers: &timeout::Producers,
 ) -> PreToolResultV1 {
     let unevaluated = raw.reason_code == EVALUATION_FAILED;
-    if raw.minimum_action != "review" && !unevaluated {
+    // The Git execution-context floor runs on the text as written, before
+    // `$worktree` is the literal directory it was assigned. Project that
+    // floor the same way as a review: the substituted command is judged
+    // again, floor included, and only its allow replaces this one.
+    let git_floor = raw.minimum_action == "require-reapproval"
+        && raw.reason_code == "native_git_execution_context_review";
+    if raw.minimum_action != "review" && !unevaluated && !git_floor {
         return raw;
     }
     let Some(command) = super::extract_generic_signals(payload)

@@ -223,11 +223,16 @@ pub(in super::super) fn reads_in_entered_checkout(
     };
     // Anything before the add may move the start point, so the proof then
     // admits only the standard LFS filter. A proven leading `cd` moves
-    // nothing: it names a directory and stops.
+    // nothing: it names a directory and stops. A strict-mode `set` and a
+    // shell-local literal assignment do not move it either.
+    let reference_may_move = match super::inert_literal_prefix(model, start) {
+        Some(covered) => add > covered,
+        None => true,
+    };
     matches!(
         super::proven_checkout(
             &model.segments[add],
-            add > start,
+            reference_may_move,
             context,
             deadline,
             execution_environment,
