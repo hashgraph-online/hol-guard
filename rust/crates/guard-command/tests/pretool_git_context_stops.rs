@@ -168,6 +168,84 @@ fn cleanup_cannot_invalidate_a_later_git_configuration_proof() {
     }
 }
 
+/// A global include that cleanup cannot touch is not a reason to hold the
+/// chain, whether or not its condition applies to this repository. One whose
+/// file sits in, or is reached through a link into, the removed worktree is.
+#[test]
+fn includes_that_survive_cleanup_do_not_hold_a_chain() {
+    let session = session("ctxstops-includes");
+    let w = session.worktree.display().to_string();
+    let home = session.home.display().to_string();
+    let shared = session.home.join(".config/git/shared-lane.cfg");
+    std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    std::fs::write(&shared, "[user]\n\tname = Example Person\n").unwrap();
+    let chain = format!("git worktree remove {w} && git status --short");
+    let allowed = |config: String| {
+        std::fs::write(session.home.join(".gitconfig"), &config).unwrap();
+        let result = session.evaluate_at(&chain, &session.primary);
+        assert_eq!(
+            result.minimum_action, "allow",
+            "{config}: {}",
+            result.reason_code
+        );
+    };
+    allowed(format!(
+        "[includeIf \"gitdir:{home}/Code/other-lane/\"]\n\tpath = {}\n",
+        shared.display()
+    ));
+    allowed(format!("[include]\n\tpath = {}\n", shared.display()));
+    allowed("[include]\n\tpath = ~/.config/git/shared-lane.cfg\n".to_owned());
+    allowed(format!(
+        "[includeIf \"gitdir:{home}/Code/other-lane/\"]\n\tpath = .config/git/shared-lane.cfg\n"
+    ));
+    // Includes that a removal can take away or redirect keep the review.
+    let inside = session.worktree.join("inside.cfg");
+    std::fs::write(&inside, "[user]\n\tname = Example Person\n").unwrap();
+    let link = session.home.join(".config/git/linked-lane.cfg");
+    std::os::unix::fs::symlink(&inside, &link).unwrap();
+    for path in [inside.clone(), link.clone()] {
+        for config in [
+            format!(
+                "[includeIf \"gitdir:{home}/Code/other-lane/\"]\n\tpath = {}\n",
+                path.display()
+            ),
+            format!("[include]\n\tpath = {}\n", path.display()),
+        ] {
+            std::fs::write(session.home.join(".gitconfig"), &config).unwrap();
+            let result = session.evaluate_at(&chain, &session.primary);
+            assert_ne!(result.minimum_action, "allow", "{config}");
+        }
+    }
+    // A missing include is skipped by Git; it stays harmless only while its
+    // path does not run into the removed worktree, directly or through a link.
+    let absent = session.home.join(".config/git/absent-lane.cfg");
+    allowed(format!("[include]\n\tpath = {}\n", absent.display()));
+    let linked_directory = session.home.join(".config/git/linked-directory");
+    std::os::unix::fs::symlink(&session.worktree, &linked_directory).unwrap();
+    for path in [
+        session.worktree.join("missing.cfg"),
+        linked_directory.join("missing.cfg"),
+    ] {
+        for config in [
+            format!(
+                "[includeIf \"gitdir:{home}/Code/other-lane/\"]\n\tpath = {}\n",
+                path.display()
+            ),
+            format!("[include]\n\tpath = {}\n", path.display()),
+        ] {
+            std::fs::write(session.home.join(".gitconfig"), &config).unwrap();
+            let result = session.evaluate_at(&chain, &session.primary);
+            assert_ne!(result.minimum_action, "allow", "{config}");
+        }
+    }
+    for odd in ["~someone/lane.cfg", "%(prefix)/lane.cfg"] {
+        let config = format!("[include]\n\tpath = {odd}\n");
+        std::fs::write(session.home.join(".gitconfig"), &config).unwrap();
+        let result = session.evaluate_at(&chain, &session.primary);
+        assert_ne!(result.minimum_action, "allow", "{config}");
+    }
+}
+
 /// Attribute rules also come from `info/attributes` and the user's default
 /// attributes file, which no configuration names. A link in either that points
 /// into the worktree being removed loses its rule with the removal.

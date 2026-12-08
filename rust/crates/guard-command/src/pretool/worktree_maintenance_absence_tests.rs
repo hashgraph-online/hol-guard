@@ -164,7 +164,7 @@ fn attribute_survival_uses_exact_filename_and_read_routes() {
     fs::create_dir(&removed).unwrap();
     let attributes = removed.join("attributes ");
     fs::write(&attributes, "").unwrap();
-    assert!(!super::chain::attributes_file_survives(
+    assert!(!super::sources::attributes_file_survives(
         attributes.to_str(),
         &root,
         &[removed]

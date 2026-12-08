@@ -12,6 +12,8 @@ use std::time::Instant;
 
 #[path = "worktree_maintenance_chain.rs"]
 pub(super) mod chain;
+#[path = "worktree_maintenance_sources.rs"]
+mod sources;
 
 enum Maintenance<'a> {
     Prune,
