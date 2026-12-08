@@ -152,3 +152,11 @@ def test_wheel_source_runs_a_downloaded_wheel_on_its_own_platform(monkeypatch, t
     assert (source.platform, source.expected_sha, seen) == (platform, HEAD, [platform])
     with pytest.raises(RuntimeError, match="embedded source sha"):
         inputs_mod.wheel_source(wheel, BUILT, tmp_path / "again", "image")
+
+
+def test_wheel_platform_reads_a_symlinked_wheel_by_its_target(tmp_path):
+    wheel = tmp_path / f"hol_guard-1.0.0-py3-none-{inputs_mod.ARM_WHEEL_TAG}.whl"
+    _native_wheel(wheel, sha=HEAD, tag=inputs_mod.ARM_WHEEL_TAG)
+    link = tmp_path / "latest.whl"
+    link.symlink_to(wheel)
+    assert inputs_mod.wheel_platform(link) == inputs_mod.ARM_PLATFORM

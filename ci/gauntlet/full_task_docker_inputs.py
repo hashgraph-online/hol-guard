@@ -265,9 +265,10 @@ WHEEL_PLATFORMS = {ARM_WHEEL_TAG: ARM_PLATFORM, AMD_WHEEL_TAG: PLATFORM}
 
 
 def wheel_platform(wheel: Path) -> str:
-    """The container platform a native hol-guard wheel runs on, from its file name."""
+    """The container platform a native hol-guard wheel runs on, from its (symlink-resolved) file name."""
+    name = Path(wheel).resolve().name
     for tag, platform in WHEEL_PLATFORMS.items():
-        if wheel.name.startswith("hol_guard-") and wheel.name.endswith(f"-{tag}.whl"):
+        if name.startswith("hol_guard-") and name.endswith(f"-{tag}.whl"):
             return platform
     raise ValueError(f"--guard-wheel must be a {' or '.join(WHEEL_PLATFORMS)} hol-guard wheel")
 
