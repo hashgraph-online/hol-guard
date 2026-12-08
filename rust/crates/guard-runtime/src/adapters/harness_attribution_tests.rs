@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::{
     dispatch, environment_harness, harness_from_executable, parent_harness, parent_harness_process,
-    runtime_hook_harness, signed_parent_harness,
+    runtime_hook_harness, signed_parent_harness as signed_parent_harness_with_trust,
 };
 
 fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -223,6 +223,43 @@ fn shim_table(chain: &[(i64, &str)]) -> String {
         rows.push(format!("{pid} {parent} {executable}"));
     }
     rows.join("\n")
+}
+
+// The process table and code-signing answers are independent evidence.
+fn signed_parent_harness(
+    table: &str,
+    pid: i64,
+    ppid: i64,
+    signed: impl Fn(&str, i64) -> bool,
+) -> Option<(&'static str, i64)> {
+    signed_parent_harness_with_trust(table, pid, ppid, signed, |_, _| true)
+}
+
+#[test]
+fn a_passthrough_name_without_system_identity_does_not_select_policy() {
+    let table = shim_table(&[
+        (48, "/tmp/bash"),
+        (41, "/usr/local/bin/devin"),
+    ]);
+    assert_eq!(
+        signed_parent_harness_with_trust(&table, 50, 49, devin_at(41), |_, _| false),
+        None
+    );
+    let table = shim_table(&[
+        (48, "/bin/bash"),
+        (47, "/usr/bin/env"),
+        (41, "/usr/local/bin/devin"),
+    ]);
+    assert_eq!(
+        signed_parent_harness_with_trust(&table, 50, 49, devin_at(41), |pid, name| {
+            matches!((pid, name), (48, "bash") | (47, "env"))
+        }),
+        Some(("devin", 41))
+    );
+    assert_eq!(
+        signed_parent_harness_with_trust(&table, 50, 49, devin_at(41), |pid, _| pid == 48),
+        None
+    );
 }
 
 fn devin_at(expected: i64) -> impl Fn(&str, i64) -> bool {

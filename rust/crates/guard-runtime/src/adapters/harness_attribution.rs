@@ -231,7 +231,8 @@ fn parent(ppid: i64) -> Option<&'static str> {
 /// Programs that may stand between a harness and the package command it runs
 /// in a signed walk: shells and plain wrappers that run their argument. Any
 /// other process, such as another agent started by the harness, ends the walk
-/// without an answer, because its commands are not the harness's own.
+/// without an answer. Names are only candidates; the running image must be
+/// independently verified as an Apple system program.
 const SIGNED_WALK_PASSTHROUGH: [&str; 12] = [
     "sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "gtimeout", "nice", "nohup",
     "time",
@@ -259,12 +260,18 @@ fn signed_parent(pid: i64, ppid: i64) -> Option<&'static str> {
         pid,
         ppid,
         crate::harness_signer::signed_by_publisher,
+        guard_contained_process::process_signer::process_apple_system_program,
     )?;
     // The signature lookup goes by process id. Read the table again so a
     // harness that exited, and whose id was reused, is not trusted: a new
     // process can never become an ancestor of one that already runs.
     let table = crate::posix_processes::parent_table(PARENT_TIMEOUT)?;
-    (signed_walk(&table, pid, ppid) == Some((harness, harness_pid))).then_some(harness)
+    (signed_walk(
+        &table,
+        pid,
+        ppid,
+        guard_contained_process::process_signer::process_apple_system_program,
+    ) == Some((harness, harness_pid))).then_some(harness)
 }
 
 /// The harness found by `signed_walk` when `signed` vouches for its process.
@@ -273,8 +280,9 @@ fn signed_parent_harness(
     pid: i64,
     ppid: i64,
     signed: impl Fn(&str, i64) -> bool,
+    trusted_passthrough: impl Fn(i64, &str) -> bool,
 ) -> Option<(&'static str, i64)> {
-    let (harness, harness_pid) = signed_walk(table, pid, ppid)?;
+    let (harness, harness_pid) = signed_walk(table, pid, ppid, trusted_passthrough)?;
     signed(harness, harness_pid).then_some((harness, harness_pid))
 }
 
@@ -283,7 +291,12 @@ fn signed_parent_harness(
 /// image, at most `SHIM_PROCESSES` of them, are the package shim and are
 /// skipped. After them, only `SIGNED_WALK_PASSTHROUGH` programs may stand
 /// before the harness.
-fn signed_walk(table: &str, pid: i64, ppid: i64) -> Option<(&'static str, i64)> {
+fn signed_walk(
+    table: &str,
+    pid: i64,
+    ppid: i64,
+    trusted_passthrough: impl Fn(i64, &str) -> bool,
+) -> Option<(&'static str, i64)> {
     let parents: HashMap<i64, (i64, &str)> = table.lines().filter_map(row).collect();
     let own = parents.get(&pid).map(|(_, executable)| *executable)?;
     let mut current = ppid;
@@ -304,7 +317,9 @@ fn signed_walk(table: &str, pid: i64, ppid: i64) -> Option<(&'static str, i64)> 
             return Some((harness, current));
         }
         let name = file_name(executable).trim_start_matches('-');
-        if !SIGNED_WALK_PASSTHROUGH.contains(&name) {
+        if !SIGNED_WALK_PASSTHROUGH.contains(&name)
+            || !trusted_passthrough(current, name)
+        {
             return None;
         }
         current = parent;

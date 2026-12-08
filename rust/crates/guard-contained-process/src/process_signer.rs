@@ -33,6 +33,28 @@ pub fn process_signed_as(_pid: i64, _identifier: &str, _team: &str) -> bool {
     false
 }
 
+/// Verify an Apple-signed system utility by its running image, not the
+/// process name. Third-party and unsigned wrappers cannot choose policy.
+#[cfg(target_os = "macos")]
+pub fn process_apple_system_program(pid: i64, name: &str) -> bool {
+    if !valid_identifier(name) {
+        return false;
+    }
+    let Ok(pid) = i32::try_from(pid) else {
+        return false;
+    };
+    if pid <= 1 {
+        return false;
+    }
+    let requirement = format!("identifier \"com.apple.{name}\" and anchor apple");
+    unsafe { macos::check(pid, &requirement) }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn process_apple_system_program(_pid: i64, _name: &str) -> bool {
+    false
+}
+
 /// A Developer ID team identifier is ten upper-case letters and digits. Any
 /// other text never reaches the requirement language. The signature check is
 /// macOS-only, so other production builds omit this helper; tests still cover it.
