@@ -92,18 +92,21 @@ def build_protect_payload(
     current_config_provider: Callable[[], GuardConfig] | None = None,
     unsafe_raw_output: bool = False,
     waited_request_ids: tuple[str, ...] = (),
+    package_shim: bool = False,
 ) -> tuple[dict[str, object], int]:
     """Evaluate and optionally execute an install command.
 
     ``waited_request_ids`` names the approval requests this process queued and
-    waited on; only the re-check after that wait passes them.
+    waited on; only the re-check after that wait passes them. ``package_shim``
+    marks a command the package shim intercepted, the only kind that may take
+    the posture of the harness that ran it.
     """
 
     if len(command) == 0:
         raise ValueError("Guard protect requires a command to wrap.")
     from .package_posture import package_posture_config
 
-    config, current_config_provider = package_posture_config(config, current_config_provider)
+    config, current_config_provider = package_posture_config(config, current_config_provider, package_shim=package_shim)
     request, cached_verdict = _native_protect(command, guard_home=None, store=store, cwd=workspace_dir)
     observe_mode = config is not None and config.mode == "observe"
     cached_gate = cached_verdict.blocking and not observe_mode

@@ -47,7 +47,7 @@ def resolve_signed_parent_process_harness() -> str | None:
     Unlike the other answers here, this one may select a policy: a renamed or
     copied executable keeps its own signer, so it cannot pass as the harness.
     """
-    return _harness(_ask("signed_parent", ppid=os.getppid()))
+    return _harness(_ask("signed_parent", pid=os.getpid(), ppid=os.getppid()))
 
 
 def resolve_environment_harness(env: Mapping[str, str] | None = None) -> str | None:

@@ -228,22 +228,79 @@ fn parent(ppid: i64) -> Option<&'static str> {
     parent_harness(&table, ppid)
 }
 
-/// The nearest harness ancestor, answered only when its running image is
-/// signed by that harness's publisher. See `harness_signer`.
-fn signed_parent(ppid: i64) -> Option<&'static str> {
+/// Programs that may stand between a harness and the package command it runs
+/// in a signed walk: shells and plain wrappers that run their argument. Any
+/// other process, such as another agent started by the harness, ends the walk
+/// without an answer, because its commands are not the harness's own.
+const SIGNED_WALK_PASSTHROUGH: [&str; 12] = [
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "gtimeout", "nice", "nohup",
+    "time",
+];
+
+/// At most this many leading ancestors are Guard's own package shim: the
+/// shim script's interpreter and, for a bundled build, its launcher.
+const SHIM_PROCESSES: usize = 2;
+
+/// The harness that ran package command `pid`, answered only when its running
+/// image is the harness's own signed executable. See `harness_signer`.
+fn signed_parent(pid: i64, ppid: i64) -> Option<&'static str> {
     let table = crate::posix_processes::parent_table(PARENT_TIMEOUT)?;
-    signed_parent_harness(&table, ppid, crate::harness_signer::signed_by_publisher)
+    let (harness, harness_pid) = signed_parent_harness(
+        &table,
+        pid,
+        ppid,
+        crate::harness_signer::signed_by_publisher,
+    )?;
+    // The signature lookup goes by process id. Read the table again so a
+    // harness that exited, and whose id was reused, is not trusted: a new
+    // process can never become an ancestor of one that already runs.
+    let table = crate::posix_processes::parent_table(PARENT_TIMEOUT)?;
+    (signed_walk(&table, pid, ppid) == Some((harness, harness_pid))).then_some(harness)
 }
 
-/// The nearest harness ancestor in `table` when `signed` vouches for it. A
-/// nearer impostor hides any real harness above it, so the answer is unknown.
+/// The harness found by `signed_walk` when `signed` vouches for its process.
 fn signed_parent_harness(
     table: &str,
+    pid: i64,
     ppid: i64,
     signed: impl Fn(&str, i64) -> bool,
-) -> Option<&'static str> {
-    let (harness, pid) = parent_harness_process(table, ppid)?;
-    signed(harness, pid).then_some(harness)
+) -> Option<(&'static str, i64)> {
+    let (harness, harness_pid) = signed_walk(table, pid, ppid)?;
+    signed(harness, harness_pid).then_some((harness, harness_pid))
+}
+
+/// The harness that ran package command `pid` (whose parent is `ppid`), with
+/// the process id it runs as. The leading ancestors that run the same
+/// executable as `pid`, at most `SHIM_PROCESSES` of them, are Guard's own
+/// package shim and are skipped. After
+/// them, only `SIGNED_WALK_PASSTHROUGH` programs may stand before the harness.
+fn signed_walk(table: &str, pid: i64, ppid: i64) -> Option<(&'static str, i64)> {
+    let parents: HashMap<i64, (i64, &str)> = table.lines().filter_map(row).collect();
+    let own = parents.get(&pid).map(|(_, executable)| *executable)?;
+    let mut current = ppid;
+    let mut seen = HashSet::new();
+    let mut shim_left = SHIM_PROCESSES;
+    for _ in 0..PARENT_DEPTH {
+        if current <= 1 || !seen.insert(current) {
+            return None;
+        }
+        let (parent, executable) = *parents.get(&current)?;
+        if shim_left > 0 && executable == own {
+            shim_left -= 1;
+            current = parent;
+            continue;
+        }
+        shim_left = 0;
+        if let Some(harness) = harness_from_executable(executable) {
+            return Some((harness, current));
+        }
+        let name = file_name(executable).trim_start_matches('-');
+        if !SIGNED_WALK_PASSTHROUGH.contains(&name) {
+            return None;
+        }
+        current = parent;
+    }
+    None
 }
 
 fn env_field(args: &Map<String, Value>) -> Result<Env, &'static str> {
@@ -268,7 +325,10 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     match text_field(args, "op")? {
         "environment" => Ok(json!({ "harness": environment_harness(&env_field(args)?) })),
         "parent" => Ok(json!({ "harness": parent(ppid_field(args)?) })),
-        "signed_parent" => Ok(json!({ "harness": signed_parent(ppid_field(args)?) })),
+        "signed_parent" => {
+            let pid = args.get("pid").and_then(Value::as_i64).ok_or(ERR_INVALID)?;
+            Ok(json!({ "harness": signed_parent(pid, ppid_field(args)?) }))
+        }
         "runtime_hook" => {
             let requested = text_field(args, "requested")?;
             Ok(json!({ "harness": runtime_hook_harness(requested, &env_field(args)?) }))

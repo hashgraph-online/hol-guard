@@ -1,4 +1,4 @@
-//! The Developer ID team that signs each harness executable Guard can verify.
+//! The signing identity of each harness executable Guard can verify.
 //!
 //! A harness's name, its environment markers and its parent-process name can
 //! all be produced by any command, so none of them may pick a policy. The
@@ -6,34 +6,36 @@
 //! another program. Only a harness listed here can be verified, and only on
 //! macOS; every other harness and platform stays unverified.
 
-/// `(harness, Developer ID team)`. The team is the `subject.OU` of the leaf
-/// certificate that signs the harness's released executables.
-const HARNESS_SIGNERS: &[(&str, &str)] = &[("devin", "83Z2LHX6XW")];
+/// `(harness, signing identifier, Developer ID team)`. The identifier names
+/// the harness's command-line executable, so another program from the same
+/// publisher is not accepted. The team is the `subject.OU` of the leaf
+/// certificate that signs it.
+const HARNESS_SIGNERS: &[(&str, &str, &str)] = &[("devin", "devin", "83Z2LHX6XW")];
 
-/// The team that signs `harness`, when Guard knows it.
-fn publisher_team(harness: &str) -> Option<&'static str> {
+/// The signing identifier and team of `harness`, when Guard knows them.
+fn signing_identity(harness: &str) -> Option<(&'static str, &'static str)> {
     HARNESS_SIGNERS
         .iter()
-        .find(|(name, _)| *name == harness)
-        .map(|(_, team)| *team)
+        .find(|(name, _, _)| *name == harness)
+        .map(|(_, identifier, team)| (*identifier, *team))
 }
 
-/// `true` only when process `pid` runs code signed by `harness`'s publisher.
+/// `true` only when process `pid` runs `harness`'s own signed executable.
 pub(crate) fn signed_by_publisher(harness: &str, pid: i64) -> bool {
-    publisher_team(harness).is_some_and(|team| {
-        guard_contained_process::process_signer::process_signed_by_team(pid, team)
+    signing_identity(harness).is_some_and(|(identifier, team)| {
+        guard_contained_process::process_signer::process_signed_as(pid, identifier, team)
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{publisher_team, signed_by_publisher};
+    use super::{signed_by_publisher, signing_identity};
 
     #[test]
-    fn only_a_listed_harness_has_a_publisher() {
-        assert_eq!(publisher_team("devin"), Some("83Z2LHX6XW"));
+    fn only_a_listed_harness_has_a_signing_identity() {
+        assert_eq!(signing_identity("devin"), Some(("devin", "83Z2LHX6XW")));
         for harness in ["claude-code", "codex", "cursor", "omp", "pi", ""] {
-            assert_eq!(publisher_team(harness), None, "{harness}");
+            assert_eq!(signing_identity(harness), None, "{harness}");
         }
     }
 

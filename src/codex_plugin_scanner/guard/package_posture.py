@@ -8,11 +8,11 @@ global posture applies unchanged.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 from .config import GuardConfig
-from .harness_posture import config_for_harness
-from .runtime.package_protect_projection import resolve_package_posture_harness
+from .harness_posture import config_for_harness, harness_posture_override
+from .runtime.package_protect_projection import package_posture_candidate, signed_parent_is
 
 ConfigProvider = Callable[[], GuardConfig]
 
@@ -20,30 +20,45 @@ ConfigProvider = Callable[[], GuardConfig]
 def package_posture_config(
     config: GuardConfig | None,
     current_config_provider: ConfigProvider | None,
+    *,
+    package_shim: bool,
 ) -> tuple[GuardConfig | None, ConfigProvider | None]:
     """``config`` and its refresh provider as the verified harness sees them.
 
-    Both the first evaluation and every re-read after an approval wait use the
-    same harness, so a Watch harness never flips back to the global posture
-    halfway through one command.
+    Only a request from the package shim is attributed: any other wrapped
+    command keeps the global posture. The process walk runs only when the
+    harness named by the environment has a posture of its own, and at most
+    once, so every other request pays nothing. Each re-read after an approval
+    wait applies the overrides it reads, so one added or removed during the
+    wait is honored.
     """
 
-    postures = getattr(config, "harness_postures", None)
-    if config is None or not isinstance(postures, Mapping) or not postures:
+    if not package_shim or config is None:
         return config, current_config_provider
-    harness = resolve_package_posture_harness()
-    if harness is None:
-        return config, current_config_provider
-    view = config_for_harness(config, harness)
+    named: list[str | None] = []
+    signed: dict[str, bool] = {}
+
+    def view(current: GuardConfig) -> GuardConfig:
+        if not (current.harness_postures or {}):
+            return current
+        if not named:
+            named.append(package_posture_candidate())
+        harness = named[0]
+        if harness is None or harness_posture_override(current, harness) is None:
+            return current
+        if harness not in signed:
+            signed[harness] = signed_parent_is(harness)
+        return config_for_harness(current, harness) if signed[harness] else current
+
     if current_config_provider is None:
-        return view, None
+        return view(config), None
     provider = current_config_provider
 
     def harness_view() -> GuardConfig:
         current = provider()
-        return config_for_harness(current, harness) if isinstance(current, GuardConfig) else current
+        return view(current) if isinstance(current, GuardConfig) else current
 
-    return view, harness_view
+    return view(config), harness_view
 
 
 __all__ = ["package_posture_config"]

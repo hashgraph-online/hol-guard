@@ -1,4 +1,5 @@
-//! Whether a running process is signed by a given Apple Developer ID team.
+//! Whether a running process is a given program signed by a given Apple
+//! Developer ID team.
 //!
 //! An executable's name and the environment markers a command inherits are
 //! both chosen by whoever runs it, so neither proves which program a process
@@ -6,11 +7,13 @@
 //! or renamed binary keeps its own signer, and an unsigned one has none.
 //! Only macOS can answer; every other platform reports `false`.
 
-/// `true` only when `pid` is running code that is valid right now and whose
-/// leaf certificate belongs to Developer ID team `team`.
+/// `true` only when `pid` is running code that is valid right now, carries
+/// signing identifier `identifier`, and whose leaf certificate belongs to
+/// Developer ID team `team`. The identifier pins the product: one publisher
+/// can sign several programs, and only the named one is accepted.
 #[cfg(target_os = "macos")]
-pub fn process_signed_by_team(pid: i64, team: &str) -> bool {
-    if !valid_team(team) {
+pub fn process_signed_as(pid: i64, identifier: &str, team: &str) -> bool {
+    if !valid_team(team) || !valid_identifier(identifier) {
         return false;
     }
     let Ok(pid) = i32::try_from(pid) else {
@@ -19,12 +22,14 @@ pub fn process_signed_by_team(pid: i64, team: &str) -> bool {
     if pid <= 1 {
         return false;
     }
-    let requirement = format!("anchor apple generic and certificate leaf[subject.OU] = \"{team}\"");
+    let requirement = format!(
+        "identifier \"{identifier}\" and anchor apple generic and certificate leaf[subject.OU] = \"{team}\""
+    );
     unsafe { macos::check(pid, &requirement) }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn process_signed_by_team(_pid: i64, _team: &str) -> bool {
+pub fn process_signed_as(_pid: i64, _identifier: &str, _team: &str) -> bool {
     false
 }
 
@@ -37,6 +42,18 @@ fn valid_team(team: &str) -> bool {
         && team
             .bytes()
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+}
+
+/// A signing identifier is a reverse-DNS style name: letters, digits, `.`,
+/// `-` and `_`, at most 128 bytes. Any other text never reaches the
+/// requirement language.
+#[cfg(any(target_os = "macos", test))]
+fn valid_identifier(identifier: &str) -> bool {
+    !identifier.is_empty()
+        && identifier.len() <= 128
+        && identifier
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
 #[cfg(target_os = "macos")]
@@ -157,7 +174,7 @@ mod macos {
 
 #[cfg(test)]
 mod tests {
-    use super::{process_signed_by_team, valid_team};
+    use super::{process_signed_as, valid_identifier, valid_team};
 
     #[test]
     fn only_a_ten_character_team_identifier_is_accepted() {
@@ -168,13 +185,23 @@ mod tests {
     }
 
     #[test]
-    fn this_test_process_is_not_signed_by_an_unrelated_team() {
-        assert!(!process_signed_by_team(
-            i64::from(std::process::id()),
-            "ABCDE12345"
-        ));
-        assert!(!process_signed_by_team(1, "ABCDE12345"));
-        assert!(!process_signed_by_team(-5, "ABCDE12345"));
-        assert!(!process_signed_by_team(i64::MAX, "ABCDE12345"));
+    fn only_a_plain_signing_identifier_is_accepted() {
+        for identifier in ["devin", "com.example.agent", "agent_cli-2"] {
+            assert!(valid_identifier(identifier), "{identifier}");
+        }
+        let long = "a".repeat(129);
+        for identifier in ["", "de vin", "devin\"", "devin\\", "a/b", long.as_str()] {
+            assert!(!valid_identifier(identifier), "{identifier}");
+        }
+    }
+
+    #[test]
+    fn this_test_process_is_not_signed_as_an_unrelated_program() {
+        let me = i64::from(std::process::id());
+        assert!(!process_signed_as(me, "devin", "ABCDE12345"));
+        assert!(!process_signed_as(1, "devin", "ABCDE12345"));
+        assert!(!process_signed_as(-5, "devin", "ABCDE12345"));
+        assert!(!process_signed_as(i64::MAX, "devin", "ABCDE12345"));
+        assert!(!process_signed_as(me, "devin\" or true", "ABCDE12345"));
     }
 }

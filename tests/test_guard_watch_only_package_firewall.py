@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.runtime.package_request_evaluation import (
     SupplyChainUserCopy,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.manifest_install_fixtures import _review_package_evaluation
 
 
 @pytest.fixture(autouse=True)
@@ -248,9 +249,11 @@ def test_final_watch_only_refresh_preserves_unused_one_shot_package_approval(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="uses a POSIX package-manager fixture")
+@pytest.mark.parametrize("refresh_fails", [True, False], ids=["refresh-fails", "refresh-succeeds"])
 def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    refresh_fails: bool,
 ) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -265,8 +268,17 @@ def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
     monkeypatch.setattr(
         local_supply_chain_module,
         "evaluate_package_request_artifact",
-        lambda **_kwargs: _cloud_validation_block(),
+        lambda **_kwargs: _review_package_evaluation(),
     )
+    claims: list[bool] = []
+    resolve_override = local_supply_chain_module._resolve_stored_package_policy_override
+
+    def record_claims(*args: object, **kwargs: object) -> object:
+        if kwargs.get("claim_saved_approval") is True:
+            claims.append(True)
+        return resolve_override(*args, **kwargs)
+
+    monkeypatch.setattr(local_supply_chain_module, "_resolve_stored_package_policy_override", record_claims)
     enforcing_config = GuardConfig(
         guard_home=guard_home,
         workspace=workspace,
@@ -301,8 +313,10 @@ def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
     )
     assert approval_id is not None
 
-    def failed_config_refresh() -> GuardConfig:
-        raise RuntimeError("simulated final authority refresh failure")
+    def config_refresh() -> GuardConfig:
+        if refresh_fails:
+            raise RuntimeError("simulated final authority refresh failure")
+        return enforcing_config
 
     denied_payload, denied_exit_code = build_protect_payload(
         command=command,
@@ -311,10 +325,19 @@ def test_failed_watch_refresh_blocks_without_consuming_one_shot_approval(
         dry_run=False,
         now="2026-08-08T03:10:02Z",
         config=watch_only_config,
-        current_config_provider=failed_config_refresh,
+        current_config_provider=config_refresh,
         unsafe_raw_output=False,
     )
 
+    if not refresh_fails:
+        # The control run proves this saved approval reaches the final claim
+        # gate, so the failing run below exercises that gate rather than an
+        # earlier rejection.
+        assert claims == [True]
+        assert denied_exit_code == 0
+        assert marker.exists() is True
+        return
+    assert claims == []
     assert denied_exit_code == 2
     assert denied_payload["executed"] is False
     assert marker.exists() is False
