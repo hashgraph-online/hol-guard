@@ -364,6 +364,7 @@ pub mod pretool_project_dotfile_reads;
 pub mod pretool_project_script_dotfile_reads;
 pub mod pretool_prompt_negation_scope;
 pub mod pretool_prompt_ordinary_verbs;
+pub mod pretool_prompt_process_stop;
 pub mod pretool_prompt_secret_requests;
 pub mod pretool_prompt_tool_info;
 pub mod pretool_prompt_url_paths;

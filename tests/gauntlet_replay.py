@@ -210,6 +210,9 @@ def expand() -> list[ReplayCase]:
         # a case that depends on an inherited variable.
         if entry.get("environment"):
             continue
+        # A submitted prompt has no tool call to replay; the benign gate sends it.
+        if entry["tool"] == "prompt":
+            continue
         # The workspace sandbox exists on macOS and on Linux only where the
         # host offers it. A case it is the only allow route for would measure
         # the host rather than Guard where there is none.
