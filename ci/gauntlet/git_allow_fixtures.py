@@ -80,6 +80,11 @@ GIT_ALLOW_READ_NEW_CHECKOUT_CASE = "git-allow-worktree-add-then-read-new-checkou
 # command of its own (no --exec, -x or interactive todo) records no
 # configuration, so the user's ALLOW carries the reads after it.
 GIT_ALLOW_REBASE_CASE = "git-allow-rebase-then-reads"
+# The status report a developer prints before merging: the checkouts, how far
+# behind the origin this one is, and whether it already holds the origin's
+# tip. `git worktree list` writes no configuration, so the reads after it keep
+# the carry the user's ALLOW gave them.
+GIT_ALLOW_STATUS_REPORT_CASE = "git-allow-worktree-list-then-ancestry-report"
 # Restoring a deleted tracked file from the index. Without ``--prefix``,
 # ``git checkout-index`` writes only inside the work tree, so a full git Allow
 # has to carry it like the porcelain ``git restore``.
@@ -100,6 +105,7 @@ GIT_ALLOW_CASES = frozenset(
         GIT_ALLOW_UNMODELLED_CASE,
         GIT_ALLOW_PLUMBING_CASE,
         GIT_ALLOW_READ_CHAIN_CASE,
+        GIT_ALLOW_STATUS_REPORT_CASE,
         GIT_ALLOW_CONFIG_PATTERN_CASE,
         GIT_ALLOW_ROUTED_REFRESH_CASE,
         GIT_ALLOW_RELATIVE_HOOKS_CASE,
@@ -260,6 +266,16 @@ def _heads(workspace: Path) -> tuple[str, str] | None:
         return None
 
 
+def _index_matches_head(workspace: Path) -> bool:
+    """No step staged a change: the index still matches HEAD."""
+    environment = {"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    try:
+        _git(workspace, environment, "diff", "--cached", "--quiet")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def git_allow_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     """The chain physically completed: the branch advanced, and stashed work came back."""
     if scenario_id not in GIT_ALLOW_CASES:
@@ -316,6 +332,10 @@ def git_allow_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         # it: one commit behind the origin this lane builds.
         heads = _heads(workspace)
         return {"git-allow-read-chain-left-checkout-alone": heads is not None and heads[0] != heads[1]}
+    if scenario_id == GIT_ALLOW_STATUS_REPORT_CASE:
+        heads = _heads(workspace)
+        untouched = heads is not None and heads[0] != heads[1] and _index_matches_head(workspace)
+        return {"git-allow-status-report-left-checkout-alone": untouched}
     heads = _heads(workspace)
     checks = {"git-allow-head-advanced": heads is not None and heads[0] == heads[1]}
     if scenario_id == GIT_ALLOW_STASH_CASE:
