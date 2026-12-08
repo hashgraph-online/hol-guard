@@ -39,6 +39,5 @@
   "upstream": {
     "name": "local-agent-tools",
     "url": "https://github.com/asjnaang/local-agent-tools"
-  },
-  "maintainerGithubIds": ["3953647"]
+  }
 }
