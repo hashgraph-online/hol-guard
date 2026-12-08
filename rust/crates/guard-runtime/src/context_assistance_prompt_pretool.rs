@@ -247,6 +247,87 @@ pub(super) fn stage_from(
     }
 }
 
+/// Peeks any staged CIGAR note for this scope without popping it, runs
+/// `still_allowed` while the caller's deadline is still active, and discards
+/// the note immediately if project context was revoked. Returns `true` only
+/// when an eligible note remains staged for [`commit`].
+pub(super) fn prepare(
+    response: &Value,
+    raw: &Value,
+    harness: &str,
+    guard_home: &Path,
+    cwd: Option<&str>,
+    recording_only: bool,
+    still_allowed: impl FnOnce(Option<&Path>) -> bool,
+) -> bool {
+    if !uses_handoff(harness) || !allows_pretool_context(response, recording_only) {
+        return false;
+    }
+    let Some(scope) = scope_key(raw, cwd) else {
+        return false;
+    };
+    let key = PendingKey {
+        guard_home: guard_home.to_path_buf(),
+        harness: harness.to_owned(),
+        scope,
+    };
+    let root = {
+        let Ok(mut queue) = pending().lock() else {
+            return false;
+        };
+        prune_expired(&mut queue, Instant::now());
+        let Some((_, note)) = queue.iter().find(|(existing, _)| existing == &key) else {
+            return false;
+        };
+        note.context.project_root.clone()
+    };
+    if !still_allowed(root.as_deref()) {
+        if let Ok(mut queue) = pending().lock() {
+            queue.retain(|(existing, _)| existing != &key);
+        }
+        return false;
+    }
+    true
+}
+
+/// Pops the already-prepared staged note and attaches it strictly in memory
+/// (no synchronous settings or disk I/O on the hot response path), persisting
+/// CIGAR savings on a detached background thread.
+pub(super) fn commit(
+    response: &mut Value,
+    raw: &Value,
+    harness: &str,
+    guard_home: &Path,
+    cwd: Option<&str>,
+    recording_only: bool,
+) {
+    if !uses_handoff(harness) || !allows_pretool_context(response, recording_only) {
+        return;
+    }
+    let Some(scope) = scope_key(raw, cwd) else {
+        return;
+    };
+    let key = PendingKey {
+        guard_home: guard_home.to_path_buf(),
+        harness: harness.to_owned(),
+        scope,
+    };
+    let note = {
+        let Ok(mut queue) = pending().lock() else {
+            return;
+        };
+        prune_expired(&mut queue, Instant::now());
+        queue
+            .iter()
+            .position(|(existing, _)| existing == &key)
+            .and_then(|index| queue.remove(index))
+            .map(|(_, note)| note)
+    };
+    if let Some(note) = note {
+        attach_note(response, raw, harness, guard_home, note, true);
+    }
+}
+
 /// Pops the staged CIGAR note for this session, verifies project context is
 /// still permitted for the note's original project, and attaches it to a
 /// finalized allowed `PreToolUse` response while marking shown excerpts seen
@@ -288,6 +369,17 @@ pub(super) fn deliver(
     if !still_allowed(note.context.project_root.as_deref()) {
         return;
     }
+    attach_note(response, raw, harness, guard_home, note, false);
+}
+
+fn attach_note(
+    response: &mut Value,
+    raw: &Value,
+    harness: &str,
+    guard_home: &Path,
+    note: PendingNote,
+    async_savings: bool,
+) {
     if response.get("hookSpecificOutput").is_none() {
         if let Some(object) = response.as_object_mut() {
             object.insert(
@@ -304,13 +396,23 @@ pub(super) fn deliver(
         seen::remember(session, &note.context.spans);
     }
     let payload = savings_payload(raw);
-    savings::noted(
-        guard_home,
-        &payload,
-        harness,
-        note.added,
-        note.context.shown,
-    );
+    if async_savings {
+        let home = guard_home.to_path_buf();
+        let app = harness.to_owned();
+        let added = note.added;
+        let shown = note.context.shown;
+        let _ = std::thread::Builder::new()
+            .name("hol-guard-cigar-savings".to_owned())
+            .spawn(move || savings::noted(&home, &payload, &app, added, shown));
+    } else {
+        savings::noted(
+            guard_home,
+            &payload,
+            harness,
+            note.added,
+            note.context.shown,
+        );
+    }
 }
 
 /// Drops any staged note for `harness`'s session `id` when the session resets.
