@@ -1735,6 +1735,10 @@ fn evaluate_single_command(
             })
             .or_else(|| {
                 let environment = execution_environment;
+                git_init_target::exact_safe_entered_chain(&model, context, deadline, environment)
+            })
+            .or_else(|| {
+                let environment = execution_environment;
                 git_clone_local::exact_safe_command(&model, context, deadline, environment)
             })
     {
