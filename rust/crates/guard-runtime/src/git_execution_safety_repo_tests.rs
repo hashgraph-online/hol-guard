@@ -264,7 +264,7 @@ fn push_requires_a_stable_account_and_a_checked_out_branch() {
 }
 
 #[test]
-fn push_of_a_branch_the_command_creates_requires_that_it_does_not_exist_yet() {
+fn push_of_a_branch_the_command_creates_never_moves_an_existing_branch() {
     let fixture = Fixture::new("push-created");
     if !fixture.host_git_is_trusted() {
         return;
@@ -277,18 +277,23 @@ fn push_of_a_branch_the_command_creates_requires_that_it_does_not_exist_yet() {
     };
     assert!(!decide("feature/new", None));
     assert!(decide("feature/new", Some("HEAD")));
-    // The checked-out branch, `HEAD` itself and any other start point stay out.
-    assert!(!decide("main", Some("HEAD")));
+    // `HEAD` itself and any other start point stay out.
     assert!(!decide("HEAD", Some("HEAD")));
     assert!(!decide("feature/new", Some("main")));
-    // A branch that already exists would make `switch -c` fail or push it.
+    // `switch -c` refuses a branch that already exists, the checked-out one
+    // included, so the `&&` chain stops before its push ever runs.
+    assert!(decide("main", Some("HEAD")));
     git(
         &fixture.repository,
         &fixture.home,
         &["branch", "feature/new"],
     );
+    assert!(decide("feature/new", Some("HEAD")));
+    // Even then the push's own checks still apply.
+    fixture.config("branch.feature/new.pushRemote", "elsewhere");
     assert!(!decide("feature/new", Some("HEAD")));
-    // A known `origin` branch of that name would be moved by the push.
+    // A known `origin` branch with no local branch of that name would be
+    // moved by the push.
     assert!(decide("feature/three", Some("HEAD")));
     git(
         &fixture.repository,
