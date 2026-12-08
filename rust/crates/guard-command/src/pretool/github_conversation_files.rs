@@ -21,15 +21,35 @@ pub(super) fn body_file_text(
     if value.is_empty() || value == "-" || value.starts_with('~') || value.len() > 4096 {
         return None;
     }
-    // Every file `gh` could open for this operand must exist-and-pass or be
-    // absent, at least one must exist, and all that exist must hold the same
-    // text: then whichever one the shell hands to `gh`, its content was read.
+    checked_candidates(candidate_paths(value, context)?, context, root)
+}
+
+/// For an ambiguous shell mapping, all existing candidates must be stable
+/// and agree. Missing alternatives may be skipped only when no untrusted
+/// account can create them before the shell starts.
+fn checked_candidates(
+    candidates: Vec<std::path::PathBuf>,
+    context: super::super::PathContext<'_>,
+    root: &Path,
+) -> Option<String> {
     let mut found: Option<String> = None;
-    for candidate in candidate_paths(value, context)? {
+    #[cfg(windows)]
+    let ambiguous = candidates.len() > 1;
+    for candidate in candidates {
         match std::fs::symlink_metadata(&candidate) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                #[cfg(windows)]
+                if ambiguous && stable_candidate(&candidate, false) {
+                    continue;
+                }
+                return None;
+            }
             Err(_) => return None,
             Ok(_) => {}
+        }
+        #[cfg(windows)]
+        if ambiguous && !stable_candidate(&candidate, true) {
+            return None;
         }
         let text = checked_text(&candidate, context, root)?;
         if found.as_ref().is_some_and(|seen| *seen != text) {
@@ -80,7 +100,12 @@ fn candidate_paths(
         _ => return Some(vec![cwd.join(path)]),
     }
     let rest = value.strip_prefix("/tmp/")?;
-    if rest.is_empty() || !cwd.is_absolute() {
+    if rest.is_empty()
+        || !cwd.is_absolute()
+        || !Path::new(rest)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+    {
         return None;
     }
     let mut candidates = vec![cwd.join(path)];
@@ -101,6 +126,52 @@ fn candidate_paths(
         }
     }
     Some(candidates)
+}
+
+/// An alternative must stay absent or retain its scanned content. A missing
+/// immediate parent is not enough evidence: another account may be able to
+/// create that parent and the body file. Existing ancestors may not be
+/// reparse points or permit replacement; the direct parent must also prohibit
+/// untrusted accounts from adding new entries.
+#[cfg(windows)]
+fn stable_candidate(candidate: &Path, exists: bool) -> bool {
+    use guard_runtime_windows_process as process;
+    use std::os::windows::fs::MetadataExt;
+    use std::path::{Component, Prefix};
+
+    let mut parts = candidate.components();
+    if !matches!(
+        parts.next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    ) || !matches!(parts.next(), Some(Component::RootDir))
+        || !parts.all(|part| matches!(part, Component::Normal(_)))
+    {
+        return false;
+    }
+    let Some(parent) = candidate.parent() else {
+        return false;
+    };
+    const REPARSE_POINT: u32 = 0x400;
+    if !process::owned_by_current_user(parent)
+        || !process::writable_only_by_trusted(parent)
+        || !parent
+            .ancestors()
+            .take_while(|ancestor| ancestor.is_absolute())
+            .all(|ancestor| {
+                std::fs::symlink_metadata(ancestor).is_ok_and(|metadata| {
+                    metadata.is_dir() && metadata.file_attributes() & REPARSE_POINT == 0
+                }) && process::closed_to_replacement(ancestor)
+            })
+    {
+        return false;
+    }
+    !exists
+        || (std::fs::symlink_metadata(candidate).is_ok_and(|metadata| {
+            metadata.is_file() && metadata.file_attributes() & REPARSE_POINT == 0
+        }) && process::owned_by_current_user(candidate)
+            && process::writable_only_by_trusted(candidate)
+            && process::regular_file_id(candidate, false).is_ok_and(|(_, links)| links == 1))
 }
 
 /// The text of one existing candidate, under every screen below.
