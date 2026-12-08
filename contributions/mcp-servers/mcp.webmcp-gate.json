@@ -55,7 +55,7 @@
     },
     {
       "name": "call",
-      "state": "block"
+      "state": "inherit"
     },
     {
       "name": "ask",
@@ -90,6 +90,7 @@
   "saferAlternatives": [
     "Use search and describe to inspect the tools a page advertises. Scope read and ask to the intended tab; their read-only hints are supplied by the page.",
     "Keep pairing and sign-in under operator control. Status can return a live pairing string and copy_connection writes it to the clipboard.",
-    "The generic call dispatcher, local file attachment, UI rendering and unlisted custom tools are blocked. Review the underlying operation before creating a local exception."
+    "The call dispatcher inherits Guard policy. Inspect the target tab, tool name and arguments. For consequential actions, use a page tool that asks the person to approve and confirms the call is still live before applying the change.",
+    "Local file attachment, UI rendering and unlisted MCP tools default to block."
   ]
 }
