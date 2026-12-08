@@ -196,6 +196,13 @@ pub(super) fn names_guard_location(argument: &str, moved: &Moved) -> bool {
     path_names_guard(value, moved)
 }
 
+/// Whether an argument no shell reads reaches Guard's state, an installed
+/// Guard program or the desktop application, judged only where it points.
+pub(super) fn names_guard_literal(argument: &str, moved: &Moved) -> bool {
+    let lowered = argument.to_ascii_lowercase().replace('\\', "/");
+    names_guard_state(&lowered) || path_names_guard(option_value(&lowered), moved)
+}
+
 /// `--work-tree=bin/hol-guard` is judged by the path after the `=`.
 fn option_value(lowered: &str) -> &str {
     match lowered.split_once('=') {

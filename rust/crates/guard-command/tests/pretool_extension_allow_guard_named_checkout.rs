@@ -250,6 +250,7 @@ fn a_relative_argument_that_reaches_guard_from_the_starting_directory_waits() {
     for command in [
         "gh gist create hol-guard/pyvenv.cfg",
         "git -C hol-guard status --short",
+        "git clean -f hol-guard -d",
         "gh pr create --repo example-org/app-portal --title t --body-file hol-guard/notes.md",
     ] {
         let result = fixture::evaluate_pre_tool_envelope_with_context(
@@ -273,6 +274,8 @@ fn a_remote_repository_selector_is_not_resolved_from_the_starting_directory() {
         "gh pr merge 12 --repo opt/hol-guard --squash",
         "gh pr view 12 -R opt/hol-guard",
         "gh api repos/opt/hol-guard/pulls/12",
+        "gh pr create --repo example-org/app-portal --title 'docs: explain hol-guard installation' --body text",
+        "gh issue create --repo example-org/app-portal --title 'hol-guard asks twice' --label 'needs triage'",
     ] {
         let result = fixture::evaluate_pre_tool_envelope_with_context(
             "omp",

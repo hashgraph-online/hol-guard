@@ -554,6 +554,18 @@ fn names_guard_outside_message(
         endpoint.map_or_else(Vec::new, |_| guard_names::github_api_raw_fields(segment));
     raw_fields.extend(guard_names::git_search_patterns(segment));
     let by_location = guard_names::judged_by_location(segment);
+    // `gh` hands its own operands (a title, a label, a body file) to the API,
+    // never to a shell, so whitespace there is not shell text. Arguments
+    // after `--` go to Git (`gh repo clone ... -- --config ...`) and keep it.
+    let literal: Vec<&String> = if crate::command_compatibility::basename(segment) == "gh" {
+        segment
+            .arguments
+            .iter()
+            .take_while(|argument| *argument != "--")
+            .collect()
+    } else {
+        Vec::new()
+    };
     arguments_outside_message(segment).any(|argument| {
         if selectors
             .iter()
@@ -569,6 +581,9 @@ fn names_guard_outside_message(
             .any(|field| std::ptr::eq(*field, argument))
         {
             return guard_names::names_guard_state(argument);
+        }
+        if by_location && literal.iter().any(|value| std::ptr::eq(*value, argument)) {
+            return guard_names::names_guard_literal(argument, moved);
         }
         if by_location {
             return guard_names::names_guard_location(argument, moved);
@@ -587,8 +602,11 @@ pub(crate) fn names_guard_from_start(model: &CanonicalCommandV1, context: PathCo
             return false;
         }
         let mut remote = github_repository_values(segment);
-        remote.extend(github_api_endpoint(segment));
-        remote.extend(guard_names::github_api_raw_fields(segment));
+        let endpoint = github_api_endpoint(segment);
+        remote.extend(endpoint);
+        if endpoint.is_some() {
+            remote.extend(guard_names::github_api_raw_fields(segment));
+        }
         arguments_outside_message(segment)
             .filter(|argument| !remote.iter().any(|value| std::ptr::eq(*value, *argument)))
             .any(|argument| guard_names::names_guard_from_start(argument, context.cwd))
