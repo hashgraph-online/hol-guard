@@ -258,6 +258,8 @@ fn a_git_config_with_ambiguous_line_boundaries_stays_withheld() {
     let config = layout.main.join(".git/config");
     for text in [
         "\u{feff}[credential]\n\thelper = store\n",
+        "[core][credential]\n\thelper = store\n",
+        "[core][CREDENTIAL]\n\thelper = store\n",
         "[core]\n\tbare = false\r[credential]\n\thelper = store\n",
     ] {
         std::fs::write(&config, text).unwrap();
@@ -316,6 +318,21 @@ fn config_output_must_match_the_screened_config_even_with_line_anchors() {
         "[.git/config#ABCD]\n1:[credential]\n\n[6 more lines in file. Use :2- to continue]",
     ] {
         let result = review_post_tool(&read_result(&layout, &layout.main, &config, captured));
+        assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    }
+}
+
+#[test]
+fn nested_config_headers_name_the_screened_workspace_file() {
+    let layout = layout();
+    let config = layout.main.join("component/.git/config");
+    plant(&config, GIT_CONFIG_TEXT);
+    let output = "[component/.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0";
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, output));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+    for header in [".git/config", "other/.git/config"] {
+        let output = format!("[{header}#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0");
+        let result = review_post_tool(&read_result(&layout, &layout.main, &config, &output));
         assert_ne!(result.model_output_action, "allow_original", "{result:?}");
     }
 }

@@ -67,7 +67,13 @@ pub(crate) fn covered_runs(output: &str, file: &str) -> Option<Vec<(usize, usize
 /// slice, every non-metadata row must repeat a complete line of the exact
 /// screened file. Unknown rows and stale or truncated line anchors cannot
 /// carry that allowance onto different bytes.
-pub(crate) fn config_presentation_matches(output: &str, file: &str, path: &str) -> bool {
+pub(crate) fn config_presentation_matches(
+    output: &str,
+    file: &str,
+    path: &std::path::Path,
+    workspace: Option<&std::path::Path>,
+) -> bool {
+    let relative = workspace.and_then(|workspace| path.strip_prefix(workspace).ok());
     let lines: Vec<&str> = file.lines().collect();
     let mut shown = false;
     for (index, row) in output.lines().enumerate() {
@@ -80,7 +86,8 @@ pub(crate) fn config_presentation_matches(output: &str, file: &str, path: &str) 
                 .and_then(|row| row.strip_suffix(']'))
                 .and_then(|row| row.rsplit_once('#'))
                 .is_some_and(|(name, hash)| {
-                    (name == path || name == ".git/config" || name == ".git\\config")
+                    let named = std::path::Path::new(name);
+                    (named == path || relative.is_some_and(|relative| named == relative))
                         && !hash.is_empty()
                         && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
                 })
