@@ -1,0 +1,226 @@
+//! Delivers CIGAR prompt context on the first allowed `PreToolUse` for
+//! harnesses whose allowing `UserPromptSubmit` hook discards stdout (Grok).
+//!
+//! Grok drops stdout and `additionalContext` on an allowing `UserPromptSubmit`,
+//! but delivers `hookSpecificOutput.additionalContext` on `PreToolUse` directly
+//! to the model. When Grok submits an allowed prompt, CIGAR computes the prompt
+//! note as usual and stages it here keyed by `(guard_home, harness, session)`.
+//! The first allowed `PreToolUse` of that turn pops the staged note once and
+//! attaches it to `hookSpecificOutput.additionalContext`.
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use guard_contracts::GuardHookEnvelopeV2;
+use serde_json::{json, Value};
+
+use super::response::add_context;
+use crate::context_assistance_savings as savings;
+
+const MAX_PENDING: usize = 64;
+const PENDING_TTL: Duration = Duration::from_secs(180);
+
+/// Harnesses whose allowing `UserPromptSubmit` discards `additionalContext`,
+/// so CIGAR stages the prompt note and delivers it on the first allowed
+/// `PreToolUse` of the turn instead.
+pub(super) fn uses_handoff(harness: &str) -> bool {
+    harness == "grok"
+}
+
+/// Synthetic allowed `UserPromptSubmit` response used to run CIGAR's prompt
+/// pipeline without altering the harness's own `UserPromptSubmit` stdout.
+pub(super) fn staging_response() -> Value {
+    json!({
+        "decision": "allow",
+        "hookSpecificOutput": { "hookEventName": "UserPromptSubmit" }
+    })
+}
+
+/// Whether a `UserPromptSubmit` response allowed the prompt (so CIGAR may
+/// stage its note for the turn's first `PreToolUse`).
+pub(super) fn allows_prompt_staging(response: &Value) -> bool {
+    response.get("decision").and_then(Value::as_str) != Some("block")
+        && response.get("continue").and_then(Value::as_bool) != Some(false)
+}
+
+/// Whether a `PreToolUse` response allows the tool call and carries a
+/// `hookSpecificOutput` object where `additionalContext` reaches the model.
+pub(super) fn allows_pretool_context(response: &Value) -> bool {
+    let blocked = matches!(
+        response.get("decision").and_then(Value::as_str),
+        Some("block" | "deny")
+    ) || response.get("continue").and_then(Value::as_bool) == Some(false);
+    let decision = response
+        .pointer("/hookSpecificOutput/permissionDecision")
+        .and_then(Value::as_str);
+    !blocked && decision == Some("allow")
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PendingKey {
+    guard_home: PathBuf,
+    harness: String,
+    scope: String,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct PendingNote {
+    pub(super) text: String,
+    pub(super) added: usize,
+    pub(super) shown: Vec<String>,
+    staged_at: Instant,
+}
+
+type PendingQueue = Mutex<VecDeque<(PendingKey, PendingNote)>>;
+
+fn pending() -> &'static PendingQueue {
+    static PENDING: OnceLock<PendingQueue> = OnceLock::new();
+    PENDING.get_or_init(Default::default)
+}
+
+fn scope_key(envelope: &GuardHookEnvelopeV2, cwd: Option<&str>) -> Option<String> {
+    let raw = &envelope.raw_payload;
+    for field in ["session_id", "sessionId", "conversation_id"] {
+        if let Some(id) = raw.get(field).and_then(Value::as_str).map(str::trim) {
+            if !id.is_empty() {
+                return Some(format!("session:{id}"));
+            }
+        }
+    }
+    cwd.map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(|path| format!("cwd:{path}"))
+}
+
+fn prune_expired(queue: &mut VecDeque<(PendingKey, PendingNote)>, now: Instant) {
+    queue.retain(|(_, note)| now.saturating_duration_since(note.staged_at) <= PENDING_TTL);
+}
+
+/// Stages a rendered CIGAR note for the next allowed `PreToolUse` of this
+/// session, replacing any unconsumed note from an earlier prompt.
+pub(super) fn stage(
+    guard_home: &Path,
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    cwd: Option<&str>,
+    text: String,
+    added: usize,
+    shown: Vec<String>,
+) {
+    if text.is_empty() || !uses_handoff(harness) {
+        return;
+    }
+    let Some(scope) = scope_key(envelope, cwd) else {
+        return;
+    };
+    let key = PendingKey {
+        guard_home: guard_home.to_path_buf(),
+        harness: harness.to_owned(),
+        scope,
+    };
+    let Ok(mut queue) = pending().lock() else {
+        return;
+    };
+    let now = Instant::now();
+    prune_expired(&mut queue, now);
+    queue.retain(|(existing, _)| existing != &key);
+    while queue.len() >= MAX_PENDING {
+        queue.pop_front();
+    }
+    queue.push_back((
+        key,
+        PendingNote {
+            text,
+            added,
+            shown,
+            staged_at: now,
+        },
+    ));
+}
+
+/// Stages any `additionalContext` written into `staged` for the turn's first
+/// allowed `PreToolUse`.
+pub(super) fn stage_from(
+    staged: &Value,
+    guard_home: &Path,
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    cwd: Option<&str>,
+    shown: Vec<String>,
+) {
+    if let Some(text) = staged
+        .pointer("/hookSpecificOutput/additionalContext")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+    {
+        stage(
+            guard_home,
+            envelope,
+            harness,
+            cwd,
+            text.to_owned(),
+            text.len(),
+            shown,
+        );
+    }
+}
+
+/// Pops the staged CIGAR note for this session and attaches it to an allowed
+/// `PreToolUse` response, recording CIGAR savings on delivery.
+pub(super) fn deliver(
+    response: &mut Value,
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    guard_home: &Path,
+    cwd: Option<&str>,
+) {
+    if !uses_handoff(harness) || !allows_pretool_context(response) {
+        return;
+    }
+    let Some(scope) = scope_key(envelope, cwd) else {
+        return;
+    };
+    let key = PendingKey {
+        guard_home: guard_home.to_path_buf(),
+        harness: harness.to_owned(),
+        scope,
+    };
+    let note = {
+        let Ok(mut queue) = pending().lock() else {
+            return;
+        };
+        prune_expired(&mut queue, Instant::now());
+        queue
+            .iter()
+            .position(|(existing, _)| existing == &key)
+            .and_then(|index| queue.remove(index))
+            .map(|(_, note)| note)
+    };
+    if let Some(note) = note {
+        add_context(response, &note.text);
+        savings::noted(
+            guard_home,
+            &envelope.raw_payload,
+            harness,
+            note.added,
+            note.shown,
+        );
+    }
+}
+
+/// Drops any staged note for `harness`'s session `id` when the session resets.
+pub(super) fn clear(harness: &str, id: &str) {
+    if !uses_handoff(harness) || id.trim().is_empty() {
+        return;
+    }
+    let scope = format!("session:{}", id.trim());
+    let Ok(mut queue) = pending().lock() else {
+        return;
+    };
+    queue.retain(|(key, _)| key.harness != harness || key.scope != scope);
+}
+
+#[cfg(test)]
+#[path = "context_assistance_prompt_pretool_tests.rs"]
+mod tests;

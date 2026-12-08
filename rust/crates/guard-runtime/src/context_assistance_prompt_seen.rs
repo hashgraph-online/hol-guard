@@ -132,6 +132,7 @@ pub(super) fn forget(session: &Session, gone: impl Fn(&Span) -> bool) {
 /// starts a session again after compacting or clearing it, and the agent then
 /// holds only a summary: code shown before has to be sent again.
 pub(crate) fn restarted(app: &str, id: &str) {
+    super::pretool::clear(app, id);
     let Ok(mut sessions) = sessions().lock() else {
         return;
     };

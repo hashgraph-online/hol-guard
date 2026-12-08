@@ -39,9 +39,11 @@ mod lookup;
 mod map;
 #[path = "context_assistance_prompt_names.rs"]
 mod names;
+#[path = "context_assistance_prompt_pretool.rs"]
+mod pretool;
 #[path = "context_assistance_prompt_response.rs"]
 mod response;
-use response::{add_context, allowed, context_len, kimi_message, takes_context};
+use response::{add_context, allowed, context_len, kimi_message, open_slot, takes_context};
 #[path = "context_assistance_prompt_sections.rs"]
 mod sections;
 #[path = "context_assistance_prompt_seen.rs"]
@@ -150,6 +152,19 @@ fn harness_response_inner(
         envelope.recording_only,
     )
     .map(Value::Object)?;
+    let workspace = prompt_cwd(envelope).map(Path::new);
+    if event == "PreToolUse" && pretool::uses_handoff(harness) {
+        if let Some(store) = store.filter(|store| !cigar_off(store, workspace, harness)) {
+            pretool::deliver(
+                &mut response,
+                envelope,
+                harness,
+                store.guard_home(),
+                prompt_cwd(envelope),
+            );
+        }
+        return Some(response);
+    }
     if event != "UserPromptSubmit" {
         return Some(response);
     }
@@ -160,26 +175,41 @@ fn harness_response_inner(
     response::browser_note(&mut response, envelope, harness, store);
     // With Guard off for an app (Watch), CIGAR still answers its prompts
     // unless CIGAR is off for that app too.
-    let workspace = prompt_cwd(envelope).map(Path::new);
     if let Some(store) = store.filter(|store| !cigar_off(store, workspace, harness)) {
-        let slot = envelope.recording_only && open_slot(&mut response);
-        let before = context_len(&response);
+        let handoff = pretool::uses_handoff(harness);
+        if handoff && !pretool::allows_prompt_staging(&response) {
+            return Some(response);
+        }
+        let mut staged = handoff.then(pretool::staging_response);
+        let slot = !handoff && envelope.recording_only && open_slot(&mut response);
+        let target = staged.as_mut().unwrap_or(&mut response);
+        let before = context_len(target);
         let session = prompt_session(envelope, harness, store);
         let seen_before = session.as_ref().map(seen::earlier).unwrap_or_default();
         let mut shown = Vec::new();
-        attach(&mut response, envelope, harness, store, started, &mut shown);
+        attach(target, envelope, harness, store, started, &mut shown);
         let session = session.as_ref();
-        fit_note(
-            &mut response,
-            harness,
-            before,
-            (session, &seen_before),
-            &mut shown,
-        );
+        fit_note(target, harness, before, (session, &seen_before), &mut shown);
+        end_note(target, harness, before, session);
+        if let Some(staged) = staged {
+            pretool::stage_from(
+                &staged,
+                store.guard_home(),
+                envelope,
+                harness,
+                prompt_cwd(envelope),
+                shown,
+            );
+            return Some(response);
+        }
         let added = context_len(&response).saturating_sub(before);
-        let payload = &envelope.raw_payload;
-        savings::noted(store.guard_home(), payload, harness, added, shown);
-        end_note(&mut response, harness, before, session);
+        savings::noted(
+            store.guard_home(),
+            &envelope.raw_payload,
+            harness,
+            added,
+            shown,
+        );
         if harness == "kimi" {
             kimi_message(&mut response);
         }
@@ -214,24 +244,6 @@ fn prompt_text(raw: &Value) -> Option<&str> {
         .filter(|prompt| !crate::context_assistance_prompt_generated::by_app(prompt))
 }
 
-/// Watch answers some apps' prompts without a context slot; one is opened
-/// so CIGAR's context can still reach the agent. True when it was added.
-fn open_slot(response: &mut Value) -> bool {
-    let Some(object) = response.as_object_mut() else {
-        return false;
-    };
-    if object.contains_key("hookSpecificOutput")
-        || object.get("decision").and_then(Value::as_str) != Some("allow")
-    {
-        return false;
-    }
-    object.insert(
-        "hookSpecificOutput".into(),
-        serde_json::json!({ "hookEventName": "UserPromptSubmit" }),
-    );
-    true
-}
-
 /// A prompt wakes a resting worker first, so its start overlaps with the
 /// file search instead of eating the prompt's wait.
 fn warm(
@@ -243,7 +255,8 @@ fn warm(
     if event != "UserPromptSubmit" {
         return;
     }
-    if let Some(store) = store.filter(|_| takes_context(harness, &envelope.raw_payload)) {
+    let eligible = takes_context(harness, &envelope.raw_payload) || pretool::uses_handoff(harness);
+    if let Some(store) = store.filter(|_| eligible) {
         wake(harness, store);
     }
 }
@@ -252,7 +265,9 @@ fn warm(
 /// types the next prompt. Only harnesses that can receive project context wake it, only
 /// when project context is on, and never for an app with CIGAR turned off.
 pub(crate) fn wake(harness: &str, store: &PolicySnapshotStore) {
-    if (PROMPT_CONTEXT_APPS.contains(&harness) || matches!(harness, "pi" | "omp"))
+    if (PROMPT_CONTEXT_APPS.contains(&harness)
+        || matches!(harness, "pi" | "omp")
+        || pretool::uses_handoff(harness))
         && !cigar_off(store, None, harness)
     {
         let service = store.context_assistance();
@@ -269,7 +284,8 @@ fn attach(
     started: Instant,
     shown: &mut Vec<String>,
 ) {
-    if !takes_context(harness, &envelope.raw_payload) || !allowed(response) {
+    let eligible = takes_context(harness, &envelope.raw_payload) || pretool::uses_handoff(harness);
+    if !eligible || !allowed(response) {
         return;
     }
     let service = store.context_assistance();
