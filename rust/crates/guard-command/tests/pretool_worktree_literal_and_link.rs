@@ -26,6 +26,7 @@ fn literal_variable_worktree_add_is_the_literal_add() {
         r#"worktree="../lane-b"; git worktree add -b lane-b "$worktree""#,
         "worktree=../lane-c; git worktree add -b lane-c $worktree",
         r#"set -euo pipefail; wt="../app-portal-lane"; git worktree add -b lane-d "$wt""#,
+        r#"set -e; worktree="../lane-chain"; git worktree add -b lane-chain "$worktree" && cd "$worktree" && git status --short"#,
     ] {
         let got = action(&session, command, &primary);
         assert!(got.starts_with("allow "), "{command}: {got}");
@@ -65,7 +66,12 @@ fn linking_dependencies_into_a_linked_worktree_after_cd() {
         let got = action(&session, &command, &primary);
         assert!(got.starts_with("allow "), "{command}: {got}");
     }
+    let other = session.org.join("independent");
+    std::fs::create_dir_all(other.join("deps")).unwrap();
+    crate::pretool_git_session_ops::git(&session.home, &other, &["init", "--quiet"]);
+    let other = other.display();
     for command in [
+        format!("cd {other} && ln -s {other}/deps shared && ls -la"),
         format!("cd {w} && ln -s /etc node_modules && ls -la"),
         format!("cd {w} && ln -sf ../org/app-portal/node_modules node_modules && ls -la"),
         format!(

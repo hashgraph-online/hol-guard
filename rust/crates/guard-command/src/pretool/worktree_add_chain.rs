@@ -37,7 +37,15 @@ pub(in super::super) fn proven(
         return false;
     }
     let key = (
-        format!("\0worktree-chain:{}", model.normalized_text),
+        // Submodels keep the original text. Bind the memo to the actual
+        // segment range as well, so a refused prefix does not poison a retry.
+        format!(
+            "\0worktree-chain:{}:{}:{}:{}",
+            model.segments.first().map_or(0, |segment| segment.span.start),
+            model.segments.last().map_or(0, |segment| segment.span.end),
+            model.segments.len(),
+            model.normalized_text,
+        ),
         Vec::new(),
         context.home_dir.map(str::to_owned),
         context.cwd.map(str::to_owned),

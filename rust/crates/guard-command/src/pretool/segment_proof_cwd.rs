@@ -372,11 +372,55 @@ fn separator_operator(model: &CanonicalCommandV1, index: usize) -> Option<String
     Some(operator)
 }
 
+/// The only multi-step mutation after a leading cd is a dependency link
+/// with read-only peers. Keep the original directory until containment of
+/// the entered directory has been established, then prove the stripped list.
+pub(super) fn verified_cd_link_chain(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<(String, CanonicalCommandV1)> {
+    let first = model.segments.first()?;
+    if model.segments.len() < 3
+        || first.executable.as_deref() != Some("cd")
+        || first.path_overridden
+        || !first.wrapper_chain.is_empty()
+        || !model.segments[1..].iter().any(|segment| segment.executable.as_deref() == Some("ln"))
+        || (1..model.segments.len()).any(|index| {
+            !super::super::worktree_add::separator_between(model, index - 1, index)
+                .is_some_and(|separator| {
+                    if index == 1 {
+                        separator.trim() == "&&"
+                    } else {
+                        matches!(separator.trim(), "&&" | "|")
+                    }
+                })
+        })
+    {
+        return None;
+    }
+    let cwd = verified_cwd_compound_context(model, context)?;
+    if !mutation_directory_stays_in_workspace(&cwd, context) {
+        return None;
+    }
+    let mut rest = model.clone();
+    rest.segments.remove(0);
+    super::super::symlink_writes::link_chain(
+        &rest,
+        PathContext { cwd: Some(&cwd), ..context },
+    ).then_some((cwd, rest))
+}
+
 pub(in crate::pretool) fn exact_safe_cwd_compound(
     model: &CanonicalCommandV1,
     allow_git_helper_context: bool,
     context: PathContext<'_>,
 ) -> bool {
+    if let Some((cwd, rest)) = verified_cd_link_chain(model, context) {
+        let there = PathContext { cwd: Some(&cwd), ..context };
+        return rest.segments.iter().all(|segment| {
+            exact_safe_segment_with_context(&rest, segment, allow_git_helper_context, there)
+        });
+    }
     let writes = model.segments.len() == 2
         && matches!(
             model.segments[1].executable.as_deref(),
