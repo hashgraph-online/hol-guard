@@ -37,7 +37,7 @@ export function ProviderQuietOffer(props: {
   if (state === "done") {
     return (
       <p role="status" className="mt-1 text-xs text-brand-dark/70">
-        Guard will stop asking for “{props.offer.reason_label}” from {props.providerName}. Undo it on the Integrations page.
+        Guard will stop asking for “{props.offer.reason_label}” from {props.providerName}. Undo it on the provider&rsquo;s page in Settings &gt; Browser.
       </p>
     );
   }

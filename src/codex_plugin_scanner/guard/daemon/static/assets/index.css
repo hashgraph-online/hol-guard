@@ -8279,6 +8279,10 @@
       grid-template-columns: 8rem minmax(0, 1fr);
     }
 
+    .sm\:grid-cols-\[10rem_1fr\] {
+      grid-template-columns: 10rem 1fr;
+    }
+
     .sm\:grid-cols-\[auto_minmax\(0\,1fr\)_auto\] {
       grid-template-columns: auto minmax(0, 1fr) auto;
     }

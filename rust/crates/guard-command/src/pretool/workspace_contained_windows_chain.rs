@@ -46,6 +46,7 @@ pub(super) fn windows_chain(
                     | windows_workspace::Program::Shim { .. }
                     | windows_workspace::Program::Pytest { .. }
                     | windows_workspace::Program::Cargo { .. }
+                    | windows_workspace::Program::Go
             ),
             _ => false,
         })
@@ -56,7 +57,11 @@ pub(super) fn windows_chain(
     // does; the package extension still marks Bun as a package manager. The
     // planner read every step, so no Bun install, registry or one-shot verb
     // is in the list, and the sandbox has no network to fetch one.
-    let local_entry = !package && runs_planned_local_entry(model, &chain);
+    // A planned `go build|test|vet` is local work the same way: Go names
+    // itself a package manager, and the planner admitted only a module that
+    // needs nothing from outside the root.
+    let local_entry =
+        !package && (runs_planned_local_entry(model, &chain) || runs_planned_go(model, &chain));
     // The private copy does not withhold every file the read review holds:
     // a search widened past ignore rules keeps its review, as on other hosts.
     if !extensions_contain(result, controls, model, package || local_entry)

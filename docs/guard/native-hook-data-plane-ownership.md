@@ -684,8 +684,11 @@ Current material gaps include:
   `hook_review_pause`. The typed plan preserves custom blocks, policy-binding
   failure, exact-command blocks, saved decisions, custom responses, reuse and
   deadline peeks, containment receipts, package settlements, and queueing in
-  that order. Python transports the bound plan and executes the selected
-  store or queue operation, with an unavailable plan remaining fail closed.
+  that order. Rust also owns the selected stateful handoff through
+  `hook_review_pause_effect`, including the GuardStore transaction, approval
+  claim or settle, queue response, and outbox finalization. Python transports
+  the bound plan and shapes the request and response, with an unavailable plan
+  remaining fail closed.
 - The CLI hook answers Claude Code's permission dialog through the daemon
   review path, as the bridge does. No Python caller asks the resident's
   `claude_permission_verdict` or `hook_route` any more.

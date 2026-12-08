@@ -107,6 +107,24 @@ fn run_plan(
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
     }
+    // The Go distribution on `PATH`, on the private copy: the runner copies
+    // its root beside the snapshot and starts its `go.exe`.
+    if let Program::Go = &run.program {
+        let go = crate::windows_readonly::go::resolve(search_path)?;
+        let mut command = vec![go.to_string_lossy().into_owned()];
+        command.extend(run.arguments.iter().cloned());
+        return Ok(json!({
+            "profile_version": PROFILE,
+            "backend": BACKEND,
+            "backend_executable": backend,
+            "workspace": workspace,
+            "cwd": cwd,
+            "executable": go,
+            "command": command,
+            "allowed_executables": [go],
+            "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+        }));
+    }
     let staged = dependencies(&workspace, &cwd)?;
     let named;
     let executable = match &run.program {
@@ -132,6 +150,7 @@ fn run_plan(
         | Program::PythonModule { .. }
         | Program::Reader { .. }
         | Program::Cargo { .. }
+        | Program::Go
         | Program::Pytest { .. } => return Err(unavailable()),
     };
     let (runtime, entry) = match &run.program {
@@ -163,6 +182,7 @@ fn run_plan(
         | Program::PythonModule { .. }
         | Program::Reader { .. }
         | Program::Cargo { .. }
+        | Program::Go
         | Program::Pytest { .. } => return Err(unavailable()),
     };
     if staged_entry(

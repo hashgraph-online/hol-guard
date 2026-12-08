@@ -52,3 +52,22 @@ pub(super) fn context_len(response: &Value) -> usize {
         .and_then(Value::as_str)
         .map_or(0, str::len)
 }
+
+/// Hands the agent Guard's connect link when the person asks for browser
+/// work and no browser driver is connected (`browser_connect_guidance.rs`).
+pub(super) fn browser_note(
+    response: &mut Value,
+    envelope: &guard_contracts::GuardHookEnvelopeV2,
+    harness: &str,
+    store: Option<&crate::policy_store::PolicySnapshotStore>,
+) {
+    let (Some(store), Some(prompt)) = (store, super::prompt_text(&envelope.raw_payload)) else {
+        return;
+    };
+    if !allowed(response) {
+        return;
+    }
+    if let Some(text) = crate::browser_connect_guidance::note(harness, prompt, store.guard_home()) {
+        add_context(response, &text);
+    }
+}

@@ -89,6 +89,7 @@ pub mod pretool_chain_relative_climb;
 pub mod pretool_chain_temporary_files;
 pub mod pretool_claude_host_tools;
 pub mod pretool_claude_memory_note_writes;
+pub mod pretool_claude_session_outputs;
 pub mod pretool_cline_dual_copies;
 pub mod pretool_clone_links;
 pub mod pretool_command_groups;
