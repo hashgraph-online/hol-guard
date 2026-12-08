@@ -1,7 +1,12 @@
-//! Windows body-file paths must be independent of unproven shell mount
-//! tables and the resident's inherited temporary-directory environment.
+//! Windows readings of a `gh --body-file /tmp/...` operand: Git Bash hands
+//! `gh.exe` the profile temporary directory, a shell that passes argv
+//! through unchanged hands it `<drive>:\tmp`. Every file `gh` could open must
+//! pass the body checks.
 
-use super::{body_file_text, candidate_paths, checked_candidates, stable_candidate};
+use super::{
+    body_file_text, candidate_paths, checked_candidates, stable_candidate, tmp_candidates,
+    tmp_root_unknown,
+};
 use crate::pretool::PathContext;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -88,18 +93,41 @@ fn grant_python_mkdir_entries(path: &Path) {
 }
 
 #[test]
-fn a_posix_tmp_operand_keeps_review_even_with_a_benign_profile_copy() {
+fn a_posix_tmp_operand_names_the_drive_tmp_and_the_profile_temp() {
     let fixture = Fixture::new();
-    let profile = fixture.profile_temp().join("pr-body.md");
-    std::fs::write(&profile, BODY).unwrap();
-    assert_eq!(candidate_paths("/tmp/pr-body.md", fixture.context()), None);
-    assert_eq!(fixture.read("/tmp/pr-body.md"), None);
-    assert_eq!(fixture.read(profile.to_str().unwrap()).as_deref(), Some(BODY));
-    let context = PathContext {
-        home_dir: None,
-        ..fixture.context()
-    };
-    assert_eq!(candidate_paths("/tmp/pr-body.md", context), None);
+    let candidates = candidate_paths("/tmp/pr-body.md", fixture.context()).unwrap();
+    assert_eq!(candidates[0], drive_tmp(&fixture.work).join("pr-body.md"));
+    assert_eq!(candidates[1], fixture.profile_temp().join("pr-body.md"));
+}
+
+#[test]
+fn one_named_file_is_refused_because_no_reading_is_ruled_out() {
+    let fixture = Fixture::new();
+    let cwd = fixture.work.as_path();
+    let operand = Path::new("/tmp/pr-body.md");
+    assert_eq!(tmp_candidates(cwd, operand, "pr-body.md", []), None);
+    // A root that spells the same file as the drive `tmp` adds nothing.
+    let same = cwd.join(operand).parent().unwrap().to_path_buf();
+    assert_eq!(tmp_candidates(cwd, operand, "pr-body.md", [same]), None);
+    let both = tmp_candidates(
+        cwd,
+        operand,
+        "pr-body.md",
+        [fixture.profile_temp(), fixture.profile_temp()],
+    )
+    .unwrap();
+    assert_eq!(both.len(), 2);
+    assert_eq!(
+        tmp_candidates(cwd, operand, "pr-body.md", [PathBuf::from("temp")]),
+        None
+    );
+}
+
+#[test]
+fn an_unknown_shell_keeps_a_tmp_operand_in_review() {
+    assert!(tmp_root_unknown("/tmp/pr-body.md", None, &[]));
+    assert!(!tmp_root_unknown("C:/work/pr-body.md", None, &[]));
+    assert!(!tmp_root_unknown("pr-body.md", None, &[]));
 }
 
 #[test]

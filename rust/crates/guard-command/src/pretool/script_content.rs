@@ -850,14 +850,7 @@ fn assess_programs(
             continue;
         };
         let mut found = Findings::default();
-        // Windows runs the admitted program from a snapshot. An absolute
-        // live workspace path is not rewritten into that snapshot, so it
-        // must not be treated as a relative import path by the reach proof.
-        let workspace = if cfg!(windows) {
-            None
-        } else {
-            super::workspace_contained::sandbox_directory(context)
-        };
+        let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         for source in &sources {
             let code = code_lines(language, source);

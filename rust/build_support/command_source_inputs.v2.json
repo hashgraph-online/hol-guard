@@ -608,6 +608,8 @@
       "src/pretool/github_conversation_files_windows_tests.rs",
       "src/pretool/github_conversation_probe_tests.rs",
       "src/pretool/github_conversation_remotes.rs",
+      "src/pretool/github_conversation_shell_root.rs",
+      "src/pretool/github_conversation_shell_root_tests.rs",
       "src/pretool/github_metadata_text.rs",
       "src/pretool/glob_words.rs",
       "src/pretool/go_toolchain.rs",

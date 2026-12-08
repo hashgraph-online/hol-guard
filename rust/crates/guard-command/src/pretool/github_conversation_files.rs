@@ -1,10 +1,26 @@
 //! The `--body-file` of a review-conversation write: one plain, bounded
 //! UTF-8 file in the work tree, in an owned temporary directory, or owned by
-//! the home owner directly in the sticky shared temporary root. Windows
-//! shell-relative rooted operands retain review until their mapping is proven.
+//! the home owner directly in the sticky shared temporary root. On Windows a
+//! `/tmp/...` operand is checked at every path a shell may hand to `gh`.
 
 use std::io::Read;
 use std::path::Path;
+
+#[path = "github_conversation_shell_root.rs"]
+mod shell_root;
+
+/// Whether the shell that runs a Windows `/tmp/...` operand may map it to a
+/// folder `candidate_paths` cannot name: the session's environment is
+/// unknown, or it is a Cygwin or full MSYS2 shell whose `/tmp` is its own
+/// install root. Git for Windows' bash keeps `/tmp` on the user's temporary
+/// directory, which the candidates hold. Off Windows `/tmp` is one path.
+pub(super) fn tmp_root_unknown(
+    value: &str,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    inline_names: &[String],
+) -> bool {
+    cfg!(windows) && value.starts_with("/tmp/") && shell_root::unknown(environment, inline_names)
+}
 
 /// Longest body file read, in bytes.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
@@ -75,27 +91,75 @@ fn candidate_paths(
     }])
 }
 
-/// Windows shells may translate a rooted POSIX path using their own mount
-/// table or a session-specific temporary directory. A resident's environment
-/// and the caller's home do not prove that mapping. Only a drive-qualified
-/// absolute path or a relative path resolved from the declared cwd is accepted.
+/// On Windows a rooted POSIX operand such as `/tmp/pr-body.md` names
+/// different files under different shells: Git Bash rewrites `/tmp` to the
+/// user's temporary directory before `gh.exe` starts, while a shell that
+/// passes argv through unchanged (Oh My Pi's embedded shell) leaves `gh.exe`
+/// to open `\tmp\pr-body.md` on the working directory's drive. The hook cannot
+/// tell which shell ran the command, so every reading is a candidate. Any
+/// other rooted operand without a drive, and a drive-relative `C:name`, is
+/// refused: its target depends on state the hook does not see. So is an
+/// operand that names a single candidate: with no profile or temporary
+/// directory to compare, no reading is ruled out. The temporary directories
+/// the process environment names are the resident's, which are checked as
+/// well but may differ from the session's; the session's own are not carried
+/// in the stamp, so a session that moved its temporary directory off both is
+/// not covered.
 #[cfg(windows)]
 fn candidate_paths(
     value: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<Vec<std::path::PathBuf>> {
-    use std::path::Component;
+    use std::path::{Component, PathBuf};
     let path = Path::new(value);
+    let cwd = Path::new(context.cwd?);
     if path.is_absolute() {
         return Some(vec![path.to_path_buf()]);
     }
     match path.components().next() {
-        Some(Component::Prefix(_) | Component::RootDir) => None,
-        _ => {
-            let cwd = Path::new(context.cwd?);
-            cwd.is_absolute().then(|| vec![cwd.join(path)])
+        Some(Component::Prefix(_)) => return None,
+        Some(Component::RootDir) => {}
+        _ => return Some(vec![cwd.join(path)]),
+    }
+    let rest = value.strip_prefix("/tmp/")?;
+    if rest.is_empty()
+        || !cwd.is_absolute()
+        || !Path::new(rest)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    let profile = context
+        .home_dir
+        .map(|home| Path::new(home).join("AppData").join("Local").join("Temp"));
+    let inherited = ["TEMP", "TMP"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name))
+        .map(PathBuf::from);
+    tmp_candidates(cwd, path, rest, profile.into_iter().chain(inherited))
+}
+
+/// `<cwd drive>:\tmp\<rest>` and `<root>\<rest>` for every temporary root,
+/// or `None` when a root is relative or fewer than two files are named.
+#[cfg(windows)]
+fn tmp_candidates(
+    cwd: &Path,
+    operand: &Path,
+    rest: &str,
+    roots: impl IntoIterator<Item = std::path::PathBuf>,
+) -> Option<Vec<std::path::PathBuf>> {
+    let mut candidates = vec![cwd.join(operand)];
+    for root in roots {
+        if !root.is_absolute() {
+            return None;
+        }
+        let candidate = root.join(rest);
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
         }
     }
+    (candidates.len() > 1).then_some(candidates)
 }
 
 /// An alternative must stay absent or retain its scanned content. The
