@@ -259,7 +259,7 @@ pub(super) fn cd_then_read_sequence(
     // A step after a `;` or `||` runs in the original directory only when
     // the `cd` failed, and a `cd` into a directory the shell can enter does
     // not fail (see `entered_directory`).
-    let cd_may_fail = !crate::pretool::entered_directory::enterable_directory(&cwd);
+    let cd_may_fail = !super::super::entered_directory::enterable_directory(&cwd);
     // The Git floor splits both forms and inspects each Git read in every
     // directory it can run in, and the helper-configuration probe makes the
     // same split, so a Git read that needs helper context keeps it here.
