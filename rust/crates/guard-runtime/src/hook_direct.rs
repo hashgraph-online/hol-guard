@@ -194,6 +194,7 @@ fn answer(
     if !runtime_current() {
         return Err(HookDirectDefer::RuntimeSuperseded);
     }
+    let handoff_payload = (request.harness == "grok").then(|| request.payload.clone());
     let Value::Object(mut payload) = request.payload else {
         return Err(HookDirectDefer::PayloadUnsupported);
     };
@@ -675,10 +676,12 @@ fn answer(
     }
     crate::local_cli_observer::offer(observation);
     if event == PRE_TOOL_USE {
-        if let Some(reply) = answered.get_mut("harness_response") {
+        if let (Some(reply), Some(payload)) =
+            (answered.get_mut("harness_response"), handoff_payload.as_ref())
+        {
             crate::context_assistance_prompt::deliver_pretool_handoff(
                 reply,
-                &request.payload,
+                payload,
                 &request.harness,
                 policy_store,
                 Some(workspace.as_str()),

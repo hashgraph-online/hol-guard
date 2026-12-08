@@ -214,10 +214,9 @@ fn harness_response_inner(
         if handoff && !pretool::allows_prompt_staging(&response) {
             return Some(response);
         }
-        let mut staged = handoff.then(pretool::staging_response);
+        let staged = handoff.then(pretool::staging_response);
         let slot = !handoff && envelope.recording_only && open_slot(&mut response);
-        let target = staged.as_mut().unwrap_or(&mut response);
-        let before = context_len(target);
+        let before = context_len(staged.as_ref().unwrap_or(&response));
         let session = prompt_session(envelope, harness, store);
         let seen_before = session.as_ref().map(seen::earlier).unwrap_or_default();
         let mut shown = Vec::new();
@@ -251,7 +250,7 @@ fn harness_response_inner(
             );
             return Some(response);
         }
-        run_pipeline(target, &mut shown);
+        run_pipeline(&mut response, &mut shown);
         let added = context_len(&response).saturating_sub(before);
         savings::noted(
             store.guard_home(),
