@@ -27,8 +27,8 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 
 #[path = "command_sequences_cd_walk.rs"]
 mod cd_walk;
-use cd_walk::{and_chained_cd_reads, and_chained_cd_reads_before_report, cd_then_read_sequence};
 pub(in crate::pretool) use cd_walk::and_chained_cds;
+use cd_walk::{and_chained_cd_reads, and_chained_cd_reads_before_report, cd_then_read_sequence};
 
 // The flat proof after one leading `cd` checks each step once where it runs,
 // so only the parser bounds its length; an unrolled `for` loop easily passes

@@ -1,6 +1,9 @@
 //! Evaluate Git read configuration and execution-context proofs in command order.
 
-use super::{git_after_later_cd, patch_check, shifted_past_cd, shell_local_assignment, split, Inspection, ReviewCause, Verdict};
+use super::{
+    git_after_later_cd, patch_check, shell_local_assignment, shifted_past_cd, split, Inspection,
+    ReviewCause, Verdict,
+};
 use crate::CanonicalCommandV1;
 use std::time::Instant;
 
@@ -28,8 +31,13 @@ pub(super) fn verdict(
     // reads standing beside it were each proven helper-free in the directory
     // it runs in. Those reads keep that proof, so the fetch or merge before
     // them is not an unsettled step.
-    if super::super::git_remote_ops::exact_safe_command(model, context, deadline, execution_environment)
-        .is_some()
+    if super::super::git_remote_ops::exact_safe_command(
+        model,
+        context,
+        deadline,
+        execution_environment,
+    )
+    .is_some()
     {
         return Verdict::Clear;
     }
@@ -256,7 +264,9 @@ pub(super) fn verdict(
                 .iter()
                 .any(|name| !crate::command_compatibility::inert_git_environment_name(name))
             || (segment.executable.as_deref() != Some("cd")
-                && super::super::control_flow_flatten::command_word_changes_shell_state(&segment.text))
+                && super::super::control_flow_flatten::command_word_changes_shell_state(
+                    &segment.text,
+                ))
         {
             return false;
         }
@@ -267,7 +277,8 @@ pub(super) fn verdict(
             return false;
         }
         if super::super::directory_targets::sibling::link_removal(segment, read_context) {
-            return link_settles && segment.pipeline_index == 0
+            return link_settles
+                && segment.pipeline_index == 0
                 && segment.environment_names.is_empty()
                 && segment.wrapper_chain.is_empty()
                 && !segment.path_overridden;
@@ -305,11 +316,14 @@ pub(super) fn verdict(
             )
             || (inspections[prior] == Some(true)
                 && segment.environment_names.is_empty()
-                && (super::super::git_reads::safe_git_arguments(&arguments[prior], true, read_context)
-                    || super::super::git_reads::inspection_writes_nothing(
-                        &arguments[prior],
-                        read_context,
-                    )))
+                && (super::super::git_reads::safe_git_arguments(
+                    &arguments[prior],
+                    true,
+                    read_context,
+                ) || super::super::git_reads::inspection_writes_nothing(
+                    &arguments[prior],
+                    read_context,
+                )))
     };
     let mut unsettled = Vec::new();
     let mut refused: Option<ReviewCause> = None;

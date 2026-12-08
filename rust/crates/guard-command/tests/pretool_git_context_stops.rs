@@ -63,21 +63,43 @@ fn cleanup_cannot_invalidate_a_later_git_configuration_proof() {
     let session = session("ctxstops-config");
     let w = session.worktree.display().to_string();
     let second = session.home.join("example-second");
-    git(&session.home, &session.primary, &["worktree", "add", "-q", "-b", "example-second", second.to_str().unwrap()]);
+    git(
+        &session.home,
+        &session.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "example-second",
+            second.to_str().unwrap(),
+        ],
+    );
     let source = session.worktree.join("safe.cfg");
     std::fs::write(&source, "[core]\n\tfsmonitor = false\n").unwrap();
     git(&session.home, &session.worktree, &["add", "safe.cfg"]);
-    git(&session.home, &session.worktree, &["commit", "-qm", "fixture config"]);
+    git(
+        &session.home,
+        &session.worktree,
+        &["commit", "-qm", "fixture config"],
+    );
     session.config(&["core.fsmonitor", "/example/monitor"]);
     session.config(&["include.path", source.to_str().unwrap()]);
     for command in [
         format!("git worktree prune && git worktree remove {w} && git status --short"),
         format!("git worktree remove {w} && git status --short"),
-        format!("git worktree remove {w} && git worktree remove {}", second.display()),
+        format!(
+            "git worktree remove {w} && git worktree remove {}",
+            second.display()
+        ),
         format!("git status --short && git worktree remove {w} && git status --short"),
     ] {
         let result = session.evaluate_at(&command, &session.primary);
-        assert_ne!(result.minimum_action, "allow", "{command}: {}", result.reason_code);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
     }
     // Unlinking a sibling link can remove the same configuration override.
     let outside = session.home.join("safe-outside.cfg");
@@ -87,9 +109,16 @@ fn cleanup_cannot_invalidate_a_later_git_configuration_proof() {
     session.config(&["include.path", link.to_str().unwrap()]);
     for command in [
         format!("rm {} && git status --short", link.display()),
-        format!("rm {} && git worktree remove {w} && git status --short", link.display()),
+        format!(
+            "rm {} && git worktree remove {w} && git status --short",
+            link.display()
+        ),
     ] {
         let result = session.evaluate_at(&command, &session.primary);
-        assert_ne!(result.minimum_action, "allow", "{command}: {}", result.reason_code);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
     }
 }

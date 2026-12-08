@@ -12,9 +12,9 @@
 //! An include or a configuration source that can disappear keeps the review.
 //! A `;`, `||`, pipe or `cd` anywhere keeps the review.
 
+use super::super::git_session_probe::Probe;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::GuardExecutionEnvironmentV1;
-use super::super::git_session_probe::Probe;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -63,13 +63,21 @@ pub(in crate::pretool) fn proven(
             if !super::proven_alone(model, index, context, deadline, execution_environment) {
                 return false;
             }
-            let Some(paths) = cleanup_paths(segment, context, deadline, execution_environment, &removed)
+            let Some(paths) =
+                cleanup_paths(segment, context, deadline, execution_environment, &removed)
             else {
                 return false;
             };
             removed.extend(paths);
         } else if !label(segment)
-            && !reads(model, index, context, deadline, execution_environment, &removed)
+            && !reads(
+                model,
+                index,
+                context,
+                deadline,
+                execution_environment,
+                &removed,
+            )
         {
             return false;
         }
@@ -93,7 +101,11 @@ fn unlink_paths(
             _ => {
                 options = false;
                 let path = cwd.join(argument);
-                paths.push(std::fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?));
+                paths.push(
+                    std::fs::canonicalize(path.parent()?)
+                        .ok()?
+                        .join(path.file_name()?),
+                );
             }
         }
     }
@@ -112,21 +124,33 @@ fn cleanup_paths(
 ) -> Option<Vec<PathBuf>> {
     let (leading, maintenance) = super::parse(segment, context)?;
     let executable = segment.executable.as_deref()?;
-    let probe = Probe::new(executable, leading, context, deadline, execution_environment)?;
+    let probe = Probe::new(
+        executable,
+        leading,
+        context,
+        deadline,
+        execution_environment,
+    )?;
     let repository = super::routed_directory(leading, &probe.cwd)?;
     if !sources_survive(&probe, removed) {
         return None;
     }
     match maintenance {
         super::Maintenance::Prune => {
-            let common = if repository.join(".git").symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            let common = if repository
+                .join(".git")
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir())
+            {
                 repository.join(".git")
             } else {
                 super::super::worktree_writes::linked_worktree_common_dir(&repository)?
             };
             let registry = common.join("worktrees");
             match registry.symlink_metadata() {
-                Ok(metadata) if metadata.is_dir() => Some(vec![std::fs::canonicalize(registry).ok()?]),
+                Ok(metadata) if metadata.is_dir() => {
+                    Some(vec![std::fs::canonicalize(registry).ok()?])
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
                 _ => None,
             }
@@ -143,8 +167,13 @@ fn cleanup_paths(
                 // so the target's configuration must survive as well.
                 let mut routed = leading.to_vec();
                 routed.extend(["-C".to_owned(), target.to_owned()]);
-                let target_probe =
-                    Probe::new(executable, &routed, context, deadline, execution_environment)?;
+                let target_probe = Probe::new(
+                    executable,
+                    &routed,
+                    context,
+                    deadline,
+                    execution_environment,
+                )?;
                 if !sources_survive(&target_probe, removed) {
                     return None;
                 }
@@ -162,8 +191,12 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
         return true;
     }
     let Some(paths) = probe.output(&[
-        "--no-pager", "rev-parse", "--path-format=absolute", "--show-toplevel",
-        "--absolute-git-dir", "--git-common-dir",
+        "--no-pager",
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--absolute-git-dir",
+        "--git-common-dir",
     ]) else {
         return false;
     };
@@ -174,11 +207,19 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
     let [root, git_dir, common] = paths.as_slice() else {
         return false;
     };
-    if ![root, git_dir, common].iter().all(|path| path_survives(Path::new(path), removed)) {
+    if ![root, git_dir, common]
+        .iter()
+        .all(|path| path_survives(Path::new(path), removed))
+    {
         return false;
     }
     let Some(config) = probe.output(&[
-        "--no-pager", "config", "--includes", "--show-origin", "--null", "--list",
+        "--no-pager",
+        "config",
+        "--includes",
+        "--show-origin",
+        "--null",
+        "--list",
     ]) else {
         return false;
     };
@@ -192,7 +233,8 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
         };
         let key = record.split_once('\n').map_or(record, |(key, _)| key);
         let key = key.to_ascii_lowercase();
-        if key.is_empty() || key == "include.path"
+        if key.is_empty()
+            || key == "include.path"
             || (key.starts_with("includeif.") && key.ends_with(".path"))
             || !path_survives(&Path::new(root).join(path), removed)
         {
@@ -213,10 +255,10 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
 fn path_survives(path: &Path, removed: &[PathBuf]) -> bool {
     path.is_absolute()
         && path.ancestors().all(|part| {
-            part.symlink_metadata().is_ok_and(|metadata| !metadata.file_type().is_symlink())
-                && std::fs::canonicalize(part).is_ok_and(|canonical| {
-                    !removed.iter().any(|root| canonical.starts_with(root))
-                })
+            part.symlink_metadata()
+                .is_ok_and(|metadata| !metadata.file_type().is_symlink())
+                && std::fs::canonicalize(part)
+                    .is_ok_and(|canonical| !removed.iter().any(|root| canonical.starts_with(root)))
         })
 }
 
@@ -254,11 +296,19 @@ fn reads(
                 return false;
             };
             let leading = &segment.arguments[..segment.arguments.len() - remaining.len()];
-            if !leading.chunks(2).all(|pair| matches!(pair, [flag, _] if flag == "-C")) {
+            if !leading
+                .chunks(2)
+                .all(|pair| matches!(pair, [flag, _] if flag == "-C"))
+            {
                 return false;
             }
-            let Some(probe) = Probe::new(executable, leading, context, deadline, execution_environment)
-            else {
+            let Some(probe) = Probe::new(
+                executable,
+                leading,
+                context,
+                deadline,
+                execution_environment,
+            ) else {
                 return false;
             };
             if !sources_survive(&probe, removed) {
