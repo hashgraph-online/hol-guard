@@ -437,15 +437,17 @@ fn spawn_owner_lease_watcher<W: Send + 'static>(
                 crate::resident_process_identity::running_process_start_marker(owner_process_id)
                     .is_ok_and(|actual| actual == expected)
             });
-            if owner_alive || lease::any_live(&watcher_base, &watcher_digest) {
+            let poll_interval = if owner_alive || lease::any_live(&watcher_base, &watcher_digest) {
                 no_lease_since = None;
+                Duration::from_millis(250)
             } else {
                 let started = no_lease_since.get_or_insert_with(Instant::now);
                 if started.elapsed() >= lease::LEASE_EXPIRY {
                     break;
                 }
-            }
-            thread::sleep(Duration::from_millis(50));
+                Duration::from_millis(50)
+            };
+            thread::sleep(poll_interval);
         }
         drop(liveness_writer);
     })

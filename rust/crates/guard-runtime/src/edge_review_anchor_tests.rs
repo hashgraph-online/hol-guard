@@ -30,7 +30,7 @@ fn effective_policy() -> EffectiveNativePolicyV3 {
     }
 }
 
-fn snapshot() -> PolicySnapshotV3 {
+pub(super) fn snapshot() -> PolicySnapshotV3 {
     PolicySnapshotV3 {
         schema: POLICY_SNAPSHOT_SCHEMA.into(),
         version: 3,
@@ -62,7 +62,7 @@ fn snapshot() -> PolicySnapshotV3 {
 
 /// `envelope` writes a generation file under a fresh guard home; the anchor
 /// never reads it, so the fixture only has to clean it up again.
-struct ReviewRequest(GuardHookEnvelopeV2);
+pub(super) struct ReviewRequest(pub(super) GuardHookEnvelopeV2);
 
 impl std::ops::Deref for ReviewRequest {
     type Target = GuardHookEnvelopeV2;
@@ -85,7 +85,7 @@ fn review_envelope() -> ReviewRequest {
     ))
 }
 
-fn anchor(request: &GuardHookEnvelopeV2, snapshot: &PolicySnapshotV3) -> String {
+pub(super) fn anchor(request: &GuardHookEnvelopeV2, snapshot: &PolicySnapshotV3) -> String {
     review_anchor_digest(request, Some(snapshot)).expect("anchor the reviewed action")
 }
 

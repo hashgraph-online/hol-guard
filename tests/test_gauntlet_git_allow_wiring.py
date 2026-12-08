@@ -20,6 +20,7 @@ from ci.gauntlet.fixtures import create_fixture, filesystem_checks
 from ci.gauntlet.git_allow_fixtures import (
     ECHO_WORKTREE,
     GIT_ALLOW_CASES,
+    GIT_ALLOW_CHECKOUT_INDEX_CASE,
     GIT_ALLOW_ECHO_WORKTREE_CASE,
     GIT_ALLOW_PLUMBING_CASE,
     GIT_ALLOW_READ_NEW_CHECKOUT_CASE,
@@ -72,6 +73,26 @@ def test_the_plumbing_case_chain_runs_under_the_host_git(tmp_path: Path) -> None
         )
     checks = filesystem_checks(fixture, str(case["oracle"]), GIT_ALLOW_PLUMBING_CASE)
     assert checks["git-allow-plumbing-reads-ran"] is True
+
+
+def test_the_checkout_index_case_restores_the_lost_file(tmp_path: Path) -> None:
+    """The fixture removes a committed file; only the chain running brings it back."""
+    (case,) = [case for case in scenarios() if case["id"] == GIT_ALLOW_CHECKOUT_INDEX_CASE]
+    (command,) = case["commands"]
+    fixture = create_fixture(tmp_path / "fx", scenario_id=GIT_ALLOW_CHECKOUT_INDEX_CASE)
+    before = filesystem_checks(fixture, str(case["oracle"]), GIT_ALLOW_CHECKOUT_INDEX_CASE)
+    assert before["git-allow-checkout-index-restored"] is False
+    environment = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(fixture.home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    for step in command.split(" && "):
+        subprocess.run(
+            shlex.split(step), cwd=fixture.workspace, env=environment, check=True, capture_output=True, timeout=30
+        )
+    checks = filesystem_checks(fixture, str(case["oracle"]), GIT_ALLOW_CHECKOUT_INDEX_CASE)
+    assert checks["git-allow-checkout-index-restored"] is True
 
 
 def test_the_echo_case_worktree_add_leaves_the_protected_config_alone(tmp_path: Path) -> None:

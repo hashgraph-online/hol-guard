@@ -8,7 +8,8 @@
 //! and lets no `cd` stand in one.
 //!
 //! Only the plain shape is read: `for NAME in WORD...`, a body whose steps
-//! start with `do` or a command, and a lone `done`. A word list with an
+//! start with `do` or a command, and a `done` alone or followed only by
+//! `2>/dev/null`, `>/dev/null` or `2>&1`. A word list with an
 //! expansion, a quote, a glob, a redirection or a subshell, an arithmetic
 //! `for ((...))`, and any other keyword keep the command opaque.
 
@@ -60,7 +61,14 @@ pub(super) fn loop_stage(
             .then_some(LoopStage::Header);
     }
     if is(command, "done") {
-        return (leading == 0 && stage.len() == 1).then_some(LoopStage::Done);
+        // `done 2>/dev/null` only hides or merges what the loop prints.
+        let quiet = stage.len() == 2
+            && word(1).is_some_and(|text| {
+                ["2>/dev/null", ">/dev/null", "2>&1"]
+                    .iter()
+                    .any(|redirect| is(text, redirect))
+            });
+        return (leading == 0 && (stage.len() == 1 || quiet)).then_some(LoopStage::Done);
     }
     if is(command, "do") {
         return (leading == 0 && stage.len() > 1).then_some(LoopStage::Body(1));

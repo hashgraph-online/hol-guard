@@ -184,7 +184,7 @@ fn the_resident_store_request_id_names_a_transport_review_row() {
         None,
         10_000,
         Some(&format!("guard-store-{}", "a".repeat(32))),
-        |_| None,
+        |_, _| None,
     )
     .unwrap();
 
@@ -233,7 +233,7 @@ fn a_transport_review_without_a_resident_id_stays_invalid() {
         None,
         10_000,
         None,
-        |_| None,
+        |_, _| None,
     )));
 }
 

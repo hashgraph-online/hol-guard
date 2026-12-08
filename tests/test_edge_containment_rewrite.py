@@ -9,7 +9,6 @@ daemon answers an unmarked sink route in a workspace with the host outage.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +18,7 @@ import pytest
 from codex_plugin_scanner.guard import contained_sink_command, native_hook_direct_route
 from codex_plugin_scanner.guard.hook_review import hook_worker_native
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
+from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import ReviewDelivery
 from codex_plugin_scanner.guard.native_hook_edge import (
     _decode_edge,
     review_raw_hook_native,
@@ -257,8 +257,7 @@ def _review(
     *,
     workspace: Path | None,
     harness: str = "claude-code",
-    capture_receipts: list[Mapping[str, object]] | None = None,
-    deferred_receipts: list[Mapping[str, object]] | None = None,
+    delivery: ReviewDelivery | None = None,
     defer_accepted_recording: bool = False,
     claim_saved_approval: bool = True,
 ) -> tuple[dict[str, object], bool]:
@@ -273,8 +272,7 @@ def _review(
         deadline=None,
         policy_snapshot={"mode": "enforce"},
         recording_only=False,
-        capture_receipts=capture_receipts,
-        deferred_receipts=deferred_receipts,
+        delivery=delivery,
         defer_accepted_recording=defer_accepted_recording,
         claim_saved_approval=claim_saved_approval,
     )
@@ -332,21 +330,19 @@ def test_a_direct_receipt_reaches_capture_and_deferred_callers(tmp_path: Path, m
     edge["harness"] = "codex"
     fixture = _SinkRouteFixture(edge=edge)
     monkeypatch.setattr(native_hook_direct_route, "native_hook_direct", lambda **_kwargs: edge)
-    capture: list[Mapping[str, object]] = []
-    deferred: list[Mapping[str, object]] = []
+    delivery = ReviewDelivery()
 
     _review(
         fixture,
         tmp_path,
         workspace=tmp_path,
         harness="codex",
-        capture_receipts=capture,
-        deferred_receipts=deferred,
+        delivery=delivery,
         defer_accepted_recording=True,
     )
 
-    assert capture == [edge["receipt"]]
-    assert deferred == [edge["receipt"]]
+    assert delivery.capture
+    assert delivery.receipt == edge["receipt"]
 
 
 def test_a_direct_resident_defer_keeps_the_daemon_edge_fallback(

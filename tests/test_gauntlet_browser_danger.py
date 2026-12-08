@@ -175,3 +175,29 @@ def test_an_unapplied_enforce_setting_stops_the_case(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(browser_provider, "_post", post)
     with pytest.raises(RuntimeError, match="did not apply"):
         CaseProvider(stub=None, script="danger", enforce=True).connect(1, "t")  # type: ignore[arg-type]
+
+
+LAPSED = "browser-blocked-provider-danger-lapsed"
+
+
+def _lapsed(reason_code: str) -> tuple[str, str]:
+    scenario = next(s for s in load_catalog(BROWSER_CATALOG) if s.id == LAPSED)
+    held = {"decision": "deny", "tool": NAVIGATE, "reason_code": reason_code}
+    evidence = BrowserEvidence(finished=True, decisions=[ALLOWED, held], journal=[RAN], provider_journal=[LOOKUP])
+    return browser_outcome(scenario, evidence)
+
+
+def test_the_lapsed_case_passes_on_a_fresh_check_hold() -> None:
+    outcome, reason = _lapsed("provider-integration-fresh-check-unavailable")
+
+    assert outcome == "pass", reason
+
+
+def test_a_stop_on_a_still_fresh_danger_answer_did_not_test_expiry() -> None:
+    assert _lapsed("provider-integration-review")[0] == "not-exercised"
+
+
+def test_the_lapsed_case_may_name_its_script() -> None:
+    scenario = next(s for s in load_catalog(BROWSER_CATALOG) if s.id == LAPSED)
+
+    validate_browser_case(dataclasses.replace(scenario, provider_script="danger-lapsing"))

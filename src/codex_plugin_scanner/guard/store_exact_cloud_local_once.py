@@ -158,6 +158,7 @@ class StoreExactCloudLocalOnceMixin:
         claim_saved_approval: bool,
         now: str,
         spend_before_ms: int | None = None,
+        final_review: Mapping[str, object] | None = None,
     ) -> object:
         """Settle a claimed retry while Rust derives its payload identity."""
 
@@ -181,6 +182,9 @@ class StoreExactCloudLocalOnceMixin:
                 claim.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
         if spend_before_ms is not None:
             claim["spend_before_ms"] = spend_before_ms
+        if final_review is not None:
+            claim["final_review"] = dict(final_review)
+            return self._native_store_call("finish_claimed_native_review", claim)
         return self._native_store_call("settle_claimed_native_review", claim)
 
     def peek_waited_exact_cloud_package_allow(

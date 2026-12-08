@@ -38,7 +38,6 @@ from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_adapter import hook_adapter_memo
 from ..native_hook_edge import review_raw_hook_native
-from ..native_payload_facts import native_hook_event
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
 from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIENT_PUBLICATION_ERRORS
@@ -450,16 +449,9 @@ class HookWorker(HookWorkerNativeMixin):
         return None
 
     def _hook_event_name(self, payload: Mapping[str, object], deadline: float | None = None) -> str | None:
-        # Event identity is a resident-owned fact. A missing fact stays
-        # unavailable so callers can shape an outage response separately. An
-        # explicit wire label still lets the caller reach that bounded
-        # fail-safe path when the resident cannot answer the fact lookup.
-        event = native_hook_event(payload, self.store.guard_home, deadline=deadline)
-        if event is not None:
-            return event
         from ..native_hook_render import canonical_hook_event_name
 
-        return canonical_hook_event_name(payload, guard_home=self.store.guard_home, deadline=deadline)
+        return canonical_hook_event_name(payload, guard_home=self.store.guard_home, deadline=deadline, for_worker=True)
 
 
 __all__ = [

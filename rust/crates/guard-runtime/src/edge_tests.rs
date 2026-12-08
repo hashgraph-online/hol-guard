@@ -143,7 +143,7 @@ pub(crate) fn envelope(event: &str, payload: Value) -> GuardHookEnvelopeV2 {
 pub(crate) fn evaluate_isolated(envelope: GuardHookEnvelopeV2) -> Result<Vec<u8>, String> {
     let guard_home = std::path::PathBuf::from(&envelope.source.guard_home);
     let result = validate_envelope_shape(&envelope)
-        .and_then(|_| evaluate_validated_envelope(envelope, None, None, ()));
+        .and_then(|_| evaluate_validated_envelope(envelope, None, None, (), false));
     std::fs::remove_dir_all(guard_home).expect("remove edge generation fixture");
     result
 }
@@ -484,6 +484,8 @@ fn evaluates_generic_pretool_for_supported_harness_aliases() {
     }
 }
 
+#[path = "edge_cursor_retry_anchor_tests.rs"]
+mod cursor_retry_anchor_tests;
 #[path = "edge_payload_tests.rs"]
 mod payload_tests;
 #[path = "edge_prompt_notice_tests.rs"]

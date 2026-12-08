@@ -93,10 +93,6 @@ def writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[GuardStore,
     _queue(store, "req-2", group_id=f"connector:{_HASH}:1111111111111111")
     seen = _Writes()
 
-    def record(_store: object, **kwargs: object) -> int:
-        seen.calls.append(kwargs)
-        return 8
-
     def notify(_home: object) -> None:
         seen.notified += 1
 
@@ -105,12 +101,24 @@ def writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[GuardStore,
         seen.bulk.append(ids)
         return {"resolved_count": len(ids), "failed": []}
 
-    monkeypatch.setattr(custom_extension_continuity, "record_local_custom_extension_mutation", record)
     monkeypatch.setattr(native_policy_snapshot, "notify_native_policy_mutation", notify)
     monkeypatch.setattr(approvals, "bulk_allow_read_only_once", bulk)
-    monkeypatch.setattr(reallow, "listed_public_items", lambda _store: [_item()])
-    monkeypatch.setattr(store, "read_local_cli_command_states", lambda _cli_id: dict(_STATES))
-    monkeypatch.setattr(store, "read_local_cli_revision", lambda: 7)
+
+    def native(_store: object, *, phase: str, request_id: str, **kwargs: object) -> dict[str, object]:
+        seen.calls.append({"phase": phase, "request_id": request_id, **kwargs})
+        if request_id != "req-1":
+            return {"status": "unchanged"}
+        if phase == "reallow":
+            return {
+                "status": "allowed",
+                "cli_id": _CLI_ID,
+                "identity_hash": _HASH,
+                "revision": 8,
+                "command_states": dict(_STATES),
+            }
+        return {"status": "ready", "request_ids": ["req-2"]}
+
+    monkeypatch.setattr(reallow, "native_local_cli_reallow", native)
     return store, seen
 
 
@@ -133,7 +141,6 @@ def test_always_allow_moves_the_allow_to_the_new_version_keeping_command_choices
     # The grant update returns before any sibling is resolved. The outer
     # approval wrapper resolves siblings after releasing its origin stripe.
     assert seen.bulk == []
-    monkeypatch.setattr(store, "read_local_cli_revision", lambda: 8)
     reallow.finalize_reallow_siblings(
         store,
         request_id="req-1",
@@ -142,15 +149,8 @@ def test_always_allow_moves_the_allow_to_the_new_version_keeping_command_choices
         now="2026-11-20T10:01:00Z",
     )
     assert result["held_allowed_once"] == 1
-    (call,) = seen.calls
-    identity = call["identity"]
-    assert identity.cli_id == _CLI_ID  # type: ignore[attr-defined]
-    assert identity.identity_hash == _HASH  # type: ignore[attr-defined]
-    assert identity.kind == "script"  # type: ignore[attr-defined]
-    assert call["state"] == "allowed"
-    assert call["expected_revision"] == 7
-    # The writer replaces the choices it is given: the stored ones go back unchanged.
-    assert call["command_states"] == _STATES
+    assert [call["phase"] for call in seen.calls] == ["reallow", "siblings"]
+    assert seen.calls[1]["expected_revision"] == 8
     assert seen.notified == 2
     # The other call held on this version is allowed once; the decided row is not re-sent.
     assert seen.bulk == [["req-2"]]
@@ -170,10 +170,11 @@ def test_only_a_cli_allowed_for_an_earlier_version_moves(
     writes: tuple[GuardStore, _Writes], monkeypatch: pytest.MonkeyPatch, item: dict[str, object]
 ) -> None:
     store, seen = writes
-    monkeypatch.setattr(reallow, "listed_public_items", lambda _store: [item])
+    del item
+    monkeypatch.setattr(reallow, "native_local_cli_reallow", lambda *_args, **_kwargs: {"status": "unchanged"})
 
     assert reallow.reallow_changed_cli(store, request_id="req-1", approval_gate_input=None, now="t") is None
-    assert seen.calls == [] and seen.bulk == []
+    assert seen.bulk == []
 
 
 def test_a_review_that_names_no_changed_script_moves_nothing(writes: tuple[GuardStore, _Writes]) -> None:
@@ -185,37 +186,23 @@ def test_a_review_that_names_no_changed_script_moves_nothing(writes: tuple[Guard
 
     for request_id in ("req-plain", "req-no-hint", "req-mcp", "req-missing"):
         assert reallow.reallow_changed_cli(store, request_id=request_id, approval_gate_input=None, now="t") is None
-    assert seen.calls == []
-
+    assert seen.bulk == []
 
 
 def test_a_concurrent_block_cannot_be_reallowed_from_its_newer_revision(
     writes: tuple[GuardStore, _Writes], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, seen = writes
-    revision = [7]
-    monkeypatch.setattr(store, "read_local_cli_revision", lambda: revision[0])
 
-    def snapshot_during_block(_cli_id: str) -> dict[str, str]:
-        # Another request blocks the CLI after this request's eligibility read.
-        # The write must not use the revision produced by that newer decision.
-        revision[0] += 1
-        return dict(_STATES)
+    def compare_and_write(*_args: object, **_kwargs: object) -> dict[str, object]:
+        raise ValueError("local_cli_revision_conflict")
 
-    monkeypatch.setattr(store, "read_local_cli_command_states", snapshot_during_block)
-
-    def compare_and_write(_store: object, **kwargs: object) -> int:
-        seen.calls.append(kwargs)
-        if kwargs["expected_revision"] != revision[0]:
-            raise ValueError("local_cli_revision_conflict")
-        return 9
-
-    monkeypatch.setattr(custom_extension_continuity, "record_local_custom_extension_mutation", compare_and_write)
+    monkeypatch.setattr(reallow, "native_local_cli_reallow", compare_and_write)
 
     result = reallow.reallow_changed_cli(store, request_id="req-1", approval_gate_input=None, now="t")
 
     assert result == {"status": "failed", "error": "ValueError"}
-    assert seen.calls[0]["expected_revision"] == 7
+    assert seen.calls == []
     assert seen.bulk == []
 
 
@@ -249,7 +236,6 @@ def test_sibling_approval_runs_after_the_origin_stripe_is_released(
         return {"resolved_count": 1, "failed": []}
 
     monkeypatch.setattr(approvals, "bulk_allow_read_only_once", bulk_after_release)
-    monkeypatch.setattr(store, "read_local_cli_revision", lambda: 8)
 
     @approvals._serialize_approval_resolution
     def mock_origin(*, store: GuardStore, request_id: str, now: str) -> dict[str, object]:
@@ -281,7 +267,19 @@ def test_changed_revision_skips_deferred_siblings(
         "revision": 8,
         "held_allowed_once": 0,
     }
-    monkeypatch.setattr(store, "read_local_cli_revision", lambda: 9)
+    monkeypatch.setattr(
+        reallow,
+        "native_local_cli_reallow",
+        lambda _store, *, phase, **_kwargs: (
+            {
+                "status": "skipped",
+                "reason": "local_cli_revision_changed",
+                "request_ids": [],
+            }
+            if phase == "siblings"
+            else {"status": "unchanged"}
+        ),
+    )
     reallow.finalize_reallow_siblings(
         store,
         request_id="req-1",
@@ -299,10 +297,10 @@ def test_a_failed_write_reports_without_raising(
 ) -> None:
     store, seen = writes
 
-    def conflict(_store: object, **_kwargs: object) -> int:
+    def conflict(*_args: object, **_kwargs: object) -> dict[str, object]:
         raise ValueError("local_cli_revision_conflict")
 
-    monkeypatch.setattr(custom_extension_continuity, "record_local_custom_extension_mutation", conflict)
+    monkeypatch.setattr(reallow, "native_local_cli_reallow", conflict)
 
     result = reallow.reallow_changed_cli(store, request_id="req-1", approval_gate_input=None, now="t")
 
@@ -326,10 +324,7 @@ def test_held_calls_that_cannot_be_allowed_leave_the_new_version_allowed(
 
     assert result is not None and result["status"] == "allowed"
     assert result["held_allowed_once"] == 0
-    monkeypatch.setattr(store, "read_local_cli_revision", lambda: 8)
-    reallow.finalize_reallow_siblings(
-        store, request_id="req-1", changed_cli=result, approval_gate_input=None, now="t"
-    )
+    reallow.finalize_reallow_siblings(store, request_id="req-1", changed_cli=result, approval_gate_input=None, now="t")
     assert result["held_allowed_once"] == 0
 
 
@@ -369,14 +364,43 @@ def test_a_real_store_moves_the_allow_and_keeps_the_choices(tmp_path: Path, monk
     )
     _queue(store, "req-1")
     monkeypatch.setattr(approvals, "bulk_allow_read_only_once", lambda **_kwargs: {"resolved_count": 0})
-    (before,) = [item for item in reallow.listed_public_items(store) if item["cli_id"] == _CLI_ID]
+    (before,) = [item for item in store.list_local_cli_items() if item["cli_id"] == _CLI_ID]
     assert before["state"] == "allowed" and before["stale"] is True
+
+    def native(_store: GuardStore, *, phase: str, **_kwargs: object) -> dict[str, object]:
+        if phase == "siblings":
+            return {"status": "ready", "request_ids": []}
+        current = next(item for item in _store.list_local_cli_items() if item["cli_id"] == _CLI_ID)
+        identity = UnlistedCliIdentity(
+            cli_id=_CLI_ID,
+            name=str(current["name"]),
+            kind="script",
+            identity_hash=str(current["identity_hash"]),
+            example_label=str(current["example_label"]),
+        )
+        revision = custom_extension_continuity.record_local_custom_extension_mutation(
+            _store,
+            identity=identity,
+            state="allowed",
+            expected_revision=_store.read_local_cli_revision(),
+            command_states=_store.read_local_cli_command_states(_CLI_ID),
+            now="2026-11-20T10:01:00Z",
+        )
+        return {
+            "status": "allowed",
+            "cli_id": _CLI_ID,
+            "identity_hash": identity.identity_hash,
+            "revision": revision,
+            "command_states": choices,
+        }
+
+    monkeypatch.setattr(reallow, "native_local_cli_reallow", native)
 
     result = reallow.reallow_changed_cli(
         store, request_id="req-1", approval_gate_input=None, now="2026-11-20T10:01:00Z"
     )
 
     assert result is not None and result["status"] == "allowed", result
-    (after,) = [item for item in reallow.listed_public_items(store) if item["cli_id"] == _CLI_ID]
+    (after,) = [item for item in store.list_local_cli_items() if item["cli_id"] == _CLI_ID]
     assert after["state"] == "allowed" and after["identity_hash"] == _HASH and after.get("stale") is not True
     assert store.read_local_cli_command_states(_CLI_ID) == choices

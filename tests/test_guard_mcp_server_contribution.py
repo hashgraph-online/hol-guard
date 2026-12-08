@@ -600,6 +600,149 @@ def test_apple_docs_only_inherits_policy_for_tools_in_the_pinned_release() -> No
     assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
+def test_cairnmind_contribution_is_external_opt_in_and_gates_stateful_tools() -> None:
+    """Keep Cairnmind external, opt-in, direct-command, and review-gated for writes and unlisted tools."""
+    manifest = _FILESYSTEM.with_name("mcp.cairnmind.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.cairnmind"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {"kind": "direct-command", "command": "cairnmind"}
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert "allow" not in declared.values()
+    assert declared == {
+        "ask": "inherit",
+        "next_task": "inherit",
+        "check_status": "inherit",
+        "resume_context": "review",
+        "ack_resume": "review",
+        "remember": "review",
+        "checkpoint": "review",
+        "save_plan": "review",
+        "other": "review",
+    }
+    assert mcp_tool_state(payload, "remember") == "review"
+    assert mcp_tool_state(payload, "save_plan") == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
+    """Keep Cairnmind direct-command defaults inert until a local administrator enables the catalog entry."""
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/cairnmind",
+        args=("mcp", "--client", "external", "--project", "/workspace/app"),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="cairnmind",
+        tool_name="remember",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-cairnmind"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_tisty_contribution_is_external_opt_in_and_gates_tools() -> None:
+    """Keep Tisty external, opt-in, and gated on writes, file_transfer, and unlisted tools."""
+    manifest = _FILESYSTEM.with_name("mcp.tisty.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.tisty"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "package-launcher",
+        "command": "npx",
+        "package": "tisty-mcp",
+    }
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert len(declared) == len(payload["tools"])
+    assert "allow" not in declared.values()
+    assert declared == {
+        "workspace_catch_up": "inherit",
+        "workspace_search": "inherit",
+        "workspace_read": "inherit",
+        "workspace_guide": "inherit",
+        "task_create": "review",
+        "task_update": "review",
+        "task_edit_steps": "review",
+        "task_note": "review",
+        "task_resolve": "review",
+        "doc_create": "review",
+        "doc_edit": "review",
+        "doc_edit_table": "review",
+        "doc_organize": "review",
+        "doc_annotate": "review",
+        "file_transfer": "block",
+        "other": "review",
+    }
+    assert mcp_tool_state(payload, "workspace_read") == "inherit"
+    assert mcp_tool_state(payload, "doc_edit") == "review"
+    assert mcp_tool_state(payload, "file_transfer") == "block"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_tisty_stays_inert_until_local_admin_enable() -> None:
+    """Keep Tisty defaults inert until local admin enables command.mcp-tisty."""
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="npx",
+        args=("-y", "tisty-mcp"),
+        transport="stdio",
+    )
+
+    def _tisty_artifact(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="tisty",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    doc_edit = _tisty_artifact("doc_edit")
+    task_create = _tisty_artifact("task_create")
+    file_transfer = _tisty_artifact("file_transfer")
+    unlisted = _tisty_artifact("unlisted_future_tool")
+    workspace_read = _tisty_artifact("workspace_read")
+
+    catalog_id = "command.mcp-tisty"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), doc_edit, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, doc_edit, "allow") is None
+    assert apply_contributed_mcp_decision(cloud_only, file_transfer, "allow") is None
+
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    for artifact, expected_action in (
+        (doc_edit, "review"),
+        (task_create, "review"),
+        (file_transfer, "block"),
+        (unlisted, "review"),
+    ):
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == (expected_action, "catalog-mcp-extension")
+
+    assert apply_contributed_mcp_decision(enabled, workspace_read, "allow") is None
+    for artifact in (workspace_read, doc_edit, file_transfer):
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
 def test_agent_inception_contribution_is_external_opt_in_remote() -> None:
     """Keep agent-inception external, opt-in, and bound to its public origin and server names."""
     manifest = _FILESYSTEM.with_name("mcp.agent-inception.json")

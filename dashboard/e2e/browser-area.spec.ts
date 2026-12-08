@@ -82,7 +82,7 @@ async function mount(page: Page, posted: Posted[]): Promise<void> {
 }
 
 for (const width of [320, 390, 720, 800, 1024, 1440]) {
-  test(`the Browser area shows sessions, sites, grants, drivers and providers at width ${width}`, async ({ page }) => {
+  test(`the Browser area shows sessions, sites and grants at width ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1200 });
     await mount(page, []);
     await page.goto(`/extensions/browser?${DAEMON}`);
@@ -99,8 +99,8 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
 
     const grantsRegion = page.getByRole("region", { name: "Live grants" });
     await expect(grantsRegion.getByText("25 min left", { exact: false })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Installed driver profiles" }).getByText("Example Driver")).toBeVisible();
-    await expect(page.getByRole("region", { name: "Connected providers" }).getByRole("link", { name: /ExampleShield/ })).toBeVisible();
+    // Driver profiles and providers are set up in Settings > Browser, one link from this page.
+    await expect(page.getByTestId("browser-settings-action")).toBeVisible();
 
     // Simple hides digests; Developer shows them, wrapped inside the page.
     await expect(page.getByText(DIGEST)).toHaveCount(0);

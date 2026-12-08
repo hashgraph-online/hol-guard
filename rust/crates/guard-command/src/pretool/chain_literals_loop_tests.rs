@@ -224,3 +224,30 @@ fn a_loop_setting_may_start_only_at_the_working_directory() {
         assert!(!super::settings_hold(command), "{command:?}");
     }
 }
+
+#[test]
+fn a_closer_that_only_discards_or_merges_output_still_closes() {
+    for quiet in ["2>/dev/null", ">/dev/null", "2>&1"] {
+        let mut constructs = Constructs::default();
+        assert!(matches!(
+            constructs.item(&words("for f in a b"), false, false),
+            Some(Keyed::Header { .. })
+        ));
+        assert!(matches!(
+            constructs.item(&words("echo x"), false, false),
+            Some(Keyed::Command { skip: 0 })
+        ));
+        assert!(matches!(
+            constructs.item(&words(&format!("done {quiet}")), false, false),
+            Some(Keyed::Close)
+        ));
+        assert!(constructs.closed(), "{quiet}");
+    }
+    for tail in ["2>out.log", "> /dev/null", "2>/dev/null 2>&1", ">>notes.md"] {
+        let mut constructs = Constructs::default();
+        constructs.item(&words("for f in a b"), false, false);
+        constructs.item(&words("echo x"), false, false);
+        let _ = constructs.item(&words(&format!("done {tail}")), false, false);
+        assert!(!constructs.closed(), "{tail}");
+    }
+}

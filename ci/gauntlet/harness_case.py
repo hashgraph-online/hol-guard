@@ -37,7 +37,7 @@ from .approval_retry_relay import (
     write_relay_config,
 )
 from .approval_rows import approval_rows
-from .browser_approval import BrowserApprovalApprover, write_browser_review_config
+from .browser_approval import BrowserApprovalApprover, raises_browser_review, write_browser_review_config
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_cases import RELAY_LINK_ORACLE
 from .browser_fixtures import read_journal
@@ -280,7 +280,7 @@ def run_harness_case(
                         intrinsic_review=scenario.id in {APPROVAL_MARKER_CASE, APPROVAL_PERSISTENT_CASE},
                     )
                 )
-            if scenario.oracle == BROWSER_APPROVAL_ORACLE or scenario.browser_fixture in SITE_PRESETS:
+            if raises_browser_review(scenario) or scenario.browser_fixture in SITE_PRESETS:
                 case["review_policy"] = write_browser_review_config(guard_home)
             if scenario.oracle == RELAY_ORACLE:
                 case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
@@ -338,6 +338,7 @@ def run_harness_case(
                 case["watch_binding_before"] = _watch_binding(worker.store)
             seed = CredentialSeed(spec, Path.home(), fixture.home)
             case["credentials_seeded"] = seed.seeded
+            case["operator_keychain_locked"] = seed.keychain_locked
             login_environment = credential_environment(spec, login_seeded=seed.login_usable)
             case["credential_env"] = sorted(login_environment)
             add_credential_redactions(replacements, login_environment)

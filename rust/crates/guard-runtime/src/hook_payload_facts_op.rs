@@ -1,5 +1,6 @@
 //! Hook payload facts normalized by the native runtime.
 
+use guard_contracts::GuardHookReviewPayloadFactsV1;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -91,7 +92,12 @@ pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
 }
 
 pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
-    let event_name = availability_event(payload);
+    let worker_event_name = runtime_event(payload);
+    let event_name = if worker_event_name == "copilotPermissionRequest" {
+        "PermissionRequest"
+    } else {
+        &worker_event_name
+    };
     let compact: String = event_name
         .to_lowercase()
         .chars()
@@ -124,17 +130,10 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     );
     json!({
         "event_name": event_name,
+        "worker_event_name": worker_event_name,
         "pauses": pauses,
         "permission_request": permission_request,
     })
-}
-
-fn availability_event(payload: &Map<String, Value>) -> String {
-    let mut event = runtime_event(payload);
-    if event == "copilotPermissionRequest" {
-        event = "PermissionRequest".to_owned();
-    }
-    event
 }
 
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
@@ -245,24 +244,39 @@ fn launch_target(
     format!("tool:{tool_name}")
 }
 
-/// The bounded identity facts a claimed native retry needs to settle its
-/// approval. Keep this projection beside the existing payload-facts owner so
-/// store settlement and hook transport use the same grammar.
-pub(crate) struct ReviewFacts {
-    pub(crate) tool_name: String,
-    pub(crate) launch_target: String,
+pub(crate) fn receipt_only(payload: &Map<String, Value>) -> bool {
+    payload.get("guard_containment_receipt_only") == Some(&Value::Bool(true))
 }
 
-pub(crate) fn review_facts(payload: &Value) -> Option<ReviewFacts> {
-    let payload = payload.as_object()?;
+/// Edge reviews and claimed retries use the same artifact and launch identity.
+pub(crate) fn review_facts(
+    payload: &Map<String, Value>,
+    harness: &str,
+    result: Option<&Map<String, Value>>,
+) -> GuardHookReviewPayloadFactsV1 {
     let input = tool_input(payload);
     let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);
     let launch_target = launch_target(input.as_ref(), command.as_deref(), &tool_name);
-    Some(ReviewFacts {
+    let reason_code = result
+        .and_then(|result| result.get("reason_code"))
+        .and_then(Value::as_str);
+    let package_review_reason = reason_code
+        .filter(|_| {
+            result.is_some_and(crate::package_review_plan_op::settles)
+                && crate::package_review_plan_op::planned_shape(payload, reason_code).is_some()
+        })
+        .map(str::to_owned);
+    GuardHookReviewPayloadFactsV1 {
+        artifact_id: format!("{harness}:native-pretool:{tool_name}"),
+        connector_candidate: command.is_some()
+            && crate::connector_setup::is_non_recognition(reason_code),
+        is_command: command.is_some(),
+        receipt_only: receipt_only(payload),
+        package_review_reason,
         tool_name,
         launch_target,
-    })
+    }
 }
 
 pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, String> {

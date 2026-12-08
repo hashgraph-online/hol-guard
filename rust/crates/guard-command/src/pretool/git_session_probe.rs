@@ -23,11 +23,15 @@ const TEXT_LIMIT: u64 = 4096;
 /// session's certificate anchors (`GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`) are
 /// accepted as well, as they are for a push: they pick which authority signs
 /// for the server, usually a company's TLS-inspecting proxy, and run nothing.
+/// `GIT_SEQUENCE_EDITOR` is read only by `git rebase -i` and `--edit-todo`,
+/// which no probed form proves; Oh My Pi exports it into every shell, so the
+/// contained run's second receipt refused what the hook had contained.
 const INERT_GIT_VARIABLES: &[&str] = &[
     "GIT_CONFIG_NOSYSTEM",
     "GIT_EDITOR",
     "GIT_OPTIONAL_LOCKS",
     "GIT_PAGER",
+    "GIT_SEQUENCE_EDITOR",
     "GIT_TERMINAL_PROMPT",
 ];
 
