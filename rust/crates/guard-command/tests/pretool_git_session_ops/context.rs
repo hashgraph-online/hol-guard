@@ -178,6 +178,90 @@ fn init_of_a_fresh_owned_temporary_directory_is_quiet() {
 }
 
 #[test]
+fn init_of_a_fresh_workspace_directory_is_quiet() {
+    const INIT: &str = "native_exact_safe_git_init_target";
+    const ENTERED: &str = "native_exact_safe_git_init_entered";
+    let session = session("init-workspace");
+    let home = session.home.display();
+    // A new project beside the checkouts, and one inside a checkout.
+    for cwd in [&session.org, &session.primary] {
+        let absolute = cwd.join("todo-app");
+        let absolute = absolute.display();
+        for (command, reason) in [
+            ("git init ./todo-app".to_owned(), INIT),
+            ("git init -q -b main ./todo-app".to_owned(), INIT),
+            (format!("git init {absolute}"), INIT),
+            (
+                "mkdir -p ./todo-app && cd ./todo-app && git init".to_owned(),
+                ENTERED,
+            ),
+            (
+                "mkdir ./todo-app && cd ./todo-app && git init -q -b main".to_owned(),
+                ENTERED,
+            ),
+            (
+                format!("mkdir -p {absolute} && cd {absolute} && git init ."),
+                ENTERED,
+            ),
+        ] {
+            assert_eq!(allowed(&session, &command, cwd), Ok(reason.to_owned()));
+        }
+    }
+    let cwd = &session.org;
+    for command in [
+        // The directory already exists, so `git init` would act on it.
+        "mkdir -p ./app-portal && cd ./app-portal && git init".to_owned(),
+        "git init ./app-portal".to_owned(),
+        format!("git init {home}"),
+        // Hidden, outside home, or reached through `..`.
+        "mkdir -p ./.todo && cd ./.todo && git init".to_owned(),
+        "mkdir -p /etc/guard-todo && cd /etc/guard-todo && git init".to_owned(),
+        "mkdir -p ./app-portal/../todo-app && cd ./app-portal/../todo-app && git init".to_owned(),
+        // Missing parents, another directory, another separator or step.
+        "git init ./one/two".to_owned(),
+        "mkdir -p ./one/two && cd ./one/two && git init".to_owned(),
+        "mkdir -p ./todo-app && cd ./other && git init".to_owned(),
+        "mkdir -p ./todo-app; cd ./todo-app; git init".to_owned(),
+        "mkdir -p ./todo-app && cd ./todo-app && git init && git add .".to_owned(),
+        "mkdir -m 777 ./todo-app && cd ./todo-app && git init".to_owned(),
+        // Every other `init` form.
+        "mkdir -p ./todo-app && cd ./todo-app && git init --bare".to_owned(),
+        "mkdir -p ./todo-app && cd ./todo-app && git init nested".to_owned(),
+        format!("mkdir -p ./todo-app && cd ./todo-app && git init --template={home}/tpl"),
+        "mkdir -p ./todo-app && cd ./todo-app && git -c core.hooksPath=h init".to_owned(),
+        "mkdir -p ./todo-app && cd ./todo-app && git init > init.log".to_owned(),
+    ] {
+        let result = session.evaluate_at(&command, cwd);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    git(
+        &session.home,
+        &session.primary,
+        &[
+            "config",
+            "--global",
+            "init.templateDir",
+            &format!("{home}/tpl"),
+        ],
+    );
+    for command in [
+        "git init ./todo-app",
+        "mkdir -p ./todo-app && cd ./todo-app && git init",
+    ] {
+        let result = session.evaluate_at(command, cwd);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+}
+
+#[test]
 fn clone_of_a_local_repository_into_a_fresh_directory_is_quiet() {
     const CLONE: &str = "native_exact_safe_git_clone_local";
     let session = session("clone");

@@ -46625,6 +46625,159 @@
       "expect": "allow"
     },
     {
+      "id": "session-mkdir-cd-git-init-new-project-parent",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-init-new-project-dir-parent",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git init todo-app"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "session-mkdir-cd-git-init-new-project-home-project",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-init-new-project-dir-home-project",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git init todo-app"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "session-mkdir-cd-git-init-new-project-worktree",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-init-new-project-dir-worktree",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git init todo-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-mkdir-cd-git-init-template",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init --template=tpl"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-mkdir-cd-git-init-then-add",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init && git add ."
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-mkdir-cd-git-init-other-dir",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd .. && git init"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-init-chain-existing-repository",
       "fix_area": "negative",
       "harnesses": [
