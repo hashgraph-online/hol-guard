@@ -10050,6 +10050,19 @@
       "expect": "review"
     },
     {
+      "id": "shell-heredoc-commit-default-identity-message-mentions-shell-words-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-$(git config --global user.name || echo tempconv-dev)}\" commit -q -F - <<'EOF'\nUpdate [docs]: export the conversion helper\n\nlet the cache expire, declare no globals, and list ${HOME} and ((n)) as examples.\nEOF\ngit log --oneline"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "shell-checksum-process-substitution-then-commit-reviews",
       "fix_area": "shell",
       "harnesses": [

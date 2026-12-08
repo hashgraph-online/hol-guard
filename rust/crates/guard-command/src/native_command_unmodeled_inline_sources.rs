@@ -69,9 +69,27 @@ fn syntax_check_peer(command: &str) -> bool {
     let first = command.split_whitespace().next().unwrap_or("");
     matches!(
         first,
-        "for" | "in" | "done" | "fi" | "echo" | "printf" | "test" | "["
-            | "true" | "false" | "git" | "find" | "ls" | "sort" | "uniq" | "head"
-            | "tail" | "wc" | "pwd" | "basename" | "dirname"
+        "for"
+            | "in"
+            | "done"
+            | "fi"
+            | "echo"
+            | "printf"
+            | "test"
+            | "["
+            | "true"
+            | "false"
+            | "git"
+            | "find"
+            | "ls"
+            | "sort"
+            | "uniq"
+            | "head"
+            | "tail"
+            | "wc"
+            | "pwd"
+            | "basename"
+            | "dirname"
     )
 }
 
@@ -92,11 +110,13 @@ fn inline_source_expands(launch: &str) -> bool {
                 return true;
             }
         }
-        let inline_flag = matches!(word.as_str(), "-e" | "-c" | "-p" | "-E" | "--eval" | "--print")
-            || (word.starts_with('-')
-                && !word.starts_with("--")
-                && word.ends_with(['e', 'c', 'p', 'E'])
-                && word.len() <= 4);
+        let inline_flag = matches!(
+            word.as_str(),
+            "-e" | "-c" | "-p" | "-E" | "--eval" | "--print"
+        ) || (word.starts_with('-')
+            && !word.starts_with("--")
+            && word.ends_with(['e', 'c', 'p', 'E'])
+            && word.len() <= 4);
         if inline_flag {
             let Some((source, expanded)) = words.next().and_then(shell_word) else {
                 return true;
@@ -253,11 +273,25 @@ mod tests {
 
     #[test]
     fn syntax_check_requires_inert_startup_and_known_peers() {
-        let inert = PathContext { npm_config_inert: true, ..Default::default() };
+        let inert = PathContext {
+            npm_config_inert: true,
+            ..Default::default()
+        };
         let syntax = "node --check src/main.js";
-        assert_eq!(listed_inline_sources(syntax, false, inert), Some(Vec::new()));
+        assert_eq!(
+            listed_inline_sources(syntax, false, inert),
+            Some(Vec::new())
+        );
         assert!(listed_inline_sources(syntax, false, PathContext::default()).is_none());
-        assert!(listed_inline_sources("node --check src/main.js; rm -rf example", false, inert).is_none());
-        assert!(listed_inline_sources("node --check src/main.js; trap 'echo example' EXIT", false, inert).is_none());
+        assert!(
+            listed_inline_sources("node --check src/main.js; rm -rf example", false, inert)
+                .is_none()
+        );
+        assert!(listed_inline_sources(
+            "node --check src/main.js; trap 'echo example' EXIT",
+            false,
+            inert
+        )
+        .is_none());
     }
 }

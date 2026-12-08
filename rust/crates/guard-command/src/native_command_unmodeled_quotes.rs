@@ -294,6 +294,7 @@ pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
 
     let mut out = String::with_capacity(text.len());
     let mut double = false;
+    let mut rewritten_end = None;
     let mut index = 0;
     while index < chars.len() {
         let character = chars[index];
@@ -322,6 +323,7 @@ pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
             '$' if !double && matches!(next, Some('\'' | '"')) => return None,
             '`' => return None,
             '<' if !double && next == Some('<') => {
+                rewritten_end = Some(out.len());
                 out.extend(&chars[index..]);
                 break;
             }
@@ -344,7 +346,13 @@ pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
         out.push(character);
         index += 1;
     }
-    if double || out != text && (may_evaluate_quotes(&out) || implicit_arithmetic_assignment(&out)) {
+    // A heredoc body is copied as it stands and is data to the heredoc
+    // reader, so only the text this rewrite changed can reach arithmetic.
+    let rewritten = &out[..rewritten_end.unwrap_or(out.len())];
+    if double
+        || out != text
+            && (may_evaluate_quotes(rewritten) || implicit_arithmetic_assignment(rewritten))
+    {
         return None;
     }
     Some(out)
@@ -360,10 +368,26 @@ fn implicit_arithmetic_assignment(text: &str) -> bool {
             .rsplit(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
             .next()
             .unwrap_or_default();
-        matches!(name,
-            "RANDOM" | "SRANDOM" | "SECONDS" | "OPTIND" | "LINENO" | "HISTCMD"
-                | "HISTSIZE" | "SAVEHIST" | "TMOUT" | "SHLVL" | "BASH_SUBSHELL"
-                | "EPOCHSECONDS" | "EPOCHREALTIME" | "UID" | "EUID" | "PPID" | "BASHPID")
+        matches!(
+            name,
+            "RANDOM"
+                | "SRANDOM"
+                | "SECONDS"
+                | "OPTIND"
+                | "LINENO"
+                | "HISTCMD"
+                | "HISTSIZE"
+                | "SAVEHIST"
+                | "TMOUT"
+                | "SHLVL"
+                | "BASH_SUBSHELL"
+                | "EPOCHSECONDS"
+                | "EPOCHREALTIME"
+                | "UID"
+                | "EUID"
+                | "PPID"
+                | "BASHPID"
+        )
     })
 }
 

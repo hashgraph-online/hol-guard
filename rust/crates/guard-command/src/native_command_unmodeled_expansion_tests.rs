@@ -208,6 +208,7 @@ fn ordinary_commit_check_and_inventory_shapes_reach_review() {
     for command in [
         "git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-$(git config --global user.name || echo app-dev)}\" -c user.email=\"${GIT_AUTHOR_EMAIL:-$(git config --global user.email || echo dev@localhost)}\" commit -q -F - <<'EOF'\nAdd converter\n\nPrints `convert 100 C F` as 212.\n\nCo-Authored-By: Example <dev@example.invalid>\nEOF\ngit log --oneline",
         "shasum -a 256 -c <(printf '%s  %s\\n' 0123abcd dist/app.js) ; git add docs/release.md && git commit -q -m \"Add checksums\n\nCo-Authored-By: Example <dev@example.invalid>\" && git log --oneline -1",
+        "git -c user.name=\"${GIT_AUTHOR_NAME:-$(git config --global user.name || echo app-dev)}\" commit -q -F - <<'EOF'\nUpdate [docs]: export the report helper\n\nlet the cache expire, declare no globals, and list ${HOME} and ((n)) as examples.\nEOF",
         "node --check src/main.js && echo SYNTAX_OK && git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-App Developer}\" commit -q -F - <<'EOF'\nAdd game\n\nCo-Authored-By: Example <dev@example.invalid>\nEOF\ngit log --stat --oneline | head -20",
         "newest=$(find \"$HOME/.tools/versions\" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -1); printf 'newest=%s\\n' \"$newest\"; for p in \"$newest\"/lib/node_modules/*/package.json; do [ -f \"$p\" ] && printf '%s: ' \"$p\" && node -e 'const p=require(process.argv[1]); console.log(`${p.name}@${p.version}`)' \"$p\"; done",
     ] {
@@ -293,6 +294,25 @@ fn live_backticks_do_not_become_inert_through_ambiguous_quoting() {
         let (action, code) = decision(&controls, command);
         assert_eq!(action, "block", "{command}: {code}");
         assert_eq!(code, FAILED, "{command}");
+    }
+}
+
+/// A heredoc body is data: words in it that arithmetic would read, such as
+/// `export`, `let`, `[`, `((` and `${`, do not stop the rewrite, while the same
+/// words in the part the rewrite changed still do.
+#[test]
+fn a_heredoc_message_does_not_count_as_arithmetic_for_the_default_rewrite() {
+    let rewrite = super::substitution::with_default_substitutions_plain;
+    let body = "Update [docs]: export the helper, let it expire, list ${HOME} and ((n)).";
+    let command =
+        format!("git -c user.name=\"${{A:-$(whoami)}}\" commit -F - <<'EOF'\n{body}\nEOF");
+    let expected = format!("git -c user.name=\"$(whoami)\" commit -F - <<'EOF'\n{body}\nEOF");
+    assert_eq!(rewrite(&command).as_deref(), Some(expected.as_str()));
+    for before in ["let n+=1", "export N=1", "echo $((1))", "[ -n \"$N\" ]"] {
+        let command = format!(
+            "{before}; git -c user.name=\"${{A:-$(whoami)}}\" commit -F - <<'EOF'\nmsg\nEOF"
+        );
+        assert!(rewrite(&command).is_none(), "{command}");
     }
 }
 
