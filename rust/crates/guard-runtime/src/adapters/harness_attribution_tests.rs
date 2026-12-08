@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use super::{
-    dispatch, environment_harness, harness_from_executable, parent_harness, runtime_hook_harness,
+    dispatch, environment_harness, harness_from_executable, parent_harness, parent_harness_process,
+    runtime_hook_harness, signed_parent_harness as signed_parent_harness_with_trust,
 };
 
 fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -203,6 +204,183 @@ fn an_executable_keeps_its_inner_spacing() {
     );
 }
 
+#[test]
+fn the_walk_names_the_process_id_of_the_nearest_harness() {
+    let table = "42 41 /bin/zsh\n41 40 /tmp/devin\n40 1 /opt/apps/claude";
+    assert_eq!(parent_harness_process(table, 42), Some(("devin", 41)));
+    assert_eq!(parent_harness_process(table, 40), Some(("claude-code", 40)));
+    assert_eq!(parent_harness_process("42 1 /bin/zsh", 42), None);
+}
+
+const SHIM: &str = "/opt/guard/core/hol-guard";
+
+/// `pid ppid comm` rows for a package command `50` whose shim `49` was
+/// started by `chain`, nearest first, each row naming its own parent.
+fn shim_table(chain: &[(i64, &str)]) -> String {
+    let mut rows = vec![format!("50 49 {SHIM}"), format!("49 {} {SHIM}", chain[0].0)];
+    for (index, (pid, executable)) in chain.iter().enumerate() {
+        let parent = chain.get(index + 1).map_or(1, |(next, _)| *next);
+        rows.push(format!("{pid} {parent} {executable}"));
+    }
+    rows.join("\n")
+}
+
+// The process table and code-signing answers are independent evidence.
+fn signed_parent_harness(
+    table: &str,
+    pid: i64,
+    ppid: i64,
+    signed: impl Fn(&str, i64) -> bool,
+) -> Option<(&'static str, i64)> {
+    signed_parent_harness_with_trust(table, pid, ppid, signed, |_, _| true)
+}
+
+#[test]
+fn a_passthrough_name_without_system_identity_does_not_select_policy() {
+    let table = shim_table(&[(48, "/tmp/bash"), (41, "/usr/local/bin/devin")]);
+    assert_eq!(
+        signed_parent_harness_with_trust(&table, 50, 49, devin_at(41), |_, _| false),
+        None
+    );
+    let table = shim_table(&[
+        (48, "/bin/bash"),
+        (47, "/usr/bin/env"),
+        (41, "/usr/local/bin/devin"),
+    ]);
+    assert_eq!(
+        signed_parent_harness_with_trust(&table, 50, 49, devin_at(41), |pid, name| {
+            matches!((pid, name), (48, "bash") | (47, "env"))
+        }),
+        Some(("devin", 41))
+    );
+    assert_eq!(
+        signed_parent_harness_with_trust(&table, 50, 49, devin_at(41), |pid, _| pid == 48),
+        None
+    );
+}
+
+fn devin_at(expected: i64) -> impl Fn(&str, i64) -> bool {
+    move |harness, pid| harness == "devin" && pid == expected
+}
+
+#[test]
+fn a_shell_run_by_the_signed_harness_is_attributed() {
+    let table = shim_table(&[
+        (48, "/bin/bash"),
+        (41, "/usr/local/bin/devin"),
+        (40, "/sbin/launchd"),
+    ]);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, devin_at(41)),
+        Some(("devin", 41))
+    );
+    let table = shim_table(&[
+        (48, "-zsh"),
+        (47, "/usr/bin/env"),
+        (46, "timeout"),
+        (41, "/usr/local/bin/devin"),
+    ]);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, devin_at(41)),
+        Some(("devin", 41))
+    );
+}
+
+#[test]
+fn a_renamed_executable_is_not_a_signed_parent() {
+    // A copied binary named `devin` runs as this unsigned test process, and a
+    // real harness above it stays hidden behind the impostor.
+    let me = i64::from(std::process::id());
+    let table = shim_table(&[
+        (48, "/bin/zsh"),
+        (me, "/tmp/devin"),
+        (40, "/opt/apps/devin"),
+    ]);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, crate::harness_signer::signed_by_publisher),
+        None
+    );
+    assert_eq!(signed_parent_harness(&table, 50, 49, devin_at(40)), None);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, devin_at(me)),
+        Some(("devin", me))
+    );
+}
+
+#[test]
+fn another_program_between_the_command_and_the_harness_ends_the_walk() {
+    // An agent the harness started, such as a Node or Python CLI, runs its own
+    // commands; they are not the signed harness's commands.
+    for between in [
+        "/usr/local/bin/node",
+        "/usr/bin/python3",
+        "gemini",
+        "/usr/bin/make",
+    ] {
+        let table = shim_table(&[
+            (48, "/bin/bash"),
+            (45, between),
+            (44, "/bin/bash"),
+            (41, "devin"),
+        ]);
+        assert_eq!(
+            signed_parent_harness(&table, 50, 49, devin_at(41)),
+            None,
+            "{between}"
+        );
+    }
+    assert_eq!(
+        signed_parent_harness(&shim_table(&[(48, "/bin/zsh")]), 50, 49, |_, _| true),
+        None
+    );
+}
+
+#[test]
+fn a_shared_interpreter_is_not_the_package_shim() {
+    // Protect and a worker can both be the source interpreter. The worker is
+    // not the shim, so the harness above it did not run this package command.
+    let table = "\
+50 49 /usr/bin/python3
+49 48 /usr/bin/python3
+48 41 /usr/bin/python3
+41 1 /usr/local/bin/devin";
+    assert_eq!(signed_parent_harness(table, 50, 49, devin_at(41)), None);
+    let table = "\
+50 49 /usr/bin/python3
+49 48 /usr/bin/python3
+48 41 /bin/bash
+41 1 /usr/local/bin/devin";
+    assert_eq!(signed_parent_harness(table, 50, 49, devin_at(41)), None);
+}
+
+#[test]
+fn a_parent_id_the_table_disagrees_with_is_not_a_signed_parent() {
+    let table = shim_table(&[(48, "/bin/bash"), (41, "/usr/local/bin/devin")]);
+    assert_eq!(signed_parent_harness(&table, 50, 48, devin_at(41)), None);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, devin_at(41)),
+        Some(("devin", 41))
+    );
+}
+
+#[test]
+fn only_two_leading_shim_processes_are_skipped() {
+    let table = format!(
+        "50 49 {SHIM}\n49 48 {SHIM}\n48 47 {SHIM}\n47 46 {SHIM}\n46 41 /bin/bash\n41 1 devin"
+    );
+    assert_eq!(signed_parent_harness(&table, 50, 49, devin_at(41)), None);
+    let table = format!("50 49 {SHIM}\n49 48 {SHIM}\n48 41 /bin/bash\n41 1 devin");
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, devin_at(41)),
+        Some(("devin", 41))
+    );
+    // The command's own row must be present to know which processes are the shim.
+    assert_eq!(
+        signed_parent_harness("41 1 devin", 50, 41, devin_at(41)),
+        None
+    );
+}
+
 fn ask(request: &Value) -> Value {
     dispatch(request).expect("a valid request")
 }
@@ -250,6 +428,10 @@ fn malformed_requests_are_refused() {
         json!({"op": "environment", "env": {"A": 1}}),
         json!({"op": "parent"}),
         json!({"op": "parent", "ppid": "1"}),
+        json!({"op": "signed_parent"}),
+        json!({"op": "signed_parent", "ppid": "1"}),
+        json!({"op": "signed_parent", "ppid": 1}),
+        json!({"op": "signed_parent", "ppid": 1, "pid": "2"}),
         json!({"op": "runtime_hook", "env": {}}),
         json!({"op": "nonsense"}),
         json!({}),
