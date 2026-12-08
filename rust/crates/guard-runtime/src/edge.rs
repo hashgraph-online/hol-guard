@@ -292,6 +292,7 @@ fn evaluate_validated_envelope<Lease>(
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
     origin_store: Option<&crate::policy_store::PolicySnapshotStore>,
     lease: Lease,
+    deliver_pretool_handoff: bool,
 ) -> Result<Vec<u8>, String> {
     let started = Instant::now();
     let harness = canonical_harness(&envelope.harness)?;
@@ -468,6 +469,23 @@ fn evaluate_validated_envelope<Lease>(
     edge_result_check::check(&edge)?;
     // After the check, so a refused edge leaves no sink snapshot behind.
     edge_containment::attach(&envelope, &mut edge);
+    if deliver_pretool_handoff && edge.event_name == "PreToolUse" {
+        if let (Some(store), Some(reply)) = (origin_store, edge.harness_response.as_mut()) {
+            let cwd = envelope
+                .source
+                .cwd
+                .as_deref()
+                .or_else(|| envelope.raw_payload.get("cwd").and_then(Value::as_str));
+            crate::context_assistance_prompt::deliver_pretool_handoff(
+                reply,
+                &envelope.raw_payload,
+                &edge.harness,
+                store,
+                cwd,
+                envelope.recording_only,
+            );
+        }
+    }
     crate::edge_receipt::encode(&envelope, origin_store, edge, started)
 }
 
@@ -477,6 +495,24 @@ pub(crate) fn evaluate_envelope_with_store(
     envelope: GuardHookEnvelopeV2,
     policy_store: &crate::policy_store::PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
+    evaluate_envelope_with_store_mode(envelope, policy_store, true)
+}
+
+/// Like [`evaluate_envelope_with_store`], leaving any staged PreToolUse CIGAR
+/// handoff to the caller (`hook_direct`) so it runs only after final overrides
+/// and evidence checks succeed.
+pub(crate) fn evaluate_envelope_with_store_deferred_handoff(
+    envelope: GuardHookEnvelopeV2,
+    policy_store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Vec<u8>, String> {
+    evaluate_envelope_with_store_mode(envelope, policy_store, false)
+}
+
+fn evaluate_envelope_with_store_mode(
+    envelope: GuardHookEnvelopeV2,
+    policy_store: &crate::policy_store::PolicySnapshotStore,
+    deliver_pretool_handoff: bool,
+) -> Result<Vec<u8>, String> {
     validate_envelope_shape(&envelope)?;
     let snapshot = policy_store.validate_request_snapshot(
         &envelope.policy_snapshot,
@@ -484,7 +520,13 @@ pub(crate) fn evaluate_envelope_with_store(
         envelope.policy_generation,
     )?;
     let lease = policy_store.command_authority_lease(snapshot.snapshot())?;
-    evaluate_validated_envelope(envelope, Some(snapshot.as_ref()), Some(policy_store), lease)
+    evaluate_validated_envelope(
+        envelope,
+        Some(snapshot.as_ref()),
+        Some(policy_store),
+        lease,
+        deliver_pretool_handoff,
+    )
 }
 
 #[cfg(test)]

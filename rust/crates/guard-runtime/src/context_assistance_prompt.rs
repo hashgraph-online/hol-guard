@@ -136,6 +136,42 @@ fn fallback_response(
     Some(response)
 }
 
+/// Attaches a staged CIGAR prompt note to a finalized allowed `PreToolUse`
+/// response for handoff harnesses (Grok), after all policy overrides and
+/// evidence checks have settled so undelivered calls never consume the note.
+pub(crate) fn deliver_pretool_handoff(
+    response: &mut Value,
+    raw_payload: &Value,
+    harness: &str,
+    store: &PolicySnapshotStore,
+    cwd: Option<&str>,
+    recording_only: bool,
+) {
+    if !pretool::uses_handoff(harness) {
+        return;
+    }
+    let home = store.guard_home();
+    let workspace = cwd.map(Path::new);
+    pretool::deliver(
+        response,
+        raw_payload,
+        harness,
+        home,
+        cwd,
+        recording_only,
+        |root| {
+            let check_root = root.or(workspace);
+            if cigar_off(store, check_root, harness) {
+                return false;
+            }
+            let service = store.context_assistance();
+            service.follow_saved_settings(home);
+            service.prompt_context_chosen()
+                && check_root.is_none_or(|dir| project_context_on(home, dir, harness))
+        },
+    );
+}
+
 fn harness_response_inner(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
@@ -152,36 +188,18 @@ fn harness_response_inner(
         envelope.recording_only,
     )
     .map(Value::Object)?;
-    let workspace = prompt_cwd(envelope).map(Path::new);
-    if event == "PreToolUse" && pretool::uses_handoff(harness) {
-        if let Some(store) = store {
-            let home = store.guard_home();
-            pretool::deliver(
-                &mut response,
-                envelope,
-                harness,
-                home,
-                prompt_cwd(envelope),
-                |root| {
-                    let check_root = root.or(workspace);
-                    if cigar_off(store, check_root, harness) {
-                        return false;
-                    }
-                    let service = store.context_assistance();
-                    service.follow_saved_settings(home);
-                    service.prompt_context_chosen()
-                        && check_root.is_none_or(|dir| project_context_on(home, dir, harness))
-                },
-            );
-        }
-        return Some(response);
-    }
     if event != "UserPromptSubmit" {
         return Some(response);
     }
+    let workspace = prompt_cwd(envelope).map(Path::new);
     if pretool::uses_handoff(harness) {
         if let Some(store) = store {
-            pretool::clear_scope(store.guard_home(), envelope, harness, prompt_cwd(envelope));
+            pretool::clear_scope(
+                store.guard_home(),
+                &envelope.raw_payload,
+                harness,
+                prompt_cwd(envelope),
+            );
         }
     }
     if harness == "claude-code" && !envelope.recording_only {
@@ -203,20 +221,14 @@ fn harness_response_inner(
         let session = prompt_session(envelope, harness, store);
         let seen_before = session.as_ref().map(seen::earlier).unwrap_or_default();
         let mut shown = Vec::new();
-        attach(target, envelope, harness, store, started, &mut shown);
         let session_ref = session.as_ref();
-        fit_note(
-            target,
-            harness,
-            before,
-            (session_ref, &seen_before),
-            &mut shown,
-        );
-        end_note(target, harness, before, session_ref);
-        if let Some(staged) = staged {
-            let spans = session_ref
-                .map(|s| seen::rollback_and_take(s, &seen_before))
-                .unwrap_or_default();
+        let run_pipeline = |target: &mut Value, shown: &mut Vec<String>| {
+            attach(target, envelope, harness, store, started, shown);
+            fit_note(target, harness, before, (session_ref, &seen_before), shown);
+            end_note(target, harness, before, session_ref);
+        };
+        if let Some(mut staged) = staged {
+            let ((), spans) = seen::capture_for_delivery(|| run_pipeline(&mut staged, &mut shown));
             let root = prompt_cwd(envelope).and_then(|cwd| {
                 project_root(
                     Path::new(cwd),
@@ -227,7 +239,7 @@ fn harness_response_inner(
             pretool::stage_from(
                 &staged,
                 store.guard_home(),
-                envelope,
+                &envelope.raw_payload,
                 harness,
                 prompt_cwd(envelope),
                 pretool::StagedContext {
@@ -239,6 +251,7 @@ fn harness_response_inner(
             );
             return Some(response);
         }
+        run_pipeline(target, &mut shown);
         let added = context_len(&response).saturating_sub(before);
         savings::noted(
             store.guard_home(),

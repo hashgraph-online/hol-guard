@@ -5,16 +5,16 @@
 //! but delivers `hookSpecificOutput.additionalContext` on `PreToolUse` directly
 //! to the model. When Grok submits an allowed prompt, CIGAR computes the prompt
 //! note as usual and stages it here keyed by `(guard_home, harness, session)`.
-//! The first allowed `PreToolUse` of that turn pops the staged note once,
-//! rechecks that project context is still enabled for the note's original
-//! project, attaches it to `hookSpecificOutput.additionalContext`, records the
-//! shown excerpts as seen, and records savings.
+//! Once the turn's first allowed `PreToolUse` has a finalized response, this
+//! module pops the staged note once, rechecks that project context is still
+//! enabled for the note's original project, attaches it to
+//! `hookSpecificOutput.additionalContext`, records the shown excerpts as seen,
+//! and records savings.
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{json, Value};
 
 use super::response::add_context;
@@ -47,17 +47,23 @@ pub(super) fn allows_prompt_staging(response: &Value) -> bool {
         && response.get("continue").and_then(Value::as_bool) != Some(false)
 }
 
-/// Whether a `PreToolUse` response allows the tool call and carries a
-/// `hookSpecificOutput` object where `additionalContext` reaches the model.
-pub(super) fn allows_pretool_context(response: &Value) -> bool {
-    let blocked = matches!(
-        response.get("decision").and_then(Value::as_str),
-        Some("block" | "deny")
-    ) || response.get("continue").and_then(Value::as_bool) == Some(false);
-    let decision = response
+/// Whether a finalized Grok `PreToolUse` response allows the tool call and can
+/// carry `hookSpecificOutput.additionalContext` to the model. In Watch mode, a
+/// non-benign tool allow arrives as top-level `decision: "allow"` without
+/// `hookSpecificOutput`; `deliver` opens the nested `PreToolUse` allow slot for
+/// Grok only when attaching a staged note.
+pub(super) fn allows_pretool_context(response: &Value, recording_only: bool) -> bool {
+    let top = response.get("decision").and_then(Value::as_str);
+    let blocked = matches!(top, Some("block" | "deny"))
+        || response.get("continue").and_then(Value::as_bool) == Some(false);
+    if blocked {
+        return false;
+    }
+    let nested = response
         .pointer("/hookSpecificOutput/permissionDecision")
         .and_then(Value::as_str);
-    !blocked && decision == Some("allow")
+    nested == Some("allow")
+        || (recording_only && top == Some("allow") && response.get("hookSpecificOutput").is_none())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,8 +107,8 @@ fn resolved_session_id(raw: &Value) -> Option<&str> {
     None
 }
 
-fn scope_key(envelope: &GuardHookEnvelopeV2, cwd: Option<&str>) -> Option<String> {
-    if let Some(id) = resolved_session_id(&envelope.raw_payload) {
+fn scope_key(raw: &Value, cwd: Option<&str>) -> Option<String> {
+    if let Some(id) = resolved_session_id(raw) {
         return Some(format!("session:{id}"));
     }
     cwd.map(str::trim)
@@ -136,16 +142,11 @@ fn prune_expired(queue: &mut VecDeque<(PendingKey, PendingNote)>, now: Instant) 
 
 /// Drops any unconsumed note for this session/workspace scope at the start of
 /// a new prompt turn, even if the new prompt is blocked, disabled, or empty.
-pub(super) fn clear_scope(
-    guard_home: &Path,
-    envelope: &GuardHookEnvelopeV2,
-    harness: &str,
-    cwd: Option<&str>,
-) {
+pub(super) fn clear_scope(guard_home: &Path, raw: &Value, harness: &str, cwd: Option<&str>) {
     if !uses_handoff(harness) {
         return;
     }
-    let Some(scope) = scope_key(envelope, cwd) else {
+    let Some(scope) = scope_key(raw, cwd) else {
         return;
     };
     let key = PendingKey {
@@ -163,7 +164,7 @@ pub(super) fn clear_scope(
 /// session, replacing any unconsumed note from an earlier prompt.
 pub(super) fn stage(
     guard_home: &Path,
-    envelope: &GuardHookEnvelopeV2,
+    raw: &Value,
     harness: &str,
     cwd: Option<&str>,
     text: String,
@@ -173,7 +174,7 @@ pub(super) fn stage(
     if text.is_empty() || !uses_handoff(harness) {
         return;
     }
-    let Some(scope) = scope_key(envelope, cwd) else {
+    let Some(scope) = scope_key(raw, cwd) else {
         return;
     };
     let key = PendingKey {
@@ -206,7 +207,7 @@ pub(super) fn stage(
 pub(super) fn stage_from(
     staged: &Value,
     guard_home: &Path,
-    envelope: &GuardHookEnvelopeV2,
+    raw: &Value,
     harness: &str,
     cwd: Option<&str>,
     context: StagedContext,
@@ -218,7 +219,7 @@ pub(super) fn stage_from(
     {
         stage(
             guard_home,
-            envelope,
+            raw,
             harness,
             cwd,
             text.to_owned(),
@@ -229,21 +230,22 @@ pub(super) fn stage_from(
 }
 
 /// Pops the staged CIGAR note for this session, verifies project context is
-/// still permitted for the note's original project, and attaches it to an
-/// allowed `PreToolUse` response while marking shown excerpts seen and
-/// recording CIGAR savings.
+/// still permitted for the note's original project, and attaches it to a
+/// finalized allowed `PreToolUse` response while marking shown excerpts seen
+/// and recording CIGAR savings.
 pub(super) fn deliver(
     response: &mut Value,
-    envelope: &GuardHookEnvelopeV2,
+    raw: &Value,
     harness: &str,
     guard_home: &Path,
     cwd: Option<&str>,
+    recording_only: bool,
     still_allowed: impl FnOnce(Option<&Path>) -> bool,
 ) {
-    if !uses_handoff(harness) || !allows_pretool_context(response) {
+    if !uses_handoff(harness) || !allows_pretool_context(response, recording_only) {
         return;
     }
-    let Some(scope) = scope_key(envelope, cwd) else {
+    let Some(scope) = scope_key(raw, cwd) else {
         return;
     };
     let key = PendingKey {
@@ -268,11 +270,22 @@ pub(super) fn deliver(
     if !still_allowed(note.context.project_root.as_deref()) {
         return;
     }
+    if response.get("hookSpecificOutput").is_none() {
+        if let Some(object) = response.as_object_mut() {
+            object.insert(
+                "hookSpecificOutput".to_owned(),
+                json!({
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                }),
+            );
+        }
+    }
     add_context(response, &note.text);
     if let Some(session) = note.context.session.as_ref() {
         seen::remember(session, &note.context.spans);
     }
-    let payload = savings_payload(&envelope.raw_payload);
+    let payload = savings_payload(raw);
     savings::noted(
         guard_home,
         &payload,

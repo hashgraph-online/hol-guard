@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
-use guard_contracts::GuardHookEnvelopeV2;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::super::seen::{self, Session, Span};
 use super::{
@@ -9,29 +8,15 @@ use super::{
     stage, staging_response, uses_handoff, StagedContext,
 };
 
-fn envelope(session_id: Option<&str>, cwd: &str) -> GuardHookEnvelopeV2 {
+fn raw_payload(session_id: Option<&str>, cwd: &str) -> Value {
     let mut raw = json!({"cwd": cwd});
     if let Some(id) = session_id {
         raw["session_id"] = json!(id);
     }
-    serde_json::from_value(json!({
-        "schema": "guard-hook-envelope-v2",
-        "harness": "grok",
-        "event": "PreToolUse",
-        "raw_payload": raw,
-        "deadline_budget_ms": 17_000,
-        "policy_generation": 1,
-        "policy_snapshot": {},
-        "source": {
-            "guard_home": "/tmp/.hol-guard",
-            "home_dir": "/tmp",
-            "cwd": cwd
-        }
-    }))
-    .unwrap()
+    raw
 }
 
-fn allow_reply() -> serde_json::Value {
+fn allow_reply() -> Value {
     json!({
         "decision": "allow",
         "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}
@@ -51,7 +36,7 @@ fn empty_context(root: &str) -> StagedContext {
 fn stages_once_and_delivers_on_first_allowed_pretool_only() {
     let tmp = tempfile::tempdir().unwrap();
     let guard_home = tmp.path();
-    let prompt_env = envelope(Some("grok-sess-1"), "/repo");
+    let raw = raw_payload(Some("grok-sess-1"), "/repo");
 
     assert!(uses_handoff("grok"));
     assert!(!uses_handoff("claude-code"));
@@ -65,15 +50,18 @@ fn stages_once_and_delivers_on_first_allowed_pretool_only() {
         id: "grok-sess-1".to_owned(),
     };
     let span = Span::new("src/lib.rs", 1, 10, "fn sample() {}");
-    // Simulate staging: rollback keeps excerpts unseen until delivery.
-    seen::remember(&session, std::slice::from_ref(&span));
-    let deferred = seen::rollback_and_take(&session, &[]);
+    let trimmed = Span::new("src/trimmed.rs", 1, 5, "fn cut() {}");
+    // Capture diverts remember/forget to request-local state without mutating `seen`.
+    let ((), deferred) = seen::capture_for_delivery(|| {
+        seen::remember(&session, &[span.clone(), trimmed.clone()]);
+        seen::forget(&session, |item| item == &trimmed);
+    });
     assert_eq!(deferred, vec![span.clone()]);
     assert!(seen::earlier(&session).is_empty());
 
     stage(
         guard_home,
-        &prompt_env,
+        &raw,
         "grok",
         Some("/repo"),
         "HOL Guard CIGAR mapped this request".to_owned(),
@@ -91,13 +79,14 @@ fn stages_once_and_delivers_on_first_allowed_pretool_only() {
         "decision": "deny",
         "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny"}
     });
-    assert!(!allows_pretool_context(&denied));
+    assert!(!allows_pretool_context(&denied, false));
     deliver(
         &mut denied,
-        &prompt_env,
+        &raw,
         "grok",
         guard_home,
         Some("/repo"),
+        false,
         |_| true,
     );
     assert!(denied["hookSpecificOutput"]
@@ -107,13 +96,14 @@ fn stages_once_and_delivers_on_first_allowed_pretool_only() {
 
     // The first allowed PreToolUse receives the staged note and marks spans seen.
     let mut allowed_first = allow_reply();
-    assert!(allows_pretool_context(&allowed_first));
+    assert!(allows_pretool_context(&allowed_first, false));
     deliver(
         &mut allowed_first,
-        &prompt_env,
+        &raw,
         "grok",
         guard_home,
         Some("/repo"),
+        false,
         |root| root == Some(std::path::Path::new("/repo")),
     );
     assert_eq!(
@@ -126,10 +116,11 @@ fn stages_once_and_delivers_on_first_allowed_pretool_only() {
     let mut allowed_second = allow_reply();
     deliver(
         &mut allowed_second,
-        &prompt_env,
+        &raw,
         "grok",
         guard_home,
         Some("/repo"),
+        false,
         |_| true,
     );
     assert!(allowed_second["hookSpecificOutput"]
@@ -138,10 +129,67 @@ fn stages_once_and_delivers_on_first_allowed_pretool_only() {
 }
 
 #[test]
+fn watch_mode_non_benign_grok_allow_opens_pretool_slot_only_when_delivering() {
+    let tmp = tempfile::tempdir().unwrap();
+    let guard_home = tmp.path();
+    let raw = raw_payload(Some("grok-watch-1"), "/repo");
+
+    let mut watch_reply = json!({
+        "decision": "allow",
+        "policy_action": "allow",
+        "reason_code": "watch"
+    });
+    // Non-Watch responses without hookSpecificOutput are not eligible.
+    assert!(!allows_pretool_context(&watch_reply, false));
+    assert!(allows_pretool_context(&watch_reply, true));
+
+    // Without a staged note, the Watch response shape stays untouched.
+    deliver(
+        &mut watch_reply,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        true,
+        |_| true,
+    );
+    assert!(watch_reply.get("hookSpecificOutput").is_none());
+
+    // With a staged note, Watch opens the nested PreToolUse allow slot while keeping top-level allow.
+    stage(
+        guard_home,
+        &raw,
+        "grok",
+        Some("/repo"),
+        "watch context note".to_owned(),
+        18,
+        empty_context("/repo"),
+    );
+    deliver(
+        &mut watch_reply,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        true,
+        |_| true,
+    );
+    assert_eq!(watch_reply["decision"], "allow");
+    assert_eq!(
+        watch_reply["hookSpecificOutput"],
+        json!({
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "additionalContext": "watch context note",
+        })
+    );
+}
+
+#[test]
 fn revoked_context_discards_note_and_clear_scope_drops_previous_turn() {
     let tmp = tempfile::tempdir().unwrap();
     let guard_home = tmp.path();
-    let env = envelope(Some("grok-sess-2"), "/repo");
+    let raw = raw_payload(Some("grok-sess-2"), "/repo");
 
     // If project context is turned off before PreToolUse, discard the staged note.
     let session = Session {
@@ -152,7 +200,7 @@ fn revoked_context_discards_note_and_clear_scope_drops_previous_turn() {
     let span = Span::new("src/secret.rs", 1, 5, "const X: i32 = 1;");
     stage(
         guard_home,
-        &env,
+        &raw,
         "grok",
         Some("/repo"),
         "revoked note".to_owned(),
@@ -167,10 +215,11 @@ fn revoked_context_discards_note_and_clear_scope_drops_previous_turn() {
     let mut revoked = allow_reply();
     deliver(
         &mut revoked,
-        &env,
+        &raw,
         "grok",
         guard_home,
         Some("/repo"),
+        false,
         |_| false,
     );
     assert!(revoked["hookSpecificOutput"]
@@ -180,9 +229,15 @@ fn revoked_context_discards_note_and_clear_scope_drops_previous_turn() {
 
     // Once discarded, a later PreToolUse cannot resurrect it even if re-enabled.
     let mut later = allow_reply();
-    deliver(&mut later, &env, "grok", guard_home, Some("/repo"), |_| {
-        true
-    });
+    deliver(
+        &mut later,
+        &raw,
+        "grok",
+        guard_home,
+        Some("/repo"),
+        false,
+        |_| true,
+    );
     assert!(later["hookSpecificOutput"]
         .get("additionalContext")
         .is_none());
@@ -190,21 +245,22 @@ fn revoked_context_discards_note_and_clear_scope_drops_previous_turn() {
     // A new turn's clear_scope drops an unconsumed note even when lookup is empty.
     stage(
         guard_home,
-        &env,
+        &raw,
         "grok",
         Some("/repo"),
         "stale turn note".to_owned(),
         15,
         empty_context("/repo"),
     );
-    clear_scope(guard_home, &env, "grok", Some("/repo"));
+    clear_scope(guard_home, &raw, "grok", Some("/repo"));
     let mut after_empty_turn = allow_reply();
     deliver(
         &mut after_empty_turn,
-        &env,
+        &raw,
         "grok",
         guard_home,
         Some("/repo"),
+        false,
         |_| true,
     );
     assert!(after_empty_turn["hookSpecificOutput"]
@@ -214,7 +270,7 @@ fn revoked_context_discards_note_and_clear_scope_drops_previous_turn() {
     // Session reset clear() also drops pending notes.
     stage(
         guard_home,
-        &env,
+        &raw,
         "grok",
         Some("/repo"),
         "before reset".to_owned(),
@@ -225,10 +281,11 @@ fn revoked_context_discards_note_and_clear_scope_drops_previous_turn() {
     let mut after_clear = allow_reply();
     deliver(
         &mut after_clear,
-        &env,
+        &raw,
         "grok",
         guard_home,
         Some("/repo"),
+        false,
         |_| true,
     );
     assert!(after_clear["hookSpecificOutput"]

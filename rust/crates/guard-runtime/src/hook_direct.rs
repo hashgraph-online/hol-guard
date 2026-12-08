@@ -674,6 +674,18 @@ fn answer(
         snapshot.keep();
     }
     crate::local_cli_observer::offer(observation);
+    if event == PRE_TOOL_USE {
+        if let Some(reply) = answered.get_mut("harness_response") {
+            crate::context_assistance_prompt::deliver_pretool_handoff(
+                reply,
+                &request.payload,
+                &request.harness,
+                policy_store,
+                Some(workspace.as_str()),
+                recording_only,
+            );
+        }
+    }
     Ok(answered)
 }
 
