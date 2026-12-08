@@ -237,9 +237,18 @@ const SIGNED_WALK_PASSTHROUGH: [&str; 12] = [
     "time",
 ];
 
-/// At most this many leading ancestors are Guard's own package shim: the
-/// shim script's interpreter and, for a bundled build, its launcher.
+/// At most this many leading ancestors run Guard's own launcher image.
+/// A source install's interpreter is not that image: a worker can use the
+/// same interpreter, and the command line it chooses is not proof of the shim.
 const SHIM_PROCESSES: usize = 2;
+
+/// Whether `executable` is Guard's bundled launcher, not a shared interpreter.
+fn guard_launcher(executable: &str) -> bool {
+    let name = file_name(executable).trim_start_matches('-');
+    let lower = name.to_lowercase();
+    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    stem == "hol-guard"
+}
 
 /// The harness that ran package command `pid`, answered only when its running
 /// image is the harness's own signed executable. See `harness_signer`.
@@ -270,10 +279,10 @@ fn signed_parent_harness(
 }
 
 /// The harness that ran package command `pid` (whose parent is `ppid`), with
-/// the process id it runs as. The leading ancestors that run the same
-/// executable as `pid`, at most `SHIM_PROCESSES` of them, are Guard's own
-/// package shim and are skipped. After
-/// them, only `SIGNED_WALK_PASSTHROUGH` programs may stand before the harness.
+/// the process id it runs as. Leading ancestors that run Guard's launcher
+/// image, at most `SHIM_PROCESSES` of them, are the package shim and are
+/// skipped. After them, only `SIGNED_WALK_PASSTHROUGH` programs may stand
+/// before the harness.
 fn signed_walk(table: &str, pid: i64, ppid: i64) -> Option<(&'static str, i64)> {
     let parents: HashMap<i64, (i64, &str)> = table.lines().filter_map(row).collect();
     let own = parents.get(&pid).map(|(_, executable)| *executable)?;
@@ -285,7 +294,7 @@ fn signed_walk(table: &str, pid: i64, ppid: i64) -> Option<(&'static str, i64)> 
             return None;
         }
         let (parent, executable) = *parents.get(&current)?;
-        if shim_left > 0 && executable == own {
+        if shim_left > 0 && executable == own && guard_launcher(executable) {
             shim_left -= 1;
             current = parent;
             continue;

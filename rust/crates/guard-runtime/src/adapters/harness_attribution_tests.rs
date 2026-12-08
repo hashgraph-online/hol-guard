@@ -302,6 +302,24 @@ fn another_program_between_the_command_and_the_harness_ends_the_walk() {
 }
 
 #[test]
+fn a_shared_interpreter_is_not_the_package_shim() {
+    // Protect and a worker can both be the source interpreter. The worker is
+    // not the shim, so the harness above it did not run this package command.
+    let table = "\
+50 49 /usr/bin/python3
+49 48 /usr/bin/python3
+48 41 /usr/bin/python3
+41 1 /usr/local/bin/devin";
+    assert_eq!(signed_parent_harness(&table, 50, 49, devin_at(41)), None);
+    let table = "\
+50 49 /usr/bin/python3
+49 48 /usr/bin/python3
+48 41 /bin/bash
+41 1 /usr/local/bin/devin";
+    assert_eq!(signed_parent_harness(&table, 50, 49, devin_at(41)), None);
+}
+
+#[test]
 fn only_two_leading_shim_processes_are_skipped() {
     let table = format!(
         "50 49 {SHIM}\n49 48 {SHIM}\n48 47 {SHIM}\n47 46 {SHIM}\n46 41 /bin/bash\n41 1 devin"
