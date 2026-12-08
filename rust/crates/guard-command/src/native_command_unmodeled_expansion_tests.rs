@@ -174,14 +174,27 @@ fn decision_in(
     command: &str,
 ) -> (String, String) {
     let cwd = home.join("project");
-    let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+    // The agent's stamped environment stands in for the test process's own,
+    // which carries loader variables (cargo sets `LD_LIBRARY_PATH` on Linux)
+    // that rightly keep `node --check` from counting as an inert launch.
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap_or_default(),
+        environment_digest: "0".repeat(64),
+        home: home.to_str().map(str::to_owned),
+        ..Default::default()
+    };
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
         "claude-code",
         "PreToolUse",
         &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}}),
         Some(controls),
         None,
-        home.to_str(),
-        cwd.to_str(),
+        crate::pretool::PathContext {
+            home_dir: home.to_str(),
+            cwd: cwd.to_str(),
+            ..Default::default()
+        },
+        Some(&environment),
     );
     (result.minimum_action, result.reason_code)
 }
