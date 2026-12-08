@@ -7,7 +7,7 @@ use super::{extension, Language, NODE_EXTENSIONS, NODE_VALUE_OPTIONS, PYTHON_VAL
 use crate::CommandSegmentV1;
 
 /// `deno eval` options that take the next word as their value.
-const DENO_EVAL_VALUE_OPTIONS: &[&str] = &[
+pub(super) const DENO_EVAL_VALUE_OPTIONS: &[&str] = &[
     "--ext",
     "--import-map",
     "--config",

@@ -316,6 +316,31 @@ fn a_heredoc_message_does_not_count_as_arithmetic_for_the_default_rewrite() {
     }
 }
 
+/// Only the literal body is data: the header line and the commands after the
+/// terminator still run, and arithmetic there reads the inherited value.
+#[test]
+fn a_heredoc_suffix_still_counts_as_arithmetic_for_the_default_rewrite() {
+    let rewrite = super::substitution::with_default_substitutions_plain;
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "n=${X:-$(nproc)}; cat <<'EOF'\nmsg\nEOF\necho $((n))",
+        "n=${X:-$(nproc)}; cat <<'EOF' && echo $((n))\nmsg\nEOF",
+        "n=${X:-$(nproc)}; cat <<-\"EOF\"\n\tmsg\n\tEOF\nlet n+=1",
+        "RANDOM=${X:-$(nproc)}; cat <<'EOF'\nmsg\nEOF\necho ok",
+        "n=${X:-$(nproc)}; cat <<EOF\n[msg]\nEOF\necho ok",
+    ] {
+        assert!(rewrite(command).is_none(), "{command}");
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "block", "{command}: {code}");
+        assert_eq!(code, FAILED, "{command}");
+    }
+    let literal = "n=${X:-$(nproc)}; cat <<'EOF'\n[docs] ((n))\nEOF\necho ok";
+    assert_eq!(
+        rewrite(literal).as_deref(),
+        Some("n=$(nproc); cat <<'EOF'\n[docs] ((n))\nEOF\necho ok")
+    );
+}
+
 #[test]
 fn default_substitution_rewrite_preserves_shell_quoting() {
     let rewrite = super::substitution::with_default_substitutions_plain;
@@ -343,6 +368,31 @@ fn inline_source_and_syntax_check_relief_stays_bounded() {
         r#"latest=$(find .); for p in "$latest"; do node --eval="$PAYLOAD" "$p"; done"#,
         r#"for p in $(printf example); do node --check src/main.js; trap "$p" EXIT; done"#,
         r#"for p in $(printf example); do node --check src/main.js; rm -rf ./example; done"#,
+    ] {
+        let (action, code) = decision_in(&controls, home.path(), command);
+        assert_eq!(action, "block", "{command}: {code}");
+    }
+}
+
+#[test]
+fn inline_source_flags_end_at_the_argument_boundary_and_deno_reads_its_operand() {
+    let controls = controls(github("enabled", None), false);
+    let home = project_home();
+    for command in [
+        "for f in a b; do node -e 'console.log(process.argv)' -- -p \"$f\"; done",
+        r#"latest=$(find .); for p in "$latest"; do deno eval 'console.log(1)' "$p"; done"#,
+        r#"latest=$(find .); for p in "$latest"; do deno eval --config cfg.json 'console.log(1)' "$p"; done"#,
+    ] {
+        let (action, code) = decision_in(&controls, home.path(), command);
+        assert_ne!(action, "block", "{command}: {code}");
+        assert_ne!(code, FAILED, "{command}");
+    }
+    for command in [
+        r#"latest=$(find .); for p in "$latest"; do deno eval "$PAYLOAD" "$p"; done"#,
+        r#"latest=$(find .); for p in "$latest"; do deno eval --config cfg.json "$PAYLOAD" "$p"; done"#,
+        r#"latest=$(find .); for p in "$latest"; do deno eval --ext=js "console.log(1); $PAYLOAD" "$p"; done"#,
+        r#"latest=$(find .); for p in "$latest"; do node -e "$PAYLOAD" -- -p; done"#,
+        r#"latest=$(find .); for p in "$latest"; do deno $SUB "$PAYLOAD" "$p"; done"#,
     ] {
         let (action, code) = decision_in(&controls, home.path(), command);
         assert_eq!(action, "block", "{command}: {code}");

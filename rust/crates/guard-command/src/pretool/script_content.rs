@@ -403,6 +403,13 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
         && structure(model, context).is_some()
 }
 
+/// Whether `deno eval` reads the next word as the value of `option`, so the
+/// word after it is not the program. Shared with the unmodeled floor, which
+/// must find the same operand this reader takes as the program.
+pub(crate) fn deno_eval_takes_value(option: &str) -> bool {
+    launch::DENO_EVAL_VALUE_OPTIONS.contains(&option)
+}
+
 /// The sources of the program, when the command is one interpreter launch,
 /// with no wrapper or environment prefix, whose inline source or program fed
 /// on standard input this scan read. The interpreter then runs only that

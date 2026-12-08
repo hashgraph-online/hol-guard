@@ -346,16 +346,68 @@ pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
         out.push(character);
         index += 1;
     }
-    // A heredoc body is copied as it stands and is data to the heredoc
-    // reader, so only the text this rewrite changed can reach arithmetic.
-    let rewritten = &out[..rewritten_end.unwrap_or(out.len())];
+    // A literal heredoc body is data to the heredoc reader, so only the rest
+    // of the text can reach arithmetic: what stands before the heredoc, its
+    // header line and every command after its terminator.
+    let checked = match rewritten_end {
+        Some(at) => {
+            let tail = &out[at..];
+            let tail = without_literal_heredoc_body(tail).unwrap_or_else(|| tail.to_owned());
+            format!("{}{tail}", &out[..at])
+        }
+        None => out.clone(),
+    };
     if double
         || out != text
-            && (may_evaluate_quotes(rewritten) || implicit_arithmetic_assignment(rewritten))
+            && (may_evaluate_quotes(&checked) || implicit_arithmetic_assignment(&checked))
     {
         return None;
     }
     Some(out)
+}
+
+/// The text from a heredoc's `<<` to the end, without the body of a heredoc
+/// the shell reads literally: one declared alone on its line behind a quoted
+/// delimiter and closed by a line holding the delimiter exactly. The header
+/// line and everything after the terminator stay. `None` when the heredoc is
+/// not that shape, so the caller reads the whole text.
+fn without_literal_heredoc_body(tail: &str) -> Option<String> {
+    let (header, rest) = tail.split_once('\n')?;
+    let declared = header.strip_prefix("<<")?;
+    if declared.starts_with('<') || declared.contains("<<") || header.ends_with('\r') {
+        return None;
+    }
+    let strip_tabs = declared.starts_with('-');
+    let declared = declared.strip_prefix('-').unwrap_or(declared).trim_start();
+    let quote = declared
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '\'' | '"'))?;
+    let name = declared[1..].split(quote).next()?;
+    let closes = declared[1..].len() > name.len();
+    if !closes
+        || name.is_empty()
+        || !name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_')
+    {
+        return None;
+    }
+    let mut offset = 0;
+    for line in rest.split('\n') {
+        let end = offset + line.len();
+        let candidate = if strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line
+        };
+        if candidate == name {
+            let after = rest.get(end..).unwrap_or_default();
+            return Some(format!("{header}{after}"));
+        }
+        offset = end + 1;
+    }
+    None
 }
 
 /// Some shell variables have an implicit arithmetic setter even without

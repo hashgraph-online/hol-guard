@@ -96,6 +96,11 @@ fn syntax_check_peer(command: &str) -> bool {
 /// Read the full raw shell operand, rather than a whitespace-split prefix.
 /// Shell expansions in the executable source must not be replaced by the
 /// decoded text that the interpreter model reads.
+///
+/// An unexpanded `--` ends the interpreter's own flags: what follows goes to
+/// the program as arguments, so `node -e '...' -- -p` passes `-p` along
+/// rather than naming a second inline source. `deno eval` takes its program
+/// as an operand, not behind a flag, so that operand is read too.
 fn inline_source_expands(launch: &str) -> bool {
     let Some(words) = split_unquoted(launch, char::is_whitespace) else {
         return true;
@@ -105,6 +110,9 @@ fn inline_source_expands(launch: &str) -> bool {
         let Some((word, expanded)) = shell_word(raw) else {
             return true;
         };
+        if word == "--" && !expanded {
+            return false;
+        }
         if let Some((flag, _)) = word.split_once('=') {
             if matches!(flag, "--eval" | "--print") && expanded {
                 return true;
@@ -127,6 +135,49 @@ fn inline_source_expands(launch: &str) -> bool {
         }
         if word.starts_with('-') && expanded {
             return true;
+        }
+        if runs_deno(&word) {
+            // An expanded subcommand could be `eval` too.
+            match words.peek().copied().map(shell_word) {
+                Some(None) | Some(Some((_, true))) => return true,
+                Some(Some((subcommand, false))) if subcommand == "eval" => {
+                    words.next();
+                    return deno_eval_program_expands(&mut words);
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+fn runs_deno(word: &str) -> bool {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    name.strip_suffix(".exe").unwrap_or(name) == "deno"
+}
+
+/// Whether the program `deno eval` runs, the first operand past its options,
+/// can expand. The words after the program are its arguments, so an expansion
+/// there is not the program's text. Options are read the way the launch
+/// reader reads them, so both find the same operand.
+fn deno_eval_program_expands<'a>(words: &mut impl Iterator<Item = &'a str>) -> bool {
+    while let Some(raw) = words.next() {
+        let Some((word, expanded)) = shell_word(raw) else {
+            return true;
+        };
+        if !word.starts_with('-') {
+            return expanded || word.contains("guard_substituted_output");
+        }
+        if expanded {
+            return true;
+        }
+        if crate::pretool::deno_eval_takes_value(&word) {
+            let Some((_, value_expands)) = words.next().and_then(shell_word) else {
+                return true;
+            };
+            if value_expands {
+                return true;
+            }
         }
     }
     false
@@ -259,6 +310,12 @@ mod tests {
             "node -e \"'$PAYLOAD'\"",
             "node --eval=\"$PAYLOAD\"",
             "node --print=\"$PAYLOAD\"",
+            "node -e \"$PAYLOAD\" -- -p",
+            "deno eval \"$PAYLOAD\" \"$p\"",
+            "deno eval --config cfg.json \"$PAYLOAD\"",
+            "deno eval --ext=js 'console.log(1); '$PAYLOAD",
+            "/usr/bin/deno eval \"$PAYLOAD\"",
+            "deno $SUB 'console.log(1)'",
         ] {
             assert!(inline_source_expands(launch), "{launch}");
         }
@@ -266,6 +323,11 @@ mod tests {
             "node -e 'console.log($value)'",
             "node --eval='console.log(1)'",
             "node -e \"console.log(1); console.log(2)\"",
+            "node -e 'console.log(process.argv)' -- -p",
+            "node -e 'console.log(process.argv)' -- \"$p\"",
+            "deno eval 'console.log(1)' \"$p\"",
+            "deno eval --config cfg.json 'console.log(1)' \"$p\" -p",
+            "deno eval --ext=js 'console.log(1)'",
         ] {
             assert!(!inline_source_expands(launch), "{launch}");
         }
