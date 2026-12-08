@@ -25,6 +25,10 @@ pub(super) fn fallback_package_results(
         .into_iter()
         .collect();
     let alternate_index = command_uses_alternate_package_index(artifact);
+    // Public download counts only describe packages fetched from the public npm
+    // registry. Reuse the verified npm, option and project configuration proof.
+    let popular_registry_install =
+        registry_install_identity::registry_install_candidate(artifact, workspace_dir);
     let script_free_install = script_free_registry_install(artifact, workspace_dir)
         || script_free_git_free_tree_install(deps, artifact, workspace_dir, targets);
     let scripts_guidance =
@@ -60,7 +64,7 @@ pub(super) fn fallback_package_results(
             && optional_string(result.get("decision")).as_deref() == Some("monitor")
         {
             result.insert("scriptFreeRegistryInstall".to_string(), Value::Bool(true));
-        } else if !alternate_index && popular_watched_npm_package(deps, target, &result) {
+        } else if popular_registry_install && popular_watched_npm_package(deps, target, &result) {
             // Package code may run, but the package is widely used and Guard
             // holds no risk finding for it, so the watch need not pause.
             result.insert(
