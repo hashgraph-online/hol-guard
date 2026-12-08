@@ -575,9 +575,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
 /// give, while the bare substitution reached review. A subscript, an
 /// indirection, or any brace form other than a plain name is left as written,
 /// and so keeps its evaluation failure.
-pub(super) fn with_default_substitutions_plain(text: &str) -> String {
+pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
     if !text.contains("${") {
-        return text.to_owned();
+        return Some(text.to_owned());
     }
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -593,7 +593,12 @@ pub(super) fn with_default_substitutions_plain(text: &str) -> String {
         out.push(chars[index]);
         index += 1;
     }
-    out
+    // The inherited value need not be numeric even when the fallback is.
+    // Never replace that branch with a numeric proof in an arithmetic context.
+    if out != text && super::quotes::may_evaluate_quotes(&out) {
+        return None;
+    }
+    Some(out)
 }
 
 /// The `$(` and the closing `}` of `${NAME:-$(...)}` or `${NAME-$(...)}` at

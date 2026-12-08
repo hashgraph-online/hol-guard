@@ -262,3 +262,23 @@ fn commit_check_and_inventory_readings_stay_narrow() {
         assert_eq!(action, "block", "{command}: {code}");
     }
 }
+
+/// A default's inherited branch is unproven, even when its fallback prints a number.
+#[test]
+fn a_numeric_default_does_not_prove_the_inherited_value() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "n=${X:-$(nproc)}; echo $((n))",
+        "n=${X-$(nproc)}; echo $((n))",
+        "n=${X:-$(nproc)}; let n+=1",
+    ] {
+        assert!(super::substitution::with_default_substitutions_plain(command).is_none());
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "block", "{command}: {code}");
+        assert_eq!(code, FAILED, "{command}");
+    }
+    assert_eq!(
+        super::substitution::with_default_substitutions_plain("echo ${X:-$(nproc)}").as_deref(),
+        Some("echo $(nproc)")
+    );
+}
