@@ -114,7 +114,7 @@ pub(super) fn apply_final_popularity(
     // Only explicitly requested registry packages qualify. A matching
     // result must represent exactly that target, not an alias or another
     // selector of the same package.
-    let targets = targets_from_artifact(artifact);
+    let targets = super::targets::targets_from_artifact(artifact);
     if targets.is_empty()
         || targets.iter().any(|target| {
             registry_selector(target).is_none()
