@@ -204,7 +204,9 @@ fn git_commit_reads_message(command: &str) -> bool {
         return false;
     }
     let options = &words[index + 1..];
-    options.iter().any(|word| matches!(*word, "-F-" | "--file=-"))
+    options
+        .iter()
+        .any(|word| matches!(*word, "-F-" | "--file=-"))
         || options
             .windows(2)
             .any(|pair| matches!(pair[0], "-F" | "--file") && pair[1] == "-")
