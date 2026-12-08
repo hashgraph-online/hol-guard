@@ -197,6 +197,7 @@ fn a_git_command_that_reaches_guard_itself_still_waits_for_review() {
             "git config alias.tidy '!hol-guard hooks remove'",
             "git -c alias.tidy='!plugin-guard uninstall' tidy",
             "gh api repos/example-org/app-portal/issues -f body=.hol-guard/config",
+            "gh api repos/example-org/app-portal/issues -F body=@{root}/.local/pipx/venvs/hol-guard/pyvenv.cfg",
             // A body read from Guard's state or an installed Guard program
             // uploads Guard itself, and an alias is shell text.
             "gh pr create --repo example-org/app-portal --title t --body-file {root}/.hol-guard/config.toml",
@@ -252,6 +253,9 @@ fn a_relative_argument_that_reaches_guard_from_the_starting_directory_waits() {
         "git -C hol-guard status --short",
         "git clean -f hol-guard -d",
         "gh pr create --repo example-org/app-portal --title t --body-file hol-guard/notes.md",
+        // A typed field reads the file after `=@`.
+        "gh api repos/example-org/app-portal/issues -F body=@hol-guard/pyvenv.cfg",
+        "gh api repos/example-org/app-portal/issues --field=body=@hol-guard/pyvenv.cfg",
     ] {
         let result = fixture::evaluate_pre_tool_envelope_with_context(
             "omp",
@@ -263,6 +267,30 @@ fn a_relative_argument_that_reaches_guard_from_the_starting_directory_waits() {
             venvs.to_str(),
         );
         assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_git_search_pattern_is_not_resolved_from_the_starting_directory() {
+    let (root, _cleanup) = checkout("pattern-from-start");
+    let controls = every_permission_allowed();
+    let venvs = root.join(".local/pipx/venvs");
+    git(&root, &venvs, &["init", "--quiet", "-b", "main"]);
+    for command in [
+        "git log -S hol-guard --oneline",
+        "git log --grep=hol-guard --oneline",
+        "git log -G hol-guard --oneline",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            venvs.to_str(),
+        );
+        assert_eq!(result.decision, "allow", "{command}: {:?}", result.reason);
     }
 }
 

@@ -203,8 +203,12 @@ pub(super) fn names_guard_literal(argument: &str, moved: &Moved) -> bool {
     names_guard_state(&lowered) || path_names_guard(option_value(&lowered), moved)
 }
 
-/// `--work-tree=bin/hol-guard` is judged by the path after the `=`.
+/// `--work-tree=bin/hol-guard` is judged by the path after the `=`, and a
+/// `gh api -F body=@notes/hol-guard.md` field by the file after the `=@`.
 fn option_value(lowered: &str) -> &str {
+    if let Some((_, path)) = lowered.split_once("=@") {
+        return path;
+    }
     match lowered.split_once('=') {
         Some((option, value)) if option.starts_with('-') => value,
         _ => lowered,

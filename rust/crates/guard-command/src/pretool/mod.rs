@@ -608,6 +608,8 @@ pub(crate) fn names_guard_from_start(model: &CanonicalCommandV1, context: PathCo
         if endpoint.is_some() {
             remote.extend(guard_names::github_api_raw_fields(segment));
         }
+        // A Git search pattern is text to match, not a path.
+        remote.extend(guard_names::git_search_patterns(segment));
         arguments_outside_message(segment)
             .filter(|argument| !remote.iter().any(|value| std::ptr::eq(*value, *argument)))
             .any(|argument| guard_names::names_guard_from_start(argument, context.cwd))

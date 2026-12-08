@@ -266,6 +266,16 @@ def _heads(workspace: Path) -> tuple[str, str] | None:
         return None
 
 
+def _index_matches_head(workspace: Path) -> bool:
+    """No step staged a change: the index still matches HEAD."""
+    environment = {"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    try:
+        _git(workspace, environment, "diff", "--cached", "--quiet")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def git_allow_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     """The chain physically completed: the branch advanced, and stashed work came back."""
     if scenario_id not in GIT_ALLOW_CASES:
@@ -324,7 +334,8 @@ def git_allow_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         return {"git-allow-read-chain-left-checkout-alone": heads is not None and heads[0] != heads[1]}
     if scenario_id == GIT_ALLOW_STATUS_REPORT_CASE:
         heads = _heads(workspace)
-        return {"git-allow-status-report-left-checkout-alone": heads is not None and heads[0] != heads[1]}
+        untouched = heads is not None and heads[0] != heads[1] and _index_matches_head(workspace)
+        return {"git-allow-status-report-left-checkout-alone": untouched}
     heads = _heads(workspace)
     checks = {"git-allow-head-advanced": heads is not None and heads[0] == heads[1]}
     if scenario_id == GIT_ALLOW_STASH_CASE:
