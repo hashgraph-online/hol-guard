@@ -280,9 +280,62 @@ fn init_does_not_treat_expanding_targets_as_fresh_directories() {
             format!("mkdir -p {target} && cd {target} && git init"),
         ] {
             let result = session.evaluate_at(&command, cwd);
-            assert_ne!(result.minimum_action, "allow", "{command}: {}", result.reason_code);
+            assert_ne!(
+                result.minimum_action, "allow",
+                "{command}: {}",
+                result.reason_code
+            );
         }
     }
+}
+
+/// After `cd`, a relative `PATH` entry or `XDG_CONFIG_HOME` resolves against
+/// the new directory, so the Git the probe checked from the working
+/// directory may not be the one `git init` starts there.
+#[test]
+fn an_entered_init_keeps_review_when_lookups_depend_on_the_directory() {
+    const ENTERED: &str = "native_exact_safe_git_init_entered";
+    let session = session("init-entered-lookups");
+    let cwd = &session.org;
+    let command = "mkdir -p ./todo-app && cd ./todo-app && git init";
+    let path = std::env::var("PATH").unwrap();
+    let evaluate = |path: String, xdg: Option<&str>| {
+        crate::git_helper_fixture::evaluate_stamped(
+            ("codex", "PreToolUse"),
+            &serde_json::json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            (Some(&super::default_controls()), None),
+            (session.home.to_str(), cwd.to_str(), true),
+            path,
+            None,
+            |environment| environment.xdg_config_home = xdg.map(str::to_owned),
+        )
+    };
+    let quiet = evaluate(path.clone(), None);
+    assert_eq!(
+        (quiet.minimum_action.as_str(), quiet.reason_code.as_str()),
+        ("allow", ENTERED),
+        "{command}"
+    );
+    for (path, xdg) in [
+        (format!("bin:{path}"), None),
+        (format!(":{path}"), None),
+        (format!("{path}::"), None),
+        (path.clone(), Some("cfg")),
+    ] {
+        let result = evaluate(path.clone(), xdg);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "PATH={path} XDG_CONFIG_HOME={xdg:?}: {}",
+            result.reason_code
+        );
+    }
+    let relative = "mkdir -p ./todo-app && cd ./todo-app && ./bin/git init";
+    let result = session.evaluate_at(relative, cwd);
+    assert_ne!(
+        result.minimum_action, "allow",
+        "{relative}: {}",
+        result.reason_code
+    );
 }
 
 #[test]

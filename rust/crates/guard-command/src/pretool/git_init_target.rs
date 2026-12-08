@@ -89,6 +89,9 @@ pub(in crate::pretool) fn exact_safe_entered_chain(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Option<(&'static str, &'static str)> {
     let (executable, target) = entered_chain(model)?;
+    if !lookups_survive_cd(executable, execution_environment) {
+        return None;
+    }
     // `cd` searches CDPATH for a relative operand that does not start with a
     // `.` or `..` component, and could enter some other directory.
     let first = Path::new(target).components().next();
@@ -103,6 +106,28 @@ pub(in crate::pretool) fn exact_safe_entered_chain(
         ENTERED_REASON,
         "The Rust command authority proved this chain creates a directory that does not exist yet under the user's home or temporary directory and starts a new repository there, with no configured template.",
     ))
+}
+
+/// Whether the Git a step after `cd` starts, and the configuration it reads,
+/// are the ones the probe checked from the working directory. A relative
+/// executable path, an empty or relative `PATH` entry, or a relative
+/// `XDG_CONFIG_HOME` resolves against the directory the step runs in, so
+/// after `cd` it could name another program or another configuration file.
+pub(in crate::pretool) fn lookups_survive_cd(
+    executable: &str,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    let Some(environment) = execution_environment else {
+        return false;
+    };
+    let executable = Path::new(executable);
+    (executable.is_absolute() || executable.components().count() == 1)
+        && !environment.path.is_empty()
+        && std::env::split_paths(&environment.path).all(|directory| directory.is_absolute())
+        && environment
+            .xdg_config_home
+            .as_deref()
+            .is_none_or(|directory| Path::new(directory).is_absolute())
 }
 
 /// The `git` executable and the directory of a chain of the shape above.
