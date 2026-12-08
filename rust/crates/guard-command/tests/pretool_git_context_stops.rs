@@ -82,6 +82,13 @@ fn a_global_lfs_filter_does_not_hold_reads_after_cleanup() {
     }
     let result = session.evaluate_at("git worktree prune && git worktree list", &session.worktree);
     assert_eq!(result.minimum_action, "allow", "{}", result.reason_code);
+    // A dry run deletes nothing, so a stale registration it lists stays for the
+    // read that follows.
+    let result = session.evaluate_at(
+        "git worktree prune --dry-run --verbose && git worktree list",
+        &session.worktree,
+    );
+    assert_eq!(result.minimum_action, "allow", "{}", result.reason_code);
     // An attributes file inside the worktree being removed can bind a path to
     // the filter, and the removal takes it away.
     let attributes = session.worktree.join("global.attributes");

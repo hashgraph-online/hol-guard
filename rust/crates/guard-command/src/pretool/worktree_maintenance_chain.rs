@@ -137,6 +137,14 @@ fn cleanup_paths(
     }
     match maintenance {
         super::Maintenance::Prune => {
+            // A dry run reports what a prune would drop and deletes nothing.
+            if segment
+                .arguments
+                .iter()
+                .any(|flag| matches!(flag.as_str(), "-n" | "--dry-run"))
+            {
+                return Some(Vec::new());
+            }
             let common = if repository
                 .join(".git")
                 .symlink_metadata()
