@@ -167,3 +167,51 @@ fn a_heredoc_behind_a_workspace_pythonpath_runs_in_the_windows_workspace() {
     assert_ne!(inline_outside.minimum_action, "sandbox-required");
     assert_ne!(inline_outside.minimum_action, "allow");
 }
+
+/// Whether `command`, run from a Go module root, counts as planned Go work.
+fn planned_go(command: &str, module: &str) -> bool {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let app = home.join("app");
+    std::fs::create_dir_all(app.join(".git")).unwrap();
+    std::fs::write(app.join("go.mod"), module).unwrap();
+    std::fs::write(app.join("slug.go"), "package slugify\n").unwrap();
+    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "guard-shell".to_owned(),
+    })
+    .unwrap();
+    crate::pretool::windows_workspace::split(command, &app, home.to_str())
+        .is_some_and(|chain| super::runs_planned_go(&model, &chain))
+}
+
+const LOCAL_GO_MODULE: &str = "module example.test/slugify\n\ngo 1.18\n";
+
+#[test]
+fn a_planned_go_test_of_a_local_module_is_local_package_work() {
+    for command in [
+        "go test -run 'TestSlug$' ./...",
+        "go test -run '^$' -bench . ./...",
+        "go vet ./... && go test ./...",
+    ] {
+        assert!(planned_go(command, LOCAL_GO_MODULE), "{command}");
+    }
+}
+
+#[test]
+fn go_beside_another_manager_or_needing_a_module_is_not_local_package_work() {
+    for command in [
+        "go test ./... && npm install left-pad",
+        "go test ./... && pip install requests",
+        "go mod download",
+        "go get example.test/dep@v1.0.0",
+    ] {
+        assert!(!planned_go(command, LOCAL_GO_MODULE), "{command}");
+    }
+    assert!(!planned_go(
+        "go test ./...",
+        "module m\n\ngo 1.21\n\nrequire example.test/dep v1.0.0\n"
+    ));
+}

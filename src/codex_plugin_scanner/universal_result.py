@@ -163,25 +163,28 @@ def _score_dimensions(
     return dimensions, weighted_score, reason_codes
 
 
-def _capability_snapshot(trace_entries: object) -> dict[str, object] | None:
-    """Normalize observed transport and capability labels before hashing them."""
-    if not isinstance(trace_entries, list):
-        return None
+def _capability_snapshot(
+    trace_entries: object,
+    declared_capabilities: tuple[str, ...] = (),
+) -> dict[str, object] | None:
+    """Normalize declared and observed capability labels before hashing them."""
     observed: set[str] = set()
-    for trace in trace_entries:
-        if not isinstance(trace, Mapping):
-            continue
-        if trace.get("timed_out") is True or not trace.get("evidenceHash"):
-            continue
-        transport = trace.get("transport")
-        if isinstance(transport, str) and transport:
-            observed.add(f"transport:{transport}")
-        capabilities = trace.get("capabilities")
-        if isinstance(capabilities, list):
-            observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
-    if not observed:
+    if isinstance(trace_entries, list):
+        for trace in trace_entries:
+            if not isinstance(trace, Mapping):
+                continue
+            if trace.get("timed_out") is True or not trace.get("evidenceHash"):
+                continue
+            transport = trace.get("transport")
+            if isinstance(transport, str) and transport:
+                observed.add(f"transport:{transport}")
+            capabilities = trace.get("capabilities")
+            if isinstance(capabilities, list):
+                observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
+    declared = sorted({item for item in declared_capabilities if item})
+    if not observed and not declared:
         return None
-    body = {"declared": [], "observed": sorted(observed)}
+    body = {"declared": declared, "observed": sorted(observed)}
     return {**body, "digest": _json_hash(body)}
 
 
@@ -242,7 +245,7 @@ def build_universal_result(
     coverage = _coverage(decision_result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
     trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
-    capability_snapshot = _capability_snapshot(trace_entries)
+    capability_snapshot = _capability_snapshot(trace_entries, result.declared_capabilities)
     has_behavior_evidence = isinstance(trace_entries, list) and any(
         isinstance(trace, Mapping)
         and trace.get("evidenceType", "behavior") == "behavior"

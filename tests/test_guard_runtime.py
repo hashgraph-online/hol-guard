@@ -9958,7 +9958,7 @@ def test_hook_runtime_artifact_binds_compound_approval_to_effective_cwd(live_hoo
 @pytest.mark.parametrize(
     "command",
     [
-        pytest.param("npm view react version && git status", marks=LIVE_REVIEWS_RETIRED_ALLOW),
+        "npm view react version && git status",
         pytest.param("false || npm view react version", marks=LIVE_REVIEWS_RETIRED_ALLOW),
         pytest.param("npm view react version; printf ok", marks=live_reviews_retired_allow_on("darwin")),
         pytest.param("npm view react version | jq -r .", marks=live_reviews_retired_allow_on("darwin")),

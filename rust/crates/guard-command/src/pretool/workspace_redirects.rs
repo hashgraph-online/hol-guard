@@ -274,7 +274,7 @@ pub(super) fn contained(
     // `.tool-versions`, or a chain beside local Git writes, runs here.
     // The sandbox runs in the admitted workspace, so a fed program may name it
     // by its absolute path as well as by a relative one.
-    let admitted = crate::pretool::workspace_contained::admitted_workspace(context);
+    let admitted = crate::pretool::workspace_contained::sandbox_directory(context);
     let (stripped, _, names_files, entered) = project_scan(command, admitted.as_deref())?;
     if entered && !readers::lead_admitted(&stripped, command, context) {
         return None;

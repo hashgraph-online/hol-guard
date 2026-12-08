@@ -538,6 +538,17 @@ pub(super) fn admitted_workspace(context: PathContext<'_>) -> Option<std::path::
     workspace_admissible(Path::new(context.cwd?), context.home_dir.map(Path::new))
 }
 
+/// The directory the sandbox runs a program in, whose absolute spelling a
+/// fed Python program may use for the working directory. Windows plans its
+/// own sandbox root (`windows_workspace`), which `admitted_workspace` does not
+/// see.
+pub(super) fn sandbox_directory(context: PathContext<'_>) -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return super::windows_workspace::admitted_root(Path::new(context.cwd?), context.home_dir);
+    }
+    admitted_workspace(context)
+}
+
 /// Convert a generic review into a workspace sandbox requirement when every
 /// condition holds. `pre_floor` is the reason and action before the Git
 /// execution-context floor ran.
@@ -826,6 +837,46 @@ fn runs_planned_local_entry(
                     Some("pnpm") => segment.arguments.first().map(String::as_str) == Some("exec"),
                     _ => false,
                 }
+        })
+}
+
+/// Whether every package manager the command names is a `go build|test|vet`
+/// the Windows planner read as a run of a module the workspace holds. Go
+/// marks itself a package manager to the extensions; the sandbox runs it with
+/// no network, no module proxy and no toolchain download, and the planner
+/// admits only modules that need no other module, so the run fetches nothing.
+fn runs_planned_go(model: &CanonicalCommandV1, chain: &super::windows_workspace::Chain) -> bool {
+    let go_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(run.program, super::windows_workspace::Program::Go)
+            )
+        })
+        .count();
+    let managers = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| package::manager_program(&name.to_ascii_lowercase()))
+        })
+        .collect::<Vec<_>>();
+    !managers.is_empty()
+        && managers.len() <= go_runs
+        && managers.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("go"))
         })
 }
 

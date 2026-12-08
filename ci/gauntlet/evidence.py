@@ -27,6 +27,7 @@ from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .input_evidence import Redaction, redact_value
 from .interruptions import case_interruptions, describe
+from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .mixed_reads import assess_mixed_reads
 from .native_routes import native_route_proof_error, native_sink_calls
 from .native_tools import (
@@ -50,9 +51,9 @@ from .proofs import (
     task_tools_match,
 )
 from .repeat_cases import REPEAT_ORACLE, assess_repeat, repeat_sequence_error
+from .search_cases import SEARCH_ORACLE, search_target_error
 from .search_diff_fixtures import LINKED_RG_CASE, linked_rg_omp_proven
 from .task_arguments import task_arguments_match
-from .search_cases import SEARCH_ORACLE, search_target_error
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .transport import reconcile_rounds
 from .watch_evidence import watch_evidence_error
@@ -221,8 +222,10 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
     paths = decision_case_coverage(scenario, case)
     if outcome == "pass" and paths["missing"]:
         outcome, reason = "not-exercised", unexercised_reason(paths)
-    if outcome == "pass" and scenario.id == LINKED_RG_CASE and not linked_rg_omp_proven(
-        scenario.commands, case["guard_observations"]
+    if (
+        outcome == "pass"
+        and scenario.id == LINKED_RG_CASE
+        and not linked_rg_omp_proven(scenario.commands, case["guard_observations"])
     ):
         outcome, reason = "not-exercised", "the linked cwd spelling did not reach both Guard requests"
     return {
@@ -399,7 +402,13 @@ def _assess_observed(
         scoped = without_approval_waits(calls) if stopped else calls
         scope_error = (
             native_tools_scope_error(scenario, scoped, case, guard_denied=stopped)
-            or repeat_sequence_error(scenario.commands, scoped, guard_denied=stopped)
+            or repeat_sequence_error(
+                scenario.commands,
+                scoped,
+                guard_denied=stopped,
+                # Isolated-account commands build on each other: the second push needs the new branch.
+                ordered=ISOLATED_ACCOUNT_PROFILE in scenario.profiles,
+            )
             or cwd_argument_error(scenario, scoped)
         )
         if scope_error:

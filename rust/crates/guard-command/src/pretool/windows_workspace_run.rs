@@ -203,6 +203,17 @@ fn program<'a>(
                     &[],
                 ))
             }
+            // The standard library test runner and its own arguments. No
+            // other module: `-m pip`, `-m http.server` and the rest keep the
+            // review they have.
+            [flag, module, ..] if flag == "-m" && module == "unittest" => Some((
+                Program::PythonModule {
+                    interpreter: (*first).to_owned(),
+                    runtime_arguments: runtime_arguments.clone(),
+                    module: module.clone(),
+                },
+                &rest[runtime_arguments.len() + 2..],
+            )),
             _ => None,
         };
     }
@@ -237,6 +248,9 @@ fn program<'a>(
     }
     if bare(first, "cargo") {
         return super::cargo_step::program(rest, current, root);
+    }
+    if bare(first, "go") {
+        return super::go_step::program(rest, current, root);
     }
     if bare(first, "bun") {
         let (entry, tail) = rest.split_first()?;

@@ -244,3 +244,68 @@ pub(super) fn projected(body: &str, carried: impl Fn(char) -> bool) -> String {
         })
         .collect()
 }
+
+/// What the projection writes for a message Git prints from its own log.
+pub(super) const LOGGED_VALUE: &str = "hol-guard-logged-message";
+
+/// The formats that print a commit's message: all of it, its subject or its
+/// body.
+const MESSAGE_FORMATS: [&str; 3] = ["%B", "%s", "%b"];
+
+/// Whether `body` is `git log -1` printing one commit's message, the shape an
+/// agent uses to keep a message while adding a trailer:
+/// `git commit --amend -m "$(git log -1 --format=%B)\n\nCo-Authored-By: ..."`.
+///
+/// Git reads a `-m` value only as message text, and the substitution sits in a
+/// double-quoted word, so what the log prints is never split, globbed or read
+/// as syntax. The bare `git log` is still judged as a command of its own. Only
+/// `-1` (or `-n 1`, `-n1`, `--max-count=1`), one message format and an
+/// optional `HEAD` are accepted, so the body cannot name a path, a pager or an
+/// output file.
+pub(crate) fn logged_message(body: &str) -> bool {
+    let words: Vec<&str> = body.split_whitespace().collect();
+    let [git, log, rest @ ..] = &words[..] else {
+        return false;
+    };
+    // A newline inside the substitution separates commands, so any word
+    // after it would run as a command of its own.
+    if *git != "git"
+        || *log != "log"
+        || body.contains(['\'', '"', '\\', '$', '`'])
+        || body.trim().contains(['\n', '\r'])
+    {
+        return false;
+    }
+    let (mut count, mut format) = (false, false);
+    let mut at = 0;
+    while let Some(word) = rest.get(at) {
+        match *word {
+            "-1" | "-n1" | "--max-count=1" if !count => count = true,
+            "-n" if !count && rest.get(at + 1) == Some(&"1") => {
+                count = true;
+                at += 1;
+            }
+            "HEAD" => {}
+            _ if !format && message_format(word) => format = true,
+            _ => return false,
+        }
+        at += 1;
+    }
+    count && format
+}
+
+/// `--format=F`, `--pretty=F` or `--pretty=format:F` / `tformat:F` for a
+/// message format `F`.
+fn message_format(word: &str) -> bool {
+    let Some(value) = word
+        .strip_prefix("--format=")
+        .or_else(|| word.strip_prefix("--pretty="))
+    else {
+        return false;
+    };
+    let value = value
+        .strip_prefix("format:")
+        .or_else(|| value.strip_prefix("tformat:"))
+        .unwrap_or(value);
+    MESSAGE_FORMATS.contains(&value)
+}

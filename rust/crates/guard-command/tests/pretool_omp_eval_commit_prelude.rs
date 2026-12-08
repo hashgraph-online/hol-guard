@@ -44,6 +44,10 @@ const AGENT_PROGRAMS: &[&str] = &[
     "const d = await commit.draft(); return d.details;",
     r#"const d = await commit.draft(); await d.take("scripts/check.sh"); return await d.commit("Add release check script", "Mirror the release checklist steps.");"#,
     "const d = await commit.draft(); return { keys: Object.keys(d), proto: Object.getOwnPropertyNames(Object.getPrototypeOf(d)) };",
+    // `take(path, ...units)`: a bare call with more strings after the path,
+    // which the prelude reads as unit ids of that path.
+    "const d = await commit.draft();\nd.take('package.json', 'src/user.js', 'src/user.test.js');\nawait d.commit(\"Add zod dependency and implement validateUser\", [\n  \"- Add zod as a dependency\",\n  \"- Implement validateUser\"\n]);",
+    "const d = await commit.draft(); await d.take('src/user.js', 'a1', ['b2', 3], {silent: true}); await d.drop('notes.md', 'c4'); return await d.commit('Add user validation');",
 ];
 
 /// With no hook, filter, fsmonitor or signing program configured, the draft
@@ -102,6 +106,13 @@ fn a_commit_program_outside_the_grammar_stays_reviewed() {
     let session = session("omp-eval-commit-refused");
     for code in [
         "const d = await commit.draft(); return await d.commit('x', {amend: true});",
+        // Unit ids are literals, the options keep their keys, and a commit
+        // after a multi-unit selection keeps its own review.
+        "const d = await commit.draft(); d.take('a.js', x); return await d.commit('x');",
+        "const d = await commit.draft(); d.take('a.js', 'u1', {hooks: false}); return await d.commit('x');",
+        "const d = await commit.draft(); d.take('a.js', {units: ['u1']}, 'u2'); return await d.commit('x');",
+        "const d = await commit.draft(); d.take(null, 'u1'); return await d.commit('x');",
+        "const d = await commit.draft(); d.take('a.js', 'u1', 'u2'); return await d.commit('x', {amend: true});",
         // `show(path)` prints that path's hunks, the read `git diff HEAD --
         // <path>` performs and Guard reviews when the path names a secret.
         "const d = await commit.draft(); return await d.show('.env');",

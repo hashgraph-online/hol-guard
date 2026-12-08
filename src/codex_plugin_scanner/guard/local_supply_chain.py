@@ -629,6 +629,10 @@ def _final_package_protect_authority(
                 raise TypeError("current config provider returned an invalid value")
         except Exception:
             config_refresh_failed = True
+            # A Watch refresh that fails must not stay in observe mode: the
+            # caller blocks, and the enforce config keeps that block in force.
+            if isinstance(current_config, GuardConfig):
+                current_config = replace(current_config, mode="enforce")
     saved_approval_claimed = False
     saved_approval_claim_disposition: _PackageApprovalClaimDisposition | None = None
     saved_approval_claim_failure: Any | None = None

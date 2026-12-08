@@ -89,6 +89,16 @@ pub enum Program {
         runtime_arguments: Vec<String>,
         script: String,
     },
+    /// `python3 [-u] [-I] [-S] -m unittest ...`: the standard library test
+    /// runner, started by the same all-users Python on the private copy. The
+    /// run's directory comes first on the import path, so a `unittest` of the
+    /// workspace would shadow it; that is the same workspace code a script
+    /// step starts, and it runs in the same sandbox. No other module is read.
+    PythonModule {
+        interpreter: String,
+        runtime_arguments: Vec<String>,
+        module: String,
+    },
     /// A read-only search or listing pipeline, each stage a program and its
     /// words. No program starts: `hol-guard-runtime` runs the stages in
     /// process against the live workspace, so it must itself keep every read
@@ -112,6 +122,10 @@ pub enum Program {
     /// toolchain on the private copy with no network; `toolchain` is the
     /// `+name` the command carried.
     Cargo { toolchain: Option<String> },
+    /// `go build|test|vet ...` of a module the root holds that requires no
+    /// other module. The sink runs the Go toolchain found on `PATH` from a
+    /// copy of its root, on the private copy, with no network or module proxy.
+    Go,
 }
 
 /// What a run does with its standard error.
@@ -1034,6 +1048,14 @@ fn within(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
 }
 
+/// The canonical directory the Windows planner would root a sandbox in for a
+/// session working in `workspace`, if it may root one. A program the sandbox
+/// runs there may name this directory by its absolute path.
+pub(super) fn admitted_root(workspace: &Path, home: Option<&str>) -> Option<PathBuf> {
+    let root = std::fs::canonicalize(workspace).ok()?;
+    admissible(&root, home).then_some(root)
+}
+
 /// Whether `root` may root a sandbox: a directory that is neither a drive or
 /// filesystem root nor the home directory or one of its parents, whose
 /// credentials a sandbox rooted there would hand to the run.
@@ -1351,6 +1373,8 @@ fn enter(
 
 #[path = "windows_workspace_cargo.rs"]
 pub mod cargo_step;
+#[path = "windows_workspace_go.rs"]
+pub mod go_step;
 #[path = "windows_workspace_home_bun.rs"]
 mod home_bun;
 #[path = "windows_workspace_host.rs"]

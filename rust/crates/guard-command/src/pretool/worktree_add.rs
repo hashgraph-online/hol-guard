@@ -12,6 +12,7 @@ mod checkout_reads;
 mod search_path;
 pub(crate) use chain::entered_checkouts;
 pub(crate) use chain::new_checkout_route;
+pub(in crate::pretool) use chain_route::stdin_stage;
 #[path = "worktree_add_destination.rs"]
 mod destination;
 #[path = "worktree_add_links.rs"]

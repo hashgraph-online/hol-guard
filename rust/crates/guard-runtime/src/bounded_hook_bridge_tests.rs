@@ -12,10 +12,13 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 use super::config::{daemon_start_command, MANAGED_MARKER};
+use super::pause::emergency_safe_response;
 use super::*;
 use crate::bounded_hook_bridge_render::Rendered;
 use crate::bounded_hook_bridge_render::NATIVE_HARNESSES;
-use crate::bounded_hook_bridge_render::{failure_output, failure_output_for, failure_payload};
+use crate::bounded_hook_bridge_render::{
+    event_pauses_when_unavailable, failure_output, failure_output_for, failure_payload,
+};
 use crate::claude_hook_bridge_fixture::{
     read_request, write_private, write_response, GuardHome, Request,
 };

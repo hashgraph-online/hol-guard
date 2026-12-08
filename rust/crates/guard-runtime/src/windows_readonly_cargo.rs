@@ -340,6 +340,7 @@ pub(super) fn launch(
         environment_interpreter: None,
         workspace_writes: true,
         python_path: None,
+        go: None,
         cargo: Some(CargoLaunch {
             sysroot,
             program: relative.to_path_buf(),

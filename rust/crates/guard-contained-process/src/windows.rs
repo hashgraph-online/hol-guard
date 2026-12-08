@@ -13,8 +13,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 use winapi::shared::ntdef::HANDLE;
 use winapi::um::accctrl::{
-    EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-    TRUSTEE_IS_USER,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT,
+    TRUSTEE_IS_SID, TRUSTEE_IS_USER,
 };
 use winapi::um::aclapi::{GetSecurityInfo, SetEntriesInAclW, SetSecurityInfo};
 use winapi::um::handleapi::INVALID_HANDLE_VALUE;
@@ -38,6 +38,7 @@ const HANDLE_LIST: usize = 0x0002_0002;
 const SECURITY_CAPABILITIES: usize = 0x0002_0009;
 // LPAC excludes ALL_APPLICATION_PACKAGES. Only explicitly granted snapshot
 // objects and the OS's ALL_RESTRICTED_APPLICATION_PACKAGES runtime remain readable.
+// A Winsock run (`AppContainer::allow_winsock`) leaves it out.
 const ALL_APPLICATION_PACKAGES_POLICY: usize = 0x0002_000f;
 const ALL_APPLICATION_PACKAGES_OPT_OUT: u32 = 1;
 const FILE_READ_EXECUTE: u32 = 0x0012_00a9;
@@ -225,7 +226,9 @@ fn capture_native(
             "AppContainer deadline before launch",
         ));
     }
-    if container.is_some()
+    // x64 programs that ARM64 Windows emulates fail inside an LPAC container
+    // (STATUS_NO_MEMORY at startup); a plain AppContainer runs them.
+    if container.is_some_and(AppContainer::lpac)
         && guard_runtime_windows_process::runs_emulated(&command.executable_path)?
     {
         return Err(io::Error::new(
@@ -254,9 +257,11 @@ fn capture_native(
     let mut lpac = ALL_APPLICATION_PACKAGES_OPT_OUT;
     let mut attributes = Attributes::new(if container.is_some() { 3 } else { 1 })?;
     attributes.add(HANDLE_LIST, &mut handles)?;
-    if container.is_some() {
+    if let Some(container) = container {
         attributes.add(SECURITY_CAPABILITIES, &mut capabilities)?;
-        attributes.add(ALL_APPLICATION_PACKAGES_POLICY, &mut lpac)?;
+        if container.lpac() {
+            attributes.add(ALL_APPLICATION_PACKAGES_POLICY, &mut lpac)?;
+        }
     }
     let executable = wide(command.executable_path.as_os_str())?;
     let cwd = wide(command.cwd.path().as_os_str())?;

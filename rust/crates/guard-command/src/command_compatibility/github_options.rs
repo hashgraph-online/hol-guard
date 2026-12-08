@@ -313,23 +313,115 @@ pub(super) fn inline_proposal(arguments: &[String]) -> Option<bool> {
 
 /// `pr create` whose only derived option is one `--body-file <path>` (or
 /// `-F <path>`), and that would be an inline proposal with that body written
-/// out. Returns the `--repo` selector, if any, and the body file.
-/// A `gh pr create` whose body comes from one file.
-pub(super) struct FileProposal<'a> {
+/// out.
+pub(super) struct FileProposal {
     /// The `--repo` selector, if any.
-    pub(super) selector: Option<&'a str>,
+    pub(super) selector: Option<String>,
     /// The body file.
-    pub(super) file: &'a str,
+    pub(super) file: String,
     /// Every title value, read with the same option walk, so another
     /// option's value can never hide one.
-    pub(super) titles: Vec<&'a str>,
+    pub(super) titles: Vec<String>,
 }
 
-pub(super) fn file_proposal(arguments: &[String]) -> Option<FileProposal<'_>> {
+/// gh's one-letter spellings of the `pr create` options, with whether each
+/// takes a value.
+const CREATE_SHORT: &[(char, &str, bool)] = &[
+    ('a', "--assignee", true),
+    ('B', "--base", true),
+    ('b', "--body", true),
+    ('d', "--draft", false),
+    ('e', "--editor", false),
+    ('f', "--fill", false),
+    ('F', "--body-file", true),
+    ('H', "--head", true),
+    ('l', "--label", true),
+    ('m', "--milestone", true),
+    ('p', "--project", true),
+    ('r', "--reviewer", true),
+    ('R', "--repo", true),
+    ('T', "--template", true),
+    ('t', "--title", true),
+    ('w', "--web", false),
+];
+
+const CREATE_VALUE_OPTIONS: &[&str] = &[
+    "--title",
+    "--body",
+    "--body-file",
+    "--template",
+    "--recover",
+    "--assignee",
+    "--base",
+    "--head",
+    "--label",
+    "--milestone",
+    "--project",
+    "--repo",
+    "--reviewer",
+];
+
+/// Rewrites the `pr create` options gh spells with one letter (`-B main`,
+/// `-Hfeature`, `-F=body.md`) as their long names with a separate value, so
+/// the proposal walk reads `gh pr create -R org/app -B main -t T -F body.md`
+/// like its long spelling. Another option's separate value is copied as it
+/// is and never read as an option; a letter gh does not define for
+/// `pr create`, or a grouped flag, is left for the walk to refuse.
+pub(super) fn long_create_options(arguments: &[String]) -> Vec<String> {
+    let mut long = Vec::with_capacity(arguments.len() + 2);
+    let mut index = 0;
+    while let Some(argument) = arguments.get(index) {
+        index += 1;
+        if argument == "--" {
+            long.extend(arguments[index - 1..].iter().cloned());
+            break;
+        }
+        let mut letters = argument.chars();
+        let short = match (letters.next(), letters.next()) {
+            (Some('-'), Some(letter)) => CREATE_SHORT.iter().find(|(name, ..)| *name == letter),
+            _ => None,
+        };
+        let Some((_, name, takes_value)) = short else {
+            long.push(argument.clone());
+            if CREATE_VALUE_OPTIONS.contains(&argument.as_str()) {
+                if let Some(value) = arguments.get(index) {
+                    long.push(value.clone());
+                    index += 1;
+                }
+            }
+            continue;
+        };
+        // The letter is ASCII, so the attached value starts at byte two.
+        let attached = &argument[2..];
+        if !takes_value {
+            long.push(if attached.is_empty() {
+                (*name).to_owned()
+            } else {
+                argument.clone()
+            });
+            continue;
+        }
+        long.push((*name).to_owned());
+        if attached.is_empty() {
+            if let Some(value) = arguments.get(index) {
+                long.push(value.clone());
+                index += 1;
+            }
+        } else {
+            long.push(attached.strip_prefix('=').unwrap_or(attached).to_owned());
+        }
+    }
+    long
+}
+
+pub(super) fn file_proposal(arguments: &[String]) -> Option<FileProposal> {
     let tail = match arguments {
-        [top, subcommand, tail @ ..] if top == "pr" && subcommand == "create" => tail,
+        [top, subcommand, tail @ ..] if top == "pr" && subcommand == "create" => {
+            long_create_options(tail)
+        }
         _ => return None,
     };
+    let tail = tail.as_slice();
     let mut file = None;
     let mut selector = None;
     let mut titles = Vec::new();
@@ -345,22 +437,17 @@ pub(super) fn file_proposal(arguments: &[String]) -> Option<FileProposal<'_>> {
             None => tail.get(index + 1).map(String::as_str),
         };
         if matches!(name, "--title" | "-t") {
-            titles.push(value()?);
-        } else if let Some(title) = name
-            .strip_prefix("-t")
-            .filter(|title| !title.is_empty() && !name.starts_with("--"))
-        {
-            titles.push(title);
+            titles.push(value()?.to_owned());
         }
         match name {
             "--body-file" | "-F" => {
-                if file.replace(value()?).is_some() {
+                if file.replace(value()?.to_owned()).is_some() {
                     return None;
                 }
                 inline.extend(["--body".to_owned(), "body".to_owned()]);
             }
             "--repo" | "-R" => {
-                if selector.replace(value()?).is_some() {
+                if selector.replace(value()?.to_owned()).is_some() {
                     return None;
                 }
                 inline.push(argument.clone());
