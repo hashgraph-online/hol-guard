@@ -117,6 +117,31 @@ pub(super) fn remember(session: &Session, shown: &[Span]) {
     sessions.push_back((session.clone(), spans));
 }
 
+/// Restores `session` back to `previous` and returns the spans that were added
+/// since `previous`, so a staged note only marks excerpts seen once delivered.
+pub(super) fn rollback_and_take(session: &Session, previous: &[Span]) -> Vec<Span> {
+    let Ok(mut sessions) = sessions().lock() else {
+        return Vec::new();
+    };
+    let current = sessions
+        .iter()
+        .position(|(known, _)| known == session)
+        .and_then(|index| sessions.remove(index))
+        .map(|(_, spans)| spans)
+        .unwrap_or_default();
+    let added: Vec<Span> = current
+        .into_iter()
+        .filter(|span| !previous.contains(span))
+        .collect();
+    if !previous.is_empty() {
+        while sessions.len() >= MAX_SESSIONS {
+            sessions.pop_front();
+        }
+        sessions.push_back((session.clone(), previous.to_vec()));
+    }
+    added
+}
+
 /// Drops from `session` the excerpts `gone` matches, such as code cut from
 /// a note before the agent saw it.
 pub(super) fn forget(session: &Session, gone: impl Fn(&Span) -> bool) {

@@ -5,8 +5,10 @@
 //! but delivers `hookSpecificOutput.additionalContext` on `PreToolUse` directly
 //! to the model. When Grok submits an allowed prompt, CIGAR computes the prompt
 //! note as usual and stages it here keyed by `(guard_home, harness, session)`.
-//! The first allowed `PreToolUse` of that turn pops the staged note once and
-//! attaches it to `hookSpecificOutput.additionalContext`.
+//! The first allowed `PreToolUse` of that turn pops the staged note once,
+//! rechecks that project context is still enabled for the note's original
+//! project, attaches it to `hookSpecificOutput.additionalContext`, records the
+//! shown excerpts as seen, and records savings.
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -16,6 +18,7 @@ use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{json, Value};
 
 use super::response::add_context;
+use super::seen::{self, Session, Span};
 use crate::context_assistance_savings as savings;
 
 const MAX_PENDING: usize = 64;
@@ -65,10 +68,18 @@ struct PendingKey {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct PendingNote {
-    pub(super) text: String,
-    pub(super) added: usize,
+pub(super) struct StagedContext {
+    pub(super) project_root: Option<PathBuf>,
+    pub(super) session: Option<Session>,
+    pub(super) spans: Vec<Span>,
     pub(super) shown: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct PendingNote {
+    text: String,
+    added: usize,
+    context: StagedContext,
     staged_at: Instant,
 }
 
@@ -79,22 +90,73 @@ fn pending() -> &'static PendingQueue {
     PENDING.get_or_init(Default::default)
 }
 
-fn scope_key(envelope: &GuardHookEnvelopeV2, cwd: Option<&str>) -> Option<String> {
-    let raw = &envelope.raw_payload;
+fn resolved_session_id(raw: &Value) -> Option<&str> {
     for field in ["session_id", "sessionId", "conversation_id"] {
         if let Some(id) = raw.get(field).and_then(Value::as_str).map(str::trim) {
             if !id.is_empty() {
-                return Some(format!("session:{id}"));
+                return Some(id);
             }
         }
+    }
+    None
+}
+
+fn scope_key(envelope: &GuardHookEnvelopeV2, cwd: Option<&str>) -> Option<String> {
+    if let Some(id) = resolved_session_id(&envelope.raw_payload) {
+        return Some(format!("session:{id}"));
     }
     cwd.map(str::trim)
         .filter(|path| !path.is_empty())
         .map(|path| format!("cwd:{path}"))
 }
 
+/// Ensures `savings::noted` sees `session_id` even when Grok sends `sessionId`
+/// or `conversation_id`.
+pub(super) fn savings_payload(raw: &Value) -> Value {
+    let has_session_id = raw
+        .get("session_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.trim().is_empty());
+    if has_session_id {
+        return raw.clone();
+    }
+    let Some(id) = resolved_session_id(raw) else {
+        return raw.clone();
+    };
+    let mut normalized = raw.clone();
+    if let Some(object) = normalized.as_object_mut() {
+        object.insert("session_id".to_owned(), Value::String(id.to_owned()));
+    }
+    normalized
+}
+
 fn prune_expired(queue: &mut VecDeque<(PendingKey, PendingNote)>, now: Instant) {
     queue.retain(|(_, note)| now.saturating_duration_since(note.staged_at) <= PENDING_TTL);
+}
+
+/// Drops any unconsumed note for this session/workspace scope at the start of
+/// a new prompt turn, even if the new prompt is blocked, disabled, or empty.
+pub(super) fn clear_scope(
+    guard_home: &Path,
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    cwd: Option<&str>,
+) {
+    if !uses_handoff(harness) {
+        return;
+    }
+    let Some(scope) = scope_key(envelope, cwd) else {
+        return;
+    };
+    let key = PendingKey {
+        guard_home: guard_home.to_path_buf(),
+        harness: harness.to_owned(),
+        scope,
+    };
+    let Ok(mut queue) = pending().lock() else {
+        return;
+    };
+    queue.retain(|(existing, _)| existing != &key);
 }
 
 /// Stages a rendered CIGAR note for the next allowed `PreToolUse` of this
@@ -106,7 +168,7 @@ pub(super) fn stage(
     cwd: Option<&str>,
     text: String,
     added: usize,
-    shown: Vec<String>,
+    context: StagedContext,
 ) {
     if text.is_empty() || !uses_handoff(harness) {
         return;
@@ -133,7 +195,7 @@ pub(super) fn stage(
         PendingNote {
             text,
             added,
-            shown,
+            context,
             staged_at: now,
         },
     ));
@@ -147,7 +209,7 @@ pub(super) fn stage_from(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     cwd: Option<&str>,
-    shown: Vec<String>,
+    context: StagedContext,
 ) {
     if let Some(text) = staged
         .pointer("/hookSpecificOutput/additionalContext")
@@ -161,19 +223,22 @@ pub(super) fn stage_from(
             cwd,
             text.to_owned(),
             text.len(),
-            shown,
+            context,
         );
     }
 }
 
-/// Pops the staged CIGAR note for this session and attaches it to an allowed
-/// `PreToolUse` response, recording CIGAR savings on delivery.
+/// Pops the staged CIGAR note for this session, verifies project context is
+/// still permitted for the note's original project, and attaches it to an
+/// allowed `PreToolUse` response while marking shown excerpts seen and
+/// recording CIGAR savings.
 pub(super) fn deliver(
     response: &mut Value,
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     guard_home: &Path,
     cwd: Option<&str>,
+    still_allowed: impl FnOnce(Option<&Path>) -> bool,
 ) {
     if !uses_handoff(harness) || !allows_pretool_context(response) {
         return;
@@ -197,16 +262,24 @@ pub(super) fn deliver(
             .and_then(|index| queue.remove(index))
             .map(|(_, note)| note)
     };
-    if let Some(note) = note {
-        add_context(response, &note.text);
-        savings::noted(
-            guard_home,
-            &envelope.raw_payload,
-            harness,
-            note.added,
-            note.shown,
-        );
+    let Some(note) = note else {
+        return;
+    };
+    if !still_allowed(note.context.project_root.as_deref()) {
+        return;
     }
+    add_context(response, &note.text);
+    if let Some(session) = note.context.session.as_ref() {
+        seen::remember(session, &note.context.spans);
+    }
+    let payload = savings_payload(&envelope.raw_payload);
+    savings::noted(
+        guard_home,
+        &payload,
+        harness,
+        note.added,
+        note.context.shown,
+    );
 }
 
 /// Drops any staged note for `harness`'s session `id` when the session resets.

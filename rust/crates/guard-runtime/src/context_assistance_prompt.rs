@@ -154,19 +154,35 @@ fn harness_response_inner(
     .map(Value::Object)?;
     let workspace = prompt_cwd(envelope).map(Path::new);
     if event == "PreToolUse" && pretool::uses_handoff(harness) {
-        if let Some(store) = store.filter(|store| !cigar_off(store, workspace, harness)) {
+        if let Some(store) = store {
+            let home = store.guard_home();
             pretool::deliver(
                 &mut response,
                 envelope,
                 harness,
-                store.guard_home(),
+                home,
                 prompt_cwd(envelope),
+                |root| {
+                    let check_root = root.or(workspace);
+                    if cigar_off(store, check_root, harness) {
+                        return false;
+                    }
+                    let service = store.context_assistance();
+                    service.follow_saved_settings(home);
+                    service.prompt_context_chosen()
+                        && check_root.is_none_or(|dir| project_context_on(home, dir, harness))
+                },
             );
         }
         return Some(response);
     }
     if event != "UserPromptSubmit" {
         return Some(response);
+    }
+    if pretool::uses_handoff(harness) {
+        if let Some(store) = store {
+            pretool::clear_scope(store.guard_home(), envelope, harness, prompt_cwd(envelope));
+        }
     }
     if harness == "claude-code" && !envelope.recording_only {
         // Guard's Claude Code notice outside Watch; the typed result's reason is always text.
@@ -188,17 +204,38 @@ fn harness_response_inner(
         let seen_before = session.as_ref().map(seen::earlier).unwrap_or_default();
         let mut shown = Vec::new();
         attach(target, envelope, harness, store, started, &mut shown);
-        let session = session.as_ref();
-        fit_note(target, harness, before, (session, &seen_before), &mut shown);
-        end_note(target, harness, before, session);
+        let session_ref = session.as_ref();
+        fit_note(
+            target,
+            harness,
+            before,
+            (session_ref, &seen_before),
+            &mut shown,
+        );
+        end_note(target, harness, before, session_ref);
         if let Some(staged) = staged {
+            let spans = session_ref
+                .map(|s| seen::rollback_and_take(s, &seen_before))
+                .unwrap_or_default();
+            let root = prompt_cwd(envelope).and_then(|cwd| {
+                project_root(
+                    Path::new(cwd),
+                    Path::new(&envelope.source.home_dir),
+                    store.guard_home(),
+                )
+            });
             pretool::stage_from(
                 &staged,
                 store.guard_home(),
                 envelope,
                 harness,
                 prompt_cwd(envelope),
-                shown,
+                pretool::StagedContext {
+                    project_root: root,
+                    session,
+                    spans,
+                    shown,
+                },
             );
             return Some(response);
         }
@@ -470,7 +507,12 @@ fn read_matched(
 
 /// The harness session this prompt belongs to, when its payload names one.
 fn session(envelope: &GuardHookEnvelopeV2, root: &Path, harness: &str) -> Option<Session> {
-    let id = envelope.raw_payload.get("session_id")?.as_str()?.trim();
+    let id = envelope
+        .raw_payload
+        .get("session_id")
+        .or_else(|| envelope.raw_payload.get("sessionId"))?
+        .as_str()?
+        .trim();
     (!id.is_empty()).then(|| Session {
         root: root.to_path_buf(),
         app: harness.to_owned(),
