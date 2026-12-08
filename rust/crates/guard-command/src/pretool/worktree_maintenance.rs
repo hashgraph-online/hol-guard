@@ -124,10 +124,9 @@ pub(super) fn exact_safe_command(
 }
 
 /// Segment `index` of a longer command, on its own: a prune, or a removal
-/// that passes the single-command proof. Neither writes the configuration a
-/// Git read of another checkout uses -- a removal drops only the removed
-/// worktree's own administrative directory, and the proof refuses one the
-/// shell stands in -- so the Git floor counts it as settled before a read.
+/// that passes the single-command proof. This alone says nothing about the
+/// configuration a later step sees after the cleanup; the chain must prove
+/// that separately.
 pub(super) fn proven_alone(
     model: &CanonicalCommandV1,
     index: usize,
@@ -144,6 +143,10 @@ pub(super) fn proven_alone(
     let mut alone = model.clone();
     alone.segments = vec![segment.clone()];
     exact_safe_command(&alone, context, deadline, execution_environment)
+}
+
+pub(super) fn is_cleanup(segment: &CommandSegmentV1, context: super::PathContext<'_>) -> bool {
+    parse(segment, context).is_some()
 }
 
 fn parse<'a>(

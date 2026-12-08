@@ -8,12 +8,14 @@
 //! Each step keeps its own proof. A removed link sits at the root of a
 //! linked worktree of the session's repository, and removing it leaves its
 //! target alone. The worktree removal passes the single-command proof.
-//! Neither changes the configuration a Git read uses, so each read after
-//! them is proven helper-free in the session's directory, as it would be
-//! alone. A `;`, `||`, pipe or `cd` anywhere keeps the review.
+//! Later proofs must also survive the paths earlier cleanup can remove.
+//! An include or a configuration source that can disappear keeps the review.
+//! A `;`, `||`, pipe or `cd` anywhere keeps the review.
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::GuardExecutionEnvironmentV1;
+use super::super::git_session_probe::Probe;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const MAX_SEGMENTS: usize = 12;
@@ -47,23 +49,174 @@ pub(in crate::pretool) fn proven(
     else {
         return false;
     };
-    let mut alone = model.clone();
-    alone.segments = vec![model.segments[removal].clone()];
-    if !super::exact_safe_command(&alone, context, deadline, execution_environment) {
+    let mut removed = Vec::new();
+    for (index, segment) in model.segments.iter().enumerate() {
+        if index < removal {
+            if !unlinks(segment, context) {
+                return false;
+            }
+            let Some(paths) = unlink_paths(segment, context) else {
+                return false;
+            };
+            removed.extend(paths);
+        } else if super::parse(segment, context).is_some() {
+            if !super::proven_alone(model, index, context, deadline, execution_environment) {
+                return false;
+            }
+            let Some(paths) = cleanup_paths(segment, context, deadline, execution_environment, &removed)
+            else {
+                return false;
+            };
+            removed.extend(paths);
+        } else if !label(segment)
+            && !reads(model, index, context, deadline, execution_environment, &removed)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// The proven unlink removes the directory entry, not the target it resolves
+/// to. Keep that distinction when checking configuration source paths.
+fn unlink_paths(
+    segment: &CommandSegmentV1,
+    context: super::super::PathContext<'_>,
+) -> Option<Vec<PathBuf>> {
+    let cwd = Path::new(context.cwd?);
+    let mut options = true;
+    let mut paths = Vec::new();
+    for argument in &segment.arguments {
+        match argument.as_str() {
+            "--" if options => options = false,
+            "-f" if options => {}
+            _ => {
+                options = false;
+                let path = cwd.join(argument);
+                paths.push(std::fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?));
+            }
+        }
+    }
+    Some(paths)
+}
+
+/// Every path the maintenance may delete. For pruning, conservatively count
+/// the entire administrative registry; later commands that need a worktree
+/// entry must retain their review rather than relying on its current state.
+fn cleanup_paths(
+    segment: &CommandSegmentV1,
+    context: super::super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    removed: &[PathBuf],
+) -> Option<Vec<PathBuf>> {
+    let (leading, maintenance) = super::parse(segment, context)?;
+    let executable = segment.executable.as_deref()?;
+    let probe = Probe::new(executable, leading, context, deadline, execution_environment)?;
+    let repository = super::routed_directory(leading, &probe.cwd)?;
+    if !sources_survive(&probe, removed) {
+        return None;
+    }
+    match maintenance {
+        super::Maintenance::Prune => {
+            let common = if repository.join(".git").symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                repository.join(".git")
+            } else {
+                super::super::worktree_writes::linked_worktree_common_dir(&repository)?
+            };
+            let registry = common.join("worktrees");
+            match registry.symlink_metadata() {
+                Ok(metadata) if metadata.is_dir() => Some(vec![std::fs::canonicalize(registry).ok()?]),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
+                _ => None,
+            }
+        }
+        super::Maintenance::Remove(target) => {
+            let placed = repository.join(target);
+            if super::absent(&placed) {
+                return Some(Vec::new());
+            }
+            let worktree = std::fs::canonicalize(placed).ok()?;
+            let admin = super::super::git_routes::linked_worktree_admin(&worktree, &repository)?;
+            if !removed.is_empty() {
+                // The removal itself runs a cleanliness check in its target,
+                // so the target's configuration must survive as well.
+                let mut routed = leading.to_vec();
+                routed.extend(["-C".to_owned(), target.to_owned()]);
+                let target_probe =
+                    Probe::new(executable, &routed, context, deadline, execution_environment)?;
+                if !sources_survive(&target_probe, removed) {
+                    return None;
+                }
+            }
+            Some(vec![worktree, admin])
+        }
+    }
+}
+
+/// A cleanup must not take a configuration source or its route away from a
+/// later Git step. Includes are kept under review: their conditions, relative
+/// origins and symlink traversal make a pre-cleanup listing insufficient.
+fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
+    if removed.is_empty() {
+        return true;
+    }
+    let Some(paths) = probe.output(&[
+        "--no-pager", "rev-parse", "--path-format=absolute", "--show-toplevel",
+        "--absolute-git-dir", "--git-common-dir",
+    ]) else {
+        return false;
+    };
+    let Ok(paths) = std::str::from_utf8(&paths) else {
+        return false;
+    };
+    let paths: Vec<&str> = paths.lines().collect();
+    let [root, git_dir, common] = paths.as_slice() else {
+        return false;
+    };
+    if ![root, git_dir, common].iter().all(|path| path_survives(Path::new(path), removed)) {
         return false;
     }
-    model
-        .segments
-        .iter()
-        .enumerate()
-        .all(|(index, segment)| match index.cmp(&removal) {
-            std::cmp::Ordering::Less => unlinks(segment, context),
-            std::cmp::Ordering::Equal => true,
-            std::cmp::Ordering::Greater => {
-                reads(model, index, context, deadline, execution_environment)
-                    || super::proven_alone(model, index, context, deadline, execution_environment)
-                    || label(segment)
-            }
+    let Some(config) = probe.output(&[
+        "--no-pager", "config", "--includes", "--show-origin", "--null", "--list",
+    ]) else {
+        return false;
+    };
+    let Ok(config) = std::str::from_utf8(&config) else {
+        return false;
+    };
+    let mut records = config.split_terminator('\0');
+    while let Some(origin) = records.next() {
+        let (Some(path), Some(record)) = (origin.strip_prefix("file:"), records.next()) else {
+            return false;
+        };
+        let key = record.split_once('\n').map_or(record, |(key, _)| key);
+        let key = key.to_ascii_lowercase();
+        if key.is_empty() || key == "include.path"
+            || (key.starts_with("includeif.") && key.ends_with(".path"))
+            || !path_survives(&Path::new(root).join(path), removed)
+        {
+            return false;
+        }
+        // Attribute-dependent helpers may become active if cleanup removes
+        // an attribute source. Do not reuse that pre-cleanup proof.
+        if key.starts_with("filter.") || key == "core.attributesfile" {
+            return false;
+        }
+    }
+    true
+}
+
+/// Refuse a missing, symlinked or removed source, including an ancestor
+/// traversed to reach it. A symlink chain can pass through a removed entry
+/// even when its final target is outside the cleanup.
+fn path_survives(path: &Path, removed: &[PathBuf]) -> bool {
+    path.is_absolute()
+        && path.ancestors().all(|part| {
+            part.symlink_metadata().is_ok_and(|metadata| !metadata.file_type().is_symlink())
+                && std::fs::canonicalize(part).is_ok_and(|canonical| {
+                    !removed.iter().any(|root| canonical.starts_with(root))
+                })
         })
 }
 
@@ -81,6 +234,7 @@ fn reads(
     context: super::super::PathContext<'_>,
     deadline: Option<Instant>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    removed: &[PathBuf],
 ) -> bool {
     let segment = &model.segments[index];
     let Some(executable) = segment.executable.as_deref() else {
@@ -92,6 +246,24 @@ fn reads(
     if super::super::executable_basename(executable) == "git" {
         if !plain_step(segment) {
             return false;
+        }
+        if !removed.is_empty() {
+            let Some(remaining) =
+                crate::command_compatibility::git_routed_arguments(&segment.arguments, context)
+            else {
+                return false;
+            };
+            let leading = &segment.arguments[..segment.arguments.len() - remaining.len()];
+            if !leading.chunks(2).all(|pair| matches!(pair, [flag, _] if flag == "-C")) {
+                return false;
+            }
+            let Some(probe) = Probe::new(executable, leading, context, deadline, execution_environment)
+            else {
+                return false;
+            };
+            if !sources_survive(&probe, removed) {
+                return false;
+            }
         }
         // `git worktree list` has no configuration probe; it keeps the
         // segment proof it gets alone, pager screen included.

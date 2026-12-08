@@ -410,6 +410,18 @@ fn verdict(
         {
             return false;
         }
+        // Cleanup can invalidate the configuration a later read used. Only
+        // the dedicated maintenance chain may prove such a sequence; a
+        // standalone cleanup proof cannot settle it here.
+        if super::worktree_maintenance::is_cleanup(segment, read_context) {
+            return false;
+        }
+        if super::directory_targets::sibling::link_removal(segment, read_context) {
+            return link_settles && segment.pipeline_index == 0
+                && segment.environment_names.is_empty()
+                && segment.wrapper_chain.is_empty()
+                && !segment.path_overridden;
+        }
         benign.contains(&prior)
             || (prior == 0 && destination.is_some())
             || write_free(segment)
@@ -430,21 +442,6 @@ fn verdict(
                 deadline,
                 execution_environment,
             )
-            || super::worktree_maintenance::proven_alone(
-                model,
-                prior,
-                read_context,
-                deadline,
-                execution_environment,
-            )
-            || (segment.pipeline_index == 0
-                && segment.environment_names.is_empty()
-                && segment.wrapper_chain.is_empty()
-                && !segment.path_overridden
-                && !segment
-                    .text
-                    .contains(['>', '<', '$', '`', '|', '&', ';', '\n', '\r'])
-                && super::directory_targets::sibling::link_removal(segment, read_context))
             || super::worktree_add::proven_alone(
                 model,
                 prior,
