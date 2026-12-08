@@ -676,9 +676,10 @@ fn answer(
     }
     crate::local_cli_observer::offer(observation);
     if event == PRE_TOOL_USE {
-        if let (Some(reply), Some(payload)) =
-            (answered.get_mut("harness_response"), handoff_payload.as_ref())
-        {
+        if let (Some(reply), Some(payload)) = (
+            answered.get_mut("harness_response"),
+            handoff_payload.as_ref(),
+        ) {
             crate::context_assistance_prompt::deliver_pretool_handoff(
                 reply,
                 payload,
