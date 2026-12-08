@@ -303,7 +303,8 @@ fn config_output_must_match_the_screened_config_even_with_line_anchors() {
     assert_eq!(result.model_output_action, "allow_original", "{result:?}");
 
     // The file on disk is clean again, but the host captured different text.
-    let continued = "[remote \"origin\"]\n\turl = https://agent:\\\nsynthetic@example.invalid/org/app.git\n";
+    let continued =
+        "[remote \"origin\"]\n\turl = https://agent:\\\nsynthetic@example.invalid/org/app.git\n";
     for captured in [
         continued,
         "[credential]\n\thelper = store",

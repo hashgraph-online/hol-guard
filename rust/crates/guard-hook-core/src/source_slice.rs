@@ -75,7 +75,9 @@ pub(crate) fn config_presentation_matches(output: &str, file: &str, path: &str) 
             continue;
         }
         if index == 0
-            && row.strip_prefix('[').and_then(|row| row.strip_suffix(']'))
+            && row
+                .strip_prefix('[')
+                .and_then(|row| row.strip_suffix(']'))
                 .and_then(|row| row.rsplit_once('#'))
                 .is_some_and(|(name, hash)| {
                     (name == path || name == ".git/config" || name == ".git\\config")
@@ -86,9 +88,13 @@ pub(crate) fn config_presentation_matches(output: &str, file: &str, path: &str) 
             continue;
         }
         if let Some(note) = row.strip_prefix('[').and_then(|row| row.strip_suffix(']')) {
-            if note.strip_suffix(" more lines").and_then(line_number).is_some()
+            if note
+                .strip_suffix(" more lines")
+                .and_then(line_number)
+                .is_some()
                 || bounded_continuation_note(note, lines.len())
-                || note.strip_prefix("Showing lines ")
+                || note
+                    .strip_prefix("Showing lines ")
                     .and_then(|note| note.split_once(" of "))
                     .is_some_and(|(range, total)| {
                         range.split_once('-').is_some_and(|(first, last)| {

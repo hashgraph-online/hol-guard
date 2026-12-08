@@ -622,13 +622,10 @@ fn review_source(
         // A missing config cannot authenticate a captured configuration
         // presentation. Keep the output withheld rather than granting it
         // the generic error-output exception.
-        if [candidate, target.as_str()]
-            .iter()
-            .any(|value| {
-                let path = Path::new(value);
-                repository_git_config_path(path) || repository_git_pointer_path(path)
-            })
-        {
+        if [candidate, target.as_str()].iter().any(|value| {
+            let path = Path::new(value);
+            repository_git_config_path(path) || repository_git_pointer_path(path)
+        }) {
             return inconclusive_source();
         }
         return review_presented_output(request, source, None);
