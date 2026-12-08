@@ -546,11 +546,23 @@ fn a_git_step_may_spell_the_variable_name_and_strict_mode_set_leads() {
             r#"set -e; worktree="../lane"; git worktree add -b lane "$worktree""#,
             r#"set -e; worktree="../lane"; git worktree add -b lane "../lane""#,
         ),
+        (
+            r#"set -e -u; worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"set -e -u; worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
+        (
+            r#"set -e -o pipefail; worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"set -e -o pipefail; worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
     ] {
         assert_eq!(substituted(command).as_deref(), Some(expected), "{command}");
     }
     for command in [
         r#"set -a; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -e -a; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -e -o; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -oe pipefail; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -e --; worktree="../lane"; git worktree add -b lane "$worktree""#,
         r#"worktree="../lane"; echo worktree; git worktree add -b lane "$worktree""#,
     ] {
         assert_eq!(substituted(command), None, "{command}");

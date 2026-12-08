@@ -128,19 +128,20 @@ fn project(
     producers: &timeout::Producers,
 ) -> PreToolResultV1 {
     let unevaluated = raw.reason_code == EVALUATION_FAILED;
-    // The Git execution-context floor runs on the text as written, before
-    // `$worktree` is the literal directory it was assigned. Project that
-    // floor the same way as a review: the substituted command is judged
-    // again, floor included, and only its allow replaces this one.
-    let git_floor = raw.minimum_action == "require-reapproval"
-        && raw.reason_code == "native_git_execution_context_review";
-    if raw.minimum_action != "review" && !unevaluated && !git_floor {
-        return raw;
-    }
     let Some(command) = super::extract_generic_signals(payload)
         .ok()
         .and_then(|signals| signals.command)
     else {
+        return raw;
+    };
+    // The Git execution-context floor runs before `$worktree` is replaced
+    // with the literal directory it was assigned. Only a `git worktree add`
+    // whose assignments are plain literals is judged again; an unquoted
+    // `$HOME` before `git status` keeps the floor.
+    let git_floor = raw.minimum_action == "require-reapproval"
+        && raw.reason_code == "native_git_execution_context_review"
+        && literal_worktree_floor(&command);
+    if raw.minimum_action != "review" && !unevaluated && !git_floor {
         return raw;
     };
     // A value producer counts only when it would be allowed as a command of
@@ -492,6 +493,46 @@ fn modifies_in_place(word: &[char]) -> bool {
     name.len() < equals && identifier(name)
 }
 
+/// A `git worktree add` whose shell assignments are plain literal values.
+///
+/// `$worktree` in that chain is the directory the assignment wrote. An
+/// unquoted `$HOME`, a command substitution, or a name Git reads from its
+/// environment is not, and the execution-context floor stays in place.
+fn literal_worktree_floor(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let Some(tokens) = tokenize(&chars) else {
+        return false;
+    };
+    let words: Vec<String> = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Word(start, end) => Some(chars[*start..*end].iter().collect()),
+            Token::Pipe | Token::And | Token::Sequence => None,
+        })
+        .collect();
+    let adds = words.windows(3).any(|window| {
+        let bare = |word: &str| word.replace(['\'', '"'], "");
+        bare(&window[0]) == "git" && bare(&window[1]) == "worktree" && bare(&window[2]) == "add"
+    });
+    if !adds {
+        return false;
+    }
+    let mut saw_assignment = false;
+    for token in &tokens {
+        let Token::Word(start, end) = token else {
+            continue;
+        };
+        let Some((name, value)) = assignment(&chars[*start..*end]) else {
+            continue;
+        };
+        if value.is_none() || !inert::assigned::plain_name(&name) {
+            return false;
+        }
+        saw_assignment = true;
+    }
+    saw_assignment
+}
+
 /// `NAME=VALUE` with an unquoted name: the name, and the value when it is a
 /// plain literal (bare, or wholly single- or double-quoted). Appends,
 /// subscripts and other near-assignments refuse the command.
@@ -596,19 +637,26 @@ fn rebinding_free(
 /// a failure, an unset name or a failing pipe; none binds, exports or changes
 /// how a later word expands. Any other `set` keeps the chain opaque.
 pub(crate) fn strict_mode(words: &[String]) -> bool {
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    matches!(
-        words.as_slice(),
-        ["-e"]
-            | ["-u"]
-            | ["-eu"]
-            | ["-ue"]
-            | ["-o", "errexit"]
-            | ["-o", "pipefail"]
-            | ["-eo", "pipefail"]
-            | ["-euo", "pipefail"]
-            | ["-ueo", "pipefail"]
-    )
+    let mut words = words.iter().map(String::as_str);
+    let mut any = false;
+    while let Some(word) = words.next() {
+        let Some(flags) = word.strip_prefix('-').filter(|flags| !flags.is_empty()) else {
+            return false;
+        };
+        for (index, flag) in flags.char_indices() {
+            match flag {
+                'e' | 'u' => {}
+                'o' if index + 1 == flags.len() => {
+                    if !matches!(words.next(), Some("errexit" | "nounset" | "pipefail")) {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        any = true;
+    }
+    any
 }
 
 /// The word after substitution with quotes and escapes removed; `None` while
