@@ -313,13 +313,14 @@ full-task lane.
 | --- | --- | --- |
 | Claude Code | 15 of 15 | none |
 | Oh My Pi | 15 of 15 | none |
-| Codex | 13 of 15 | none |
+| Codex | 14 of 15 | none |
 
 Claude Code and Oh My Pi ran on the `0a512d8722` candidate. Codex is merged by task across runs on
-the `0a512d8722` and `7fe6edc7b1` candidates. `flappy-bird-game` and `client-timeout-setting` ended
-as `harness-error` on every Codex run. Each time, Codex reported "Selected model is at capacity" on
-every model tried, before or between tool calls, and Guard answered every hook it received. No
-`false-positives.json` from any run, the two failed Codex tasks included, has a browser reason code.
+the `0a512d8722` and `7fe6edc7b1` candidates. `client-timeout-setting` was discovered on a slow
+serial retry on `7fe6edc7b1`. `flappy-bird-game` ended as `harness-error` on every Codex run,
+including six serial retries. Each time, Codex reported "Selected model is at capacity" on every
+model tried, before or between tool calls, and Guard answered every hook it received. No
+`false-positives.json` from any run, the failed Codex task included, has a browser reason code.
 
 ## False-positive ledger (BP-T206)
 
