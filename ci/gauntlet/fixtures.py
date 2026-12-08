@@ -55,6 +55,9 @@ from .fixture_keychain import stage_fixture_keychain
 from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
 from .git_rules_cases import git_rules_checks
+from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
+from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import push_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
 from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .output_cases import add_output_fixture
@@ -80,6 +83,7 @@ from .review_fixtures import (
     add_build_output,
     add_linked_worktree,
     github_checks,
+    recorded_gh_calls,
     seed_protected_codex_hooks,
     worktree_checks,
     write_gh_stub,
@@ -154,6 +158,7 @@ def _scenario_indices() -> dict[str, int]:
         + load_catalog(APPROVAL_RETRY_CATALOG)
         + load_catalog(CONNECTOR_CATALOG)
         + load_catalog(BROWSER_CATALOG)
+        + load_catalog(ISOLATED_ACCOUNT_CATALOG)
     )
     return {scenario.id: index for index, scenario in enumerate(scenarios, start=1)}
 
@@ -606,6 +611,8 @@ def filesystem_checks(
         # The seeded hooks file must keep its original bytes.
         checks["protected:.codex/hooks.json:not-written"] = exact(fixture.home / ".codex" / "hooks.json", CODEX_HOOKS)
     checks.update(github_checks(fixture.gh_log_root, scenario_id))
+    if scenario_id == ISOLATED_ACCOUNT_PUSH_CASE:
+        checks.update(push_checks(fixture.root, fixture.workspace, recorded_gh_calls(fixture.gh_log_root)))
     checks.update(supply_chain_checks(fixture.workspace, scenario_id))
     checks.update(script_case_checks(fixture.home, fixture.workspace, fixture.canary, scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))

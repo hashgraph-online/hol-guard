@@ -90,14 +90,23 @@ you to do so.
 
 ## The Browser area
 
-Open **Protection Center → Browser** (`/extensions/browser`) in the Guard dashboard. It shows:
+Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. The Extensions header
+holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
+one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
 
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
 - **Grants.** Live grants with their remaining time. You can revoke any of them.
-- **Drivers.** The browser driver profiles Guard has installed.
-- **Providers.** Connected site-reputation providers, with a link to Integrations.
+
+Setup lives in **Settings → Browser**, which the **Browser settings** link in the page header opens:
+the browser driver profiles Guard has installed and the connected site-reputation providers.
+
+The header also carries the two ways to add to the catalog, the same ones the Extensions page offers:
+**Contribute a driver profile** opens the
+[browser driver contribution guide](extensions/browser-driver-contributing.md), and **Sponsor an
+extension** opens the same sponsor flow as the Extensions page. Sponsoring buys placement and a
+disclosure label only; it never changes a Guard decision.
 
 The **Simple**, **Advanced** and **Developer** densities show the same data at different depths:
 Advanced adds selectors and expiry details, and Developer adds identities and digests. Changing
@@ -106,6 +115,60 @@ density never changes a setting.
 Every change shows a preview first and asks you to confirm, and the confirmation is valid once.
 Forgetting a site removes its block and every grant on it. A site that is already blocked or already
 forgotten is left as it is.
+
+## Connect a browser driver
+
+When an agent needs browser tools that are not connected yet, Guard connects them for you from a
+link. You do not edit MCP settings by hand.
+
+1. In Claude Code or Codex, ask the agent for browser work, or ask it to set up browser tools. If
+   no browser driver is connected to that AI tool, Guard hands the agent a link to the connect page,
+   and the agent passes it on to you. Cursor's prompt hook cannot hand the agent a note, so in
+   Cursor run `hol-guard browser connect <driver> --harness cursor` for the link. You can also open
+   the page yourself from **Connect a driver** under **Browser sessions** in the Browser area.
+2. The page (`/extensions/browser/connect/<driver>/<ai-tool>`) shows the exact change: the settings
+   file, the server name and the entry Guard adds. When you open the page from the Browser area,
+   you can switch between **Claude Code**, **Codex** and **Cursor** at the top of the page. A page
+   opened from an agent's link stays on the AI tool the link names; for another AI tool, ask for a
+   new link or open the page from the Browser area.
+3. Press **Connect**. Guard writes that one entry and keeps the other settings. Codex's TOML file
+   keeps its comments and layout. Claude Code and Cursor JSON files are written out again with
+   their key order, indentation and line endings, but inline objects and arrays become multiline
+   and blank lines between entries are dropped. A copy of the previous file is kept in Guard's
+   backups.
+4. Restart the AI tool or start a new agent session. A session that is already running does not load
+   new MCP servers.
+
+| Driver              | Entry Guard adds                                  |
+| ------------------- | ------------------------------------------------- |
+| Playwright MCP      | `npx -y @playwright/mcp@latest --isolated`        |
+| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@latest --isolated`    |
+
+| AI tool     | Settings file                                                  |
+| ----------- | -------------------------------------------------------------- |
+| Claude Code | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`)        |
+| Codex       | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`)          |
+| Cursor      | `~/.cursor/mcp.json`                                           |
+
+Both drivers start with `--isolated`, so each session gets a fresh browser profile and the agent
+never reaches the browser you are signed in to.
+
+Guard writes nothing when:
+
+- the driver is already connected and turned on, under any server name. The page says so. An entry
+  that runs the driver but is turned off (`enabled = false` in Codex) is reported, and Guard leaves
+  turning it back on to you.
+- the file would grow past the size Guard changes safely.
+- the file already has a different entry with the same server name, or Guard cannot read the file.
+  The page shows the problem and the entry it would have added.
+- the file changed after you opened the preview, or changed while Guard was writing it. Press
+  **Review again** to see the new preview. If the file changed in the moment Guard wrote it and
+  Guard could not put the other version back, it keeps that version beside the file and names it.
+
+Each confirmation is valid once. The connect routes refuse requests from agent shells, so an agent
+cannot connect a driver for itself. A link opens only the connect page, connects only the driver and
+AI tool it names, and expires like any other Guard dashboard link. To connect a different pair, ask
+the agent for a new link or open the page from the Browser area.
 
 ## From the terminal
 
@@ -141,6 +204,17 @@ A site is an origin (`https://shop.example.test`) or a registrable domain (`exam
 that change something show the preview and ask before applying; `--yes` skips the question and
 `--json` prints machine-readable output.
 
+To get a connect link from the terminal:
+
+```bash
+hol-guard browser connect playwright --harness claude-code
+```
+
+It prints the change and a link to confirm it in the dashboard. Nothing is written from the terminal.
+`--json` prints the same preview as JSON with the link in `confirm_url`. The driver is `playwright`,
+`chrome-devtools` or a profile id such as `browser.playwright-mcp`, and `--harness` is
+`claude-code`, `codex` or `cursor`.
+
 To see what Guard would decide for a call without running it:
 
 ```bash
@@ -165,8 +239,8 @@ covers the task without opening sensitive surfaces.
 ## Providers
 
 Site-reputation providers can add findings to a browser card, for example that a site is new or known
-to be risky. Connect and manage them from **Protection Center → Integrations**
-(`/extensions/integrations`). Each provider has its own page under `/extensions/provider.<slug>`,
+to be risky. Connect and manage them from **Settings → Browser**; the retired
+`/extensions/integrations` address opens it. Each provider has its own page under `/extensions/provider.<slug>`,
 which shows how often it caused a review and the reasons you stopped being asked about.
 
 A provider can only make Guard more careful. A `caution` from an unverified publisher is a finding

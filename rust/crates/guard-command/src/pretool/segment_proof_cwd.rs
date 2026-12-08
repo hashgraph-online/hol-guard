@@ -160,7 +160,16 @@ pub(in crate::pretool) fn verified_leading_cd_target(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<String> {
-    let first = model.segments.first()?;
+    verified_cd_step_target(model.segments.first()?, context)
+}
+
+/// The directory a `cd <dir>` step names, judged on the step alone: one
+/// target, no assignment beside it, at the head of its pipeline, and a
+/// directory the read screens accept.
+pub(in crate::pretool) fn verified_cd_step_target(
+    first: &crate::CommandSegmentV1,
+    context: PathContext<'_>,
+) -> Option<String> {
     if first.executable.as_deref() != Some("cd")
         || !first.environment_names.is_empty()
         || first.pipeline_index != 0

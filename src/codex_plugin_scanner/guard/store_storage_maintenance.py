@@ -19,6 +19,7 @@ from .storage_retention import prune_quarantined_store_snapshots, prune_stale_up
 STORAGE_MAINTENANCE_MIGRATION_VERSION: Final = 20
 STORAGE_QUERY_INDEX_MIGRATION_VERSION: Final = 21
 STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION: Final = 35
+STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION: Final = 36
 DEFAULT_STORAGE_MAINTENANCE_BATCH_SIZE: Final = 500
 DEFAULT_RECEIPT_DETAIL_LIMIT: Final = 250_000
 DEFAULT_GUARD_EVENT_LIMIT: Final = 250_000
@@ -63,12 +64,34 @@ _RETIRED_REDUNDANT_INDEXES: Final[tuple[str, ...]] = (
 )
 
 
-def apply_hot_path_index_migration(connection: sqlite3.Connection) -> None:
-    """Create missing hot-path indexes, drop redundant ones, and refresh planner stats."""
-    for statement in _HOT_PATH_INDEX_STATEMENTS:
-        connection.execute(statement)
-    for retired_index in _RETIRED_REDUNDANT_INDEXES:
-        connection.execute(f"drop index if exists {retired_index}")
+_OUTBOX_APPROVAL_INDEX_STATEMENTS: Final[tuple[str, ...]] = (
+    (
+        "create index if not exists idx_guard_review_outbox_unacked_ready "
+        "on guard_review_outbox_events ("
+        "oauth_source, oauth_subject_hash, workspace_id, machine_id, machine_installation_id, "
+        "stream_sequence, next_attempt_at, occurred_at, attempt_count, last_error, "
+        "binding_status, acknowledged_at) "
+        "where binding_status = 'ready' and acknowledged_at is null"
+    ),
+    (
+        "create index if not exists idx_guard_review_outbox_ready_sequence "
+        "on guard_review_outbox_events ("
+        "oauth_source, oauth_subject_hash, workspace_id, machine_id, machine_installation_id, "
+        "stream_sequence) "
+        "where binding_status = 'ready'"
+    ),
+    (
+        "create index if not exists idx_guard_review_outbox_quarantined_diag "
+        "on guard_review_outbox_events ("
+        "binding_status, quarantine_reason, oauth_source, workspace_id, stream_sequence) "
+        "where binding_status = 'quarantined'"
+    ),
+    "create index if not exists idx_approval_created on approval_requests (created_at desc)",
+    "create index if not exists idx_approval_last_seen on approval_requests (last_seen_at desc, request_id desc)",
+)
+
+
+def _refresh_planner_stats(connection: sqlite3.Connection) -> None:
     try:
         connection.execute("pragma analysis_limit = 400")
         connection.execute("pragma optimize(0x10002)")
@@ -78,6 +101,38 @@ def apply_hot_path_index_migration(connection: sqlite3.Connection) -> None:
     finally:
         with suppress(sqlite3.OperationalError):
             connection.execute("pragma analysis_limit = 0")
+
+
+def apply_hot_path_index_migration(connection: sqlite3.Connection) -> None:
+    """Create missing hot-path indexes, drop redundant ones, and refresh planner stats."""
+    for statement in _HOT_PATH_INDEX_STATEMENTS:
+        connection.execute(statement)
+    for retired_index in _RETIRED_REDUNDANT_INDEXES:
+        connection.execute(f"drop index if exists {retired_index}")
+    _refresh_planner_stats(connection)
+
+
+def apply_outbox_approval_index_migration(connection: sqlite3.Connection) -> None:
+    """Create covering partial outbox indexes and unfiltered approval sort indexes."""
+    for statement in _OUTBOX_APPROVAL_INDEX_STATEMENTS:
+        connection.execute(statement)
+    _refresh_planner_stats(connection)
+
+
+def ensure_index_migrations(
+    connection: sqlite3.Connection,
+    *,
+    is_applied: Any,
+    record_version: Any,
+) -> None:
+    """Apply pending hot-path and outbox/approval index migrations idempotently."""
+    for version, apply in (
+        (STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION, apply_hot_path_index_migration),
+        (STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION, apply_outbox_approval_index_migration),
+    ):
+        if not is_applied(connection, version=version):
+            apply(connection)
+            record_version(connection, version=version)
 
 
 def storage_maintenance_schema_statements() -> tuple[str, ...]:
@@ -217,9 +272,12 @@ __all__ = [
     "STORAGE_HOUSEKEEPING_BUSY_TIMEOUT_SECONDS",
     "STORAGE_MAINTENANCE_BUSY_TIMEOUT_MS",
     "STORAGE_MAINTENANCE_MIGRATION_VERSION",
+    "STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION",
     "STORAGE_QUERY_INDEX_MIGRATION_VERSION",
     "StorageMaintenanceResult",
     "StoreStorageMaintenanceMixin",
     "apply_hot_path_index_migration",
+    "apply_outbox_approval_index_migration",
+    "ensure_index_migrations",
     "storage_maintenance_schema_statements",
 ]

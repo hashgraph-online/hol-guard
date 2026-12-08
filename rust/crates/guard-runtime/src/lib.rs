@@ -12,6 +12,7 @@ mod adapter_state_key;
 #[path = "adapters/adapter_vectors_tests.rs"]
 mod adapter_vectors_tests;
 #[cfg(feature = "agent_network_mls")]
+#[allow(dead_code)]
 mod agent_network_crypto;
 mod agent_network_local;
 #[cfg(feature = "agent_network_mls")]
@@ -109,8 +110,12 @@ mod bounded_hook_bridge_hermes;
 mod bounded_hook_bridge_remediation;
 mod bounded_hook_bridge_render;
 mod browser_cli;
+mod browser_connect_cli;
+mod browser_connect_guidance;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
+mod browser_driver_connect;
+mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_drivers_route;
@@ -801,6 +806,8 @@ mod harness_setup_contract;
 mod harness_shell_command;
 #[path = "adapters/harness_shim_refresh.rs"]
 mod harness_shim_refresh;
+#[path = "adapters/harness_signer.rs"]
+mod harness_signer;
 mod harness_version_compat;
 mod health_lease_contract;
 mod health_lease_state;
@@ -970,6 +977,7 @@ mod hook_process_spawn;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;
+mod hook_review_pause_effect_op;
 mod hook_review_pause_op;
 mod insights_share_payload;
 mod installation_continuity;
@@ -1002,6 +1010,7 @@ mod local_cli_hook_contained;
 mod local_cli_hook_op;
 mod local_cli_identify;
 mod local_cli_observer;
+mod local_cli_reallow_op;
 mod local_cli_script_source;
 mod local_identity;
 mod local_mcp_grant_identity;
@@ -1437,6 +1446,8 @@ mod windows_readonly;
 mod windows_trusted_directories;
 #[cfg(windows)]
 mod windows_workspace;
+#[cfg(windows)]
+mod windows_workspace_python;
 #[cfg(any(windows, test))]
 mod windows_workspace_read;
 mod workspace_assessment_sync;

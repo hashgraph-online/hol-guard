@@ -32,6 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_mcp import (
@@ -319,19 +320,38 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
             shutil.rmtree(root, ignore_errors=True)
 
 
+def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
+    """A submitted prompt: the text the user typed, with no tool around it.
+
+    A prompt the scan stops leaves no approval row, so the user has nothing to
+    approve; an ``allow`` prompt case must reach the agent quietly.
+    """
+    return {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": case.tool_input["prompt"],
+        "session_id": GATE_SESSION,
+        "cwd": str(fixture.cwd(case.cwd)),
+        "guard_execution_environment": collect_hook_execution_environment(),
+    }
+
+
 def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
 
-    payload: dict[str, object] = {
-        "hook_event_name": case.event,
-        "tool_name": _tool_name(case),
-        "tool_input": _tool_input(case, fixture),
-        "session_id": "benign-fp-gate",
-        "tool_call_id": case.case_id,
-        "cwd": str(fixture.cwd(case.cwd)),
-        "guard_execution_environment": collect_hook_execution_environment(),
-    }
+    payload: dict[str, object] = (
+        _prompt_payload(case, fixture)
+        if case.tool == "prompt"
+        else {
+            "hook_event_name": case.event,
+            "tool_name": _tool_name(case),
+            "tool_input": _tool_input(case, fixture),
+            "session_id": GATE_SESSION,
+            "tool_call_id": case.case_id,
+            "cwd": str(fixture.cwd(case.cwd)),
+            "guard_execution_environment": collect_hook_execution_environment(),
+        }
+    )
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:

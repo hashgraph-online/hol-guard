@@ -175,3 +175,50 @@ fn a_git_variable_that_steers_a_program_still_keeps_the_review() {
     let (decided, _) = action_with(&home, "git rebase -i HEAD", AGENT_SHELL_GIT_VARIABLES);
     assert_ne!(decided, "allow", "git rebase -i");
 }
+
+/// `2>/dev/null` only discards Git's own error text and opens no file, so the
+/// local write proof that admits `git add -A` and `git add -A >/dev/null`
+/// admits it too. Before, the proof kept the redirect and refused its `>`, and
+/// a list starting with it fell to containment, which Windows has no Git
+/// sandbox for: the agent met a failed contained run instead of a quiet one.
+#[test]
+fn a_git_add_that_discards_its_error_text_is_a_proven_local_write() {
+    let (_owner, home) = home();
+    for command in [
+        "git add -A 2>/dev/null",
+        "git add -A 2>/dev/null; git log -1 --oneline",
+        "git add -A 2>/dev/null 2>&1",
+        "git add -A 2>&1 2>/dev/null",
+    ] {
+        let (decided, reason) = action(&home, command);
+        assert_eq!(decided, "allow", "{command}: {reason}");
+    }
+}
+
+/// Error text sent to a file is a real write the proof does not cover.
+#[test]
+fn a_git_add_that_writes_its_error_text_to_a_file_keeps_its_review() {
+    let (_owner, home) = home();
+    for command in [
+        "git add -A 2>../outside.log",
+        "git add -A 2>/dev/null; git config core.hooksPath hooks",
+    ] {
+        let (decided, _) = action(&home, command);
+        assert!(
+            decided != "allow" && decided != "sandbox-required",
+            "{decided}: {command}"
+        );
+    }
+}
+
+/// A quoted operand spelled like the redirect is data. The Windows parser
+/// takes the real redirect out of the words and keeps the operand, so taking
+/// the last word off with the redirect would drop the start point and prove
+/// a branch at `HEAD` that Git never creates.
+#[test]
+fn a_quoted_operand_spelled_like_the_redirect_is_never_dropped() {
+    let (_owner, home) = home();
+    let command = "git checkout -b fresh '2>/dev/null' 2>/dev/null";
+    let (decided, reason) = action(&home, command);
+    assert_ne!(decided, "allow", "{command}: {reason}");
+}

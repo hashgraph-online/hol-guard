@@ -33,7 +33,9 @@ CARGO_HOME_CASES = [
 ]
 
 
-def _pi_execution_environment(tmp_path: Path, home: str | None, cargo_home: str | None) -> dict[str, object]:
+def _pi_execution_environment(
+    tmp_path: Path, home: str | None, cargo_home: str | None, *, appdata: str | None = None
+) -> dict[str, object]:
     source = pi_extension_source.managed_extension_source(
         guard_home=tmp_path / "guard-home",
         home_dir=tmp_path / "home",
@@ -45,7 +47,7 @@ def _pi_execution_environment(tmp_path: Path, home: str | None, cargo_home: str 
     end = source.index("  let serializedPayload = '';", start)
     prelude = "".join(
         f"process.env.{name} = {json.dumps(value)};\n" if value is not None else f"delete process.env.{name};\n"
-        for name, value in (("HOME", home), ("CARGO_HOME", cargo_home))
+        for name, value in (("HOME", home), ("CARGO_HOME", cargo_home), ("APPDATA", appdata))
     )
     script = tmp_path / "pi-environment.mjs"
     script.write_text(
@@ -55,7 +57,7 @@ def _pi_execution_environment(tmp_path: Path, home: str | None, cargo_home: str 
         "console.log(JSON.stringify(payloadToSend.guard_execution_environment));\n",
         encoding="utf-8",
     )
-    env = {name: value for name, value in os.environ.items() if name not in {"HOME", "CARGO_HOME"}}
+    env = {name: value for name, value in os.environ.items() if name not in {"HOME", "CARGO_HOME", "APPDATA"}}
     result = subprocess.run(["node", str(script)], env=env, capture_output=True, text=True, timeout=30, check=True)
     return json.loads(result.stdout)
 

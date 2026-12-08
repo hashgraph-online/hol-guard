@@ -170,6 +170,7 @@ def _resident_request(
         "hook_policy_admission": "guard-hook-policy-admission-result.v1",
         "hook_review_binding": "guard-hook-review-binding-result.v1",
         "hook_review_pause": "guard-hook-review-pause-result.v1",
+        "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",
         "secret_execute": "guard.secret-exec-result.v1",
     }.get(operation)
     if operation == "hook_direct":
@@ -258,6 +259,7 @@ def _resident_request(
             "tool_action_request_identity",
             "verified_read_execute",
             "adapter_state_integrity",
+            "local_cli_reallow",
         }:
             accepted = frozenset({"ok", "error"})
         elif operation == "mcp_tool_policy_decide":
