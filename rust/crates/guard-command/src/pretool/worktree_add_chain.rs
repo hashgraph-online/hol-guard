@@ -41,7 +41,10 @@ pub(in super::super) fn proven(
         // segment range as well, so a refused prefix does not poison a retry.
         format!(
             "\0worktree-chain:{}:{}:{}:{}",
-            model.segments.first().map_or(0, |segment| segment.span.start),
+            model
+                .segments
+                .first()
+                .map_or(0, |segment| segment.span.start),
             model.segments.last().map_or(0, |segment| segment.span.end),
             model.segments.len(),
             model.normalized_text,

@@ -384,30 +384,39 @@ pub(super) fn verified_cd_link_chain(
         || first.executable.as_deref() != Some("cd")
         || first.path_overridden
         || !first.wrapper_chain.is_empty()
-        || !model.segments[1..].iter().any(|segment| segment.executable.as_deref() == Some("ln"))
+        || !model.segments[1..]
+            .iter()
+            .any(|segment| segment.executable.as_deref() == Some("ln"))
         || (1..model.segments.len()).any(|index| {
-            !super::super::worktree_add::separator_between(model, index - 1, index)
-                .is_some_and(|separator| {
+            !super::super::worktree_add::separator_between(model, index - 1, index).is_some_and(
+                |separator| {
                     if index == 1 {
                         separator.trim() == "&&"
                     } else {
                         matches!(separator.trim(), "&&" | "|")
                     }
-                })
+                },
+            )
         })
     {
         return None;
     }
     let cwd = verified_cwd_compound_context(model, context)?;
-    if !mutation_directory_stays_in_workspace(&cwd, context) {
+    if !mutation_directory_stays_in_workspace(&cwd, context)
+        && !link_directory_is_workspace_worktree(&cwd, context)
+    {
         return None;
     }
     let mut rest = model.clone();
     rest.segments.remove(0);
     super::super::symlink_writes::link_chain(
         &rest,
-        PathContext { cwd: Some(&cwd), ..context },
-    ).then_some((cwd, rest))
+        PathContext {
+            cwd: Some(&cwd),
+            ..context
+        },
+    )
+    .then_some((cwd, rest))
 }
 
 pub(in crate::pretool) fn exact_safe_cwd_compound(
@@ -416,7 +425,10 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
     context: PathContext<'_>,
 ) -> bool {
     if let Some((cwd, rest)) = verified_cd_link_chain(model, context) {
-        let there = PathContext { cwd: Some(&cwd), ..context };
+        let there = PathContext {
+            cwd: Some(&cwd),
+            ..context
+        };
         return rest.segments.iter().all(|segment| {
             exact_safe_segment_with_context(&rest, segment, allow_git_helper_context, there)
         });
@@ -754,6 +766,19 @@ fn mutation_directory_stays_in_workspace(cwd: &str, context: PathContext<'_>) ->
     }
     target.starts_with(&original)
         || super::super::worktree_writes::same_repository_worktree(&original, target)
+}
+
+/// A dependency link may also be made in a linked worktree of a repository
+/// kept inside the session folder: a session opened on a folder of checkouts
+/// shares one checkout's dependencies with its sibling worktree.
+fn link_directory_is_workspace_worktree(cwd: &str, context: PathContext<'_>) -> bool {
+    let canonical = |path: &str| std::fs::canonicalize(path).ok();
+    let (Some(original), Some(target)) = (context.cwd.and_then(canonical), canonical(cwd)) else {
+        return false;
+    };
+    let home = context.home_dir.and_then(canonical);
+    home.is_some_and(|home| !home.starts_with(&original) && !home.starts_with(&target))
+        && super::super::worktree_writes::worktree_of_repository_under(&original, &target)
 }
 
 #[cfg(test)]

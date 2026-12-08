@@ -63,8 +63,10 @@ fn linking_dependencies_into_a_linked_worktree_after_cd() {
         format!("cd {w} && ln -s {p}/node_modules node_modules && ls -la node_modules"),
         format!("cd {w} && ln -s ../org/app-portal/node_modules node_modules && echo ok"),
     ] {
-        let got = action(&session, &command, &primary);
-        assert!(got.starts_with("allow "), "{command}: {got}");
+        for cwd in [&primary, &session.org] {
+            let got = action(&session, &command, cwd);
+            assert!(got.starts_with("allow "), "{command}: {got}");
+        }
     }
     let other = session.org.join("independent");
     std::fs::create_dir_all(other.join("deps")).unwrap();
@@ -84,6 +86,9 @@ fn linking_dependencies_into_a_linked_worktree_after_cd() {
         format!("cd {w} && ln -s ../org/app-portal/node_modules node_modules && cd .. && ls -la"),
         format!("cd /etc && ln -s {p}/node_modules node_modules && ls -la"),
         format!("cd {w} && ln -s {p}/.git/config node_modules && ls -la"),
+        // A read after the link resolves through it at run time.
+        format!("cd {w} && ln -s {p}/node_modules node_modules && cat node_modules/report.txt"),
+        format!("cd {w} && ln -s {p}/node_modules node_modules && head -5 node_modules/a.txt"),
     ] {
         let got = action(&session, &command, &primary);
         assert!(!got.starts_with("allow "), "{command}: {got}");
