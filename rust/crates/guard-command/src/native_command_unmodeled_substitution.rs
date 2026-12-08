@@ -199,24 +199,25 @@ pub(super) fn without_escaped_backticks(text: &str) -> String {
 /// for the callers to refuse.
 pub(super) fn with_single_quoted_backticks_inert(text: &str) -> String {
     let (mut single, mut double, mut escaped) = (false, false, false);
-    text.chars()
-        .map(|character| {
-            if single {
-                single = character != '\'';
-                return if character == '`' { ' ' } else { character };
-            }
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == '"' {
-                double = !double;
-            } else if character == '\'' && !double {
-                single = true;
-            }
-            character
-        })
-        .collect()
+    let mut inert = String::with_capacity(text.len());
+    for character in text.chars() {
+        if single {
+            single = character != '\'';
+            inert.push(if character == '`' { ' ' } else { character });
+            continue;
+        }
+        if escaped {
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            double = !double;
+        } else if character == '\'' && !double {
+            single = true;
+        }
+        inert.push(character);
+    }
+    inert
 }
 
 pub(super) fn with_plain_backticks(text: &str) -> String {

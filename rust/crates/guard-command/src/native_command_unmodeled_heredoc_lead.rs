@@ -107,65 +107,6 @@ fn open_quote(text: &str) -> bool {
     quote.is_some() || escaped
 }
 
-#[cfg(test)]
-mod tests {
-    use super::command_start;
-
-    #[test]
-    fn a_quoted_word_before_the_command_is_followed() {
-        for (before, command) in [
-            ("cd 'my dir' && python3 - ", "python3 - "),
-            ("cd \"src\"; python3 ", "python3 "),
-            ("echo 'a;b' && cat ", "cat "),
-            ("echo \"a \\\" && b\" | cat ", "cat "),
-            ("cd src && python3 ", "python3 "),
-            ("python3 ", "python3 "),
-        ] {
-            let start = command_start("", before).unwrap_or_else(|| panic!("{before}"));
-            assert_eq!(before[start..].trim_start(), command, "{before}");
-        }
-    }
-
-    #[test]
-    fn a_quote_in_an_earlier_comment_opens_nothing() {
-        for earlier in [
-            "# don't change imports",
-            "ls # it's fine\ncd src",
-            "echo a#'b'",
-        ] {
-            assert_eq!(command_start(earlier, "python3 "), Some(0), "{earlier:?}");
-        }
-        // A `#` inside a word or a quote is not a comment.
-        assert_eq!(command_start("echo a#'b", "python3 "), None);
-        assert_eq!(command_start("echo '# a' 'b", "python3 "), None);
-        // `<<` after a comment start on its own line is not read.
-        assert_eq!(command_start("", "echo 'a' # python3 "), None);
-    }
-
-    #[test]
-    fn quoting_it_does_not_follow_is_refused() {
-        for (earlier, before) in [
-            // A quote opened on an earlier line is still open here.
-            ("echo 'a", "b'' && python3 "),
-            ("", "echo 'a && python3 "),
-            ("", "echo \"$(echo \")\")\" && python3 "),
-            ("", "echo `printf \"'\"` && python3 "),
-            ("", "echo $'it\\'s' && python3 "),
-            ("", "echo $\"hi\" && python3 "),
-            // A quote in the command itself names something the reader does
-            // not model.
-            ("", "cd src && python3 'a.py' "),
-            ("", "cd 'src' && 'python3' "),
-        ] {
-            assert_eq!(
-                command_start(earlier, before),
-                None,
-                "{earlier:?} {before:?}"
-            );
-        }
-    }
-}
-
 /// Where the command a heredoc feeds begins, following substitutions as well
 /// as quotes, for a command whose own words hold either.
 ///
@@ -232,4 +173,63 @@ pub(super) fn nested_command_start(earlier: &str, before: &str) -> Option<usize>
         return None;
     }
     Some(start - offset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::command_start;
+
+    #[test]
+    fn a_quoted_word_before_the_command_is_followed() {
+        for (before, command) in [
+            ("cd 'my dir' && python3 - ", "python3 - "),
+            ("cd \"src\"; python3 ", "python3 "),
+            ("echo 'a;b' && cat ", "cat "),
+            ("echo \"a \\\" && b\" | cat ", "cat "),
+            ("cd src && python3 ", "python3 "),
+            ("python3 ", "python3 "),
+        ] {
+            let start = command_start("", before).unwrap_or_else(|| panic!("{before}"));
+            assert_eq!(before[start..].trim_start(), command, "{before}");
+        }
+    }
+
+    #[test]
+    fn a_quote_in_an_earlier_comment_opens_nothing() {
+        for earlier in [
+            "# don't change imports",
+            "ls # it's fine\ncd src",
+            "echo a#'b'",
+        ] {
+            assert_eq!(command_start(earlier, "python3 "), Some(0), "{earlier:?}");
+        }
+        // A `#` inside a word or a quote is not a comment.
+        assert_eq!(command_start("echo a#'b", "python3 "), None);
+        assert_eq!(command_start("echo '# a' 'b", "python3 "), None);
+        // `<<` after a comment start on its own line is not read.
+        assert_eq!(command_start("", "echo 'a' # python3 "), None);
+    }
+
+    #[test]
+    fn quoting_it_does_not_follow_is_refused() {
+        for (earlier, before) in [
+            // A quote opened on an earlier line is still open here.
+            ("echo 'a", "b'' && python3 "),
+            ("", "echo 'a && python3 "),
+            ("", "echo \"$(echo \")\")\" && python3 "),
+            ("", "echo `printf \"'\"` && python3 "),
+            ("", "echo $'it\\'s' && python3 "),
+            ("", "echo $\"hi\" && python3 "),
+            // A quote in the command itself names something the reader does
+            // not model.
+            ("", "cd src && python3 'a.py' "),
+            ("", "cd 'src' && 'python3' "),
+        ] {
+            assert_eq!(
+                command_start(earlier, before),
+                None,
+                "{earlier:?} {before:?}"
+            );
+        }
+    }
 }
