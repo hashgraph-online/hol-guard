@@ -23,6 +23,10 @@ PIN_DIR = REPO / "ci" / "pi-exact-continuation"
 PLATFORM = "linux/amd64"
 ARM_PLATFORM = "linux/arm64"
 ARM_WHEEL_TAG = "manylinux_2_17_aarch64"
+AMD_WHEEL_TAG = "manylinux_2_17_x86_64"
+# The ci.yml artifact holding the sealed linux x86_64 native wheel built from the run's head.
+# tests/test_guard_gauntlet_full_task_artifacts.py pins this to the name ci.yml uploads.
+PR_HEAD_WHEEL_ARTIFACT = "dashboard-integration-wheel"
 SLUG = "hashgraph-online/hol-guard"
 GATEWAY_FILES = (
     "full_task_gateway.py",
@@ -170,7 +174,7 @@ def pypi_source(
 
 
 def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
-    """The CI wheel and native runtime built from a PR head, downloaded by head SHA."""
+    """The sealed native wheel CI built from a PR head, downloaded by head SHA."""
     if not SHA.fullmatch(sha):
         raise ValueError("--guard-pr-head needs a full 40-hex commit")
     rows = json.loads(
@@ -206,48 +210,28 @@ def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
                 "--repo",
                 SLUG,
                 "-n",
-                "distributions",
+                PR_HEAD_WHEEL_ARTIFACT,
                 "-D",
                 str(base / "dist"),
             ]
         )
-        run(
-            [
-                "gh",
-                "run",
-                "download",
-                str(runs[0]["databaseId"]),
-                "--repo",
-                SLUG,
-                "-n",
-                "pytest-native-command-evaluators",
-                "-D",
-                str(base / "native"),
-            ]
-        )
-        wheels = sorted((base / "dist").rglob("hol_guard-*-py3-none-any.whl"))
-        runtime = next(iter((base / "native").rglob("hol-guard-runtime")), None)
-        if len(wheels) != 1 or runtime is None:
-            raise RuntimeError("expected one hol-guard wheel and one hol-guard-runtime in the CI artifacts")
+        wheels = sorted((base / "dist").rglob(f"hol_guard-*-{AMD_WHEEL_TAG}.whl"))
+        if len(wheels) != 1:
+            raise RuntimeError(f"expected one {AMD_WHEEL_TAG} hol-guard wheel in the {PR_HEAD_WHEEL_ARTIFACT} artifact")
+        _check_native_wheel(wheels[0], sha, AMD_WHEEL_TAG)
         wheelhouse = inputs / "wheelhouse"
         wheelhouse.mkdir(parents=True)
         shutil.copy2(wheels[0], wheelhouse / wheels[0].name)
-        (inputs / "runtime").mkdir()
-        shutil.copy2(runtime, inputs / "runtime" / "hol-guard-runtime")
         # Dependencies only: pip resolves them from the local wheel inside a credential-free container.
         download_wheelhouse(image, f"/in/{wheels[0].name}", wheelhouse, mount=wheelhouse)
-    return GuardSource(
-        f"pr-head:{sha[:12]}", f"{WHEELHOUSE_MOUNT}/{wheels[0].name}", sha, inputs / "runtime" / "hol-guard-runtime"
-    )
+        digest = hashlib.sha256(wheels[0].read_bytes()).hexdigest()
+        name = wheels[0].name
+    # The wheel carries its own runtime, so the container needs no separate runtime override.
+    return GuardSource(f"pr-head:{sha[:12]}", f"{WHEELHOUSE_MOUNT}/{name}", sha, None, PLATFORM, digest)
 
 
-def wheel_source(wheel: Path, expected_sha: str, inputs: Path, image: str) -> GuardSource:
-    """An externally built arm64 native wheel, checked against the head it must have been built from."""
-    if not SHA.fullmatch(expected_sha):
-        raise ValueError("--guard-wheel needs --guard-pr-head with the full 40-hex commit it was built from")
-    wheel = wheel.resolve()
-    if not wheel.is_file() or not wheel.name.endswith(f"-{ARM_WHEEL_TAG}.whl"):
-        raise ValueError(f"--guard-wheel must be a {ARM_WHEEL_TAG} hol-guard wheel")
+def _check_native_wheel(wheel: Path, expected_sha: str, platform_tag: str) -> None:
+    """Fail unless the wheel seals one runtime built from ``expected_sha`` for ``platform_tag``."""
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
         manifests = [name for name in names if name.endswith("runtime-manifest.json")]
@@ -258,8 +242,18 @@ def wheel_source(wheel: Path, expected_sha: str, inputs: Path, image: str) -> Gu
         runtime_sha = hashlib.sha256(archive.read(runtimes[0])).hexdigest()
     if manifest.get("source_sha") != expected_sha:
         raise RuntimeError("the wheel's embedded source sha does not match the requested head")
-    if manifest.get("platform_tag") != ARM_WHEEL_TAG or manifest.get("runtime_sha256") != runtime_sha:
+    if manifest.get("platform_tag") != platform_tag or manifest.get("runtime_sha256") != runtime_sha:
         raise RuntimeError("the wheel's runtime manifest does not describe its runtime")
+
+
+def wheel_source(wheel: Path, expected_sha: str, inputs: Path, image: str) -> GuardSource:
+    """An externally built arm64 native wheel, checked against the head it must have been built from."""
+    if not SHA.fullmatch(expected_sha):
+        raise ValueError("--guard-wheel needs --guard-pr-head with the full 40-hex commit it was built from")
+    wheel = wheel.resolve()
+    if not wheel.is_file() or not wheel.name.endswith(f"-{ARM_WHEEL_TAG}.whl"):
+        raise ValueError(f"--guard-wheel must be a {ARM_WHEEL_TAG} hol-guard wheel")
+    _check_native_wheel(wheel, expected_sha, ARM_WHEEL_TAG)
     wheelhouse = inputs / "wheelhouse"
     wheelhouse.mkdir(parents=True)
     shutil.copy2(wheel, wheelhouse / wheel.name)
