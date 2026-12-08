@@ -948,7 +948,8 @@ fn reviewable_structure(
                     reviewable_substitutions(&looked).filter(|bounded| {
                         plain_sequence(&bounded.text)
                             || interpreter_free(&bounded.text)
-                            || inline_programs_only(&bounded.text, context)
+                            || (local_listing_only(bounded)
+                                && inline_programs_only(&bounded.text, context))
                     })
                 })
                 .or_else(|| {
@@ -1236,6 +1237,21 @@ fn interpreter_free(text: &str) -> bool {
         .any(|name| commanded.contains(*name))
 }
 
+/// Whether every program the substitutions run only lists or trims local
+/// text. A substitution that reaches the network or reads an arbitrary file
+/// keeps the refusal beside an interpreter loop, so the inline-program reading
+/// below is for plain listings such as `find … | sort -V | tail -1`.
+fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
+    const LISTING: &[&str] = &[
+        "find", "ls", "sort", "uniq", "head", "tail", "basename", "dirname", "wc", "tr", "cut",
+        "pwd", "date", "readlink", "realpath", "printf", "echo",
+    ];
+    // The commands the output reaches also sit in `programs`; they run
+    // whatever the text names and are read by the floor like any other.
+    let mut run = bounded.programs.difference(&bounded.receivers).peekable();
+    run.peek().is_some() && run.all(|program| LISTING.contains(&program.as_str()))
+}
+
 /// A loop or conditional whose every interpreter launch runs a program
 /// spelled in this text, such as `node -e '...' "$p"`, read the way the floor
 /// reads the same loop over a plain list (see
@@ -1246,7 +1262,39 @@ fn interpreter_free(text: &str) -> bool {
 /// file, keeps the refusal.
 fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
     let bare = without_redirections(&shell_text(text));
-    compound::listed_inline_sources(&bare, false, context).is_some()
+    !inline_program_word_expands(&bare)
+        && compound::listed_inline_sources(&bare, false, context).is_some()
+}
+
+/// Whether the word after an inline-program flag (`-e`, `-c`, `-p`, `--eval`,
+/// `--print`) holds a shell expansion. `node -e "$x"` hands Node whatever
+/// `$x` held, so the program is not the text the command spells; only a
+/// single-quoted program is. Text inside single quotes is skipped, because a
+/// `$` or backtick there reaches the interpreter unchanged.
+fn inline_program_word_expands(text: &str) -> bool {
+    let mut masked = String::with_capacity(text.len());
+    let mut single = false;
+    for character in text.chars() {
+        if single {
+            single = character != '\'';
+            masked.push(if character == '\'' { character } else { '_' });
+        } else {
+            single = character == '\'';
+            masked.push(character);
+        }
+    }
+    let mut words = masked.split_whitespace();
+    while let Some(word) = words.next() {
+        let inline_flag = matches!(word, "-e" | "-c" | "-p" | "-E" | "--eval" | "--print")
+            || (word.starts_with('-')
+                && !word.starts_with("--")
+                && word.ends_with(['e', 'c', 'p', 'E'])
+                && word.len() <= 4);
+        if inline_flag && words.next().is_some_and(|next| next.contains(['$', '`'])) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Every word the shell could read as a program name or keyword token, with
