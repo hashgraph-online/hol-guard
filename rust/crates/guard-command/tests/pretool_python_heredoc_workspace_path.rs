@@ -5,7 +5,9 @@
 //! as often write the checkout's absolute path instead
 //! (`sys.path.insert(0, '/work/app/src')`), which names the same directory,
 //! and that spelling was held for review as a path outside the workspace.
-//! The two spellings now get the same verdict. A path that only starts like
+//! The two spellings now get the same verdict on POSIX. Windows snapshots
+//! do not rewrite the program's absolute import paths, so review remains
+//! required there. A path that only starts like
 //! the workspace, climbs out of it, is built from pieces or is read from
 //! another way keeps its review, and so does a program whose module, found
 //! through the added directory, reads the host.
@@ -59,9 +61,13 @@ fn plain_spelling(workspace: &str) -> bool {
 /// starts an escape.
 fn program_spelling(workspace: &Path) -> String {
     let text = workspace.to_str().unwrap();
-    text.strip_prefix(r"\\?\")
-        .unwrap_or(text)
-        .replace('\\', "/")
+    if cfg!(windows) {
+        text.strip_prefix(r"\\?\")
+            .unwrap_or(text)
+            .replace('\\', "/")
+    } else {
+        text.to_owned()
+    }
 }
 
 fn outcome(root: &Path, command: &str) -> (String, String) {
@@ -101,7 +107,11 @@ fn a_probe_naming_the_workspace_by_its_absolute_path_runs_in_the_workspace_sandb
         ),
     ] {
         let (action, reason) = outcome(&root, &command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        if cfg!(windows) {
+            assert_eq!(action, "review", "{command}: {reason}");
+        } else {
+            assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        }
     }
 }
 

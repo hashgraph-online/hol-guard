@@ -1,7 +1,5 @@
-//! Windows readings of a `gh --body-file /tmp/...` operand: Git Bash hands
-//! `gh.exe` the profile temporary directory, a shell that passes argv
-//! through unchanged hands it `<drive>:\tmp`. Every file `gh` could open must
-//! pass the body checks.
+//! Windows body-file paths must be independent of unproven shell mount
+//! tables and the resident's inherited temporary-directory environment.
 
 use super::{body_file_text, candidate_paths, checked_candidates, stable_candidate};
 use crate::pretool::PathContext;
@@ -90,11 +88,18 @@ fn grant_python_mkdir_entries(path: &Path) {
 }
 
 #[test]
-fn a_posix_tmp_operand_names_the_drive_tmp_and_the_profile_temp() {
+fn a_posix_tmp_operand_keeps_review_even_with_a_benign_profile_copy() {
     let fixture = Fixture::new();
-    let candidates = candidate_paths("/tmp/pr-body.md", fixture.context()).unwrap();
-    assert_eq!(candidates[0], drive_tmp(&fixture.work).join("pr-body.md"));
-    assert_eq!(candidates[1], fixture.profile_temp().join("pr-body.md"));
+    let profile = fixture.profile_temp().join("pr-body.md");
+    std::fs::write(&profile, BODY).unwrap();
+    assert_eq!(candidate_paths("/tmp/pr-body.md", fixture.context()), None);
+    assert_eq!(fixture.read("/tmp/pr-body.md"), None);
+    assert_eq!(fixture.read(profile.to_str().unwrap()).as_deref(), Some(BODY));
+    let context = PathContext {
+        home_dir: None,
+        ..fixture.context()
+    };
+    assert_eq!(candidate_paths("/tmp/pr-body.md", context), None);
 }
 
 #[test]

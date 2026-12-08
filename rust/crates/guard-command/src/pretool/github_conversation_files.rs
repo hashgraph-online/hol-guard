@@ -1,7 +1,7 @@
 //! The `--body-file` of a review-conversation write: one plain, bounded
 //! UTF-8 file in the work tree, in an owned temporary directory, or owned by
-//! the home owner directly in the sticky shared temporary root. On Windows a
-//! `/tmp/...` operand is checked at every path a shell may hand to `gh`.
+//! the home owner directly in the sticky shared temporary root. Windows
+//! shell-relative rooted operands retain review until their mapping is proven.
 
 use std::io::Read;
 use std::path::Path;
@@ -75,57 +75,27 @@ fn candidate_paths(
     }])
 }
 
-/// On Windows a rooted POSIX operand such as `/tmp/pr-body.md` names
-/// different files under different shells: Git Bash rewrites `/tmp` to the
-/// user's temporary directory before `gh.exe` starts, while a shell that
-/// passes argv through unchanged (Oh My Pi's embedded shell) leaves `gh.exe`
-/// to open `\tmp\pr-body.md` on the working directory's drive. The hook cannot
-/// tell which shell ran the command, so every reading is a candidate. Any
-/// other rooted operand without a drive, and a drive-relative `C:name`, is
-/// refused: its target depends on state the hook does not see.
+/// Windows shells may translate a rooted POSIX path using their own mount
+/// table or a session-specific temporary directory. A resident's environment
+/// and the caller's home do not prove that mapping. Only a drive-qualified
+/// absolute path or a relative path resolved from the declared cwd is accepted.
 #[cfg(windows)]
 fn candidate_paths(
     value: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<Vec<std::path::PathBuf>> {
-    use std::path::{Component, PathBuf};
+    use std::path::Component;
     let path = Path::new(value);
-    let cwd = Path::new(context.cwd?);
     if path.is_absolute() {
         return Some(vec![path.to_path_buf()]);
     }
     match path.components().next() {
-        Some(Component::Prefix(_)) => return None,
-        Some(Component::RootDir) => {}
-        _ => return Some(vec![cwd.join(path)]),
-    }
-    let rest = value.strip_prefix("/tmp/")?;
-    if rest.is_empty()
-        || !cwd.is_absolute()
-        || !Path::new(rest)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-    {
-        return None;
-    }
-    let mut candidates = vec![cwd.join(path)];
-    let profile = context
-        .home_dir
-        .map(|home| Path::new(home).join("AppData").join("Local").join("Temp"));
-    let inherited = ["TEMP", "TMP"]
-        .iter()
-        .filter_map(|name| std::env::var_os(name))
-        .map(PathBuf::from);
-    for root in profile.into_iter().chain(inherited) {
-        if !root.is_absolute() {
-            return None;
-        }
-        let candidate = root.join(rest);
-        if !candidates.contains(&candidate) {
-            candidates.push(candidate);
+        Some(Component::Prefix(_) | Component::RootDir) => None,
+        _ => {
+            let cwd = Path::new(context.cwd?);
+            cwd.is_absolute().then(|| vec![cwd.join(path)])
         }
     }
-    Some(candidates)
 }
 
 /// An alternative must stay absent or retain its scanned content. The
