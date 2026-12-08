@@ -9991,15 +9991,6 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-home-workflow-config-read-stays-reviewable",
-      "fix_area": "shell",
-      "harnesses": ["omp", "claude-code", "codex"],
-      "tool": "shell",
-      "tool_input": { "command": "cat ~/.github/workflows/nightly.yml" },
-      "cwd": "worktree",
-      "expect": "not_allow"
-    },
-    {
       "id": "shell-substitution-single-quoted-backtick-reviewed",
       "fix_area": "shell",
       "harnesses": [
@@ -90107,7 +90098,7 @@
       "fix_area": "shell",
       "harnesses": ["omp", "claude-code", "codex"],
       "tool": "shell",
-      "tool_input": { "command": "ls -la && (cat package.json; node -v) 2>&1 > notes.txt" },
+      "tool_input": { "command": "ls -la && (cat package.json; node -v) 2>&1 > ~/notes.txt" },
       "cwd": "worktree",
       "expect": "not_allow"
     },

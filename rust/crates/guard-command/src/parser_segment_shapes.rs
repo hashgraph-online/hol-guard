@@ -231,15 +231,13 @@ pub(super) fn blank_top_level_groups(chars: &[char]) -> Option<Vec<char>> {
                     return None;
                 }
                 let close = group_close(chars, index)?;
-                if !ends_a_list_element(chars, close) {
-                    return None;
-                }
+                let sinks_end = list_element_end(chars, close)?;
                 blanked[index] = ' ';
-                blanked[close] = ' ';
+                blank_close_and_sinks(&mut blanked, close, sinks_end);
                 found = true;
                 // `group_close` read the list inside the group already, so
                 // the scan carries on after the bracket it closed. The
-                // bracket is what the scan last saw, and `ends_a_list_element`
+                // bracket is what the scan last saw, and `list_element_end`
                 // has already required the next element's operator to follow
                 // it, so that operator is what a later group reads.
                 last_significant = Some(close);
@@ -256,12 +254,10 @@ pub(super) fn blank_top_level_groups(chars: &[char]) -> Option<Vec<char>> {
                     continue;
                 };
                 let terminator = brace_list_terminator(chars, index, close)?;
-                if !ends_a_list_element(chars, close) {
-                    return None;
-                }
+                let sinks_end = list_element_end(chars, close)?;
                 blanked[index] = ' ';
                 blanked[terminator] = ' ';
-                blanked[close] = ' ';
+                blank_close_and_sinks(&mut blanked, close, sinks_end);
                 found = true;
                 last_significant = Some(close);
                 index = close + 1;
@@ -308,10 +304,14 @@ fn opens_a_list_element(chars: &[char], last_significant: Option<usize>) -> bool
 /// Descriptor sinks may sit between the group and that operator, as in
 /// `(cat package.json; node -v) 2>&1 && ls`. A sink that opens no file
 /// (`2>&1`, `>&2`, `>/dev/null`) only moves where the group's output goes, so
-/// it stays in the text the brackets leave behind and changes nothing the list
-/// inside can run. Any other redirect still ends the reading here.
-fn ends_a_list_element(chars: &[char], close: usize) -> bool {
+/// it changes nothing the list inside can run. Any other redirect still ends
+/// the reading here.
+///
+/// Returns the index just past the last sink, or `close + 1` when there is
+/// none, so the caller can blank the sinks with the bracket.
+fn list_element_end(chars: &[char], close: usize) -> Option<usize> {
     let mut index = close + 1;
+    let mut sinks_end = close + 1;
     loop {
         while chars
             .get(index)
@@ -326,18 +326,29 @@ fn ends_a_list_element(chars: &[char], close: usize) -> bool {
         if chars.get(operator) != Some(&'>') {
             break;
         }
-        let Some(end) = inert_sink_end(chars, operator) else {
-            return false;
-        };
+        let end = inert_sink_end(chars, operator)?;
         index = end + 1;
+        sinks_end = index;
     }
-    let Some(value) = chars.get(index) else {
-        return true;
+    let ends = match chars.get(index) {
+        None => true,
+        Some(';' | '\n') => true,
+        Some(value @ ('&' | '|')) => chars.get(index + 1) == Some(value),
+        Some(_) => false,
     };
-    match value {
-        ';' | '\n' => true,
-        '&' | '|' => chars.get(index + 1) == Some(value),
-        _ => false,
+    ends.then_some(sinks_end)
+}
+
+/// Blanks the bracket that closed a group and the descriptor sinks after it.
+///
+/// Every segment's text is read back from the command as written, by offset.
+/// A sink left in place would stretch the last segment of the group over the
+/// blanked bracket, so `(cat package.json; ls) 2>&1` would read its last
+/// command as `ls) 2>&1`. The sinks open no file, so the commands the list
+/// can run are the same without them.
+fn blank_close_and_sinks(blanked: &mut [char], close: usize, sinks_end: usize) {
+    for value in &mut blanked[close..sinks_end] {
+        *value = ' ';
     }
 }
 
