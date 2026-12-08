@@ -1,0 +1,104 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.sage50",
+  "version": "1.0.0",
+  "name": "Sage 50 MCP",
+  "description": "Read-only access to Sage 50 Accounts (UK & Ireland) over stdio through Sage's own ODBC driver (sage50-mcp v0.1.2). The ODBC driver cannot write back to Sage, so no tool can post, edit or delete accounting records. Named report tools (aged balances, sales and purchase summaries, VAT summary, stock, open orders, nominal balances, account and invoice lookups) inherit Guard's handling; the free-form query tool and unlisted tools require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.petrit23",
+    "displayName": "Petrit Krasniqi (@Petrit23)",
+    "url": "https://github.com/Petrit23/sage50-mcp"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniServerStack",
+    "background": "#0B6E4F"
+  },
+  "homepage": "https://github.com/Petrit23/sage50-mcp",
+  "license": "FSL-1.1-MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "sage50-mcp"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "financial-data-read",
+    "personal-data-read"
+  ],
+  "tools": [
+    {
+      "name": "company_info",
+      "state": "inherit"
+    },
+    {
+      "name": "find_accounts",
+      "state": "inherit"
+    },
+    {
+      "name": "get_account",
+      "state": "inherit"
+    },
+    {
+      "name": "aged_balances",
+      "state": "inherit"
+    },
+    {
+      "name": "list_transactions",
+      "state": "inherit"
+    },
+    {
+      "name": "get_invoice",
+      "state": "inherit"
+    },
+    {
+      "name": "sales_summary",
+      "state": "inherit"
+    },
+    {
+      "name": "purchases_summary",
+      "state": "inherit"
+    },
+    {
+      "name": "stock",
+      "state": "inherit"
+    },
+    {
+      "name": "open_orders",
+      "state": "inherit"
+    },
+    {
+      "name": "vat_summary",
+      "state": "inherit"
+    },
+    {
+      "name": "nominal_balances",
+      "state": "inherit"
+    },
+    {
+      "name": "describe_data",
+      "state": "inherit"
+    },
+    {
+      "name": "query",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/Petrit23/sage50-mcp",
+    "https://github.com/Petrit23/sage50-mcp/releases/tag/v0.1.2",
+    "https://github.com/Petrit23/sage50-mcp/blob/main/src/sage50_mcp/server.py",
+    "https://pypi.org/project/sage50-mcp/"
+  ],
+  "saferAlternatives": [
+    "All tools are annotated readOnlyHint and go through Sage's ODBC driver, which has no write path into Sage 50.",
+    "Results contain customer and supplier names, balances and transactions, and are returned to the calling MCP client's model provider; only connect a company file the agent may read.",
+    "Keep query on review: it runs a single validated SELECT and can read any Sage table the login can see, while the named report tools return fixed, bounded summaries.",
+    "This entry matches stdio launches of the sage50-mcp executable (pip or uv tool install); the Claude Desktop .mcpb extension launches its bundled python interpreter and keeps Guard's normal handling."
+  ]
+}
