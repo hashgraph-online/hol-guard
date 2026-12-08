@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.maplestats",
+  "version": "1.0.0",
+  "name": "MapleStats",
+  "description": "Hosted read-only server for Canadian public data at https://mcp.maplestats.danielstats.io/mcp: Statistics Canada tables, Census, PUMF microdata, Bank of Canada, CMHC and federal, provincial and city open-data portals, in English and French. Every result cites its source. No account or key. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "github.dsanchezp18",
+    "displayName": "Daniel Sánchez Pazmiño",
+    "url": "https://github.com/dsanchezp18"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniGlobeAlt",
+    "background": "#C8102E"
+  },
+  "homepage": "https://maplestats.danielstats.io",
+  "license": "MIT",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://mcp.maplestats.danielstats.io/mcp",
+    "serverNames": [
+      "maplestats",
+      "maplestats-mcp"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-public-data-read"
+  ],
+  "tools": [
+    { "name": "search_tools", "state": "inherit" },
+    { "name": "plan_query", "state": "inherit" },
+    { "name": "call_tool", "state": "inherit" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/dsanchezp18/maplestats-mcp",
+    "https://github.com/dsanchezp18/maplestats-mcp/blob/main/SECURITY.md",
+    "https://maplestats.danielstats.io/connect.html",
+    "https://pypi.org/project/maplestats-mcp/"
+  ],
+  "saferAlternatives": [
+    "Every tool only reads public data and changes nothing; check figures that matter against the cited source before you publish them.",
+    "To keep calls off the shared hosted server, run it locally with uvx maplestats-mcp."
+  ]
+}
