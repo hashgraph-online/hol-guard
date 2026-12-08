@@ -51,18 +51,16 @@ pub(super) fn safe_lookup_arguments(executable: &str, arguments: &[String]) -> b
 /// handled lookups use their own narrowly scoped proofs above.
 pub(super) fn safe_path_lookup(executable: &str, arguments: &[String]) -> bool {
     let letters = match executable {
-        // The shell a Windows harness runs is Git Bash, where `which` is the
-        // MSYS program `/usr/bin/which`: a separate process that searches
-        // PATH and prints paths. There is no zsh builtin there to print a
-        // function body or alias, so `-a` is its only path-lookup option.
-        "which" if cfg!(windows) => "a",
+        // Windows is no exception: zsh runs there too (MSYS2, Cygwin), and
+        // nothing in the hook proves which shell the harness started, so a
+        // lexical proof cannot rule out a builtin that prints definitions.
         "which" => return false,
         "whence" => "ap",
         _ => return safe_lookup_arguments(executable, arguments),
     };
     let mut names = 0;
     let mut options = true;
-    let mut path_only = executable == "which";
+    let mut path_only = false;
     for argument in arguments {
         if options && argument == "--" {
             options = false;
@@ -88,23 +86,23 @@ fn plain_name(argument: &str) -> bool {
             .all(|letter| letter.is_ascii_alphanumeric() || "._+-".contains(letter))
 }
 
-#[cfg(all(test, windows))]
-mod windows_tests {
+#[cfg(test)]
+mod tests {
     use super::safe_path_lookup;
 
     fn words(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
     }
 
-    /// Git Bash's `which` searches PATH and prints paths, so a lookup of
-    /// plain names is a read; anything but a plain name or `-a` is not.
+    /// `which` may be zsh's builtin, which prints function bodies and alias
+    /// expansions, on every platform. A Windows host does not prove the
+    /// shell is Git Bash, so no `which` form is a path-only lookup there
+    /// either. `whence -p` stays one.
     #[test]
-    fn which_is_a_path_lookup_on_windows() {
-        for arguments in ["ls", "-a node", "git bun", "-- ls"] {
-            assert!(safe_path_lookup("which", &words(arguments)), "{arguments}");
-        }
-        for arguments in ["", "-s ls", "--read-functions ls", "$X", "./tool", "-a"] {
+    fn which_is_never_a_path_only_lookup() {
+        for arguments in ["ls", "-a node", "git bun", "-- ls", "hol_probe_func"] {
             assert!(!safe_path_lookup("which", &words(arguments)), "{arguments}");
         }
+        assert!(safe_path_lookup("whence", &words("-p ls")));
     }
 }
