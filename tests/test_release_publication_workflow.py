@@ -378,8 +378,8 @@ def test_registry_state_is_revalidated_at_each_publication_boundary() -> None:
         assert '"${#guard_wheels[@]}" == "1"' in verify_step["run"]
         assert '"${#scanner_wheels[@]}" == "1"' in verify_step["run"]
         # The scanner pins the same hol-guard version; resolve it from the verified wheel, not the index.
-        assert '"${guard_with[@]}" plugin-scanner --version' in verify_step["run"]
-        assert verify_step["run"].find("guard_with=(--with") < verify_step["run"].find('"${guard_with[@]}"')
+        assert '${guard_wheel:+--with "$guard_wheel"} plugin-scanner --version' in verify_step["run"]
+        assert verify_step["run"].find('guard_wheel="${guard_wheels[0]}"') < verify_step["run"].find("${guard_wheel:+")
 
     alpha_steps = jobs["publish-alpha-pypi"]["steps"]
     alpha_inspect = next(step for step in alpha_steps if step.get("name") == "Inspect PyPI release state")

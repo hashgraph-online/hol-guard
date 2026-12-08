@@ -3010,7 +3010,6 @@ jobs:
             fi
             sleep 5
           done
-          guard_with=()
           if [[ "$GUARD_QUOTA_BLOCKED" != "true" ]]; then
             mapfile -t guard_wheels < <(
               jq -r '.install_paths[] | select(endswith("-py3-none-any.whl"))' <<< "$guard_result"
@@ -3018,7 +3017,6 @@ jobs:
             [[ "${#guard_wheels[@]}" == "1" ]]
             guard_wheel="${guard_wheels[0]}"
             [[ "$(uv tool run --from "$guard_wheel" hol-guard --version)" == "hol-guard $VERSION" ]]
-            guard_with=(--with "$guard_wheel")
           fi
           if [[ "$scanner_blocked" != "true" ]]; then
             mapfile -t scanner_wheels < <(
@@ -3026,7 +3024,7 @@ jobs:
             )
             [[ "${#scanner_wheels[@]}" == "1" ]]
             scanner_wheel="${scanner_wheels[0]}"
-            [[ "$(uv tool run --from "$scanner_wheel" "${guard_with[@]}" plugin-scanner --version)" == "plugin-scanner $VERSION" ]]
+            [[ "$(uv tool run --from "$scanner_wheel" ${guard_wheel:+--with "$guard_wheel"} plugin-scanner --version)" == "plugin-scanner $VERSION" ]]
           fi
 
   publish-main-assets:
