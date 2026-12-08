@@ -1,0 +1,102 @@
+"""Public-safe package and capability graph construction."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from .models import PackageSummary, ScanResult
+
+_MAX_NODE_COUNT = 512
+_MAX_EDGE_COUNT = 1024
+_MAX_TEXT_LENGTH = 180
+_PATH_PREFIX = re.compile(r"^(?:[~/\\]|[A-Za-z]:[\\/])")
+
+
+def _hash(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def _public_text(value: str | None) -> str | None:
+    if not value or len(value) > _MAX_TEXT_LENGTH or any(ord(char) < 32 for char in value):
+        return None
+    if _PATH_PREFIX.match(value) or "/private/" in value or "\\private\\" in value:
+        return None
+    return value
+
+
+def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
+    path = Path(package.manifest_path or package.root_path)
+    try:
+        relative = path.relative_to(scan_root)
+    except ValueError:
+        return None
+    if ".." in relative.parts:
+        return None
+    return "package-" + _hash([package.ecosystem, package.package_kind, relative.as_posix()])
+
+
+def build_artifact_graph(result: ScanResult) -> dict[str, object]:
+    """Associate detected packages with component kinds and hashed declarations."""
+    root = Path(result.plugin_dir)
+    packages: dict[str, PackageSummary] = {}
+    truncated = False
+    for package in result.packages:
+        package_id = _package_id(package, root)
+        if package_id is None:
+            truncated = True
+        else:
+            packages.setdefault(package_id, package)
+
+    nodes: dict[str, dict[str, object]] = {"root": {"id": "root", "kind": "artifact", "artifactKind": result.scope}}
+    edges: list[dict[str, str]] = []
+
+    def add(parent: str, edge_type: str, node_id: str, **fields: str) -> bool:
+        nonlocal truncated
+        if len(edges) >= _MAX_EDGE_COUNT or (node_id not in nodes and len(nodes) >= _MAX_NODE_COUNT):
+            truncated = True
+            return False
+        nodes.setdefault(node_id, {"id": node_id, **fields})
+        edges.append({"from": parent, "to": node_id, "type": edge_type})
+        return True
+
+    for package_id, package in sorted(packages.items()):
+        if not add(
+            "root",
+            "contains",
+            package_id,
+            kind="package",
+            ecosystem=package.ecosystem,
+            packageKind=package.package_kind,
+        ):
+            break
+        package_node = nodes[package_id]
+        if name := _public_text(package.name):
+            package_node["name"] = name
+        if version := _public_text(package.version):
+            package_node["version"] = version
+        if package.components:
+            package_node["components"] = sorted(set(package.components))
+        if package.declared_capabilities:
+            package_node["declaredCapabilities"] = sorted(set(package.declared_capabilities))
+
+    for package_id, package in sorted(packages.items()):
+        if package_id not in nodes:
+            break
+        for component in sorted(set(package.components)):
+            surface_id = "surface-" + _hash([package_id, component])
+            if not add(package_id, "exposes", surface_id, kind="surface", surfaceType=component):
+                break
+        for capability in sorted(set(package.declared_capabilities)):
+            capability_id = "capability-" + _hash(capability)
+            if not add(package_id, "declares", capability_id, kind="capability", value=capability):
+                break
+
+    return {
+        "schemaVersion": "artifact-graph.v1",
+        "nodes": list(nodes.values()),
+        "edges": edges,
+        "truncated": truncated,
+    }

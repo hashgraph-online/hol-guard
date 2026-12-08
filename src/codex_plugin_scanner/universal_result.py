@@ -6,17 +6,15 @@ import hashlib
 import json
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
-from .models import PackageSummary, ScanResult, Severity
+from .artifact_graph import build_artifact_graph
+from .models import ScanResult, Severity
 from .score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
 EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7, "remote": 1}
-_ARTIFACT_GRAPH_NODE_LIMIT = 512
-_ARTIFACT_GRAPH_EDGE_LIMIT = 1024
 
 
 def _json_hash(value: object) -> str:
@@ -221,77 +219,6 @@ def _capability_drift(
     if isinstance(previous.get("digest"), str):
         result["baselineCapabilityDigest"] = previous["digest"]
     return result
-
-
-def _graph_package_id(package: PackageSummary, scan_root: Path) -> str | None:
-    path = Path(package.manifest_path or package.root_path)
-    try:
-        relative = path.relative_to(scan_root)
-    except ValueError:
-        return None
-    if ".." in relative.parts:
-        return None
-    return "package-" + _json_hash([package.ecosystem, package.package_kind, relative.as_posix()])
-
-
-def _artifact_graph(result: ScanResult) -> dict[str, object]:
-    """Associate detected packages with component kinds and hashed declarations."""
-    root = Path(result.plugin_dir)
-    packages: dict[str, PackageSummary] = {}
-    truncated = False
-    for package in result.packages:
-        package_id = _graph_package_id(package, root)
-        if package_id is None:
-            truncated = True
-        else:
-            packages.setdefault(package_id, package)
-
-    nodes: dict[str, dict[str, object]] = {"root": {"id": "root", "kind": "artifact", "artifactKind": result.scope}}
-    edges: list[dict[str, str]] = []
-
-    def add(parent: str, edge_type: str, node_id: str, **fields: str) -> bool:
-        nonlocal truncated
-        if len(edges) >= _ARTIFACT_GRAPH_EDGE_LIMIT or (
-            node_id not in nodes and len(nodes) >= _ARTIFACT_GRAPH_NODE_LIMIT
-        ):
-            truncated = True
-            return False
-        nodes.setdefault(node_id, {"id": node_id, **fields})
-        edges.append({"from": parent, "to": node_id, "type": edge_type})
-        return True
-
-    for package_id, package in sorted(packages.items()):
-        if not add(
-            "root",
-            "contains",
-            package_id,
-            kind="package",
-            ecosystem=package.ecosystem,
-            packageKind=package.package_kind,
-        ):
-            break
-        package_node = nodes[package_id]
-        if package.name:
-            package_node["name"] = package.name
-        if package.version:
-            package_node["version"] = package.version
-        if package.components:
-            package_node["components"] = sorted(set(package.components))
-        if package.declared_capabilities:
-            package_node["declaredCapabilities"] = sorted(set(package.declared_capabilities))
-    for package_id, package in sorted(packages.items()):
-        if package_id not in nodes:
-            break
-        for component in sorted(set(package.components)):
-            surface_id = "surface-" + _json_hash([package_id, component])
-            if not add(package_id, "exposes", surface_id, kind="surface", surfaceType=component):
-                break
-        for capability in sorted(set(package.declared_capabilities)):
-            capability_id = "capability-" + _json_hash(capability)
-            if not add(package_id, "declares", capability_id, kind="capability", value=capability):
-                break
-
-    return {"schemaVersion": "artifact-graph.v1", "nodes": list(nodes.values()), "edges": edges, "truncated": truncated}
 
 
 def build_universal_result(
@@ -508,7 +435,7 @@ def build_universal_result(
         },
         "drift": _capability_drift(capability_snapshot, previous_capability_snapshot),
         "coverage": coverage,
-        "artifactGraph": _artifact_graph(result),
+        "artifactGraph": build_artifact_graph(result),
     }
     if capability_snapshot is not None:
         payload["capabilitySnapshot"] = capability_snapshot

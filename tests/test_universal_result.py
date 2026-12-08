@@ -115,6 +115,15 @@ def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -
                 name="weather",
                 components=("skills",),
             ),
+            PackageSummary(
+                ecosystem="claude",
+                package_kind="plugin",
+                root_path="/private/worktree/source/claude",
+                manifest_path="/private/worktree/source/claude/plugin.json",
+                name="/private/worktree/source/secret-name",
+                version="v" * 181,
+                components=("commands",),
+            ),
         ),
     )
 
@@ -123,10 +132,12 @@ def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -
 
     assert graph["schemaVersion"] == "artifact-graph.v1"
     assert {node["kind"] for node in graph["nodes"]} == {"artifact", "package", "surface", "capability"}
-    assert {node.get("ecosystem") for node in graph["nodes"] if node["kind"] == "package"} == {"mcp", "skill"}
+    assert {node.get("ecosystem") for node in graph["nodes"] if node["kind"] == "package"} == {"claude", "mcp", "skill"}
     assert {edge["type"] for edge in graph["edges"]} == {"contains", "exposes", "declares"}
     serialized = json.dumps(universal)
     assert "/private/worktree/source" not in serialized
+    assert all(len(str(node.get("name", ""))) <= 180 for node in graph["nodes"])
+    assert all(len(str(node.get("version", ""))) <= 180 for node in graph["nodes"])
 
 
 def test_universal_result_marks_missing_identity_as_low_confidence() -> None:
