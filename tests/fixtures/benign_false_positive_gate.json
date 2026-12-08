@@ -29626,6 +29626,64 @@
       "expect": "allow"
     },
     {
+      "id": "neg-cd-worktree-bun-install-plain",
+      "fix_area": "package",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && bun install"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-python-module-pip-install-break-system-packages",
+      "fix_area": "package",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -m pip install pytest pygments -q --break-system-packages"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "omp-read-repository-git-config",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "event": "PostToolUse",
+      "tool_input": {
+        "path": "${WORKTREE}/.git/config"
+      },
+      "source_ref": true,
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-repository-git-config-relative",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "event": "PostToolUse",
+      "tool_input": {
+        "path": ".git/config"
+      },
+      "source_ref": true,
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "session-npm-test-stderr-pipe",
       "fix_area": "shell",
       "harnesses": [

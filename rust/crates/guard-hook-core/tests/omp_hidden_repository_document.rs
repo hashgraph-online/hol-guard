@@ -3,7 +3,9 @@
 //! checkout or from a linked worktree `git worktree add` left in `/tmp`.
 //! PreToolUse admits the read; the output review repeats that proof and
 //! still scans the file, instead of withholding the result as unreviewable.
-//! The same holds for a linked worktree's `gitdir` pointer below `.git`.
+//! The same holds for a linked worktree's `gitdir` pointer below `.git`,
+//! the session repository's credential-free `.git/config` and a linked
+//! worktree's `.git` pointer file.
 #![cfg(unix)]
 
 use guard_contracts::NativeHookRequestV1;
@@ -199,5 +201,48 @@ fn a_gitdir_pointer_is_still_scanned_and_screened() {
     let two_lines = format!("{}\nextra\n", layout.linked.join(".git").display());
     std::fs::write(&pointer, &two_lines).unwrap();
     let result = review_post_tool(&read_result(&layout, &layout.main, &pointer, &two_lines));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+}
+
+const GIT_CONFIG_TEXT: &str = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n\tignorecase = true\n\tprecomposeunicode = true\n";
+
+#[test]
+fn the_session_repository_git_config_keeps_its_output() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    std::fs::write(&config, GIT_CONFIG_TEXT).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, GIT_CONFIG_TEXT));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+    assert_eq!(result.reason_code, "source_full_scan_allow", "{result:?}");
+}
+
+#[test]
+fn a_linked_worktree_git_pointer_file_keeps_its_output() {
+    let layout = layout();
+    let pointer = layout.linked.join(".git");
+    let text = std::fs::read_to_string(&pointer).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.linked, &pointer, &text));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+    assert_eq!(result.reason_code, "source_full_scan_allow", "{result:?}");
+}
+
+#[test]
+fn a_git_config_with_credentials_or_from_another_repository_stays_withheld() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    let credentialed = format!(
+        "{GIT_CONFIG_TEXT}[remote \"origin\"]\n\turl = https://agent:{}@example.test/org/app.git\n",
+        token()
+    );
+    std::fs::write(&config, &credentialed).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, &credentialed));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    let helper = format!("{GIT_CONFIG_TEXT}[credential]\n\thelper = store\n");
+    std::fs::write(&config, &helper).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, &helper));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    let other = layout.sibling.join(".git/config");
+    std::fs::write(&other, GIT_CONFIG_TEXT).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &other, GIT_CONFIG_TEXT));
     assert_ne!(result.model_output_action, "allow_original", "{result:?}");
 }
