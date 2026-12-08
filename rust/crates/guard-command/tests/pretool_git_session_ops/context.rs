@@ -262,6 +262,30 @@ fn init_of_a_fresh_workspace_directory_is_quiet() {
 }
 
 #[test]
+fn init_does_not_treat_expanding_targets_as_fresh_directories() {
+    let session = session("init-expansion");
+    let cwd = &session.org;
+    let parent = session.home.join("scratch");
+    std::fs::create_dir_all(parent.join("example-existing")).unwrap();
+    std::fs::create_dir_all(cwd.join("example-existing")).unwrap();
+    for target in [
+        format!("{}/example-*", parent.display()),
+        format!("{}/example-?xisting", parent.display()),
+        format!("{}/example-[e]xisting", parent.display()),
+        "./example-*".to_owned(),
+        "./example-{existing,missing}".to_owned(),
+    ] {
+        for command in [
+            format!("git init {target}"),
+            format!("mkdir -p {target} && cd {target} && git init"),
+        ] {
+            let result = session.evaluate_at(&command, cwd);
+            assert_ne!(result.minimum_action, "allow", "{command}: {}", result.reason_code);
+        }
+    }
+}
+
+#[test]
 fn clone_of_a_local_repository_into_a_fresh_directory_is_quiet() {
     const CLONE: &str = "native_exact_safe_git_clone_local";
     let session = session("clone");

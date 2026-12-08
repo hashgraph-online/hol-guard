@@ -203,6 +203,12 @@ fn fresh_target(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Option<(GitConfig, GitConfig)> {
+    // The parser preserves glob and brace patterns in arguments. An absent
+    // literal spelling proves nothing about an existing shell-expanded
+    // directory, including targets under a permitted temporary root.
+    if spelled.contains(['*', '?', '[', ']', '{', '}', '(', ')']) {
+        return None;
+    }
     let target = Path::new(spelled);
     let target = if target.is_absolute() {
         target.to_path_buf()
