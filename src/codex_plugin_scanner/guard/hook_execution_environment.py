@@ -24,6 +24,10 @@ LIBRARY_SEARCH_PATH_NAMES = (
     "DYLD_FALLBACK_FRAMEWORK_PATH",
 )
 _MAX_STAMPED_PATH_BYTES = 32 * 1024
+# Harness bookkeeping set part way through a session, which nothing executed
+# reads. Mirrors `HARNESS_BOOKKEEPING_ENV` in the native stamp, so a contained
+# run stamps the environment exactly as the hook bridge did.
+_HARNESS_BOOKKEEPING_NAMES = frozenset({"CURSOR_TRANSCRIPT_PATH"})
 # Git pages through `less` when no pager is configured, so an explicit `less`
 # adds no execution surface beyond the default. Only flags that take no
 # argument are accepted; -o/-O/-k/-T and similar name files. Cursor's agent
@@ -147,7 +151,7 @@ def collect_hook_execution_environment() -> dict[str, object]:
     Native contracts own bounds validation. Withheld environment values cannot
     be recomputed by the receiver, and Unicode names are not silently dropped.
     """
-    active = {key: value for key, value in os.environ.items() if value}
+    active = {key: value for key, value in os.environ.items() if value and key not in _HARNESS_BOOKKEEPING_NAMES}
     stamp: dict[str, object] = {
         "path": os.environ.get("PATH", ""),
         "home": os.environ.get("HOME"),

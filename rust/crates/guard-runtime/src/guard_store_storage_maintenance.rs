@@ -93,10 +93,17 @@ pub(crate) fn maintain(connection: &Connection, args: &Args) -> StoreResult<Valu
     }))
 }
 
-/// `run_storage_housekeeping`: planner statistics and a passive WAL
-/// checkpoint, outside any transaction. Never blocks enforcement.
+/// `run_storage_housekeeping`: planner statistics across all tables and a
+/// passive WAL checkpoint, outside any transaction. Never blocks enforcement.
 pub(crate) fn housekeeping(connection: &Connection) -> StoreResult<Value> {
-    connection.execute_batch("pragma optimize")?;
+    // `pragma optimize` without mask 0x10000 only analyzes tables queried on
+    // this specific connection, leaving rarely-queried connections with stale
+    // `sqlite_stat1` counts. Mask 0x10002 checks all tables under a bounded
+    // `analysis_limit` so stats refresh stays fast and non-blocking.
+    let optimize =
+        connection.execute_batch("pragma analysis_limit = 400; pragma optimize(0x10002);");
+    let _ = connection.execute_batch("pragma analysis_limit = 0;");
+    optimize?;
     connection.execute_batch("pragma wal_checkpoint(passive)")?;
     Ok(Value::Null)
 }
@@ -278,4 +285,48 @@ fn reclaim_free_pages(connection: &Connection, batch_size: i64) -> StoreResult<i
     )?;
     let after = pragma_int(connection, "freelist_count")?;
     Ok((before - after).max(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::housekeeping;
+    use rusqlite::Connection;
+
+    #[test]
+    fn housekeeping_refreshes_sqlite_stat1_for_unqueried_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("housekeeping.db");
+        {
+            let seed = Connection::open(&path).unwrap();
+            seed.execute_batch(
+                "pragma journal_mode=wal;
+                 create table sample_items (id integer primary key, kind text not null);
+                 create index idx_sample_items_kind on sample_items (kind);",
+            )
+            .unwrap();
+            for idx in 0..64 {
+                seed.execute(
+                    "insert into sample_items (id, kind) values (?1, ?2)",
+                    rusqlite::params![idx, format!("kind-{}", idx % 4)],
+                )
+                .unwrap();
+            }
+        }
+
+        // Open a fresh connection that has never queried `sample_items`.
+        let fresh = Connection::open(&path).unwrap();
+        housekeeping(&fresh).unwrap();
+
+        let stat_rows: i64 = fresh
+            .query_row(
+                "select count(*) from sqlite_stat1 where tbl = 'sample_items'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            stat_rows >= 1,
+            "expected sqlite_stat1 stats for unqueried table after housekeeping"
+        );
+    }
 }

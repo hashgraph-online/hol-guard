@@ -66,8 +66,11 @@ from .store_resume import ensure_resume_schema
 from .store_review_event_outbox_schema import ensure_review_event_outbox_schema
 from .store_secret_policy_integrity import _POLICY_INTEGRITY_LOOKUP_UNSET
 from .store_storage_maintenance import (
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
     STORAGE_MAINTENANCE_MIGRATION_VERSION,
+    STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION,
     STORAGE_QUERY_INDEX_MIGRATION_VERSION,
+    ensure_index_migrations,
     storage_maintenance_schema_statements,
 )
 from .store_watch_only_approval_schema import WATCH_ONLY_APPROVAL_MIGRATION_VERSION, ensure_watch_only_approval_schema
@@ -205,6 +208,8 @@ _REQUIRED_SCHEMA_MIGRATION_VERSIONS = (  # Keep retired-index databases on the p
     BASH_INVOCATION_MIGRATION_VERSION,
     WORKSPACE_ASSESSMENT_MIGRATION_VERSION,
     WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION,
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
+    STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION,
 )
 
 
@@ -1272,6 +1277,11 @@ class StoreConnectionSchemaMixin:
             self._record_schema_version(
                 connection,
                 version=STORAGE_QUERY_INDEX_MIGRATION_VERSION,
+            )
+            ensure_index_migrations(
+                connection,
+                is_applied=self._schema_version_applied,
+                record_version=self._record_schema_version,
             )
             if not self._schema_version_applied(connection, version=2):
                 self._record_schema_version(connection, version=2)

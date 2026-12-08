@@ -148,6 +148,9 @@
     "universal": {
       "$ref": "#/$defs/universalResult"
     },
+    "releaseDiff": {
+      "$ref": "#/$defs/releaseDiff"
+    },
     "verification": {
       "type": "object"
     },
@@ -564,6 +567,80 @@
         "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
         "coverage": {"$ref": "#/$defs/universalCoverage"},
         "resultHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "releaseDiff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "status", "comparable", "current", "baseline", "scoreChange", "findings", "capabilities"],
+      "properties": {
+        "schemaVersion": {"const": "release-diff.v1"},
+        "status": {"enum": ["changed", "unchanged", "unknown"]},
+        "reason": {"type": "string"},
+        "comparable": {"type": "boolean"},
+        "current": {"$ref": "#/$defs/releaseDiffArtifact"},
+        "baseline": {"$ref": "#/$defs/releaseDiffArtifact"},
+        "scoreChange": {"type": ["integer", "null"], "minimum": -100, "maximum": 100},
+        "findings": {"$ref": "#/$defs/releaseDiffFindings"},
+        "capabilities": {"$ref": "#/$defs/releaseDiffCapabilities"}
+      }
+    },
+    "releaseDiffArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceRevision", "releaseVersion", "packageDigest", "artifactKind", "securityScore"],
+      "properties": {
+        "sourceRevision": {"type": ["string", "null"]},
+        "releaseVersion": {"type": ["string", "null"]},
+        "packageDigest": {"type": ["string", "null"]},
+        "artifactKind": {"type": ["string", "null"]},
+        "securityScore": {"type": ["integer", "null"], "minimum": 0, "maximum": 100}
+      }
+    },
+    "releaseDiffFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ruleId", "severity", "filePath", "lineNumber", "count"],
+      "properties": {
+        "ruleId": {"type": "string", "minLength": 1},
+        "severity": {"$ref": "#/$defs/severity"},
+        "filePath": {"type": ["string", "null"]},
+        "lineNumber": {"type": ["integer", "null"], "minimum": 1},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    },
+    "releaseDiffFindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["new", "resolved", "severityChanged"],
+      "properties": {
+        "new": {"type": "array", "items": {"$ref": "#/$defs/releaseDiffFinding"}},
+        "resolved": {"type": "array", "items": {"$ref": "#/$defs/releaseDiffFinding"}},
+        "severityChanged": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ruleId", "filePath", "lineNumber", "from", "to"],
+            "properties": {
+              "ruleId": {"type": "string", "minLength": 1},
+              "filePath": {"type": ["string", "null"]},
+              "lineNumber": {"type": ["integer", "null"], "minimum": 1},
+              "from": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+              "to": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+            }
+          }
+        }
+      }
+    },
+    "releaseDiffCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "added", "removed"],
+      "properties": {
+        "status": {"enum": ["compared", "unknown"]},
+        "added": {"type": "array", "items": {"type": "string"}},
+        "removed": {"type": "array", "items": {"type": "string"}}
       }
     },
     "universalArtifact": {

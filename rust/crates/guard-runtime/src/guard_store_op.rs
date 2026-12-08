@@ -43,9 +43,18 @@ const UNDIGESTED_ARGS: [&str; 1] = ["integrity_key_b64"];
 
 pub(crate) fn request_digest(request: &GuardStoreRequestV1) -> Result<String, &'static str> {
     let mut material = serde_json::to_value(request).map_err(|_| "native_guard_store_invalid")?;
+    let is_pause_effect =
+        material.get("method").and_then(Value::as_str) == Some("hook_review_pause_effect");
     if let Some(args) = material.get_mut("args").and_then(Value::as_object_mut) {
         for field in UNDIGESTED_ARGS {
             args.remove(field);
+        }
+        if is_pause_effect {
+            if let Some(nested) = args.get_mut("args").and_then(Value::as_object_mut) {
+                for field in UNDIGESTED_ARGS {
+                    nested.remove(field);
+                }
+            }
         }
     }
     let mut bytes = Vec::new();
@@ -84,7 +93,7 @@ pub(crate) fn evaluate_guard_store_request_with_owner(
 pub(crate) fn evaluate_isolated_read(request: &GuardStoreRequestV1) -> Result<Vec<u8>, String> {
     let request_sha256 = request_digest(request).map_err(str::to_owned)?;
     let outcome = if crate::guard_store_op_kind::answerable_in_isolation(&request.method) {
-        evaluate_mode(request, None, &mut false, true)
+        evaluate_mode(request, None, &mut false, true, true)
     } else {
         Err(StoreError::Invalid("native_guard_store_method_unknown"))
     };
@@ -125,7 +134,18 @@ pub(crate) fn evaluate(request: &GuardStoreRequestV1) -> StoreResult<(Value, Opt
 /// not retry that one.
 pub(crate) fn evaluate_committing(request: &GuardStoreRequestV1) -> (StoreResult<Value>, bool) {
     let mut committed = false;
-    let outcome = evaluate_tracked(request, None, &mut committed);
+    let outcome = evaluate_tracked(request, None, &mut committed, true);
+    (outcome.map(|(payload, _)| payload), committed)
+}
+
+/// Run a live-resume claim and report its committed payload without the
+/// post-commit outbox read. The spend is durable once it commits; the
+/// generation read that follows can fail without undoing it, so the bridge
+/// resumes on the committed spend instead of keeping a deny that burns the
+/// approval the identical retry can no longer use.
+pub(crate) fn evaluate_claim(request: &GuardStoreRequestV1) -> (StoreResult<Value>, bool) {
+    let mut committed = false;
+    let outcome = evaluate_tracked(request, None, &mut committed, false);
     (outcome.map(|(payload, _)| payload), committed)
 }
 
@@ -133,15 +153,16 @@ fn evaluate_with_owner(
     request: &GuardStoreRequestV1,
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
 ) -> StoreResult<(Value, Option<i64>)> {
-    evaluate_tracked(request, owner, &mut false)
+    evaluate_tracked(request, owner, &mut false, true)
 }
 
 fn evaluate_tracked(
     request: &GuardStoreRequestV1,
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
     committed_write: &mut bool,
+    report_generation: bool,
 ) -> StoreResult<(Value, Option<i64>)> {
-    evaluate_mode(request, owner, committed_write, false)
+    evaluate_mode(request, owner, committed_write, false, report_generation)
 }
 
 fn evaluate_mode(
@@ -149,6 +170,7 @@ fn evaluate_mode(
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
     committed_write: &mut bool,
     isolated: bool,
+    report_generation: bool,
 ) -> StoreResult<(Value, Option<i64>)> {
     let invalid = |code| Err(StoreError::Invalid(code));
     if request.schema != GUARD_STORE_REQUEST_SCHEMA {
@@ -163,31 +185,40 @@ fn evaluate_mode(
     let path =
         crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
             .map_err(|_| StoreError::Invalid("native_guard_store_path_invalid"))?;
-    // A paused review's request is built here and queued by the write it
-    // names, so everything below sees that method.
+    // A paused review's effect carries the existing store method and its
+    // already-shaped arguments. Rust unwraps that handoff before choosing the
+    // transaction kind, so queueing, claim/settle and outbox finalization keep
+    // the same deadline and commit fences as direct store callers.
     let started = Instant::now();
-    let method = request.method.as_str();
-    if crate::native_admitted_call::declines(method, &request.args) {
+    let effect = if request.method == crate::hook_review_pause_effect_op::METHOD {
+        Some(
+            crate::hook_review_pause_effect_op::store_effect(&request.args)
+                .map_err(StoreError::Invalid)?,
+        )
+    } else {
+        None
+    };
+    let selected_method = effect
+        .as_ref()
+        .map_or(request.method.as_str(), |effect| effect.method);
+    let selected_args = effect.as_ref().map_or(&request.args, |effect| effect.args);
+    if crate::native_admitted_call::declines(selected_method, selected_args) {
         return Ok((Value::Bool(false), None));
     }
     let delegated = [
         native_review_queue::METHOD,
         native_review_queue::BOUND_BASH_METHOD,
     ]
-    .contains(&method)
+    .contains(&selected_method)
     .then(|| {
         let budget_ms = request.busy_timeout_ms;
         native_review_queue::delegate_with_request_id(
-            method,
-            &request.args,
+            selected_method,
+            selected_args,
             owner,
             budget_ms,
             Some(&request.request_id),
-            |ask| {
-                crate::hook_direct::saved_decision::review_queue::connector::queued_lookup(
-                    &ask.request(request),
-                )
-            },
+            |ask, budget_ms| ask.lookup(request, budget_ms),
         )
     })
     .transpose()?;
@@ -202,7 +233,7 @@ fn evaluate_mode(
     };
     let (method, request_args) = match &delegated {
         Some(delegated) => (delegated.method, &delegated.args),
-        None => (request.method.as_str(), &request.args),
+        None => (selected_method, selected_args),
     };
     let kind = match method_kind(method) {
         Some(kind) => kind,
@@ -214,21 +245,52 @@ fn evaluate_mode(
         crate::codex_live_wait_build::prepare(method, request_args, Path::new(&request.guard_home));
     // A warm call reuses a kept connection: reopening parsed the whole schema
     // on every call (see `guard_store_write_cache`).
-    let connection = crate::guard_store_write_cache::open_read_write_cached(&path)?;
+    let mut connection = crate::guard_store_write_cache::open_read_write_cached(&path)?;
     connection.busy_timeout(Duration::from_millis(busy_timeout_ms))?;
-    apply_pragmas(&connection)?;
+    apply_pragmas(&mut connection)?;
     // A total read only writes for the one-time rebuild a migration requests;
     // every other call stays lock-free.
     let args = Args(prepared.as_ref().unwrap_or(request_args));
     // A retry's block check alone writes nothing: it keeps the lock-free read
-    // the separate block lookup had. A receipt redaction check that would
-    // change nothing is also a read.
+    // the separate block lookup had. A receipt redaction check or outbox
+    // binding refresh that would change nothing is also a read.
     // The no-op check is the whole call: it is not dispatched, so a marker a
     // concurrent writer changes in between is left to the next sync's check
     // rather than written outside a transaction.
-    let skipped = method == "receipt_redaction_bookkeeping"
-        && crate::guard_store_receipt_redaction::is_noop(&connection, &args)?;
-    let kind = if (method == "settle_native_review_reuse" && !args.flag("spend")?) || skipped {
+    let skipped_payload = match method {
+        "receipt_redaction_bookkeeping"
+            if crate::guard_store_receipt_redaction::is_noop(&connection, &args)? =>
+        {
+            Some(Value::Null)
+        }
+        "refresh_review_event_outbox_binding"
+            if crate::guard_store_outbox_binding::refresh_is_noop(
+                &connection,
+                &request.source,
+                None,
+            )? =>
+        {
+            Some(json!(0))
+        }
+        "refresh_review_event_outbox_binding_for_identity" => {
+            let supplied = crate::guard_store_outbox_binding::normalized_binding([
+                args.str("oauth_subject_hash")?,
+                args.str("workspace_id")?,
+                args.str("machine_id")?,
+                args.str("machine_installation_id")?,
+            ])?;
+            crate::guard_store_outbox_binding::refresh_is_noop(
+                &connection,
+                &request.source,
+                Some(&supplied),
+            )?
+            .then(|| json!(0))
+        }
+        _ => None,
+    };
+    let kind = if (method == "settle_native_review_reuse" && !args.flag("spend")?)
+        || skipped_payload.is_some()
+    {
         Kind::Read
     } else if (method == "count_receipts"
         && kind == Kind::Read
@@ -249,8 +311,8 @@ fn evaluate_mode(
         Kind::Snapshot => connection.execute_batch("BEGIN")?,
         Kind::Read => {}
     }
-    let outcome = if skipped {
-        Ok(Value::Null)
+    let outcome = if let Some(payload) = skipped_payload {
+        Ok(payload)
     } else {
         dispatch(
             &connection,
@@ -287,9 +349,10 @@ fn evaluate_mode(
         committed?;
         *committed_write = writes;
     }
-    let generation = (!isolated && connection.total_changes() > initial_changes)
-        .then(|| outbox_generation(&connection))
-        .transpose()?;
+    let generation =
+        (report_generation && !isolated && connection.total_changes() > initial_changes)
+            .then(|| outbox_generation(&connection))
+            .transpose()?;
     // A paused review's hook response is rendered once its row is stored.
     let payload = match &delegated {
         Some(delegated) => {
@@ -318,14 +381,24 @@ fn evaluate_mode(
     Ok((payload, generation))
 }
 
-fn apply_pragmas(connection: &Connection) -> StoreResult<()> {
-    let journal: String = connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
-    if journal.eq_ignore_ascii_case("wal") {
-        connection.execute_batch("pragma synchronous=NORMAL")?;
+fn apply_pragmas(
+    connection: &mut crate::guard_store_write_cache::CachedConnection,
+) -> StoreResult<()> {
+    let state = *connection.pragmas_mut();
+    if !state.wal_synchronous_applied {
+        let journal: String =
+            connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        if journal.eq_ignore_ascii_case("wal") {
+            connection.execute_batch("pragma synchronous=NORMAL")?;
+            connection.pragmas_mut().wal_synchronous_applied = true;
+        }
     }
-    connection.execute_batch(&format!(
-        "pragma cache_size=-{CACHE_SIZE_KIB}; pragma mmap_size={MMAP_SIZE_BYTES};"
-    ))?;
+    if !state.base_applied {
+        connection.execute_batch(&format!(
+            "pragma cache_size=-{CACHE_SIZE_KIB}; pragma mmap_size={MMAP_SIZE_BYTES};"
+        ))?;
+        connection.pragmas_mut().base_applied = true;
+    }
     Ok(())
 }
 
@@ -400,4 +473,46 @@ fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
 #[cfg(test)]
 pub(crate) fn method_is_snapshot_for_test(method: &str) -> bool {
     method_kind(method) == Some(Kind::Snapshot)
+}
+
+#[cfg(test)]
+mod request_digest_tests {
+    use super::request_digest;
+    use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
+    use serde_json::{json, Value};
+
+    fn request(method: &str, args: Value) -> GuardStoreRequestV1 {
+        serde_json::from_value(json!({
+            "schema": GUARD_STORE_REQUEST_SCHEMA,
+            "request_id": "digest",
+            "store_path": "/guard-home/guard.db",
+            "guard_home": "/guard-home",
+            "method": method,
+            "source": "guard",
+            "busy_timeout_ms": 5000,
+            "args": args,
+        }))
+        .expect("valid GuardStore request")
+    }
+
+    #[test]
+    fn integrity_key_digest_is_ignored_inside_pause_effect_envelope() {
+        let base = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "c2VjcmV0"},
+            }),
+        );
+        let other = request(
+            "hook_review_pause_effect",
+            json!({
+                "action": "saved_decision",
+                "method": "record_native_review_admission",
+                "args": {"integrity_key_id": "key-1", "integrity_key_b64": "ZGlmZmVyZW50"},
+            }),
+        );
+        assert_eq!(request_digest(&base), request_digest(&other));
+    }
 }

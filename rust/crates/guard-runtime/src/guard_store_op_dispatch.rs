@@ -227,8 +227,9 @@ pub(crate) fn dispatch(
         "consume_native_review_approval" => native_review_consume::consume(connection, args),
         "matching_native_review_block" => native_review_consume::matching_block(connection, args),
         "settle_native_review_reuse" => native_review_consume::settle(connection, args),
+        "spend_native_review_live_resume" => native_review_consume::live_resume(connection, args),
         crate::native_admitted_call::RECORD_METHOD | crate::native_admitted_call::REVIEW_METHOD => {
-            crate::native_admitted_call::record(connection, args)
+            crate::native_admitted_call::record_method(connection, guard_home, method, args)
         }
         "native_admitted_call" => crate::native_admitted_call::lookup(connection, args),
         "add_approval_request" => queue_with_live_wait(connection, args, |args| {

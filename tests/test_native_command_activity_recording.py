@@ -70,6 +70,7 @@ class _ReceiptWriter:
     """Records receipt submissions; every other evidence call is accepted."""
 
     supports_final_pre_tool_activity = False
+    supports_hook_edge_evidence = True
 
     def __init__(self) -> None:
         self.receipts: list[object] = []
@@ -79,6 +80,20 @@ class _ReceiptWriter:
         return True
 
     def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+        return True
+
+    def submit_hook_edge_evidence(
+        self,
+        *,
+        receipt: object,
+        receipt_recorded: bool,
+        activity: object,
+        activity_recorded: bool,
+    ) -> bool:
+        if receipt is not None and not receipt_recorded:
+            self.submit_native_decision_receipt(receipt=receipt)
+        if isinstance(activity, dict) and not activity_recorded:
+            self.submit_pre_tool_activity(**activity)
         return True
 
     def submit_post_tool_activity(self, **_kwargs: object) -> bool:
@@ -253,20 +268,17 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     assert activities == ([] if recorded else ["warn"])
 
 
-def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pre_tool_activity_uses_the_rust_edge_handoff(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     calls: list[dict[str, object]] = []
 
     class _FinalWriter:
-        supports_final_pre_tool_activity = True
+        supports_hook_edge_evidence = True
 
-        def submit_final_pre_tool_activity(self, **kwargs: object) -> bool:
+        def submit_hook_edge_evidence(self, **kwargs: object) -> bool:
             calls.append(kwargs)
             return True
-
-        def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
-            pytest.fail("legacy split handoff used")
 
     writer = _FinalWriter()
     host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
@@ -283,63 +295,17 @@ def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, m
     assert response["policy_action"] == "warn"
     assert calls == [
         {
-            "harness": "codex",
-            "payload": {"tool_name": "Bash"},
-            "response": {"policy_action": "warn", "prompted": False},
-            "settled": True,
             "receipt": {"decision_id": "decision-1"},
-            "receipt_id": "decision-1",
+            "receipt_recorded": False,
+            "activity": {
+                "harness": "codex",
+                "payload": {"tool_name": "Bash"},
+                "response": {"policy_action": "warn", "prompted": False},
+                "settled": True,
+            },
+            "activity_recorded": False,
         }
     ]
-
-
-@pytest.mark.parametrize("missing_feature", [True, False])
-def test_only_an_explicitly_missing_feature_replays_evidence_to_an_older_writer(
-    monkeypatch: pytest.MonkeyPatch, missing_feature: bool
-) -> None:
-    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
-    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceUnavailableError
-
-    calls: list[tuple[str, object]] = []
-
-    class Writer:
-        supports_hook_edge_evidence = True
-        supports_final_pre_tool_activity = True
-
-        def submit_hook_edge_evidence(self, **kwargs):
-            calls.append(("edge", kwargs["receipt"]["decision_id"]))
-            error = ResidentEvidenceUnavailableError()
-            if missing_feature:
-                error.reason = "resident_evidence_client_hook_edge_evidence_feature_missing"
-            raise error
-
-        def submit_final_pre_tool_activity(self, **kwargs):
-            calls.append(("final", kwargs["receipt_id"]))
-            error = ResidentEvidenceUnavailableError()
-            error.reason = "resident_evidence_client_final_pre_tool_feature_missing"
-            raise error
-
-        def submit_native_decision_receipt(self, *, receipt):
-            calls.append(("receipt", receipt["decision_id"]))
-            return True
-
-        def submit_pre_tool_activity(self, **kwargs):
-            calls.append(("activity", kwargs["receipt_id"]))
-
-    # Run queued work after another hook has already submitted its response.
-    queued = []
-    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: queued.append(action))
-    host = type("Host", (), {"activity_writer": Writer()})()
-    for call_id in ("first", "second"):
-        evidence._record_native_pre_activity(host, "codex", {}, {}, {"decision_id": call_id})
-    for action in reversed(queued):
-        if missing_feature:
-            action()
-        else:
-            with pytest.raises(ResidentEvidenceUnavailableError):
-                action()
-    phases = ("edge", "final", "receipt", "activity") if missing_feature else ("edge",)
-    assert calls == [(phase, decision_id) for decision_id in ("second", "first") for phase in phases]
 
 
 def test_edge_handoff_links_a_previously_recorded_receipt_once(native_hook_force: Path, tmp_path: Path) -> None:

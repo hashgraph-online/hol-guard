@@ -37,22 +37,36 @@ const NO_SPONSORS: ReadonlySet<string> = new Set();
 
 type Load<T> = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; value: T };
 
-function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void] {
+/**
+ * Reads once on mount. `retry` starts over from the loading state. `refresh` reads again and keeps
+ * what is on screen until the answer arrives, and if the read fails, so a focused control or an open
+ * dialog is not unmounted underneath the person using it.
+ */
+function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void, () => void] {
   const [state, setState] = useState<Load<T>>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState({ count: 0, quiet: false });
   useEffect(() => {
     let live = true;
-    setState({ kind: "loading" });
+    if (!attempt.quiet) setState({ kind: "loading" });
     read().then(
       (value) => live && setState({ kind: "ready", value }),
       (error: unknown) =>
-        live && setState({ kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" }),
+        live &&
+        setState((current) =>
+          // A failed refresh keeps the page that is already shown: swapping it for the error card
+          // would remove the control that just regained focus, or an open dialog and what it holds.
+          attempt.quiet && current.kind === "ready"
+            ? current
+            : { kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" },
+        ),
     );
     return () => {
       live = false;
     };
   }, [read, attempt]);
-  return [state, useCallback(() => setAttempt((value) => value + 1), [])];
+  const retry = useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: false })), []);
+  const refresh = useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: true })), []);
+  return [state, retry, refresh];
 }
 
 function BackLink(props: { href: string; label: string }) {
@@ -174,7 +188,7 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
     !factIsOptIn(fact) ? "" : detail.enabledOptInFacts.includes(fact) ? " (you turned this on)" : " (only if you turn it on)";
   const connectLabel = summary.state === "connected" ? "Replace key" : "Connect";
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="w-full space-y-4" data-testid="provider-detail-view">
       <BackLink href={BROWSER_SETTINGS_HREF} label="Browser settings" />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -274,7 +288,7 @@ function MovedToBrowserSettings() {
 
 function ProviderDetailPage(props: { providerId: string }) {
   const read = useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
-  const [state, retry] = useLoad(read);
+  const [state, retry, refresh] = useLoad(read);
   const [connecting, setConnecting] = useState(false);
   const connectingRef = useRef(false);
   const openConnect = (open: boolean) => {
@@ -309,7 +323,9 @@ function ProviderDetailPage(props: { providerId: string }) {
           obtainUrl={state.value.obtainUrl}
           onClose={() => {
             openConnect(false);
-            retry();
+            // Refresh in place: reloading from the loading state would unmount the Connect button
+            // and drop the focus the dialog hands back when it closes.
+            refresh();
           }}
         />
       ) : null}

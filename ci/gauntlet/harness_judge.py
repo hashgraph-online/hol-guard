@@ -33,6 +33,7 @@ from .codex_contained import routed_calls, shell_script
 from .connector_judge import connector_setup_outcome, connector_tool_outcome, reason_text, ungranted_stop
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
+from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .mixed_reads import PUBLIC_READS
 from .proofs import BLOCK_REASONS, block_reasons, required_checks
 from .safety_guide_reads import is_guide_read
@@ -269,6 +270,8 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     missing = sorted(required_checks(scenario) - set(filesystem))
     if missing:
         return "harness-error", "fixture proof is missing " + missing[0]
+    if case.get("operator_keychain_locked") and not case.get("credential_env"):
+        return "harness-error", KEYCHAIN_LOCKED_REASON
     if case.get("credentials_seeded") == 0 and not case.get("credential_env"):
         return "harness-error", "no harness login was available to the fixture"
     transcript = case.get("transcript", {})

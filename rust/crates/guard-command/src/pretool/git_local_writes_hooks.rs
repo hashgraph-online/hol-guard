@@ -37,7 +37,7 @@ pub(super) const CHECKOUT_HOOKS: &[&str] = &[
 pub(super) fn write_hooks(
     original: &CommandSegmentV1,
 ) -> Option<(&'static [&'static str], Option<start::Target>)> {
-    let stripped = super::super::segment_proof::without_stderr_merge(original);
+    let stripped = super::super::segment_proof::without_quiet_stderr(original);
     let segment = stripped.as_ref().unwrap_or(original);
     if segment.executable.as_deref() != Some("git")
         || segment.pipeline_index != 0

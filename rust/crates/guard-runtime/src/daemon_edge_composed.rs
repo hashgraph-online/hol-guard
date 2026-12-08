@@ -172,7 +172,8 @@ pub(super) fn respond(
                 "home_dir".to_owned(),
                 config.user_home.as_deref().map_or(Value::Null, Value::from),
             );
-            super::writes::headless::get(path, request.query, config, args)?
+            let query = runtime_query(request, path, config);
+            super::writes::headless::get(path, &query, config, args)?
         }
         path if EXTENSION_CONTROL_READS.contains(&path) => whole_reply(library::call_resident(
             config,
@@ -181,6 +182,21 @@ pub(super) fn respond(
         )),
         _ => None,
     }
+}
+
+/// The query a control read runs with. A browser connect link's session never
+/// gets approval items or receipts from `GET /v1/runtime`: they belong to
+/// every AI tool and the connect page reads neither.
+fn runtime_query(request: &Request<'_>, path: &str, config: &ReadConfig) -> String {
+    if path == "/v1/runtime"
+        && super::super::auth::holds_only_connect_sessions(request, &config.token)
+    {
+        return format!(
+            "{}&include_items=false&include_receipts=false",
+            request.query
+        );
+    }
+    request.query.to_owned()
 }
 
 /// `GET /v1/capabilities` from the harness setup items.

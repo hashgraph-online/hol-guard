@@ -498,6 +498,7 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
           "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
@@ -568,6 +569,7 @@
           "src/codex_plugin_scanner/guard/containment_*.py",
           "src/codex_plugin_scanner/guard/desktop_core_currency.py",
           "src/codex_plugin_scanner/guard/shims.py",
+          "src/codex_plugin_scanner/guard/package_posture.py",
           "src/codex_plugin_scanner/guard/package_shim_*.py",
           "src/codex_plugin_scanner/guard/protect.py"
         ],

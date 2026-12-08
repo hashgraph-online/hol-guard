@@ -9,11 +9,11 @@ mod fresh_checkout;
 
 use fresh_checkout::{fresh_checkout, listing_of_fresh_checkouts, reads_outside_fresh_checkouts};
 
-pub(crate) use super::stderr_merge::without_stderr_merge;
+pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge};
 
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
-pub(in crate::pretool) use cwd::verified_leading_cd_target;
+pub(in crate::pretool) use cwd::{verified_cd_step_target, verified_leading_cd_target};
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]
@@ -410,6 +410,7 @@ pub(super) fn stdin_filter_segment(segment: &crate::CommandSegmentV1) -> bool {
                     &super::listing_reads::literal_words(&segment.text),
                 ))
             || (basename == "sed" && safe_reads::safe_sed_stdin_arguments(&segment.arguments))
+            || (basename == "awk" && super::awk_reads::safe_awk_stdin_segment(segment))
             || super::stdin_filters::safe_arguments(basename, &segment.arguments))
 }
 
@@ -622,7 +623,14 @@ pub(super) fn exact_safe_segment_with_context(
         "go" => {
             // A peer step may create go.mod/go.work after the filesystem
             // proof and before Go selects a toolchain from PATH.
+            // The inherited settings are judged in the context; one written
+            // in front of the command (`APPDATA=<dir> go env ...`) moves the
+            // stored file or the toolchain for this run alone.
             no_peer_creates(model, segment)
+                && !segment
+                    .environment_names
+                    .iter()
+                    .any(|name| super::go_toolchain::go_toolchain_selector(name))
                 && super::go_toolchain::safe_go_probe(&segment.arguments, context)
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
@@ -806,11 +814,11 @@ pub(super) fn exact_safe_segment_with_context(
         "psql" => super::postgres_reads::safe_psql_arguments(&segment.arguments, context),
         "sqlite3" => super::sqlite_reads::safe_sqlite3_arguments(&segment.arguments, context),
         "npm" => {
-            super::npm_reads::read_only_neighbors(model, "npm")
+            super::npm_reads::read_only_neighbors(model, "npm", context)
                 && super::npm_reads::safe_npm_read(&segment.arguments, context)
         }
         "pnpm" => {
-            super::npm_reads::read_only_neighbors(model, "pnpm")
+            super::npm_reads::read_only_neighbors(model, "pnpm", context)
                 && super::pnpm_reads::safe_pnpm_read(&segment.arguments, context)
         }
         "pip" | "pip3" => super::pip_reads::safe_pip_segment(model, segment, context),
@@ -922,11 +930,15 @@ pub(super) fn exact_safe_segment_with_context(
             model.segments.len() == 1
                 && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
         }
-        "awk" => super::awk_reads::safe_awk_arguments(
-            &segment.arguments,
-            segment.pipeline_index > 0,
-            context,
-        ),
+        // A piped stage's words must reach awk as written: an unquoted `$` in
+        // an assignment operand can split into a file operand awk then reads.
+        "awk" => {
+            super::awk_reads::safe_awk_arguments(
+                &segment.arguments,
+                segment.pipeline_index > 0,
+                context,
+            ) && (segment.pipeline_index == 0 || super::awk_reads::words_literal(segment))
+        }
         "python" | "python3" | "node" | "nodejs" => {
             super::safe_scalar::version_probe_arguments(basename, &segment.arguments)
                 || super::python_filter::inline_program(basename, model, segment, context)

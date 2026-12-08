@@ -20,6 +20,7 @@ pub mod detached;
 #[cfg(target_os = "macos")]
 pub mod host_owner;
 pub mod probe;
+pub mod process_signer;
 pub use probe::main as probe_main;
 #[cfg(target_os = "macos")]
 mod macos_code_image;
@@ -360,7 +361,7 @@ pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
     run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
-    STAGED_ENVIRONMENT,
+    ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
 pub use windows::AppContainer;

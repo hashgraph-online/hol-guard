@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rusqlite::Connection;
 
-use super::{file_key, keep, open, open_read_write_cached, take, Idle, MAX_IDLE};
+use super::{file_key, keep, open, open_read_write_cached, take, Idle, PragmaState, MAX_IDLE};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -74,10 +74,20 @@ fn only_a_connection_for_the_same_file_is_reused() {
     write(&path, 1);
     let key = file_key(&path).expect("key");
     let mut idle = Vec::new();
-    keep(&mut idle, key.clone(), open(&path).unwrap());
+    keep(
+        &mut idle,
+        key.clone(),
+        open(&path).unwrap(),
+        PragmaState::default(),
+    );
     assert!(take(&mut idle, &key).is_some());
     assert!(take(&mut idle, &key).is_none());
-    keep(&mut idle, key.clone(), open(&path).unwrap());
+    keep(
+        &mut idle,
+        key.clone(),
+        open(&path).unwrap(),
+        PragmaState::default(),
+    );
     let next = home.join("next.db");
     write(&next, 2);
     std::fs::rename(&next, &path).unwrap();
@@ -95,7 +105,7 @@ fn an_open_transaction_is_never_kept() {
     let connection = open(&path).unwrap();
     connection.execute_batch("begin immediate").unwrap();
     let mut idle = Vec::new();
-    keep(&mut idle, key, connection);
+    keep(&mut idle, key, connection, PragmaState::default());
     assert!(idle.is_empty());
 }
 
@@ -105,9 +115,41 @@ fn the_oldest_kept_connection_makes_room() {
     let mut idle: Vec<Idle> = Vec::new();
     for path in &homes {
         write(path, 1);
-        keep(&mut idle, file_key(path).expect("key"), open(path).unwrap());
+        keep(
+            &mut idle,
+            file_key(path).expect("key"),
+            open(path).unwrap(),
+            PragmaState::default(),
+        );
     }
     assert_eq!(idle.len(), MAX_IDLE);
     assert!(take(&mut idle, &file_key(&homes[0]).expect("key")).is_none());
     assert!(take(&mut idle, &file_key(&homes[MAX_IDLE]).expect("key")).is_some());
+}
+
+#[test]
+fn pragma_state_persists_across_reuse_and_resets_when_replaced() {
+    let home = home();
+    let path = home.join("guard.db");
+    write(&path, 1);
+    let key = file_key(&path).expect("key");
+    let mut idle = Vec::new();
+    let applied = PragmaState {
+        base_applied: true,
+        wal_synchronous_applied: true,
+    };
+    keep(&mut idle, key.clone(), open(&path).unwrap(), applied);
+    let (_, reused_pragmas) = take(&mut idle, &key).expect("reused connection");
+    assert_eq!(reused_pragmas, applied);
+
+    keep(&mut idle, key.clone(), open(&path).unwrap(), applied);
+    let next = home.join("next.db");
+    write(&next, 9);
+    std::fs::rename(&next, &path).unwrap();
+    let replaced = file_key(&path).expect("key");
+    assert_ne!(replaced, key);
+    assert!(take(&mut idle, &replaced).is_none());
+    assert!(idle.is_empty());
+    let mut fresh = open_read_write_cached(&path).unwrap();
+    assert_eq!(*fresh.pragmas_mut(), PragmaState::default());
 }

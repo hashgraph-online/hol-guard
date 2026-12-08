@@ -90,6 +90,7 @@ fn run_python_as(
             stage_executable: false,
             staged_environment: None,
             git_metadata: None,
+            winsock: false,
         })
         .unwrap(),
     )
@@ -134,6 +135,7 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         stage_executable: false,
         staged_environment: None,
         git_metadata: None,
+        winsock: false,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -190,8 +192,8 @@ fn profile_files_outside_the_snapshot_are_unreadable() {
     }
 }
 
-/// A workspace-contained Python run takes the build path, but only Node gets
-/// `registryRead`, so it still cannot open the user's hive.
+/// A workspace-contained Python run takes the build path and holds
+/// `registryRead`, but its restricted token still cannot open the user's hive.
 #[test]
 fn a_python_build_cannot_read_the_user_registry() {
     let (_directory, workspace) = workspace();
@@ -234,8 +236,8 @@ fn user_registry_is_unreadable() {
     }
 }
 
-/// Without a registry capability Winsock cannot even start, which is stricter
-/// than a denied connection; either outcome leaves the network unreachable.
+/// The container holds no network capability, so a connection is refused even
+/// though Winsock starts; an import or start failure would also be a denial.
 #[test]
 fn network_is_unavailable() {
     let (_directory, workspace) = workspace();
@@ -288,6 +290,7 @@ fn snapshot_budget_fails_closed() {
         stage_executable: false,
         staged_environment: None,
         git_metadata: None,
+        winsock: false,
     });
     assert!(result.is_err());
 }
@@ -410,6 +413,7 @@ fn build_run_publishes_only_declared_output() {
         stage_executable: true,
         staged_environment: None,
         git_metadata: None,
+        winsock: false,
     })
     .unwrap();
     assert_eq!(
@@ -473,6 +477,7 @@ fn failed_build_publishes_nothing() {
         stage_executable: true,
         staged_environment: None,
         git_metadata: None,
+        winsock: false,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -523,6 +528,7 @@ fn build_network_is_unavailable() {
         stage_executable: true,
         staged_environment: None,
         git_metadata: None,
+        winsock: false,
     })
     .unwrap();
     assert_eq!(

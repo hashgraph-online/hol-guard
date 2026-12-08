@@ -164,6 +164,13 @@ fn python_name(executable: &str) -> bool {
         })
 }
 
+/// Whether a launch starts a Python interpreter, which runs with Winsock:
+/// pytest plugins such as anyio import `asyncio`, and `asyncio` creates a
+/// socket on import. Every other program keeps LPAC, which refuses sockets.
+fn winsock(executable: &Path) -> bool {
+    executable.to_str().is_some_and(python_name)
+}
+
 fn node_name(executable: &str) -> bool {
     let name = Path::new(executable)
         .file_name()
@@ -312,6 +319,12 @@ struct Launch {
     /// A workspace-contained Python launch's import path: one folder of the
     /// private copy, relative to the run's directory.
     python_path: Option<PathBuf>,
+    /// A workspace-contained cargo launch: the toolchain copied beside the
+    /// snapshot, and the environment the run starts with.
+    cargo: Option<cargo::CargoLaunch>,
+    /// A workspace-contained go launch: the Go root copied beside the
+    /// snapshot, and the environment the run starts with.
+    go: Option<go::GoLaunch>,
 }
 
 /// The staged dependencies and published outputs of a node build launch.
@@ -421,16 +434,17 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         Path::new(cwd.ok_or_else(invalid)?),
     )?;
     let (executable, rest) = command.split_first().ok_or_else(invalid)?;
-    // Only a workspace-contained Python launch takes an import path.
+    // Only a workspace-contained Python launch or a contained pytest launch
+    // takes an import path.
     let python_path = match python_path {
         None => None,
-        Some(value) if workspace_writes && python_name(executable) => {
+        Some(value) if (workspace_writes && python_name(executable)) || pytest => {
             Some(copy_relative(value).ok_or_else(invalid)?)
         }
         Some(_) => return Err(invalid()),
     };
     if pytest {
-        return pytest::launch(workspace, cwd, timeout, executable, rest);
+        return pytest::launch(workspace, cwd, timeout, executable, rest, python_path);
     }
     if node && !build {
         // Node's JavaScript realpath lstats the drive root, which an LPAC
@@ -454,6 +468,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes: false,
             python_path: None,
+            cargo: None,
+            go: None,
         });
     }
     if !build {
@@ -474,6 +490,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes: false,
             python_path: None,
+            cargo: None,
+            go: None,
         });
     }
     // A workspace-contained Python run: an all-users interpreter on the
@@ -496,7 +514,19 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes,
             python_path,
+            cargo: None,
+            go: None,
         });
+    }
+    // A workspace-contained cargo run: the toolchain's own `cargo.exe`, which
+    // the planner resolved, on the private copy of the crate.
+    if workspace_writes && cargo::named(executable) {
+        return cargo::launch(workspace, cwd, timeout, executable, rest);
+    }
+    // A workspace-contained go run: the distribution's own `go.exe`, which
+    // the planner resolved, on the private copy of the module.
+    if workspace_writes && go::named(executable) {
+        return go::launch(workspace, cwd, timeout, executable, rest);
     }
     if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
         return Ok(launch);
@@ -566,6 +596,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         environment_interpreter: None,
         workspace_writes,
         python_path: None,
+        cargo: None,
+        go: None,
     })
 }
 
@@ -667,6 +699,35 @@ fn withheld<'a>(patterns: &'a [Regex], keep: Option<&'a Path>) -> impl Fn(&Path)
     }
 }
 
+/// What a toolchain copy leaves out: the files a run does not need, and,
+/// like every other staged tree, credential material and Git metadata.
+fn toolchain_withheld<'a>(
+    host: &'static str,
+    patterns: &'a [Regex],
+) -> impl Fn(&Path) -> bool + 'a {
+    let unneeded = cargo::withheld(host);
+    let credentials = dependency_withheld(patterns);
+    move |relative: &Path| unneeded(relative) || credentials(relative)
+}
+
+/// Whether `relative` lies in a `target` folder beside a `Cargo.toml` of the
+/// workspace, or at its root: build output cargo does not read, wherever the
+/// crate sits. A source folder that merely has that name, with no manifest
+/// beside it, stays.
+fn cargo_output_folder(workspace: &Path, relative: &Path) -> bool {
+    let mut parent = PathBuf::new();
+    for component in relative.components() {
+        if component.as_os_str().eq_ignore_ascii_case("target")
+            && (parent.as_os_str().is_empty()
+                || workspace.join(&parent).join("Cargo.toml").is_file())
+        {
+            return true;
+        }
+        parent.push(component);
+    }
+    false
+}
+
 /// Dependencies keep their own bulky directories; only credential material
 /// and Git metadata stay out.
 fn dependency_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
@@ -729,14 +790,24 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .map(|pattern| Regex::new(pattern))
         .collect::<Result<_, _>>()
         .map_err(|_| error(UNAVAILABLE, "Credential patterns are unavailable."))?;
-    let withhold = withheld(&patterns, launch.environment.as_deref());
+    let base_withhold = withheld(&patterns, launch.environment.as_deref());
+    // A cargo run builds in a private target folder, so the `target` folder
+    // of any crate the workspace holds is never copied in.
+    let cargo_run = launch.cargo.is_some();
+    let withhold = |relative: &Path| {
+        base_withhold(relative) || (cargo_run && cargo_output_folder(&launch.workspace, relative))
+    };
     let withhold_dependency = dependency_withheld(&patterns);
     let withhold_outside = outside_environment_withheld(&patterns);
-    let mut environment = environment(
-        &launch.executable,
-        launch.node,
-        launch.environment_binaries.as_deref(),
-    );
+    let mut environment = match (&launch.cargo, &launch.go) {
+        (Some(cargo), _) => cargo.environment.clone(),
+        (None, Some(go)) => go.environment.clone(),
+        (None, None) => environment(
+            &launch.executable,
+            launch.node,
+            launch.environment_binaries.as_deref(),
+        ),
+    };
     if let Some(interpreter) = &launch.environment_interpreter {
         environment.push(("__PYVENV_LAUNCHER__".into(), interpreter.into()));
     }
@@ -749,14 +820,45 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         Some(_) => (MAX_DEPENDENCY_ENTRIES, MAX_DEPENDENCY_BYTES),
         None => (MAX_ENTRIES, MAX_BYTES),
     };
-    let outside = launch.outside_environment.as_deref().map(|source| {
-        guard_contained_process::StagedEnvironment {
-            source,
-            withhold: &withhold_outside,
+    // The toolchain copy leaves out what a run does not need and, like every
+    // other staged tree, credential material and Git metadata.
+    let withhold_toolchain = launch
+        .cargo
+        .as_ref()
+        .map(|cargo| toolchain_withheld(cargo.host, &patterns));
+    let withhold_go = launch.go.as_ref().map(|go| {
+        let unneeded = go::withheld(go.tools);
+        let credentials = dependency_withheld(&patterns);
+        move |relative: &Path| unneeded(relative) || credentials(relative)
+    });
+    let go_program = Path::new(go::PROGRAM);
+    let outside = match (&launch.cargo, &withhold_toolchain, &launch.go, &withhold_go) {
+        (_, _, Some(go), Some(withhold_go)) => Some(guard_contained_process::StagedEnvironment {
+            source: &go.root,
+            executable: Some(go_program),
+            withhold: withhold_go,
             max_entries: MAX_DEPENDENCY_ENTRIES,
             max_bytes: MAX_DEPENDENCY_BYTES,
+        }),
+        (Some(cargo), Some(withhold_toolchain), _, _) => {
+            Some(guard_contained_process::StagedEnvironment {
+                source: &cargo.sysroot,
+                executable: Some(&cargo.program),
+                withhold: withhold_toolchain,
+                max_entries: MAX_DEPENDENCY_ENTRIES,
+                max_bytes: MAX_DEPENDENCY_BYTES,
+            })
         }
-    });
+        _ => launch.outside_environment.as_deref().map(|source| {
+            guard_contained_process::StagedEnvironment {
+                source,
+                executable: None,
+                withhold: &withhold_outside,
+                max_entries: MAX_DEPENDENCY_ENTRIES,
+                max_bytes: MAX_DEPENDENCY_BYTES,
+            }
+        }),
+    };
     // Inline Python that starts Git reads the repository from a copy of its
     // state, with a configuration holding only how Git reads the working tree.
     let git_config = (!launch.node
@@ -838,6 +940,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             stage_executable: launch.node,
             staged_environment: outside,
             git_metadata,
+            winsock: winsock(&launch.executable),
         },
     )
     .map_err(|failure| {
@@ -879,8 +982,14 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
 
 #[path = "windows_readonly_bun.rs"]
 mod bun;
+#[path = "windows_readonly_cargo.rs"]
+pub(crate) mod cargo;
 #[path = "windows_readonly_git.rs"]
 mod git;
+#[path = "windows_readonly_go.rs"]
+pub(crate) mod go;
+#[path = "windows_readonly_import_folder.rs"]
+mod import_folder;
 #[path = "windows_readonly_pytest.rs"]
 mod pytest;
 

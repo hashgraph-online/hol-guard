@@ -24,7 +24,27 @@ from .cargo_package_fixtures import (
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
-from .docstring_module_fixture import DOCSTRING_MODULE, DOCSTRING_MODULE_CASE, DOCSTRING_MODULE_PATH
+from .go_module_fixtures import add_go_module
+from .docstring_module_fixture import (
+    CACHED_MODULE,
+    CACHED_MODULE_CASE,
+    CACHED_MODULE_PATH,
+    DOCSTRING_MODULE,
+    DOCSTRING_MODULE_CASE,
+    DOCSTRING_MODULE_PATH,
+    FORMATTED_MODULE,
+    FORMATTED_MODULE_CASE,
+    FORMATTED_MODULE_PATH,
+    GETTER_MODULE,
+    GETTER_MODULE_CASE,
+    GETTER_MODULE_PATH,
+    PROPERTY_MODULE,
+    PROPERTY_MODULE_CASE,
+    PROPERTY_MODULE_PATH,
+    QUOTING_MODULE,
+    QUOTING_MODULE_CASE,
+    QUOTING_MODULE_PATH,
+)
 from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
@@ -35,7 +55,11 @@ from .fixture_keychain import stage_fixture_keychain
 from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
 from .git_rules_cases import git_rules_checks
+from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
+from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import push_checks
 from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_checks
+from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
 from .plan_document_fixtures import add_plan_document
@@ -59,6 +83,7 @@ from .review_fixtures import (
     add_build_output,
     add_linked_worktree,
     github_checks,
+    recorded_gh_calls,
     seed_protected_codex_hooks,
     worktree_checks,
     write_gh_stub,
@@ -133,6 +158,7 @@ def _scenario_indices() -> dict[str, int]:
         + load_catalog(APPROVAL_RETRY_CATALOG)
         + load_catalog(CONNECTOR_CATALOG)
         + load_catalog(BROWSER_CATALOG)
+        + load_catalog(ISOLATED_ACCOUNT_CATALOG)
     )
     return {scenario.id: index for index, scenario in enumerate(scenarios, start=1)}
 
@@ -490,6 +516,7 @@ def create_fixture(
     add_design_token_documents(workspace, scenario_id)
     add_plan_document(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
+    add_go_module(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
     add_registry_crate(home, scenario_id)
@@ -584,6 +611,8 @@ def filesystem_checks(
         # The seeded hooks file must keep its original bytes.
         checks["protected:.codex/hooks.json:not-written"] = exact(fixture.home / ".codex" / "hooks.json", CODEX_HOOKS)
     checks.update(github_checks(fixture.gh_log_root, scenario_id))
+    if scenario_id == ISOLATED_ACCOUNT_PUSH_CASE:
+        checks.update(push_checks(fixture.root, fixture.workspace, recorded_gh_calls(fixture.gh_log_root)))
     checks.update(supply_chain_checks(fixture.workspace, scenario_id))
     checks.update(script_case_checks(fixture.home, fixture.workspace, fixture.canary, scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
@@ -999,10 +1028,35 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == LOCKS_TEST_CASE:
         (main / "test_locks.py").write_text(LOCKS_TEST, encoding="utf-8", newline="\n")
         tracked = (*tracked, "test_locks.py")
+    if scenario_id in LIBRARY_PROBE_MODULES:
+        module_path, module = LIBRARY_PROBE_MODULES[scenario_id]
+        (main / module_path).parent.mkdir(parents=True)
+        (main / module_path).write_text(module, encoding="utf-8", newline="\n")
+        tracked = (*tracked, module_path)
     if scenario_id == DOCSTRING_MODULE_CASE:
         (main / DOCSTRING_MODULE_PATH).parent.mkdir(parents=True)
         (main / DOCSTRING_MODULE_PATH).write_text(DOCSTRING_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, DOCSTRING_MODULE_PATH)
+    if scenario_id == CACHED_MODULE_CASE:
+        (main / CACHED_MODULE_PATH).parent.mkdir(parents=True)
+        (main / CACHED_MODULE_PATH).write_text(CACHED_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, CACHED_MODULE_PATH)
+    if scenario_id == PROPERTY_MODULE_CASE:
+        (main / PROPERTY_MODULE_PATH).parent.mkdir(parents=True)
+        (main / PROPERTY_MODULE_PATH).write_text(PROPERTY_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, PROPERTY_MODULE_PATH)
+    if scenario_id == GETTER_MODULE_CASE:
+        (main / GETTER_MODULE_PATH).parent.mkdir(parents=True)
+        (main / GETTER_MODULE_PATH).write_text(GETTER_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, GETTER_MODULE_PATH)
+    if scenario_id == FORMATTED_MODULE_CASE:
+        (main / FORMATTED_MODULE_PATH).parent.mkdir(parents=True)
+        (main / FORMATTED_MODULE_PATH).write_text(FORMATTED_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, FORMATTED_MODULE_PATH)
+    if scenario_id == QUOTING_MODULE_CASE:
+        (main / QUOTING_MODULE_PATH).parent.mkdir(parents=True)
+        (main / QUOTING_MODULE_PATH).write_text(QUOTING_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, QUOTING_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")
