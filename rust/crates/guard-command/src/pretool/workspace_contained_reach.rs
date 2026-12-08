@@ -213,6 +213,8 @@ pub(in crate::pretool) fn private_temp_expansions_only(text: &str) -> bool {
 /// Whether every `$` in `text` is a `$?` the shell expands. The previous
 /// step's exit status is a decimal number, so it names no path the sandbox
 /// would resolve differently, as in `test -d out; printf 'out=%s\n' "$?"`.
+/// `${PIPESTATUS[0]}`, the status of a pipeline's first stage, is that same
+/// number wherever the sink's shell reads it ([`dollar::pipestatus_first_stage`]).
 fn exit_status_expansions_only(text: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     let (mut single, mut double, mut count, mut index) = (false, false, 0usize, 0usize);
@@ -224,10 +226,13 @@ fn exit_status_expansions_only(text: &str) -> bool {
             '"' if !single => double = !double,
             '`' if !single => return false,
             '$' if !single => {
-                if characters.get(index) != Some(&'?') {
+                if characters.get(index) == Some(&'?') {
+                    index += 1;
+                } else if let Some(length) = dollar::pipestatus_first_stage(&characters[index..]) {
+                    index += length;
+                } else {
                     return false;
                 }
-                index += 1;
                 count += 1;
             }
             _ => {}
