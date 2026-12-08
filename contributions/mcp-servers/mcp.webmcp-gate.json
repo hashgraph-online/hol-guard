@@ -90,7 +90,7 @@
   "saferAlternatives": [
     "Use search and describe to inspect the tools a page advertises. Scope read and ask to the intended tab; their read-only hints are supplied by the page.",
     "Use copy_connection to copy the pairing string without displaying it. Treat the connection string from status as sensitive. With tab approval enabled, compare the origin and confirmation number before accepting the confirm_pairing prompt.",
-    "The call dispatcher defaults to review, so each dispatched page tool asks first. Inspect the target tab, tool name and arguments. For consequential actions, use a page tool that asks the person to approve and confirms the call is still live before applying the change.",
+    "The call dispatcher defaults to review, so each call asks first. Inspect the target tab, tool name and arguments. For consequential actions, use a page tool that asks the person to approve and confirms the call is live before applying the change.",
     "Local file attachment, UI rendering and unlisted MCP tools default to block."
   ]
 }
