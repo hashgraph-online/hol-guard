@@ -90644,7 +90644,8 @@
         "command": "node --help app.js"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-node-require-then-help",
@@ -90661,7 +90662,8 @@
         "command": "node --require ./preload.js --help"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     }
   ],
   "mcp_cases": [
