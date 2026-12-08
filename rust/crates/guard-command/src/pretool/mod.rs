@@ -101,6 +101,7 @@ pub use contained_wrapper_plan::{
 pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
+mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
 mod in_process_scope;

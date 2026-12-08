@@ -483,7 +483,8 @@ fn path_gate(
                 || virtualenv_activation_script(canonical)
                 || hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
                 || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
-                || super::cursor_session_outputs::own_output(canonical, home_dir)))
+                || super::cursor_session_outputs::own_output(canonical, home_dir)
+                || super::claude_session_outputs::own_output(canonical, home_dir)))
         || (read_only && execution_output_log(canonical, home_dir)))
     {
         return false;

@@ -73,6 +73,7 @@ from ci.gauntlet.source_output_fixtures import SOURCES as TOKEN_SOURCES
 from tests import codex_containment_route
 from tests.benign_fp_gate_configs import write_parent_design_tokens, write_parent_documents
 from tests.benign_fp_gate_cache_tag_repo import write_cache_tag_repo
+from tests.benign_fp_gate_claude_outputs import claude_project_path, write_claude_session_outputs
 from tests.benign_fp_gate_cursor_project import cursor_project_path, write_cursor_projects
 from tests.benign_fp_gate_developer_checkout import head_commit, write_developer_checkout
 from tests.benign_fp_gate_feature_app import build_feature_app, feature_app_path
@@ -190,6 +191,8 @@ class BenignFixture:
             "${LINKED_WORKTREE}": str(self.linked_worktree),
             # Cursor's working-file directory for the session workspace.
             "${CURSOR_PROJECT}": str(cursor_project_path(self.home, self.worktree)),
+            # Claude Code's directory for the session workspace; the gate's session is `benign-fp-gate`.
+            "${CLAUDE_PROJECT}": str(claude_project_path(self.home, self.worktree)),
             **service_tokens(self.home),
         }
 
@@ -586,6 +589,7 @@ def build_fixture(root: Path) -> BenignFixture:
     # Paths the mined cases name under the scrubbed project stand-ins, derived from the cases themselves.
     materialise({"HOME": home, "PRIVATE_TMP": private_tmp, "WORKTREE": worktree})
     write_cursor_projects(home, worktree)
+    write_claude_session_outputs(home, worktree)
     # Sources the mined cases search by pattern. ``materialise`` builds the
     # directory a glob names but not a file inside it, and a pattern that
     # matches nothing makes the case measure an empty expansion instead of the
