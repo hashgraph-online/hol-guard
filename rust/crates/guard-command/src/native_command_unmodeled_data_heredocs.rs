@@ -10,7 +10,7 @@ use super::super::stdin_python::heredoc_python;
 /// command text, which names the owners, so the launch adds none of its own.
 /// `None` for a heredoc that feeds anything but `cat` or such a program.
 /// The flag says whether text had any.
-pub(in crate::native_command_unmodeled) fn data_heredocs(text: &str) -> Option<(String, bool)> {
+pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
     if !text.contains("<<") {
         return Some((text.to_owned(), false));
     }

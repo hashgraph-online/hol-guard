@@ -15,7 +15,7 @@ use crate::pretool::PathContext;
 /// hands its program to a shell is still refused. So is any text that changes
 /// directory or sources a file, since either moves where the program's
 /// imports resolve from.
-pub(in crate::native_command_unmodeled) fn listed_inline_sources(
+pub(crate) fn listed_inline_sources(
     shell: &str,
     sources_files: bool,
     context: PathContext<'_>,
