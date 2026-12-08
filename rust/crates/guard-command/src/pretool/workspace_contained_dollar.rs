@@ -98,13 +98,27 @@ pub(in crate::pretool) fn pipestatus_first_stage(rest: &[char]) -> Option<usize>
     (spelled && sh_reads_pipestatus()).then_some(FIRST_STAGE_STATUS.len())
 }
 
-/// Whether `/bin/sh` is a shell with bash's `PIPESTATUS` array.
+/// Whether the `/bin/sh` the sink launches reads bash's `PIPESTATUS` array.
+///
+/// The answer comes from running that shell once on fixed text with an empty
+/// environment, not from the operating system or the name `/bin/sh` points at:
+/// macOS can dispatch `/bin/sh` to dash, and a Linux `/bin/sh` may be any
+/// shell. Only the exact numeric answer counts: a failure to start, a nonzero
+/// exit or any other output keeps the review. The result is kept for the life
+/// of the process.
 fn sh_reads_pipestatus() -> bool {
-    cfg!(target_os = "macos")
-        || std::fs::canonicalize("/bin/sh")
-            .ok()
-            .and_then(|shell| shell.file_name().map(|name| name == "bash"))
+    static READS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READS.get_or_init(|| {
+        std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("false | true; printf %s \"${PIPESTATUS[0]}\"")
+            .env_clear()
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .map(|run| run.status.success() && run.stdout == b"1")
             .unwrap_or(false)
+    })
 }
 
 #[cfg(test)]

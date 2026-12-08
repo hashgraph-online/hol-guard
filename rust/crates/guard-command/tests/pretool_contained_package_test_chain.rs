@@ -14,13 +14,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const CONTAINED: &str = "native_workspace_containment_required";
 
 /// Whether the `/bin/sh` the sink runs the command through has bash's
-/// `PIPESTATUS`. macOS's does; a dash `/bin/sh` reports "Bad substitution".
+/// `PIPESTATUS`, found by asking that shell; dash reports "Bad substitution".
 fn shell_reads_pipestatus() -> bool {
-    cfg!(target_os = "macos")
-        || std::fs::canonicalize("/bin/sh")
-            .ok()
-            .and_then(|shell| shell.file_name().map(|name| name == "bash"))
-            .unwrap_or(false)
+    std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("false | true; printf %s \"${PIPESTATUS[0]}\"")
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|run| run.status.success() && run.stdout == b"1")
+        .unwrap_or(false)
+}
+
+/// Containment needs a working sandbox on the host; without one Guard keeps
+/// these commands under review, so the contained assertions do not apply.
+fn sandbox_ready() -> bool {
+    guard_command::pretool::workspace_sandbox_available()
 }
 
 fn fixture(name: &str) -> (PathBuf, PathBuf, FixtureCleanup) {
@@ -58,7 +68,7 @@ fn evaluate(home: &Path, project: &Path, command: &str) -> guard_contracts::PreT
 
 #[test]
 fn a_test_run_chain_that_reports_the_first_stage_status_runs_contained() {
-    if !guard_command::pretool::workspace_sandbox_available() {
+    if !sandbox_ready() {
         return;
     }
     let (home, project, _cleanup) = fixture("allow");
@@ -83,7 +93,7 @@ fn a_test_run_chain_that_reports_the_first_stage_status_runs_contained() {
 
 #[test]
 fn the_same_chain_without_the_report_stays_contained() {
-    if !guard_command::pretool::workspace_sandbox_available() {
+    if !sandbox_ready() {
         return;
     }
     let (home, project, _cleanup) = fixture("plain");
