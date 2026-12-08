@@ -48,6 +48,10 @@ fn dependency_link_chains_keep_every_boundary_of_the_single_link() {
         // A content read through the fresh link is checked before the link exists.
         format!("{link} && cat {worktree}/node_modules/report.txt"),
         format!("{link} && wc -l {worktree}/node_modules/report.txt"),
+        format!(
+            "cd {worktree} && ln -s {primary}/node_modules {worktree}/-deps && printf x | sort -- -deps/report.txt"
+        ),
+        format!("{link} && printf x | uniq -- {worktree}/node_modules/report.txt"),
         format!("{link} && cp {primary}/tracked.txt {worktree}/node_modules/x"),
         format!("{link} && rm -rf {worktree}/node_modules"),
         format!("{link} && echo x > {worktree}/node_modules/pkg/index.js"),

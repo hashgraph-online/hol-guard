@@ -71,11 +71,6 @@ fn reads_no_file_through_link(segment: &crate::CommandSegmentV1) -> bool {
     LINK_CHAIN_NON_READERS.contains(&executable)
         || super::segment_proof::stdin_filter_segment(segment)
         || executable == "tr"
-        || (matches!(executable, "sort" | "uniq" | "cut")
-            && segment
-                .arguments
-                .iter()
-                .all(|argument| argument.starts_with('-')))
 }
 
 /// Whether every redirect in `text` only merges or discards output:
