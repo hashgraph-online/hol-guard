@@ -138,7 +138,7 @@ def review_native_edge(
             except PolicySourceFenceBusyError:
                 # The fence refused admission before any evaluation, so the same
                 # request is retried as-is once it clears, within the deadline.
-                snapshot = snapshot_holder[0]
+                attempted_snapshot = snapshot_holder[0]
                 fence_wait.start()
                 plan_started = time.monotonic()
                 remaining_ms = 0 if deadline is None else max(0, int((deadline - plan_started) * 1000))
@@ -151,8 +151,8 @@ def review_native_edge(
                     remaining_ms=remaining_ms,
                     refreshed_once=False,
                     publisher_enabled=False,
-                    snapshot_present=snapshot is not None,
-                    snapshot_enforcing=snapshot is not None and snapshot.get("mode") == "enforce",
+                    snapshot_present=attempted_snapshot is not None,
+                    snapshot_enforcing=attempted_snapshot is not None and attempted_snapshot.get("mode") == "enforce",
                     generation=None,
                     deadline=deadline,
                 )
@@ -187,7 +187,7 @@ def review_native_edge(
                 # was accepted. Release the mutation lease before waiting for the
                 # publisher. Never reset the caller deadline or retry a deny verdict.
                 remaining_ms = 0 if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
-                snapshot = snapshot_holder[0]
+                attempted_snapshot = snapshot_holder[0]
                 decision = native_review_retry_decision(
                     guard_home=guard_home,
                     request_id=fence_wait.request_id,
@@ -197,8 +197,8 @@ def review_native_edge(
                     remaining_ms=remaining_ms,
                     refreshed_once=refreshed_once,
                     publisher_enabled=getattr(worker, "_publish_native_policy", False) is True,
-                    snapshot_present=snapshot is not None,
-                    snapshot_enforcing=snapshot is not None and snapshot.get("mode") == "enforce",
+                    snapshot_present=attempted_snapshot is not None,
+                    snapshot_enforcing=attempted_snapshot is not None and attempted_snapshot.get("mode") == "enforce",
                     generation=error.generation,
                     deadline=deadline,
                 )

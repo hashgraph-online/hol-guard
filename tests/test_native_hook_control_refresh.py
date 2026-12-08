@@ -89,6 +89,11 @@ def test_refresh_decision_uses_snapshot_loaded_by_attempt(
         yield True
 
     monkeypatch.setattr(review, "native_review_fence", fence)
+    monkeypatch.setattr(
+        worker,
+        "_native_policy_snapshot",
+        Mock(return_value={"generation": 1, "mode": "enforce"}),
+    )
     native = Mock(
         side_effect=[
             review.NativePolicyBindingRefreshError("native_command_control_authority_not_current"),
