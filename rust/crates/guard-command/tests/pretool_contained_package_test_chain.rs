@@ -58,6 +58,9 @@ fn evaluate(home: &Path, project: &Path, command: &str) -> guard_contracts::PreT
 
 #[test]
 fn a_test_run_chain_that_reports_the_first_stage_status_runs_contained() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
     let (home, project, _cleanup) = fixture("allow");
     for command in [
         "rm -f todos.json && npm test 2>&1 | tail -10; echo \"exit=${PIPESTATUS[0]}\"; ls -A",
@@ -80,6 +83,9 @@ fn a_test_run_chain_that_reports_the_first_stage_status_runs_contained() {
 
 #[test]
 fn the_same_chain_without_the_report_stays_contained() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
     let (home, project, _cleanup) = fixture("plain");
     for command in [
         "rm -f todos.json && npm test 2>&1 | tail -10; ls -A",
