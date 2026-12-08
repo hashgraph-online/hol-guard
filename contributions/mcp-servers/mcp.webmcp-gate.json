@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.webmcp-gate",
+  "version": "1.0.0",
+  "name": "webmcp-gate",
+  "description": "Exposes tools registered by a paired browser tab over MCP stdio. With tab approval enabled, the relay verifies an HMAC and a per-tab ECDSA P-256 signature over the origin, both nonces and the public key before asking for human confirmation. Pairing authenticates the tab session; page-provided tools and their output remain external. Off until enabled locally.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.hon2be",
+    "displayName": "hon2be",
+    "url": "https://github.com/hon2be"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniGlobeAlt",
+    "background": "#C2410C"
+  },
+  "homepage": "https://github.com/hon2be/webmcp-gate",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@webmcp-gate/server"
+  },
+  "riskClasses": [
+    "external-browser-control",
+    "external-content-ingestion",
+    "external-filesystem-read"
+  ],
+  "tools": [
+    {
+      "name": "status",
+      "state": "block"
+    },
+    {
+      "name": "copy_connection",
+      "state": "block"
+    },
+    {
+      "name": "confirm_pairing",
+      "state": "block"
+    },
+    {
+      "name": "search",
+      "state": "inherit"
+    },
+    {
+      "name": "describe",
+      "state": "inherit"
+    },
+    {
+      "name": "read",
+      "state": "inherit"
+    },
+    {
+      "name": "call",
+      "state": "block"
+    },
+    {
+      "name": "ask",
+      "state": "inherit"
+    },
+    {
+      "name": "sign_in_operator",
+      "state": "block"
+    },
+    {
+      "name": "attach_file",
+      "state": "block"
+    },
+    {
+      "name": "a2ui_render",
+      "state": "block"
+    },
+    {
+      "name": "a2ui_events",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "block"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/hon2be/webmcp-gate",
+    "https://github.com/hon2be/webmcp-gate/blob/cc9e5d742457723cbe986e155b7a0043d95d16d6/docs/protocol.md",
+    "https://www.npmjs.com/package/@webmcp-gate/server"
+  ],
+  "saferAlternatives": [
+    "Use search and describe to inspect the tools a page advertises. Scope read and ask to the intended tab; their read-only hints are supplied by the page.",
+    "Keep pairing and sign-in under operator control. Status can return a live pairing string and copy_connection writes it to the clipboard.",
+    "The generic call dispatcher, local file attachment, UI rendering and unlisted custom tools are blocked. Review the underlying operation before creating a local exception."
+  ]
+}
