@@ -72,6 +72,23 @@ fn grant_authenticated_users_modify(path: &Path) {
     assert!(status.success());
 }
 
+/// The access list Python's `mkdir(mode=0o700)` leaves on Windows: OWNER
+/// RIGHTS, LocalSystem and Administrators with full control. A Gauntlet or
+/// agent home made that way has no entry for the user by name.
+fn grant_python_mkdir_entries(path: &Path) {
+    let status = Command::new("icacls")
+        .arg(path)
+        .args([
+            "/grant",
+            "*S-1-3-4:(OI)(CI)F",
+            "*S-1-5-18:(OI)(CI)F",
+            "*S-1-5-32-544:(OI)(CI)F",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
 #[test]
 fn a_posix_tmp_operand_names_the_drive_tmp_and_the_profile_temp() {
     let fixture = Fixture::new();
@@ -180,6 +197,72 @@ fn missing_folders_below_an_open_directory_are_reviewed() {
     let missing_parent = alternate.parent().unwrap().join("missing").join("body.md");
     assert!(!stable_candidate(&missing_parent, false));
     assert_eq!(read_alternatives(&fixture, &profile, &missing_parent), None);
+}
+
+#[test]
+fn an_owner_rights_entry_keeps_a_directory_a_closed_anchor() {
+    // The access list a Python `mkdir` leaves has OWNER RIGHTS, not the user,
+    // with full control. OWNER RIGHTS grants its rights to the owner, which
+    // is already required to be trusted, so it must not open the directory.
+    let fixture = Fixture::new();
+    let (profile, alternate) = alternatives(&fixture);
+    std::fs::write(&profile, BODY).unwrap();
+    let directory = alternate.parent().unwrap();
+    grant_python_mkdir_entries(directory);
+    assert!(guard_runtime_windows_process::closed_to_replacement(
+        directory
+    ));
+    let missing = directory.join("missing").join("body.md");
+    assert!(stable_candidate(&missing, false));
+    assert_eq!(
+        read_alternatives(&fixture, &profile, &missing).as_deref(),
+        Some(BODY)
+    );
+    std::fs::write(&alternate, BODY).unwrap();
+    assert!(stable_candidate(&alternate, true));
+    assert_eq!(
+        read_alternatives(&fixture, &profile, &alternate).as_deref(),
+        Some(BODY)
+    );
+}
+
+#[test]
+fn an_owner_rights_entry_does_not_hide_another_account_that_can_replace() {
+    let fixture = Fixture::new();
+    let (profile, alternate) = alternatives(&fixture);
+    std::fs::write(&profile, BODY).unwrap();
+    let directory = alternate.parent().unwrap();
+    grant_python_mkdir_entries(directory);
+    grant_authenticated_users_modify(directory);
+    assert!(!guard_runtime_windows_process::closed_to_replacement(
+        directory
+    ));
+    let missing = directory.join("missing").join("body.md");
+    assert!(!stable_candidate(&missing, false));
+    assert_eq!(read_alternatives(&fixture, &profile, &missing), None);
+}
+
+#[test]
+fn a_reparse_point_above_the_anchor_is_never_stable() {
+    // A junction to a closed directory still lets the link be replaced, and
+    // the body file named through it, between the check and `gh`.
+    let fixture = Fixture::new();
+    let (profile, alternate) = alternatives(&fixture);
+    std::fs::write(&profile, BODY).unwrap();
+    let directory = alternate.parent().unwrap().to_path_buf();
+    grant_python_mkdir_entries(&directory);
+    let link = fixture.profile_temp().join("link");
+    let status = Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&link)
+        .arg(&directory)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let through_link = link.join("missing").join("body.md");
+    assert!(!stable_candidate(&through_link, false));
+    assert_eq!(read_alternatives(&fixture, &profile, &through_link), None);
+    std::fs::remove_dir(&link).unwrap();
 }
 
 #[test]
