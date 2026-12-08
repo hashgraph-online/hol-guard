@@ -188,38 +188,6 @@ pub(super) fn without_escaped_backticks(text: &str) -> String {
 /// was, so the callers still refuse it. So is text holding a `case`
 /// construct, whose labels are patterns: a substitution there keeps the
 /// refusal its construct already carries.
-/// The text with each backtick inside single quotes read as a space.
-///
-/// Single quotes keep a backtick as a plain character, so
-/// `node -e 'console.log(`${p.name}`)'` hands Node a template literal and
-/// substitutes nothing in the shell. The substitution scan refuses any
-/// backtick it sees, which turned that inline program into an evaluation
-/// failure whenever a `$(…)` stood elsewhere in the command. A backtick in
-/// double quotes or outside quotes still runs a command and is left in place
-/// for the callers to refuse.
-pub(super) fn with_single_quoted_backticks_inert(text: &str) -> String {
-    let (mut single, mut double, mut escaped) = (false, false, false);
-    let mut inert = String::with_capacity(text.len());
-    for character in text.chars() {
-        if single {
-            single = character != '\'';
-            inert.push(if character == '`' { ' ' } else { character });
-            continue;
-        }
-        if escaped {
-            escaped = false;
-        } else if character == '\\' {
-            escaped = true;
-        } else if character == '"' {
-            double = !double;
-        } else if character == '\'' && !double {
-            single = true;
-        }
-        inert.push(character);
-    }
-    inert
-}
-
 pub(super) fn with_plain_backticks(text: &str) -> String {
     let text = without_escaped_backticks(text);
     if !text.contains('`')

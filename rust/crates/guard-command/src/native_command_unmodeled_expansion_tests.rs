@@ -282,3 +282,16 @@ fn a_numeric_default_does_not_prove_the_inherited_value() {
         Some("echo $(nproc)")
     );
 }
+
+#[test]
+fn live_backticks_do_not_become_inert_through_ambiguous_quoting() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "echo $(date) # don't\n echo `printf example`\n # it's",
+        "echo $(date); printf '%s' $'\\\''; echo `printf example`",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "block", "{command}: {code}");
+        assert_eq!(code, FAILED, "{command}");
+    }
+}

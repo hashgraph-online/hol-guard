@@ -941,9 +941,8 @@ fn reviewable_structure(
         // Any other substitution is read as the words it prints when every
         // command it runs is named in its text (see `substitution`).
         Some("command_substitution_not_yet_supported") => {
-            let looked = substitution::with_single_quoted_backticks_inert(
-                &substitution::with_plain_backticks(&without_lookups(&command.normalized_text)),
-            );
+            let original = without_lookups(&command.normalized_text);
+            let looked = substitution::with_plain_backticks(&original);
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
@@ -951,6 +950,14 @@ fn reviewable_structure(
                             || interpreter_free(&bounded.text)
                             || inline_programs_only(&bounded.text, context)
                     })
+                })
+                .or_else(|| {
+                    // Only a fully read, literal inline source may hide a
+                    // template backtick from the shell substitution scan.
+                    // The ordinary quote reader remains strict elsewhere.
+                    let inline = quotes::read_inline_node_quotes(&original)?;
+                    reviewable_substitutions(&inline)
+                        .filter(|bounded| inline_programs_only(&bounded.text, context))
                 })
                 .or_else(|| {
                     // Not `looked`: quotes in a heredoc body do not hide a

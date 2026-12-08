@@ -41,6 +41,21 @@ enum Context {
 /// the single-quoted word it spells, or `None` when the quoting cannot be
 /// followed exactly.
 pub(super) fn read_quotes(text: &str) -> Option<String> {
+    read(text, false)
+}
+
+/// The same complete quote reader, allowing template literals only in the
+/// literal source operand of a plain, top-level `node -e` launch. The caller
+/// must independently prove that the interpreter launches name their sources.
+/// A quoted shell value that can be evaluated again never gets this relief.
+pub(super) fn read_inline_node_quotes(text: &str) -> Option<String> {
+    if !text.contains('`') || text.contains('#') || text.contains("$'") {
+        return None;
+    }
+    read(text, true)
+}
+
+fn read(text: &str, inline_node: bool) -> Option<String> {
     // A literal backtick beside a `[` may sit in an array subscript that a
     // later step evaluates: `$((x))` on a variable holding it, `test -v`,
     // `printf -v`, `read`, `unset` or a nested subscript all expand it.
@@ -49,8 +64,7 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
         || text.contains("$\"")
         || text.contains("$[")
         || text.contains("[[")
-        || text.contains("${")
-        || subscript && text.contains('`')
+        || !inline_node && (text.contains("${") || subscript && text.contains('`'))
         || has_unfollowable_word(text)
     {
         return None;
@@ -60,16 +74,19 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
     // The contexts the reader is nested in; the last is the current one.
     let mut stack = vec![Context::Shell(0)];
     let mut index = 0;
+    let mut command_start = 0;
     // An ANSI-C word can spell `[` or a backtick with an escape such as
     // `\x5b`, which the checks on the raw text above cannot see.
     let (mut bracket, mut backtick) = (subscript, text.contains('`'));
     while index < chars.len() {
         let character = chars[index];
         let context = *stack.last()?;
+        let top_level = stack.len() == 1 && context == Context::Shell(0);
         match character {
             '\\' => {
                 out.push('\\');
                 match chars.get(index + 1) {
+                    Some('`') if inline_node => return None,
                     Some('`') => out.push('x'),
                     Some(&next) => out.push(next),
                     None => {}
@@ -86,7 +103,11 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
                 }
                 out.push('"');
             }
+            '$' if inline_node && chars.get(index + 1) == Some(&'{') => return None,
             '$' if chars.get(index + 1) == Some(&'(') && chars.get(index + 2) == Some(&'(') => {
+                if inline_node {
+                    return None;
+                }
                 out.push('$');
                 index = copy_arithmetic(&chars, index + 1, &mut out)?;
                 continue;
@@ -95,6 +116,9 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
                 && context != Context::Double
                 && starts_word(&chars, index) =>
             {
+                if inline_node {
+                    return None;
+                }
                 index = copy_arithmetic(&chars, index, &mut out)?;
                 continue;
             }
@@ -122,17 +146,33 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
             }
             '\'' if context != Context::Double => {
                 let close = index + 1 + chars[index + 1..].iter().position(|c| *c == '\'')?;
+                if inline_node
+                    && chars[index + 1..close].contains(&'`')
+                    && (!top_level || !inline_node_operand(&chars, command_start, index, close))
+                {
+                    return None;
+                }
                 out.push('\'');
                 out.extend(
                     chars[index + 1..close]
                         .iter()
-                        .map(|c| if *c == '`' { 'x' } else { *c }),
+                        .map(|c| {
+                            if *c == '`' {
+                                if inline_node { ' ' } else { 'x' }
+                            } else {
+                                *c
+                            }
+                        }),
                 );
                 out.push('\'');
                 index = close + 1;
                 continue;
             }
             '#' if context != Context::Double && starts_word(&chars, index) => return None,
+            ';' | '&' | '|' | '\n' if top_level => {
+                command_start = index + 1;
+                out.push(character);
+            }
             '(' => {
                 if let Context::Shell(depth) = context {
                     *stack.last_mut()? = Context::Shell(depth + 1);
@@ -154,7 +194,22 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
         }
         index += 1;
     }
-    (stack.len() == 1 && stack[0] == Context::Shell(0) && !(bracket && backtick)).then_some(out)
+    (stack.len() == 1 && stack[0] == Context::Shell(0) && (inline_node || !(bracket && backtick)))
+        .then_some(out)
+}
+
+/// The single-quoted source must be the entire operand of a direct launch,
+/// not a shell assignment, a command position, or a joined word. The prefix
+/// starts after a separator the complete quote reader saw at the top level.
+fn inline_node_operand(chars: &[char], start: usize, open: usize, close: usize) -> bool {
+    if !chars.get(open.wrapping_sub(1)).is_some_and(|c| c.is_whitespace())
+        || !chars.get(close + 1).is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|'))
+    {
+        return false;
+    }
+    let prefix: String = chars[start..open].iter().collect();
+    let words: Vec<&str> = prefix.split_whitespace().collect();
+    matches!(words.as_slice(), ["node", "-e" | "--eval"])
 }
 
 /// Whether text the reader declined may evaluate a quoted word as
