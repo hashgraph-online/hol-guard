@@ -850,7 +850,7 @@ fn assess_programs(
             continue;
         };
         let mut found = Findings::default();
-        let workspace = super::workspace_contained::admitted_workspace(context);
+        let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         for source in &sources {
             let code = code_lines(language, source);

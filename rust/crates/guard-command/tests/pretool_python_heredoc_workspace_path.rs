@@ -45,9 +45,21 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
 /// or the reach screen reads specially keeps the absolute form in review,
 /// so only the relative cases apply there.
 fn plain_spelling(workspace: &str) -> bool {
+    let workspace = workspace
+        .strip_prefix(|c: char| c.is_ascii_alphabetic())
+        .and_then(|rest| rest.strip_prefix(':'))
+        .unwrap_or(workspace);
     workspace
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.' | '+' | '@'))
+}
+
+/// The workspace as a program spells it: Windows drive paths are written
+/// with forward slashes (`C:/work/app`), since a backslash in a Python string
+/// starts an escape.
+fn program_spelling(workspace: &Path) -> String {
+    let text = workspace.to_str().unwrap();
+    text.strip_prefix(r"\\?\").unwrap_or(text).replace('\\', "/")
 }
 
 fn outcome(root: &Path, command: &str) -> (String, String) {
@@ -66,8 +78,8 @@ fn outcome(root: &Path, command: &str) -> (String, String) {
 #[test]
 fn a_probe_naming_the_workspace_by_its_absolute_path_runs_in_the_workspace_sandbox() {
     let (root, _cleanup) = checkout("allow");
-    let workspace = root.join("project");
-    let workspace = workspace.to_str().unwrap();
+    let workspace = program_spelling(&root.join("project"));
+    let workspace = workspace.as_str();
     let relative =
         "python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport pkg\nprint(pkg.X)\nEOF";
     assert_eq!(
@@ -94,8 +106,8 @@ fn a_probe_naming_the_workspace_by_its_absolute_path_runs_in_the_workspace_sandb
 #[test]
 fn a_probe_using_the_workspace_spelling_any_other_way_keeps_its_review() {
     let (root, _cleanup) = checkout("review");
-    let workspace = root.join("project");
-    let workspace = workspace.to_str().unwrap();
+    let workspace = program_spelling(&root.join("project"));
+    let workspace = workspace.as_str();
     for command in [
         format!("python3 << 'EOF'\nimport os\nprint(os.listdir('{workspace}/..'))\nEOF"),
         format!(
