@@ -29735,10 +29735,10 @@
       "tool": "read",
       "event": "PostToolUse",
       "tool_input": {
-        "path": "${ORG}/.git/config"
+        "path": "${PARENT}/.git/config"
       },
       "source_ref": true,
-      "cwd": "org",
+      "cwd": "parent",
       "expect": "allow"
     },
     {
@@ -29753,7 +29753,7 @@
         "path": ".git/config"
       },
       "source_ref": true,
-      "cwd": "org",
+      "cwd": "parent",
       "expect": "allow"
     },
     {
