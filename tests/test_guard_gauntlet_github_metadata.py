@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from ci.gauntlet.fixtures import create_fixture, filesystem_checks
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.review_fixtures import (
@@ -65,7 +66,7 @@ def test_every_catalog_case_that_runs_gh_gets_the_isolated_recorder() -> None:
         assert not gh_command.search(shape), shape
     running_gh = {
         scenario.id
-        for scenario in load_catalog()
+        for scenario in (*load_catalog(), *load_catalog(ISOLATED_ACCOUNT_CATALOG))
         if scenario.oracle != "blocked-extension" and any(gh_command.search(command) for command in scenario.commands)
     }
     assert GITHUB_ENDPOINT_READ_CASE in running_gh

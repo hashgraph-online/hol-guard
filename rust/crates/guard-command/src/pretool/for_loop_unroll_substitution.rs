@@ -31,9 +31,10 @@ use super::MARKER;
 /// `)` anywhere inside, even quoted, keeps the review: the readers after this
 /// one find the end of a substitution at its first `)`.
 ///
-/// A list that binds no name (an empty `name`) keeps only plain words. It is
-/// written back as it stood, so the flat list runs the same command the
-/// construct ran.
+/// A list that binds no name (an empty `name`) keeps plain words and quoted
+/// words that expand nothing, such as the `--jq '.status + " " + .conclusion'`
+/// a poll hands `gh`. It is written back as it stood, so the flat list runs
+/// the same command the construct ran.
 pub(super) fn plain_substitution(
     chars: &[(usize, char)],
     i: &mut usize,
@@ -52,8 +53,8 @@ pub(super) fn plain_substitution(
         match c {
             ')' => break,
             '$' if named => inner.push(variable(chars, i, name)?),
-            '"' if named => double_quoted(chars, i, name, &mut inner)?,
-            '\'' if named => single_quoted(chars, i, &mut inner)?,
+            '"' => double_quoted(chars, i, name, &mut inner)?,
+            '\'' => single_quoted(chars, i, &mut inner, !named)?,
             '|' if named => {
                 if matches!(next(chars, *i), Some('|' | '&')) {
                     return None;
@@ -149,6 +150,8 @@ fn double_quoted(
         *i += 1;
         match c {
             '"' => break,
+            // With no name bound, nothing inside the quotes may expand.
+            '$' if name.is_empty() => return None,
             '$' => word.push(variable(chars, i, name)?),
             '`' | '\\' | '(' | ')' => return None,
             c if c.is_control() => return None,
@@ -178,7 +181,16 @@ fn double_quoted(
 
 /// A single-quoted word whose opening `'` is already consumed. The shell
 /// expands nothing inside it, so it is written back as it stood.
-fn single_quoted(chars: &[(usize, char)], i: &mut usize, inner: &mut String) -> Option<()> {
+///
+/// A `"` inside one is literal text. Only a loop that binds a name runs the
+/// quote scanners that would misread it, so `literal_double` allows it for a
+/// list that binds none.
+fn single_quoted(
+    chars: &[(usize, char)],
+    i: &mut usize,
+    inner: &mut String,
+    literal_double: bool,
+) -> Option<()> {
     inner.push('\'');
     loop {
         let c = chars.get(*i)?.1;
@@ -190,6 +202,7 @@ fn single_quoted(chars: &[(usize, char)], i: &mut usize, inner: &mut String) -> 
             }
             // A `"` or `\` here would put the other quote scanners, which do
             // not track single quotes, out of step with the shell.
+            '"' if literal_double => inner.push('"'),
             '(' | ')' | '"' | '\\' => return None,
             c if c.is_control() => return None,
             c => inner.push(c),

@@ -36,8 +36,20 @@ from codex_plugin_scanner.guard.native_resident_client import (  # noqa: E402
 )
 from codex_plugin_scanner.guard.native_route_receipt import native_hook_route, reset_native_hook_route  # noqa: E402
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status  # noqa: E402
+from scripts.native_bench_requests import (  # noqa: E402
+    _BROWSER_TOOL,
+    _PLAIN_MCP_TOOL,
+    _payload,
+    _pretool_wire_request,
+    _wire_request,
+)
 from scripts.native_resident_stop_bound import RESIDENT_STOP_TIMEOUT_SECONDS  # noqa: E402
-from scripts.native_slo_contract import MAX_BROWSER_ADDED_P95_MS, browser_decision_gate  # noqa: E402
+from scripts.native_slo_contract import (  # noqa: E402
+    MAX_BROWSER_ADDED_P95_MS,
+    MAX_PROVIDER_DECIDE_P95_MS,
+    browser_decision_gate,
+    provider_decide_gate,
+)
 
 
 def _load_ci_module(name: str) -> ModuleType:
@@ -62,6 +74,7 @@ _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _MAX_WARM_P95_MS = 20.0
 _MAX_COLD_P95_MS = 150.0
 _MAX_NATIVE_READINESS_MS = 400.0
+_PROVIDER_DECIDE_ITERATIONS = 400
 
 
 def _percentile(values: list[float], quantile: float) -> float:
@@ -76,16 +89,6 @@ def _summary(values: list[float]) -> dict[str, float]:
         "p95_ms": round(_percentile(values, 0.95), 3),
         "p99_ms": round(_percentile(values, 0.99), 3),
         "max_ms": round(max(values), 3),
-    }
-
-
-def _payload(sample: int | None = None) -> dict[str, object]:
-    sample_marker = "" if sample is None else f"// benchmark sample {sample}\n"
-    return {
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Read",
-        "tool_input": {"file_path": "src/example.ts"},
-        "tool_response": [{"type": "text", "text": ("export const value = 1;\n" * 40) + sample_marker}],
     }
 
 
@@ -109,99 +112,6 @@ def _request(
         request_id=request_id,
         deadline_monotonic=time.monotonic() + 5.0,
     )
-
-
-def _wire_request(
-    *,
-    workspace: Path,
-    guard_home: Path,
-    request_id: str = "native-benchmark-oneshot",
-    sample: int | None = None,
-    policy_snapshot: Mapping[str, object] | None = None,
-) -> str:
-    if policy_snapshot is None:
-        request = {
-            "protocol_version": 1,
-            "request_id": request_id,
-            "harness": "claude-code",
-            "event_name": "PostToolUse",
-            "payload": _payload(sample),
-            "cwd": str(workspace),
-            "home_dir": str(workspace),
-            "guard_home": str(guard_home),
-            "source_ref_external_allowed": False,
-            "observe_mode": False,
-            "deadline_budget_ms": 5_000,
-        }
-    else:
-        generation = policy_snapshot.get("generation")
-        request = {
-            "schema": "guard-hook-envelope.v2",
-            "request_id": request_id,
-            "harness": "claude-code",
-            "event": "PostToolUse",
-            "raw_payload": _payload(sample),
-            "deadline_budget_ms": 5_000,
-            "policy_generation": generation,
-            "policy_snapshot": {
-                "generation": generation,
-                "policy_digest": policy_snapshot.get("policy_digest"),
-                "runtime_identity": policy_snapshot.get("runtime_identity"),
-            },
-            "source": {
-                "cwd": str(workspace),
-                "home_dir": str(workspace),
-                "guard_home": str(guard_home),
-                "source_ref_external_allowed": False,
-            },
-        }
-    return json.dumps(request, separators=(",", ":"))
-
-
-# A browser driver call and an ordinary MCP call of the same shape. Both use
-# synthetic names; the browser call exercises driver matching, the session store
-# and the browser overlays that an ordinary MCP call skips.
-_BROWSER_TOOL = ("mcp__playwright__browser_navigate", {"url": "https://shop.example.test/"})
-_PLAIN_MCP_TOOL = ("mcp__example-docs__search_docs", {"query": "release notes"})
-_BENCH_SESSION = "native-benchmark-session"
-
-
-def _pretool_wire_request(
-    *,
-    workspace: Path,
-    guard_home: Path,
-    request_id: str,
-    tool: tuple[str, Mapping[str, object]],
-    policy_snapshot: Mapping[str, object],
-) -> str:
-    tool_name, tool_input = tool
-    generation = policy_snapshot.get("generation")
-    request = {
-        "schema": "guard-hook-envelope.v2",
-        "request_id": request_id,
-        "harness": "claude-code",
-        "event": "PreToolUse",
-        "raw_payload": {
-            "session_id": _BENCH_SESSION,
-            "hook_event_name": "PreToolUse",
-            "tool_name": tool_name,
-            "tool_input": dict(tool_input),
-        },
-        "deadline_budget_ms": 5_000,
-        "policy_generation": generation,
-        "policy_snapshot": {
-            "generation": generation,
-            "policy_digest": policy_snapshot.get("policy_digest"),
-            "runtime_identity": policy_snapshot.get("runtime_identity"),
-        },
-        "source": {
-            "cwd": str(workspace),
-            "home_dir": str(workspace),
-            "guard_home": str(guard_home),
-            "source_ref_external_allowed": False,
-        },
-    }
-    return json.dumps(request, separators=(",", ":"))
 
 
 def _native_environment(workspace: Path) -> dict[str, str]:
@@ -392,6 +302,29 @@ def _bench_native_oneshot(
     return values
 
 
+def _bench_provider_decide(*, runtime: Path, iterations: int) -> float:
+    """The provider decide step's p95 in milliseconds, measured inside the runtime (BP-T124).
+
+    The runtime decides one cached subject against three connected providers in a private
+    in-memory store, so the number is the decide step alone, with no IPC or process start.
+    """
+    result = run_isolated_hook_process(
+        (str(runtime), "provider-decide-bench", "--iterations", str(iterations)),
+        input_text="",
+        cwd=runtime.parent,
+        environment=dict(os.environ),
+        timeout_seconds=30.0,
+        output_limit=_MAX_RESPONSE_BYTES,
+    )
+    if result.returncode != 0 or result.timed_out or result.containment_failed:
+        raise RuntimeError("Native provider decide benchmark failed")
+    answer = json.loads(result.stdout)
+    p95 = answer.get("decide_p95_ms") if isinstance(answer, dict) else None
+    if answer.get("iterations") != iterations or not isinstance(p95, (int, float)) or isinstance(p95, bool):
+        raise RuntimeError("Native provider decide benchmark returned an invalid answer")
+    return float(p95)
+
+
 def _validated_runtime(path: Path) -> Path:
     lexical = path.expanduser()
     if lexical.is_symlink():
@@ -505,6 +438,7 @@ def main() -> int:
     browser_summary = _summary(browser_path)
     plain_mcp_summary = _summary(plain_mcp_path)
     browser_added_p95_ms = round(browser_summary["p95_ms"] - plain_mcp_summary["p95_ms"], 3)
+    provider_decide_p95_ms = _bench_provider_decide(runtime=runtime, iterations=_PROVIDER_DECIDE_ITERATIONS)
     result = {
         "schema": "hol-guard-native-performance.v1",
         "warm": {
@@ -520,11 +454,13 @@ def main() -> int:
             "plain_mcp": plain_mcp_summary,
             "added_p95_ms": browser_added_p95_ms,
         },
+        "provider_decide": {"p95_ms": round(provider_decide_p95_ms, 4)},
         "gates": {
             "maximum_warm_p95_ms": _MAX_WARM_P95_MS,
             "maximum_cold_p95_ms": _MAX_COLD_P95_MS,
             "maximum_native_readiness_ms": _MAX_NATIVE_READINESS_MS,
             "maximum_browser_added_p95_ms": MAX_BROWSER_ADDED_P95_MS,
+            "maximum_provider_decide_p95_ms": MAX_PROVIDER_DECIDE_P95_MS,
         },
     }
     rendered = json.dumps(result, indent=2, sort_keys=True)
@@ -547,6 +483,8 @@ def main() -> int:
         mcp_p95_ms=plain_mcp_summary["p95_ms"],
     ):
         failures.append(f"browser decision adds more than {MAX_BROWSER_ADDED_P95_MS:.0f}ms p95 over an MCP call")
+    if not provider_decide_gate(decide_p95_ms=provider_decide_p95_ms):
+        failures.append(f"provider decide p95 exceeds {MAX_PROVIDER_DECIDE_P95_MS:.0f}ms")
     if failures:
         for failure in failures:
             print(f"PERFORMANCE GATE: {failure}", file=sys.stderr)

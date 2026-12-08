@@ -66,6 +66,7 @@ pub(super) fn run_policy(
                         let home = Some(std::path::Path::new(catalog.guard_home))
                             .filter(|home| !home.as_os_str().is_empty());
                         crate::relay_session_handoff::answer(home, &need)
+                            .or_else(|| crate::relay_approved_call::answer(home, &need))
                     });
                 let result = match scope
                     .map(Ok)

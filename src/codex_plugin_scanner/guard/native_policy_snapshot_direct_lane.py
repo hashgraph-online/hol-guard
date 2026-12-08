@@ -381,17 +381,20 @@ class NativePolicySnapshotDirectLaneAck:
             if self._acked_value:
                 self._write_direct_lane_ack_locked(unless_superseded=True)
 
-    def _recheck_direct_lane_local_cli(self, revision: int | None) -> None:
+    def _recheck_direct_lane_local_cli(self, revision: int | None) -> bool:
         """Close the lane once custom command-line rules move past the binding.
 
         The binding records whether any block rule existed, which only the
         daemon applies. Any later rule change sends hooks back to the daemon
-        until the next publish binds the new state.
+        until the next publish binds the new state. Returns whether the
+        revision moved to a readable new value, so the caller can queue that
+        publish; an unreadable revision (-1) only closes the lane.
         """
 
         if self._direct_lane_ack_target is None or revision == self._direct_lane_local_cli_revision:
-            return
+            return False
         self._close_direct_lane_ack()
+        return isinstance(revision, int) and revision >= 0
 
     def _close_direct_lane_ack(self) -> None:
         """Stop direct hooks without withdrawing the daemon's own ACK."""

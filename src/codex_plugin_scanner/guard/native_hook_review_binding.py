@@ -6,15 +6,17 @@ import contextlib
 import sqlite3
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import overload
+from typing import cast, overload
 
 from .native_execution import _resident_request
 from .native_payload_facts import native_hook_facts_payload
+from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+from .native_store_policy import encode_key
 
 _FEATURE = "hook-review-binding-v1"
 _REQUEST_SCHEMA = "guard-hook-review-binding-request.v1"
@@ -218,7 +220,12 @@ def native_review_settle(
     claimed = claimed_saved_allow_hash is not None
     method = "settle_claimed_native_review" if claimed else "settle_native_review_reuse"
     settle = getattr(store, method, None)
-    if not callable(settle) or identity is None or not (launch_target or claimed):
+    settle_call = settle if callable(settle) else None
+    pause_effect = getattr(store, "native_review_pause_effect", None)
+    pause_effect_call = pause_effect if callable(pause_effect) else None
+    if settle_call is None and pause_effect_call is None:
+        return None
+    if identity is None or not (launch_target or claimed):
         return None
     identity_args: dict[str, object] = {
         "harness": harness,
@@ -244,7 +251,34 @@ def native_review_settle(
         if spend and spend_before_ms is not None:
             identity_args["spend_before_ms"] = spend_before_ms
     try:
-        settled = settle(**identity_args)
+        if pause_effect_call is not None:
+            pause_args = identity_args
+            if claimed:
+                pause_args = dict(identity_args)
+                pause_args["artifact_hash"] = identity
+                key_material = getattr(store, "_policy_integrity_secret_material", None)
+                provision_verifier = getattr(store, "_provision_resident_verifier", None)
+                if callable(key_material) and callable(provision_verifier):
+                    read_key = cast(Callable[..., tuple[bytes | None, str | None]], key_material)
+                    provision = cast(Callable[[bytes | None], None], provision_verifier)
+                    key, key_id = read_key(create=False)
+                    if key is not None and key_id is not None:
+                        try:
+                            provision(key)
+                        except NativePolicySnapshotError:
+                            key = None
+                        if key is not None:
+                            pause_args.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
+            try:
+                settled = pause_effect_call(action="reuse", method=method, args=pause_args)
+            except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+                if settle_call is None or getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                    raise
+                settled = settle_call(**identity_args)
+        else:
+            if settle_call is None:
+                return None
+            settled = settle_call(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
     # The store only answers "pending" to a peek or a late spend; it decides.
@@ -262,6 +296,7 @@ def native_review_settle_claimed_payload(
     claimed_approval_request_id: str | None,
     spend: bool,
     spend_before_ms: int | None = None,
+    final_response: Mapping[str, object] | None = None,
 ) -> str | None:
     """Transport a claimed retry to Rust, which derives its identity facts."""
 
@@ -281,22 +316,52 @@ def native_review_settle_claimed_payload(
     }
     if spend_before_ms is not None:
         args["spend_before_ms"] = spend_before_ms
+    if final_response is not None:
+        args["final_review"] = {"approval_reuse_status": final_response.get("approval_reuse_status")}
     try:
         settled = settle(**args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
+    if final_response is not None and settled == "unchanged":
+        return "unchanged"
     return settled if settled in ("blocked", "allowed", "pending") else None
+
+
+def relay_launch(workspace: Path | None, home_dir: Path | None, *, final: bool) -> dict[str, object] | None:
+    """The launch a pause admission hands Guard's relay, or ``None`` when it may hand none.
+
+    A browser call allowed here meets the relay next. Its first admission records the call's witness,
+    so it carries the launch too, or the relay never gets the approved-call handoff. A pause that may
+    not claim (``final`` false) answers a review the worker can still reject, so it hands none: only
+    a final accepted review may authorize the relay. A claimed saved-allow retry counts as final: it
+    is only peeked here, and the route spends it right after the final binding check.
+    """
+    if home_dir is None or not final:
+        return None
+    return {"workspace": workspace and str(workspace), "home_dir": str(home_dir)}
 
 
 @overload
 def admit_accepted_call(
-    store: object, *, harness: str, payload: Mapping[str, object], response: dict[str, object]
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    response: dict[str, object],
+    relay_launch: Mapping[str, object] | None = None,
+    pause_action: str | None = None,
 ) -> dict[str, object]: ...
 
 
 @overload
 def admit_accepted_call(
-    store: object, *, harness: str, payload: Mapping[str, object], response: dict[str, object] | None
+    store: object,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    response: dict[str, object] | None,
+    relay_launch: Mapping[str, object] | None = None,
+    pause_action: str | None = None,
 ) -> dict[str, object] | None: ...
 
 
@@ -306,15 +371,71 @@ def admit_accepted_call(
     harness: str,
     payload: Mapping[str, object],
     response: dict[str, object] | None,
+    relay_launch: Mapping[str, object] | None = None,
+    pause_action: str | None = None,
 ) -> dict[str, object] | None:
-    """Record the witness for a call accepted through native review reuse."""
+    """Give the resident the final review evidence before the hook returns.
+
+    ``relay_launch`` (the launch's ``workspace`` and ``home_dir``) also hands the reviewed payload to
+    the resident, which records an approved browser call for Guard's relay when the launch is
+    relayed. The resident owns that decision.
+    """
 
     if response is None or response.get("approval_reuse_status") != "accepted":
         return response
-    record = getattr(store, "record_native_admitted_call", None)
-    if callable(record):
-        with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-            record(harness=harness, payload=dict(payload), now=datetime.now(tz=timezone.utc).isoformat())
+    record = getattr(store, "record_native_review_admission", None)
+    record_call = record if callable(record) else None
+    pause_record = getattr(store, "native_review_pause_effect", None)
+    pause_record_call = pause_record if callable(pause_record) else None
+    use_pause_bridge = pause_action is not None and pause_record_call is not None
+    if record_call is not None or use_pause_bridge:
+        relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
+        record_args = {
+            "harness": harness,
+            "payload": {
+                key: payload[key] for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId") if key in payload
+            },
+            "now": datetime.now(tz=timezone.utc).isoformat(),
+            "approval_reuse_status": response["approval_reuse_status"],
+            **relay_call,
+        }
+        try:
+            if use_pause_bridge and pause_record_call is not None:
+                pause_record_call(
+                    action=pause_action,
+                    method="record_native_review_admission",
+                    args=record_args,
+                )
+            elif record_call is not None:
+                record_call(**record_args)
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            # Older residents expose only the accepted-call witness operation.
+            # Retry the direct admission only when the new bridge explicitly
+            # reports that it is unknown. An uncertain bridge failure must not
+            # be replayed, and a successful direct admission must not be
+            # followed by the witness-only legacy operation.
+            if getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                return response
+            if use_pause_bridge and record_call is not None:
+                try:
+                    record_call(**record_args)
+                except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as direct_error:
+                    if getattr(direct_error, "reason", None) != "native_guard_store_method_unknown":
+                        return response
+                else:
+                    return response
+            legacy_record = getattr(store, "record_native_admitted_call", None)
+            if callable(legacy_record):
+                with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+                    legacy_record(
+                        harness=harness,
+                        payload={
+                            key: payload[key]
+                            for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
+                            if key in payload
+                        },
+                        now=datetime.now(tz=timezone.utc).isoformat(),
+                    )
     return response
 
 

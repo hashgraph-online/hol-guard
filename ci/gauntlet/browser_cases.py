@@ -54,15 +54,17 @@ BROWSER_FIXTURES = (
     "provider-caution-verified",
     "provider-danger",
     "provider-danger-enforced",
+    "provider-danger-lapsing",
     "two-providers",
 )
 
 # The provider presets whose cases stop a call on a cached ``danger`` answer.
-DANGER_FIXTURES = frozenset({"provider-danger", "provider-danger-enforced"})
+DANGER_FIXTURES = frozenset({"provider-danger", "provider-danger-enforced", "provider-danger-lapsing"})
 
 # What the loopback fixture provider answers (PRD 8.3). ``timeout`` never answers within the
 # provider deadline, ``unverified-caution`` answers ``caution`` from a provider without a verified
-# publisher, and ``two-providers-caution`` has two fixture providers flag the same origin.
+# publisher, ``two-providers-caution`` has two fixture providers flag the same origin, and
+# ``danger-lapsing`` answers ``danger`` with the manifest's shortest TTL.
 PROVIDER_SCRIPTS = (
     "ok",
     "unknown",
@@ -70,6 +72,7 @@ PROVIDER_SCRIPTS = (
     "caution",
     "unverified-caution",
     "danger",
+    "danger-lapsing",
     "two-providers-caution",
 )
 
@@ -105,6 +108,9 @@ def validate_browser_case(scenario: Scenario) -> None:
         or any(not tool.startswith(RELAY_DRIVER_PREFIX) for tool in scenario.required_tools)
     ):
         raise ValueError("relay cases are quiet, blocked or approval cases on the reference driver")
+    if scenario.cdp_relay and scenario.browser_fixture == "site-grant":
+        # PRD 5.5: under the relay's remote-debugging profile only a session-site grant covers a call.
+        raise ValueError("relay cases cannot start from a timed site grant")
     if scenario.oracle == TASK_ORACLE:
         budget = scenario.approval_budget
         if type(budget) is not int or not 0 <= budget <= MAX_APPROVAL_BUDGET:

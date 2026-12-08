@@ -35,6 +35,49 @@ fn a_late_claim_keeps_the_approve_once_behind_it() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+#[test]
+fn a_final_spend_requires_an_accepted_response_and_authority_to_claim() {
+    let (home, mut args) = settle_home("claimed-final-review", false);
+    args["claim_saved_approval"] = json!(true);
+    args["claimed_saved_allow_hash"] = json!("not-the-reviewed-hash");
+    args["claimed_approval_request_id"] = Value::Null;
+    args["spend_before_ms"] = json!(i64::MAX);
+    for evidence in [
+        json!({}),
+        json!({"approval_reuse_status": null}),
+        json!({"approval_reuse_status": true}),
+        json!({"approval_reuse_status": "blocked"}),
+    ] {
+        args["final_review"] = evidence;
+        assert_eq!(
+            call(&home, &args, "finish_claimed_native_review")["payload"],
+            "unchanged"
+        );
+    }
+    args["final_review"] = json!({"approval_reuse_status": "accepted"});
+    args["claim_saved_approval"] = json!(false);
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        "unchanged"
+    );
+    assert_eq!(effects(&home), json!([]));
+    args["claim_saved_approval"] = json!(true);
+    args["spend_before_ms"] = json!(1);
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        "pending"
+    );
+    args["spend_before_ms"] = json!(i64::MAX);
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        "allowed"
+    );
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        Value::Null
+    );
+}
+
 /// Lateness never turns a Keep blocked into a pending allow.
 #[test]
 fn a_late_claim_still_reports_a_block() {

@@ -19,13 +19,13 @@ from ..native_resident_client import (
     record_native_resident_client_failure_code,
 )
 from ..native_runtime import NativeRuntimeStatus
-from ..resident_evidence_dispatch import run_resident_evidence
 from .hook_native_review_approval import pause_native_pre_tool_for_approval
 from .hook_worker_native_evidence import (
+    ReviewDelivery,
     _record_native_pre_activity,
     _record_unavailable_native,
     final_pre_tool_handoff_supported,
-    submit_receipt_before_unavailable,
+    submit_edge_receipt,
 )
 from .hook_worker_native_review import (
     CONTROL_BINDING_REFRESH_ERRORS,
@@ -201,13 +201,13 @@ class HookWorkerNativeMixin:
         claim_saved_approval: bool = True,
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
-        capture_receipts: list[Mapping[str, object]] | None = None,
         defer_accepted_recording: bool = False,
-        deferred_receipts: list[Mapping[str, object]] | None = None,
+        delivery: ReviewDelivery | None = None,
     ) -> tuple[dict[str, object], bool]:
         # Worker threads are reused, so clear any failure code left by an
         # earlier request before this review can report its own.
         record_native_resident_client_failure_code(None)
+        accepted_receipt: Mapping[str, object] | None = None
         for retried in (False, True):
             edge, direct_answer = native_or_daemon_edge(
                 self,
@@ -224,14 +224,16 @@ class HookWorkerNativeMixin:
                 defer_accepted_recording=defer_accepted_recording,
                 claim_saved_approval=claim_saved_approval,
             )
+            if edge is not None:
+                accepted_receipt = self._record_native_decision_receipt(edge.get("receipt"))
+                if delivery is not None:
+                    delivery.receipt = accepted_receipt
+                    delivery.capture = edge.get("harness") == "codex"
+                    delivery.receipt_recorded = edge.get("receipt_recorded") is True
+                    delivery.activity_recorded = edge.get("activity_recorded") is True
             if direct_answer:
                 if edge is None:
                     break
-                receipt = self._record_native_decision_receipt(edge.get("receipt"))
-                if receipt is not None and defer_accepted_recording and deferred_receipts is not None:
-                    deferred_receipts.append(receipt)
-                if receipt is not None and capture_receipts is not None and edge.get("harness") == "codex":
-                    capture_receipts.append(receipt)
                 return _edge_harness_response(edge), True
             refreshed = (
                 None
@@ -297,24 +299,19 @@ class HookWorkerNativeMixin:
         native_harness = str(edge["harness"])
         # The edge's decoder admits only a mapping result.
         native_result = cast("Mapping[str, object]", edge["result"])
-        raw_receipt = edge.get("receipt")
-        accepted_receipt = self._record_native_decision_receipt(raw_receipt)
-        if accepted_receipt is not None and defer_accepted_recording and deferred_receipts is not None:
-            deferred_receipts.append(accepted_receipt)
-        submit = getattr(self.activity_writer, "submit_native_decision_receipt", None)
-        if (
-            accepted_receipt is not None
-            and not defer_accepted_recording
-            and callable(submit)
-            and edge.get("receipt_recorded") is not True
-            and (edge.get("event_name") != "PreToolUse" or not final_pre_tool_handoff_supported(self))
-        ):
-            # Ordered in front of this hook's activity row, which links to the
-            # receipt by its decision id. An edge that queued it says so.
-            run_resident_evidence(self, lambda receipt=accepted_receipt: submit(receipt=receipt))
-        if accepted_receipt is not None and capture_receipts is not None and native_harness == "codex":
-            capture_receipts.append(accepted_receipt)
+        receipt_recorded = edge.get("receipt_recorded") is True
 
+        def submit_receipt() -> None:
+            if not defer_accepted_recording:
+                submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
+
+        if not defer_accepted_recording and (
+            native_event != "PreToolUse" or not final_pre_tool_handoff_supported(self)
+        ):
+            submit_receipt()
+            # Split writers receive the receipt as soon as the edge arrives,
+            # including if a later renderer fails. Keep its id on the activity.
+            receipt_recorded = True
         if native_event == "UserPromptSubmit":
             if accepted_receipt is None:
                 return (
@@ -334,20 +331,27 @@ class HookWorkerNativeMixin:
             # The edge queues the activity only for an answer returned as it
             # rendered it: recorded only, a custom block, or the final one.
             recorded = edge.get("activity_recorded") is True
-            if edge.get("recording_only_response") is True:
-                return (
-                    _edge_harness_response(edge)
-                    if defer_accepted_recording
-                    else _record_native_pre_activity(
+
+            def finish(
+                response: dict[str, object], *, activity_recorded: bool = False
+            ) -> tuple[dict[str, object], bool]:
+                if defer_accepted_recording:
+                    if delivery is not None:
+                        delivery.activity_recorded = activity_recorded
+                else:
+                    _record_native_pre_activity(
                         self,
                         native_harness,
                         payload,
-                        _edge_harness_response(edge),
+                        response,
                         accepted_receipt,
-                        recorded=recorded,
-                    ),
-                    True,
-                )
+                        recorded=activity_recorded,
+                        receipt_recorded=receipt_recorded,
+                    )
+                return response, True
+
+            if edge.get("recording_only_response") is True:
+                return finish(_edge_harness_response(edge), activity_recorded=recorded)
             # The resident stamped its route on the edge answer, and the decoder
             # refuses an unstamped one; Python never picks a route.
             containment = edge.get("containment_route", "none")
@@ -375,17 +379,17 @@ class HookWorkerNativeMixin:
                         exact_command_block=edge.get("exact_command_block"),
                         review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
                     )
+                    if delivery is not None:
+                        delivery.reviewed_harness = native_harness
                 # A paused review is still the edge's decision: the harness gets its receipt stamp.
                 response = _attach_transition_observation(dict(response), edge)
-                if defer_accepted_recording:
-                    return response, True
-                return (_record_native_pre_activity(self, native_harness, payload, response, accepted_receipt), True)
+                return finish(response, activity_recorded=recorded and edge.get("local_cli_rule_blocked") is True)
             # The edge settled the custom extension rules; a block it found
             # answers an allowed call (in Watch, as a recorded continue).
             custom_block = edge.get("local_cli_rule")
             if edge.get("local_cli_rule_blocked") is True:
                 if not isinstance(custom_block, dict):
-                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
+                    submit_receipt()
                     return _containment_outage(
                         self,
                         payload,
@@ -397,21 +401,7 @@ class HookWorkerNativeMixin:
                 block = _attach_transition_observation(
                     dict(cast("Mapping[str, object]", custom_block["harness_response"])), edge
                 )
-                return (
-                    (
-                        block
-                        if defer_accepted_recording
-                        else _record_native_pre_activity(
-                            self,
-                            native_harness,
-                            payload,
-                            block,
-                            accepted_receipt,
-                            recorded=recorded,
-                        )
-                    ),
-                    True,
-                )
+                return finish(block, activity_recorded=recorded)
             # A saved or Guard Cloud block on this exact command outranks the
             # edge's allow; Watch records the call and lets it run.
             if not recording_only:
@@ -428,9 +418,7 @@ class HookWorkerNativeMixin:
                     )
 
                     def unavailable(reason_code: str):
-                        submit_receipt_before_unavailable(
-                            self, accepted_receipt, edge, submit, defer_accepted_recording
-                        )
+                        submit_receipt()
                         return (
                             _record_unavailable_native(
                                 self,
@@ -451,14 +439,7 @@ class HookWorkerNativeMixin:
                         return unavailable("native_command_facts_unavailable")
                     if command_check.response is not None:
                         command_block = _attach_transition_observation(dict(command_check.response), edge)
-                        return (
-                            command_block
-                            if defer_accepted_recording
-                            else _record_native_pre_activity(
-                                self, native_harness, payload, command_block, accepted_receipt
-                            ),
-                            True,
-                        )
+                        return finish(command_block)
             rendered = _edge_harness_response(edge)
             # The edge rewrites a sink route in a workspace itself and says so;
             # the Rust edge proves the routed allow's shape, while Python only
@@ -466,16 +447,9 @@ class HookWorkerNativeMixin:
             rewrite = edge.get("containment_rewrite") if containment == "sink" else None
             if containment == "sink" and workspace is not None and rewrite not in _EDGE_CONTAINMENT_REWRITES:
                 error = NativeHookDecisionError(_EDGE_REWRITE_UNAVAILABLE)
-                submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
+                submit_receipt()
                 return _containment_outage(self, payload, native_harness, error, guard_home, deadline)
-            return (
-                rendered
-                if defer_accepted_recording
-                else _record_native_pre_activity(
-                    self, native_harness, payload, rendered, accepted_receipt, recorded=recorded
-                ),
-                True,
-            )
+            return finish(rendered, activity_recorded=recorded)
         if edge.get("activity_recorded") is not True:
             self._record_post_tool_activity(
                 harness=native_harness,

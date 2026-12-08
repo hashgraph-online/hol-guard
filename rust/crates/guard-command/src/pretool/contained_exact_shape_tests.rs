@@ -167,6 +167,7 @@ fn a_heredoc_commit_message_plans_as_the_message_it_passes() {
     for command in [
         "git commit -m \"$(cat <<'EOF'\nfeat(x): subject\n\nbody line\nEOF\n)\"",
         "git add README.md && git commit -m \"$(cat <<'EOF'\nAdd notes\n\nExplain the window.\nEOF\n)\"",
+        "git commit --amend --message=\"$(cat <<'EOF'\nAdd notes\n\nExplain the window.\nEOF\n)\"",
     ] {
         assert!(shaped(command, &ws), "{command}");
     }
@@ -177,6 +178,35 @@ fn a_heredoc_commit_message_plans_as_the_message_it_passes() {
         "git commit -m \"$(whoami)\"",
         "git commit -m \"$(cat notes.txt)\"",
         "git commit -m \"$(cat <<EOF\nsubject\nEOF\n)\"",
+        "git commit --message=\"$(whoami)\"",
+        "git commit -m=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+        "git commit x--message=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+        "git commit --author --message=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+    ] {
+        assert!(!shaped(command, &ws), "{command}");
+    }
+}
+
+/// `git commit --amend --no-edit -m "$(git log -1 --format=%B)..."` keeps the
+/// last commit's message and adds a trailer. The sandbox runs the raw text, so
+/// the real `git log` prints that message into the same `-m` slot, where Git
+/// reads it only as message text. Any other log read, or a log read outside
+/// the message slot, still has no shape.
+#[test]
+fn a_logged_commit_message_plans_as_the_message_it_passes() {
+    let ws = tree("logged-message");
+    for command in [
+        "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\"",
+        "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: Agent <noreply@example.test>\"",
+    ] {
+        assert!(shaped(command, &ws), "{command}");
+    }
+    for command in [
+        "git commit -m \"$(git log -1 --format=%B -- notes.txt)\"",
+        "git commit -m \"$(git log -1 --format=%B; whoami)\"",
+        "git commit -F \"$(git log -1 --format=%B)\"",
+        "git commit -m \"$(git log --format=%B)\"",
+        "git commit -m \"$(git log -1 --format=%B\nHEAD)\"",
     ] {
         assert!(!shaped(command, &ws), "{command}");
     }

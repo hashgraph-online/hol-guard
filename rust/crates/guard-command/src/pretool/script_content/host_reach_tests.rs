@@ -183,6 +183,20 @@ fn workspace_programs_stay_contained() {
         "from importlib import import_module\njson = import_module('json')\n",
         "def f():\n    \"\"\"Read it.\n\n    .. note:: see ../docs\n    \"\"\"\nx = getattr(f, 'name', None)\n",
         "def f():\n    \"\"\"Read it.\n\n    .. warning:: see ../docs\n    \"\"\"\n# doctest struggles here; the dict() __doc__ form differs\nprint(f.__name__)\n",
+        // A doctest continued with a backslash, a one-line string escaping
+        // its own quote and letters ending one string before the next quote
+        // (`'T', 'P'`, `"\t"`) all leave the scan in step with Python, so
+        // the comment stays prose and the markup docstrings are skipped,
+        // the module's too in the copy with the backslash line joined.
+        concat!(
+            "\"\"\"Text helpers.\n\n.. note:: see ../docs\n\"\"\"\n\n",
+            "UNITS = ('B', 'K', 'T', 'P')\n",
+            "def slug(text):\n    \"\"\"Make a slug.\n\n    .. note:: see ../docs\n\n",
+            "    >>> slug('a b') == \\\n    ...     'a_b'\n    True\n    \"\"\"\n    return text\n",
+            "def quote(arg):\n    # the following works, doctest just struggles with it\n",
+            "    if (\" \" in arg) or (\"\\t\" in arg):\n",
+            "        return \"'\" + arg.replace(\"'\", \"'\\\"'\\\"'\") + \"'\"\n    return arg\n",
+        ),
         "import json\nprint('see https://example.invalid/docs for more')\n",
         "import json\nprint('it\\'s fine', open('README.md').read())\n",
         "import json\nprint(r'\\d+\\.\\w', 'a\\tb\\n')\n",
@@ -241,7 +255,22 @@ fn only_a_computed_import_is_left_out_of_the_reach_beyond_dynamic_code() {
         "globals()['__builtins__'].eval(code)\n",
         "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
         "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+        // A docstring some source reads back is kept as code.
+        "import importlib\ndef f():\n    \"\"\"exec\"\"\"\nclass S:\n    def __setattr__(self, k, v):\n        pass\nS().__doc__ = f.__doc__\nm = importlib.import_module(name)\n",
     ] {
         assert!(beyond(source), "{source}");
+    }
+}
+
+#[test]
+fn docstring_prose_is_no_code_run_from_a_string() {
+    let beyond = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    for source in [
+        "from importlib import import_module\ndef f(modname):\n    \"\"\"Many builtins in the standard library are also supported.\"\"\"\n    return import_module(modname)\n",
+        "\"\"\"Compile the pattern once, then eval each line.\"\"\"\nimport importlib\nm = importlib.import_module(name)\n",
+    ] {
+        assert!(!beyond(source), "{source}");
     }
 }

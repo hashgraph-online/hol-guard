@@ -6,6 +6,7 @@ import {
 import {
   deleteVaultReference,
   fetchVaultReferences,
+  updateVaultReferencePolicy,
   VaultApiError,
   verifyVaultReference,
 } from "./vault/api";
@@ -39,6 +40,7 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
     Record<string, VaultVerifyState | "checking">
   >({});
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [savingPolicyId, setSavingPolicyId] = useState<string | null>(null);
 
   const importTriggerRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -127,6 +129,33 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
     }
   };
 
+  const handleUpdatePolicy = async (
+    item: VaultReferenceRecord,
+    allowedHosts: string[],
+    allowDirectEnv: boolean,
+  ): Promise<boolean> => {
+    setActionError(null);
+    setSavingPolicyId(item.id);
+    try {
+      const answer = await updateVaultReferencePolicy(
+        item.reference,
+        allowedHosts,
+        allowDirectEnv,
+      );
+      setReferences(answer.references);
+      return true;
+    } catch (error) {
+      setActionError(
+        error instanceof VaultApiError
+          ? error.message
+          : "Guard could not save the allowed egress hosts for this secret.",
+      );
+      return false;
+    } finally {
+      setSavingPolicyId(null);
+    }
+  };
+
   const storeName = backendDisplayName(backend);
 
   return (
@@ -194,10 +223,12 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
         actionError={actionError}
         verifyStates={verifyStates}
         deletingId={deletingId}
+        savingPolicyId={savingPolicyId}
         onRefresh={() => void refresh()}
         onOpenImport={openImport}
         onVerify={(item) => void handleVerify(item)}
         onDelete={(item) => void handleDelete(item)}
+        onUpdatePolicy={handleUpdatePolicy}
       />
 
       <VaultEducation backend={backend} backendAvailable={backendAvailable} />
@@ -215,6 +246,8 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
 
       <ManualReferenceDialog
         open={manualOpen}
+        backend={backend}
+        existingReferences={references}
         onClose={() => {
           setManualOpen(false);
           restoreFocus();

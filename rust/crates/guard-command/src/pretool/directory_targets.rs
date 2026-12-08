@@ -83,12 +83,10 @@ fn verified_cwd_target_with(
     };
     // A checkout named for its service (`~/Code/token-service`) trips the
     // name screen on its own folder; that screen is settled once the target
-    // resolves, against the path with the folder renamed. Windows keeps the
-    // name screen on every target.
+    // resolves, against the path with the folder renamed, on every host.
     let checkout_named = super::sensitive_command(value);
     if context.home_dir.is_none()
         || context.cwd.is_none()
-        || (cfg!(windows) && checkout_named)
         || !safe_directory_target_shape(value, literal_brackets)
     {
         return None;
@@ -130,13 +128,12 @@ fn verified_cwd_target_with(
             context.home_dir,
             context.cwd,
             temporary,
-        ) || (!cfg!(windows)
-            && super::read_paths::feature_directories::checkout_named_directory_allowed(
-                &canonical,
-                context.home_dir,
-                context.cwd,
-                temporary,
-            )))
+        ) || super::read_paths::feature_directories::checkout_named_directory_allowed(
+            &canonical,
+            context.home_dir,
+            context.cwd,
+            temporary,
+        ))
     {
         return None;
     }
@@ -617,17 +614,24 @@ impl<'a> super::PathContext<'a> {
                                     environment.xdg_config_home.as_deref(),
                                     environment.home.as_deref(),
                                 ))
+                            && !(name.eq_ignore_ascii_case("APPDATA")
+                                && environment.appdata_default)
                     })
             }
             None => !std::env::vars_os().any(|(name, value)| {
                 let name = name.to_string_lossy();
+                // A profile default (the config folder under HOME, the
+                // roaming folder under the profile) moves nothing.
+                let profile_default = (name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
+                    && go_config_home_is_default(
+                        value.to_str(),
+                        std::env::var("HOME").ok().as_deref(),
+                    ))
+                    || (name.eq_ignore_ascii_case("APPDATA")
+                        && guard_contracts::appdata_default(home_dir, value.to_str()));
                 !value.is_empty()
                     && super::go_toolchain::go_toolchain_selector(&name)
-                    && !(name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
-                        && go_config_home_is_default(
-                            value.to_str(),
-                            std::env::var("HOME").ok().as_deref(),
-                        ))
+                    && !profile_default
             }),
         };
         // Cargo reads its configuration from the environment too, including

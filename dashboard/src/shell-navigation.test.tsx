@@ -270,9 +270,16 @@ assert(
   stylesSource.includes("-webkit-tap-highlight-color: transparent"),
   "Taps do not paint the WKWebView default highlight over the navigation",
 );
+/* Compare without comments or whitespace so a reformatted rule cannot slip past. */
+const compactStyles = stylesSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, "");
+const touchRootOverscroll = "@media(hover:none)and(pointer:coarse){html{overscroll-behavior-y:none;}}";
 assert(
-  stylesSource.includes("html {\n  overscroll-behavior-y: none;\n}"),
-  "Root overscroll is suppressed on the root element, the only value that reaches the viewport",
+  compactStyles.includes(touchRootOverscroll),
+  "Root overscroll is suppressed on the root element, the only value that reaches the viewport, on touch screens",
+);
+assert(
+  !/(?:^|[;{}])[^;{}]*(?::root|(?<![\w.#-])html)(?![\w-])[^;{}]*\{[^{}]*overscroll-behavior(?:-y)?:/.test(compactStyles.replace(touchRootOverscroll, "")),
+  "Root overscroll is never set for mouse pointers: WebKitGTK then drops wheel scrolling on the whole page",
 );
 assert(
   layoutSource.includes('className="min-h-dvh bg-white text-brand-dark"'),

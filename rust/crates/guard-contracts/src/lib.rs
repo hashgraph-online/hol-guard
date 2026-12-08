@@ -152,6 +152,8 @@ mod connector_setup;
 pub use connector_setup::*;
 mod local_cli_grant;
 pub use local_cli_grant::*;
+mod local_cli_reallow;
+pub use local_cli_reallow::*;
 mod artifact_risk;
 pub use artifact_risk::*;
 mod local_tool_eligibility;
@@ -478,6 +480,9 @@ pub struct GuardHookLocalCliRulesV1 {
     /// (`GuardHookEdgeResultV2::review_evidence`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exact_action_control_digest: Option<String>,
+    /// Include normalized review identity for daemons that consume it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_payload_facts: bool,
 }
 
 /// The custom extension rule for a reviewed `PreToolUse`: a block the

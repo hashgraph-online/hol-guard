@@ -237,13 +237,7 @@ fn daemon_response<'a>(
     }
     // The daemon's saved exact-command block lookup reads only a shell
     // action outside Watch, and skips one the edge found no block for.
-    let shell = matches!(
-        edge.result
-            .pointer("/action/action_type")
-            .and_then(Value::as_str),
-        Some("command" | "package" | "process_service" | "network" | "shell" | "shell_command")
-    );
-    if shell && !envelope.recording_only && edge.exact_command_block != Some(false) {
+    if daemon_may_deny_exact_command(envelope, edge) {
         return None;
     }
     match (
@@ -439,12 +433,40 @@ fn submit_pre_tool_activity(writer: &RuntimeHookEvidenceWriter, record: &Value) 
     activity.submit(writer, harness, payload, receipt_id)
 }
 
+/// Whether the daemon's saved exact-command block lookup can still deny this
+/// edge: a shell action outside Watch the edge did not clear of a block.
+/// A PreToolUse reply can carry the staged CIGAR handoff only when the daemon
+/// cannot still replace it with a saved exact-command denial; otherwise the
+/// note stays staged for the next allowed call.
+pub(crate) fn may_deliver_handoff(
+    envelope: &GuardHookEnvelopeV2,
+    edge: &GuardHookEdgeResultV2,
+) -> bool {
+    edge.event_name == "PreToolUse" && !daemon_may_deny_exact_command(envelope, edge)
+}
+
+pub(crate) fn daemon_may_deny_exact_command(
+    envelope: &GuardHookEnvelopeV2,
+    edge: &GuardHookEdgeResultV2,
+) -> bool {
+    let shell = matches!(
+        edge.result
+            .pointer("/action/action_type")
+            .and_then(Value::as_str),
+        Some("command" | "package" | "process_service" | "network" | "shell" | "shell_command")
+    );
+    shell && !envelope.recording_only && edge.exact_command_block != Some(false)
+}
+
 #[cfg(test)]
 #[path = "edge_receipt_deadline_tests.rs"]
 mod deadline_tests;
 #[cfg(test)]
 #[path = "edge_receipt_drain_tests.rs"]
 mod drain_tests;
+#[cfg(test)]
+#[path = "edge_receipt_exact_block_tests.rs"]
+mod exact_block_tests;
 #[cfg(test)]
 #[path = "edge_receipt_tests.rs"]
 mod tests;

@@ -128,6 +128,18 @@ def run_scan(args: argparse.Namespace) -> int:
         return 1
 
     verification = verify_plugin(resolved, behavior=True) if getattr(args, "behavior", False) else None
+    release_baseline = None
+    diff_base = getattr(args, "diff_base", None)
+    if diff_base:
+        try:
+            baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            print(f"Could not read --diff-base {diff_base}: {exc}", file=sys.stderr)
+            return 1
+        if not isinstance(baseline_value, dict):
+            print(f"--diff-base {diff_base} must contain a JSON object.", file=sys.stderr)
+            return 1
+        release_baseline = baseline_value
     output_format = "json" if args.json else args.format
     if output_format == "text":
         emit_scan_provenance(profile=profile, config_path=config_path, baseline_path=baseline_path)
@@ -144,6 +156,7 @@ def run_scan(args: argparse.Namespace) -> int:
             release_version=getattr(args, "release_version", None),
             package_digest=getattr(args, "package_digest", None),
             verification=verification,
+            release_baseline=release_baseline,
         )
     elif output_format == "markdown":
         output = format_markdown(result)

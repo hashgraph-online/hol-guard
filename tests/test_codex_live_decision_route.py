@@ -8,6 +8,7 @@ the bridge printed the original deny, so an approved command never ran.
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -118,6 +119,12 @@ def test_live_decision_releases_only_the_approved_codex_action(
         resume = store.get_request_resume(request_id)
         assert resume is not None
         assert resume["status"] == "sent"
+        with sqlite3.connect(store.guard_home / "guard.db") as connection:
+            (admissions,) = connection.execute(
+                "select count(*) from guard_continuation_effects "
+                "where event_name = 'native-review.call-admitted'"
+            ).fetchone()
+        assert admissions == 1
     else:
         assert reply["status"] == 409, reply
         assert body["completed"] is False

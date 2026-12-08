@@ -407,6 +407,28 @@ pub(crate) fn protection_repair_session_allowed(method: &str, path: &str) -> boo
     }
 }
 
+/// What a browser driver connect link's session may reach: the page shell's
+/// reads, the driver list and the connect routes.
+pub(crate) fn browser_connect_session_allowed(method: &str, path: &str) -> bool {
+    match method {
+        "GET" => matches!(
+            path,
+            "/v1/runtime"
+                | "/v1/settings"
+                | "/v1/update/status"
+                | "/v1/browser/drivers"
+                | "/v1/browser/drivers/connections"
+        ),
+        "POST" => matches!(
+            path,
+            "/v1/initialize"
+                | "/v1/browser/drivers/connect/preview"
+                | "/v1/browser/drivers/connect"
+        ),
+        _ => false,
+    }
+}
+
 pub(crate) fn session_path(method: &str, path: &str) -> bool {
     hosted_dashboard_api_path(path) || local_surface_session_allowed(method, path)
 }

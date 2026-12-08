@@ -1,0 +1,232 @@
+"""Safe release-to-release comparison for universal scanner results."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Mapping
+
+SCHEMA_VERSION = "release-diff.v1"
+
+
+def _mapping(value: object) -> Mapping[str, object] | None:
+    return value if isinstance(value, Mapping) else None
+
+
+def _string_set(value: object) -> set[str]:
+    if not isinstance(value, list):
+        return set()
+    return {item for item in value if isinstance(item, str) and item}
+
+
+def _universal(payload: Mapping[str, object]) -> Mapping[str, object] | None:
+    value = _mapping(payload.get("universal"))
+    if not value or value.get("schemaVersion") != "universal-scan-result.v1":
+        return None
+    artifact = _mapping(value.get("artifact"))
+    decision = _mapping(value.get("decision"))
+    coverage = _mapping(value.get("coverage"))
+    if (
+        artifact is None
+        or decision is None
+        or coverage is None
+        or artifact.get("artifactKind") not in {"plugin", "repository"}
+        or not all(key in artifact for key in ("sourceRevision", "releaseVersion", "packageDigest", "surfaces"))
+        or not isinstance(decision.get("securityScore"), int)
+        or not isinstance(coverage.get("coveragePercent"), int)
+    ):
+        return None
+    return value
+
+
+def _artifact(payload: Mapping[str, object]) -> Mapping[str, object] | None:
+    universal = _universal(payload)
+    return _mapping(universal.get("artifact")) if universal else None
+
+
+def _findings(payload: Mapping[str, object]) -> dict[tuple[str, str | None, int | None], dict[str, int]]:
+    universal = _universal(payload)
+    if universal is None:
+        return {}
+    findings = universal.get("findings")
+    if not isinstance(findings, list):
+        findings = payload.get("findings")
+    if not isinstance(findings, list):
+        return {}
+    result: dict[tuple[str, str | None, int | None], dict[str, int]] = defaultdict(dict)
+    for finding in findings:
+        item = _mapping(finding)
+        if not item:
+            continue
+        rule_id = item.get("ruleId")
+        severity = item.get("severity")
+        if isinstance(rule_id, str) and isinstance(severity, str):
+            file_path = item.get("filePath")
+            line_number = item.get("lineNumber")
+            key = (
+                rule_id,
+                file_path if isinstance(file_path, str) else None,
+                line_number if isinstance(line_number, int) else None,
+            )
+            result[key][severity] = result[key].get(severity, 0) + 1
+    return result
+
+
+def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
+    universal = _universal(payload)
+    snapshot = _mapping(universal.get("capabilitySnapshot")) if universal else None
+    if not snapshot:
+        return None
+    declared = snapshot.get("declared")
+    observed = snapshot.get("observed")
+    if not isinstance(declared, list) or not isinstance(observed, list):
+        return None
+    return _string_set(declared) | _string_set(observed)
+
+
+def _score(payload: Mapping[str, object]) -> int | None:
+    universal = _universal(payload)
+    decision = _mapping(universal.get("decision")) if universal else None
+    value = decision.get("securityScore") if decision else None
+    return value if isinstance(value, int) and 0 <= value <= 100 else None
+
+
+def build_release_diff(
+    current: Mapping[str, object],
+    baseline: Mapping[str, object],
+) -> dict[str, object]:
+    """Compare two valid universal result envelopes without exposing source content."""
+
+    current_universal = _universal(current)
+    baseline_universal = _universal(baseline)
+    if current_universal is None or baseline_universal is None:
+        return {
+            "schemaVersion": SCHEMA_VERSION,
+            "status": "unknown",
+            "comparable": False,
+            "current": {
+                "sourceRevision": None,
+                "releaseVersion": None,
+                "packageDigest": None,
+                "artifactKind": None,
+                "securityScore": None,
+            },
+            "baseline": {
+                "sourceRevision": None,
+                "releaseVersion": None,
+                "packageDigest": None,
+                "artifactKind": None,
+                "securityScore": None,
+            },
+            "scoreChange": None,
+            "findings": {"new": [], "resolved": [], "severityChanged": []},
+            "capabilities": {"status": "unknown", "added": [], "removed": []},
+            "reason": "invalid_universal_result",
+        }
+
+    current_artifact = _artifact(current) or {}
+    baseline_artifact = _artifact(baseline) or {}
+    current_kind = current_artifact.get("artifactKind")
+    baseline_kind = baseline_artifact.get("artifactKind")
+    comparable = current_kind == baseline_kind and current_kind in {"plugin", "repository"}
+
+    current_findings = _findings(current)
+    baseline_findings = _findings(baseline)
+
+    def occurrence_items(
+        source: dict[tuple[str, str | None, int | None], dict[str, int]],
+        other: dict[tuple[str, str | None, int | None], dict[str, int]],
+    ) -> list[dict[str, object]]:
+        items: list[dict[str, object]] = []
+        for key in sorted(set(source) | set(other)):
+            rule_id, file_path, line_number = key
+            if key in source and key in other and set(source[key]) != set(other[key]):
+                continue
+            for severity in sorted(source.get(key, {})):
+                count = source[key][severity] - other.get(key, {}).get(severity, 0)
+                if count > 0:
+                    items.append(
+                        {
+                            "ruleId": rule_id,
+                            "severity": severity,
+                            "filePath": file_path,
+                            "lineNumber": line_number,
+                            "count": count,
+                        }
+                    )
+        return items
+
+    new_findings = occurrence_items(current_findings, baseline_findings)
+    resolved_findings = occurrence_items(baseline_findings, current_findings)
+    changed_findings: list[dict[str, object]] = []
+    for key in sorted(set(current_findings) & set(baseline_findings)):
+        current_severities = current_findings[key]
+        baseline_severities = baseline_findings[key]
+        if set(current_severities) == set(baseline_severities):
+            continue
+        changed_findings.append(
+            {
+                "ruleId": key[0],
+                "filePath": key[1],
+                "lineNumber": key[2],
+                "from": baseline_severities,
+                "to": current_severities,
+            }
+        )
+
+    current_capabilities = _capabilities(current)
+    baseline_capabilities = _capabilities(baseline)
+    capabilities_known = current_capabilities is not None and baseline_capabilities is not None
+    if capabilities_known:
+        assert current_capabilities is not None
+        assert baseline_capabilities is not None
+        added_capabilities = sorted(current_capabilities - baseline_capabilities)
+        removed_capabilities = sorted(baseline_capabilities - current_capabilities)
+    else:
+        added_capabilities = []
+        removed_capabilities = []
+    current_score = _score(current)
+    baseline_score = _score(baseline)
+
+    changes = bool(
+        new_findings
+        or resolved_findings
+        or changed_findings
+        or added_capabilities
+        or removed_capabilities
+        or current_score != baseline_score
+        or current_artifact.get("releaseVersion") != baseline_artifact.get("releaseVersion")
+        or current_artifact.get("sourceRevision") != baseline_artifact.get("sourceRevision")
+        or current_artifact.get("packageDigest") != baseline_artifact.get("packageDigest")
+    )
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "status": "changed" if changes else "unchanged",
+        "comparable": comparable,
+        "current": {
+            "sourceRevision": current_artifact.get("sourceRevision"),
+            "releaseVersion": current_artifact.get("releaseVersion"),
+            "packageDigest": current_artifact.get("packageDigest"),
+            "artifactKind": current_kind,
+            "securityScore": current_score,
+        },
+        "baseline": {
+            "sourceRevision": baseline_artifact.get("sourceRevision"),
+            "releaseVersion": baseline_artifact.get("releaseVersion"),
+            "packageDigest": baseline_artifact.get("packageDigest"),
+            "artifactKind": baseline_kind,
+            "securityScore": baseline_score,
+        },
+        "scoreChange": (
+            current_score - baseline_score if current_score is not None and baseline_score is not None else None
+        ),
+        "findings": {
+            "new": new_findings,
+            "resolved": resolved_findings,
+            "severityChanged": changed_findings,
+        },
+        "capabilities": {
+            "status": "compared" if capabilities_known else "unknown",
+            "added": added_capabilities,
+            "removed": removed_capabilities,
+        },
+    }

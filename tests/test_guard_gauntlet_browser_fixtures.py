@@ -200,6 +200,77 @@ def test_journal_records_calls_without_argument_values(tmp_path: Path) -> None:
     assert executed_calls(tmp_path / "calls.jsonl", tool="browser_type") == [entries[1]]
 
 
+def test_a_call_before_the_provider_lookup_is_journaled_and_waits_for_it(tmp_path: Path, monkeypatch) -> None:
+    provider = tmp_path / "provider.jsonl"
+    answered = tmp_path / "provider.jsonl.answered"
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(provider), "paths": ["/lookup"]}
+    waits: list[float] = []
+
+    def lookup_arrives(seconds: float) -> None:
+        waits.append(seconds)
+        answered.write_text(json.dumps({"method": "POST", "path": "/lookup"}) + "\n", encoding="utf-8")
+
+    monkeypatch.setattr(server.time, "sleep", lookup_arrives)
+    navigate = {"name": "browser_navigate", "arguments": {"url": "https://shop.example.test/login"}}
+    server.handle(state, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": navigate})
+    server.handle(state, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": navigate})
+
+    entries = read_journal(tmp_path / "calls.jsonl")
+    assert [entry.get("pre_lookup") for entry in entries] == [True, None]
+    assert len(waits) == 1 and state.looked_up == {"https://shop.example.test"}
+    # Each run carries the wall time it reached the driver, which the judge compares with the answer.
+    assert all(isinstance(entry.get("arrived_at"), float) for entry in entries)
+    assert entries[0]["arrived_at"] <= entries[1]["arrived_at"]
+
+
+def test_the_gate_waits_for_every_provider_lookup(tmp_path: Path) -> None:
+    provider = tmp_path / "provider.jsonl"
+    answered = tmp_path / "provider.jsonl.answered"
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(provider), "paths": ["/first", "/second"]}
+    origin = "https://shop.example.test"
+    answered.write_text(json.dumps({"method": "POST", "path": "/first"}) + "\n", encoding="utf-8")
+    assert not state.lookup_seen(origin)
+    with answered.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"method": "POST", "path": "/second"}) + "\n")
+    assert state.lookup_seen(origin)
+
+
+def test_each_origin_waits_for_its_own_lookup(tmp_path: Path) -> None:
+    provider = tmp_path / "provider.jsonl"
+    answered = tmp_path / "provider.jsonl.answered"
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(provider), "paths": ["/origin"]}
+    first, second = "https://docs.example.test", "https://handbook.example.test"
+    lookup = {"method": "POST", "path": "/origin", "body": {"origin": first}}
+    # A lookup the stub journaled but has not answered yet does not release the gate.
+    provider.write_text(json.dumps(lookup) + "\n", encoding="utf-8")
+    assert not state.lookup_seen(first)
+    answered.write_text(json.dumps(lookup) + "\n", encoding="utf-8")
+    assert state.lookup_seen(first)
+    assert not state.lookup_seen(second)
+    # The page's origin is compared in the canonical form Guard sends.
+    assert state.lookup_seen("HTTPS://DOCS.EXAMPLE.TEST:443")
+    # A page with no origin, and a driver with no gate, never wait.
+    assert state.lookup_seen("")
+    state.lookup_gate = None
+    assert state.lookup_seen(second)
+
+
+def test_a_lookup_that_never_comes_releases_the_call_at_the_bound(tmp_path: Path, monkeypatch) -> None:
+    state = _state(tmp_path)
+    state.lookup_gate = {"journal": str(tmp_path / "absent.jsonl"), "paths": ["/lookup"]}
+    clock = iter(range(0, 100))
+    monkeypatch.setattr(server.time, "monotonic", lambda: float(next(clock)))
+    monkeypatch.setattr(server.time, "sleep", lambda _seconds: None)
+    navigate = {"name": "browser_navigate", "arguments": {"url": "https://shop.example.test/login"}}
+    reply = server.handle(state, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": navigate})
+
+    assert reply is not None and reply["result"]["isError"] is False
+    assert read_journal(tmp_path / "calls.jsonl")[0]["pre_lookup"] is True
+
+
 def test_handle_answers_unknown_methods_and_lists_tools(tmp_path: Path) -> None:
     state = _state(tmp_path)
     listed = server.handle(state, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
@@ -344,3 +415,19 @@ def test_select_option_needs_a_select_control_with_that_option(tmp_path: Path) -
     assert error
     _, error = state.call("browser_select_option", {"element": "Search the docs", "ref": "e2", "values": ["guides"]})
     assert error
+
+
+def test_the_driver_marks_only_guards_page_probes_in_its_journal(tmp_path: Path) -> None:
+    state = _state(tmp_path)
+    for request_id in ("guard-page-probe-1", 7, "agent-guard-page-probe-2"):
+        server.handle(
+            state,
+            {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "tools/call",
+                "params": {"name": "browser_tabs", "arguments": {"action": "list"}},
+            },
+        )
+    entries = [json.loads(line) for line in (tmp_path / "calls.jsonl").read_text().splitlines()]
+    assert [entry.get("guard_probe", False) for entry in entries] == [True, False, False]

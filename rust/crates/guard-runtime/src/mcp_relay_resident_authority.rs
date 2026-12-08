@@ -66,12 +66,17 @@ impl RelayAuthority for ResidentRelayAuthority {
         let mut output = self.exchange(&guard_home, &payload);
         // Retries share one budget: each is bounded by it, and none starts
         // without the time a resident needs to answer.
-        let retry_until = Instant::now() + RETRY_BUDGET;
-        while reply_of(output.as_deref()).is_none()
-            && self.rekick(output.as_deref(), retry_until)
-            && remaining(retry_until) >= MINIMUM_TIMEOUT
-        {
-            output = self.exchange_until(&guard_home, &payload, retry_until);
+        // A defer the daemon's republish clears is waited on for longer: an
+        // approval re-signs the store and the daemon republishes it unasked,
+        // closing the lane meanwhile, and the call then reads it.
+        let mut window = crate::mcp_relay_lane::RetryWindow::starting(Instant::now());
+        while reply_of(output.as_deref()).is_none() {
+            let code = output.as_deref().and_then(defer::defer_code);
+            let deadline = window.deadline(code.as_deref());
+            if !self.rekick(output.as_deref(), deadline) || remaining(deadline) < MINIMUM_TIMEOUT {
+                break;
+            }
+            output = self.exchange_until(&guard_home, &payload, deadline);
         }
         // A package call is decided from an evaluation whose archive and
         // registry rounds this relay performs, which the decide round trip

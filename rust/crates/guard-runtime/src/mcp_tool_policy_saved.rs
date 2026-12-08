@@ -11,6 +11,14 @@ use crate::mcp_tool_policy_lookup::policy_lookup;
 /// The validation reason of a stored row the store refused on integrity.
 const INTEGRITY_FAILURE: &str = "approval_reuse_integrity_failure";
 
+/// Whether the saved evidence holds no row for the call: no lookup answer, or a plain miss. A row
+/// the store refused on integrity is not a miss.
+pub(super) fn holds_no_row(saved: Option<&Saved>) -> bool {
+    saved.is_none_or(|saved| {
+        saved.row.is_none() && saved.validation_reason.as_deref() != Some(INTEGRITY_FAILURE)
+    })
+}
+
 /// What the saved evidence for this call says, before composition.
 pub(super) struct Saved {
     pub(super) row: Option<Map<String, Value>>,

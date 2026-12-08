@@ -95,6 +95,10 @@ name = "pretool_git_push"
 path = "tests/pretool_git_push.rs"
 
 [[test]]
+name = "pretool_git_push_gh_helper"
+path = "tests/pretool_git_push_gh_helper.rs"
+
+[[test]]
 name = "pretool_git_publish_chain"
 path = "tests/pretool_git_publish_chain.rs"
 
@@ -121,6 +125,10 @@ path = "tests/pretool_windows_ansi_c_words.rs"
 [[test]]
 name = "pretool_windows_clock_waits"
 path = "tests/pretool_windows_clock_waits.rs"
+
+[[test]]
+name = "pretool_windows_cache_clear"
+path = "tests/pretool_windows_cache_clear.rs"
 
 [[test]]
 name = "pretool_windows_tmp_write_targets"
@@ -165,3 +173,11 @@ path = "tests/pretool_search_pattern_options.rs"
 [[test]]
 name = "pretool_windows_workspace_chains"
 path = "tests/pretool_windows_workspace_chains.rs"
+
+[[test]]
+name = "pretool_windows_scratch_log"
+path = "tests/pretool_windows_scratch_log.rs"
+
+[[test]]
+name = "pretool_windows_workspace_steps"
+path = "tests/pretool_windows_workspace_steps.rs"

@@ -7,7 +7,9 @@ step runs, and each run is one `workspace-contained-v1` launch of the snapshot
 runner, which copies its changes back to the workspace when it ends. Output
 filters and `2>&1` / `2>/dev/null` are applied to the captured stream here,
 as the sink applies them for a peeled wrapper, and a run's `> file` is written
-here too, in the workspace, once the run has ended.
+here too, in the workspace, once the run has ended. A `> /tmp/<name>.log` the
+planner read as a scratch log is written in the profile's temporary folder
+instead, after this module checks the folder is the one `TEMP` and `TMP` name.
 """
 
 from __future__ import annotations
@@ -25,9 +27,10 @@ from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_wrapper import bounded_output, output_filter
 from .host_steps import run_git_on_host
-from .restricted_pytest_model import RestrictedPytestError
+from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_PUBLISH_REASON, _reject, receipt_matches
+from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
 # The runner stages a private copy of the root before the run's own deadline
 # starts and publishes its changes after it ends; killing it on the run's
@@ -42,10 +45,16 @@ def _expect_mapping(value: object) -> Mapping[str, object]:
     return value
 
 
+# A run step is a workspace-contained launch, or a virtual environment's
+# pytest run in the read-only pytest profile, which publishes nothing back.
+_RUN_PROFILES = frozenset({WORKSPACE_PROFILE, PYTEST_READ_ONLY_PROFILE_VERSION})
+
+
 def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     command = plan.get("command")
+    profile = plan.get("profile_version")
     if (
-        plan.get("profile_version") != WORKSPACE_PROFILE
+        profile not in _RUN_PROFILES
         or plan.get("backend") != "windows-appcontainer"
         or not isinstance(command, list)
         or not command
@@ -53,8 +62,8 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
         or not 0 < timeout_seconds <= 86400
     ):
         raise _reject("Invalid workspace sandbox plan.")
-    # A Python run's import path, which the runner checks names a folder of
-    # its private copy.
+    # A Python or pytest run's import path, which the runner checks names a
+    # folder of its private copy.
     python_path = plan.get("python_path")
     if python_path is not None and not isinstance(python_path, str):
         raise _reject("Invalid workspace sandbox plan.")
@@ -62,7 +71,7 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
         str(plan["backend_executable"]),
         "contained-readonly-windows",
         "--profile",
-        WORKSPACE_PROFILE,
+        str(profile),
         "--workspace",
         str(plan["workspace"]),
         "--cwd",
@@ -75,27 +84,34 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     ]
 
 
-def _redirect_entry(raw: object, *, root: Path) -> Path:
+def _redirect_entry(raw: object, *, root: Path, scratch: bool = False) -> Path:
     """The file a run's `> file` writes: a plain file, or a name not yet taken,
     inside the root and outside Git's own directory.
 
     A link, a directory, a device and a file with another hard link are
-    refused: writing through them would reach past the root.
+    refused: writing through them would reach past the root. A scratch log
+    sits directly in the folder `TEMP` and `TMP` both name instead, which the
+    planner proved is the profile's temporary folder; it is held to the same
+    refusals.
     """
     if not isinstance(raw, str) or not raw:
         raise _reject("Invalid workspace sandbox plan.")
-    base = root.resolve()
     named = Path(raw)
     parent = named.parent.resolve()
     entry = parent / named.name
-    if (
-        not named.name
-        or not parent.is_relative_to(base)
-        or entry == base
-        or any(_git_name(part) for part in entry.relative_to(base).parts)
-        or _is_link(entry) is not False
-    ):
-        raise _reject("Invalid workspace sandbox plan.")
+    if scratch:
+        if not in_temporary_folder(named, parent) or _is_link(entry) is not False:
+            raise _reject("Invalid workspace sandbox plan.")
+    else:
+        base = root.resolve()
+        if (
+            not named.name
+            or not parent.is_relative_to(base)
+            or entry == base
+            or any(_git_name(part) for part in entry.relative_to(base).parts)
+            or _is_link(entry) is not False
+        ):
+            raise _reject("Invalid workspace sandbox plan.")
     if entry.exists():
         details = entry.stat()
         if not stat.S_ISREG(details.st_mode) or details.st_nlink > 1:
@@ -130,18 +146,24 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     # sink opens it here, keeps the output (after a `2>&1`, both streams)
     # and writes it once the run has ended and its changes are copied back.
     redirect = step.get("redirect")
+    scratch = step.get("scratch_log", False)
+    if not isinstance(scratch, bool) or (scratch and redirect is None):
+        raise _reject("Invalid workspace sandbox plan.")
     entry: Path | None = None
     taken: io.StringIO | None = None
     if redirect is not None:
-        if filtered is not None:
+        # The one output handling a redirect carries is a trailing report,
+        # which the sink prints after the file is written.
+        if filtered is not None and not report_only(filtered):
             raise _reject("Invalid workspace sandbox plan.")
-        entry = _redirect_entry(redirect, root=root)
+        entry = _redirect_entry(redirect, root=root, scratch=scratch)
         try:
             entry.write_bytes(b"")
         except OSError as error:
             sys.stderr.write(f"bash: {entry.name}: {error.strerror or 'cannot create'}\n")
             sys.stderr.flush()
-            return 1
+            # The shell runs no program, and a report still prints its arm.
+            return 1 if filtered is None else report_status(filtered, 1)
         taken = io.StringIO()
     capture = contextlib.redirect_stdout(taken) if taken is not None else contextlib.nullcontext()
     try:
@@ -155,14 +177,18 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
             )
     finally:
         if taken is not None:
-            _write_redirect(redirect, taken.getvalue(), root=root)
-    return exit_code if filtered is None else filtered.ended(exit_code)
+            _write_redirect(redirect, taken.getvalue(), root=root, scratch=scratch)
+    if filtered is None:
+        return exit_code
+    if redirect is not None:
+        return report_status(filtered, exit_code)
+    return filtered.ended(exit_code)
 
 
-def _write_redirect(redirect: object, text: str, *, root: Path) -> None:
+def _write_redirect(redirect: object, text: str, *, root: Path, scratch: bool = False) -> None:
     """Put a run's captured output in the file its `> file` named, which is
     judged again because the run's changes were copied back since."""
-    entry = _redirect_entry(redirect, root=root)
+    entry = _redirect_entry(redirect, root=root, scratch=scratch)
     try:
         entry.write_bytes(text.encode("utf-8"))
     except OSError as error:
@@ -187,10 +213,12 @@ def _host_step(
     arguments = step.get("arguments")
     text = step.get("text")
     program = step.get("program", "git")
+    stderr = step.get("stderr", "keep")
     cwd = Path(str(step.get("cwd")))
     tool_input = payload.get("tool_input")
     if (
-        not isinstance(arguments, list)
+        stderr not in {"keep", "merge", "discard"}
+        or not isinstance(arguments, list)
         or not arguments
         or not all(isinstance(item, str) for item in arguments)
         or not isinstance(tool_input, dict)
@@ -209,9 +237,22 @@ def _host_step(
         or response.get("observe_mode") is True
     ):
         raise _reject("Guard could not prove the host step on its own; it did not run.")
-    return run_git_on_host(
-        arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,), program=program
-    )
+    # `git status | tail -4`: the filters read the step's output, as a run's.
+    filtered = output_filter(step.get("output"))
+    if filtered is not None and filtered.merge_stderr and stderr != "merge":
+        raise _reject("Invalid workspace sandbox plan.")
+    with bounded_output(filtered):
+        status = run_git_on_host(
+            arguments,
+            cwd=cwd,
+            workspace=workspace,
+            timeout_seconds=timeout_seconds,
+            excluded=(root,),
+            program=program,
+            stderr=str(stderr),
+            capture=filtered is not None,
+        )
+    return status if filtered is None else filtered.ended(status)
 
 
 # An installed policy that only warns about a command still lets it run on its
@@ -479,6 +520,14 @@ def run_windows_chain(
             sys.stdout.write(str(step["text"]))
             sys.stdout.flush()
             status = 0
+        elif kind == "fail":
+            # A step the planner read as the failure its program reports
+            # without starting it (`npm run` with no manifest to read).
+            status = step.get("status")
+            if not isinstance(status, int) or isinstance(status, bool) or not 0 < status < 256:
+                raise _reject("Invalid workspace sandbox plan.")
+            sys.stderr.write(str(step["text"]))
+            sys.stderr.flush()
         elif kind == "list":
             status = _list_step(step, root=Path(str(planned["root"])))
         elif kind == "remove":

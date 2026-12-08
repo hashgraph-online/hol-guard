@@ -12,7 +12,8 @@
 //! and in every branch. An item inside a loop or a conditional that assigns
 //! anything, as a whole item or as a prefix setting, refuses the pass, and so
 //! does a construct the text does not close, a closing keyword that is not an
-//! item of its own, or a keyword left without a command after it.
+//! item of its own (a `done` followed only by `2>/dev/null`, `>/dev/null`
+//! or `2>&1` still closes), or a keyword left without a command after it.
 //!
 //! A plain `for NAME in WORD...` header opens a loop too: `P=$PWD/site; for f
 //! in index about; do chromium --headless --dump-dom file://$P/$f.html;
@@ -37,7 +38,7 @@ const CLOSERS: &[&str] = &["done", "fi"];
 pub(super) enum Keyed {
     /// A command after `skip` leading keyword words of its first stage.
     Command { skip: usize },
-    /// A lone `done` or `fi`.
+    /// A lone `done` or `fi`, or one that only discards or merges output.
     Close,
     /// A plain `for NAME in WORD...` header, which sets only `NAME`.
     Header { name: String },
@@ -61,8 +62,15 @@ impl Constructs {
             self.depth += 1;
             return Some(Keyed::Header { name });
         }
-        if let [only] = words {
-            if CLOSERS.contains(&only.as_str()) {
+        // `done 2>/dev/null` closes the loop and only hides or merges the
+        // output of the steps inside it, so it closes as a lone `done` does.
+        if let [only, quiet @ ..] = words {
+            if CLOSERS.contains(&only.as_str())
+                && quiet.len() <= 1
+                && quiet
+                    .iter()
+                    .all(|word| matches!(word.as_str(), "2>/dev/null" | ">/dev/null" | "2>&1"))
+            {
                 if piped || self.depth == 0 {
                     return None;
                 }

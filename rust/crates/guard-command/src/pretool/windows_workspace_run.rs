@@ -2,7 +2,8 @@
 //! its arguments as the private copy of the root reads them, and what the
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
-use super::{plain, remove, Program, Run, Stderr};
+use super::scratch::scratch_target;
+use super::{plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -63,14 +64,21 @@ pub(super) fn run(
         return None;
     }
     let (program, rest) = program(&words, current, root, home)?;
-    // An inline Python run is read only when `> file` takes its output; any
-    // other `python3 -c` keeps the route it had.
-    if matches!(program, Program::Python { .. }) && file.is_none() {
+    // An inline Python run is read only when `> file` takes its output or a
+    // workspace `PYTHONPATH` setting is carried in front of it, which the
+    // read-only route does not take; any other `python3 -c` keeps the route
+    // it had.
+    if matches!(&program, Program::Python { environment, .. } if environment.is_empty())
+        && file.is_none()
+    {
         return None;
     }
-    let redirect_file = match file {
-        Some(file) => Some(redirect_target(file, current, root)?),
-        None => None,
+    // `> /tmp/<name>.log` is a scratch log the sink keeps in the profile's
+    // temporary folder; any other `/tmp` word keeps its review.
+    let (redirect_file, scratch_log) = match file {
+        Some(file) if file.starts_with("/tmp/") => (Some(scratch_target(file, home)?), true),
+        Some(file) => (Some(redirect_target(file, current, root)?), false),
+        None => (None, false),
     };
     let arguments = rest
         .iter()
@@ -88,6 +96,7 @@ pub(super) fn run(
         },
         output,
         redirect: redirect_file,
+        scratch_log,
     })
 }
 
@@ -111,7 +120,7 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
 
 /// Whether Windows opens `segment` as a device (`NUL`, `CON.log`, `COM1`)
 /// rather than a file.
-fn device_name(segment: &str) -> bool {
+pub(super) fn device_name(segment: &str) -> bool {
     let stem = segment
         .split('.')
         .next()
@@ -155,6 +164,11 @@ fn program<'a>(
     home: Option<&str>,
 ) -> Option<(Program, &'a [&'a str])> {
     let (first, rest) = words.split_first()?;
+    // One `PYTHONPATH=<folder>` in front of a virtual environment's pytest
+    // launcher is carried to the contained run.
+    if let Some(value) = first.strip_prefix("PYTHONPATH=") {
+        return super::pytest_path::carried(value, program(rest, current, root, home), current);
+    }
     // `python3 -c <source>`, with only the flags a heredoc run may carry, for
     // [`run`] to read when its output goes to a file. The hook judges the
     // source as it judges a heredoc's and keeps the review of a run that does
@@ -189,6 +203,17 @@ fn program<'a>(
                     &[],
                 ))
             }
+            // The standard library test runner and its own arguments. No
+            // other module: `-m pip`, `-m http.server` and the rest keep the
+            // review they have.
+            [flag, module, ..] if flag == "-m" && module == "unittest" => Some((
+                Program::PythonModule {
+                    interpreter: (*first).to_owned(),
+                    runtime_arguments: runtime_arguments.clone(),
+                    module: module.clone(),
+                },
+                &rest[runtime_arguments.len() + 2..],
+            )),
             _ => None,
         };
     }
@@ -220,6 +245,12 @@ fn program<'a>(
             },
             tail,
         ));
+    }
+    if bare(first, "cargo") {
+        return super::cargo_step::program(rest, current, root);
+    }
+    if bare(first, "go") {
+        return super::go_step::program(rest, current, root);
     }
     if bare(first, "bun") {
         let (entry, tail) = rest.split_first()?;
@@ -269,6 +300,15 @@ fn program<'a>(
     if !first.contains(['/', '\\']) {
         return None;
     }
+    if let Some(launcher) = pytest_launcher(first, current, root) {
+        return Some((
+            Program::Pytest {
+                launcher,
+                python_path: None,
+            },
+            rest,
+        ));
+    }
     installed_file(first, current, root)?;
     let spelled = Path::new(first);
     let tool = spelled.file_name()?.to_str()?.to_ascii_lowercase();
@@ -276,6 +316,46 @@ fn program<'a>(
         && SHIMMED_TOOLS.contains(&tool.as_str())
         && spelled.extension().is_none())
     .then_some((Program::Shim { tool }, rest))
+}
+
+/// The names a virtual environment gives its pytest launcher.
+const PYTEST_LAUNCHERS: &[&str] = &["pytest", "pytest.exe", "py.test", "py.test.exe"];
+/// The folders a virtual environment keeps its launchers in.
+const ENVIRONMENT_BINARIES: &[&str] = &["bin", "Scripts"];
+
+/// The launcher a `<environment>/<bin|Scripts>/pytest` word names, when it is
+/// a plain relative path to a file inside `root` whose folder belongs to a
+/// virtual environment (`pyvenv.cfg` beside it). Which interpreter that
+/// environment runs, and whether the profile can contain it, is decided by the
+/// sink's pytest planner, as for the same command on its own.
+fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
+    let name = first.rsplit('/').next()?;
+    if !PYTEST_LAUNCHERS
+        .iter()
+        .any(|launcher| name.eq_ignore_ascii_case(launcher))
+        || !plain(first)
+        || first.starts_with(['-', '/', '~', '$'])
+        || first.contains(['\\', ':', '%'])
+        || !crate::contained_argv::workspace_script_path(first)
+        || first.split('/').any(device_name)
+    {
+        return None;
+    }
+    let entry = remove::removable(first, current, root, false)?;
+    if !std::fs::metadata(&entry).ok()?.is_file() {
+        return None;
+    }
+    let binaries = entry.parent()?;
+    let folder = binaries.file_name()?.to_str()?;
+    let environment = binaries.parent()?;
+    (ENVIRONMENT_BINARIES
+        .iter()
+        .any(|named| folder.eq_ignore_ascii_case(named))
+        && within(environment, root)
+        && python_resolved(environment, environment.to_path_buf())
+            != python_resolved(root, root.to_path_buf())
+        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file()))
+    .then(|| first.to_owned())
 }
 
 /// The file a `python3 <script>` names, when it is a plain `.py` file inside

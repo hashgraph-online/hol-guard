@@ -36,7 +36,7 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Checks agent configuration, probes the live Pithio store for writability, and may clean up expired stored originals.",
+              "description": "Checks agent configuration and probes the live Pithio store: it creates the originals folder if missing, writes and removes a probe file, and may prune expired stored originals.",
               "example_command": "pithio doctor",
               "fixed_reason": null,
               "implementation_version": "1.0.0",
@@ -46,7 +46,7 @@
               "permission_id": "command.pithio.permission.doctor",
               "risk_tier": "medium",
               "safer_guidance": [
-                "Use the documented standalone pithio doctor invocation."
+                "Run pithio doctor only when you intend to touch the live store; set PITHIO_HOME to a scratch directory to probe without it."
               ],
               "typed_capabilities": []
             },
@@ -95,7 +95,7 @@
                 "Pithio diagnostic invocation"
               ],
               "default_mode": "review",
-              "description": "Checks agent configuration, probes the live Pithio store for writability, and may clean up expired stored originals.",
+              "description": "Checks agent configuration and probes the live Pithio store: it creates the originals folder if missing, writes and removes a probe file, and may prune expired stored originals.",
               "matcher": {
                 "config": {
                   "executables": [
@@ -114,36 +114,9 @@
               ],
               "rule_id": "command.pithio.doctor",
               "rule_version": "1.0.0",
-              "safe_variants": [
-                {
-                  "matcher": {
-                    "config": {
-                      "arguments": [
-                        "doctor"
-                      ],
-                      "executable": "pithio"
-                    },
-                    "op": "reviewed-literal.v1"
-                  },
-                  "title": "Exact pithio diagnostics",
-                  "variant_id": "exact-doctor"
-                },
-                {
-                  "matcher": {
-                    "config": {
-                      "arguments": [
-                        "doctor"
-                      ],
-                      "executable": "pithio.exe"
-                    },
-                    "op": "reviewed-literal.v1"
-                  },
-                  "title": "Exact pithio diagnostics on Windows",
-                  "variant_id": "exact-doctor-windows"
-                }
-              ],
+              "safe_variants": [],
               "safer_alternatives": [
-                "Use the documented standalone pithio doctor invocation."
+                "Run pithio doctor only when you intend to touch the live store; set PITHIO_HOME to a scratch directory to probe without it."
               ],
               "severity": "medium",
               "title": "Pithio diagnostics"
@@ -249,7 +222,9 @@
         "command.pithio"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "doctor",
       "rule_id": "command.pithio.doctor"
     },
@@ -260,7 +235,9 @@
         "command.pithio"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "doctor-windows",
       "rule_id": "command.pithio.doctor"
     },
