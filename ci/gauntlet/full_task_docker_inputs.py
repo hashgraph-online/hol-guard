@@ -218,7 +218,9 @@ def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
         wheels = sorted((base / "dist").rglob(f"hol_guard-*-{AMD_WHEEL_TAG}.whl"))
         if len(wheels) != 1:
             raise RuntimeError(f"expected one {AMD_WHEEL_TAG} hol-guard wheel in the {PR_HEAD_WHEEL_ARTIFACT} artifact")
-        _check_native_wheel(wheels[0], sha, AMD_WHEEL_TAG)
+        built = _wheel_source_sha(wheels[0], AMD_WHEEL_TAG)
+        if built != sha and not _is_pr_merge_of(built, sha):
+            raise RuntimeError("the wheel's embedded source sha does not match the requested head")
         wheelhouse = inputs / "wheelhouse"
         wheelhouse.mkdir(parents=True)
         shutil.copy2(wheels[0], wheelhouse / wheels[0].name)
@@ -226,12 +228,21 @@ def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
         download_wheelhouse(image, f"/in/{wheels[0].name}", wheelhouse, mount=wheelhouse)
         digest = hashlib.sha256(wheels[0].read_bytes()).hexdigest()
         name = wheels[0].name
-    # The wheel carries its own runtime, so the container needs no separate runtime override.
-    return GuardSource(f"pr-head:{sha[:12]}", f"{WHEELHOUSE_MOUNT}/{name}", sha, None, PLATFORM, digest)
+    # The wheel carries its own runtime, so the container needs no separate runtime override. The
+    # executor checks the installed runtime against the commit CI actually built.
+    return GuardSource(f"pr-head:{sha[:12]}", f"{WHEELHOUSE_MOUNT}/{name}", built, None, PLATFORM, digest)
 
 
-def _check_native_wheel(wheel: Path, expected_sha: str, platform_tag: str) -> None:
-    """Fail unless the wheel seals one runtime built from ``expected_sha`` for ``platform_tag``."""
+def _is_pr_merge_of(commit: str, head: str) -> bool:
+    """Whether ``commit`` is GitHub's pull-request merge of ``head``: a pull_request CI run builds that."""
+    if not SHA.fullmatch(commit):
+        return False
+    parents = json.loads(run(["gh", "api", f"repos/{SLUG}/commits/{commit}", "--jq", "[.parents[].sha]"]))
+    return len(parents) == 2 and parents[1] == head
+
+
+def _wheel_source_sha(wheel: Path, platform_tag: str) -> str:
+    """The commit a wheel's sealed runtime was built from, after checking the runtime matches its manifest."""
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
         manifests = [name for name in names if name.endswith("runtime-manifest.json")]
@@ -240,10 +251,15 @@ def _check_native_wheel(wheel: Path, expected_sha: str, platform_tag: str) -> No
             raise RuntimeError("the wheel does not carry exactly one native runtime and manifest")
         manifest = json.loads(archive.read(manifests[0]))
         runtime_sha = hashlib.sha256(archive.read(runtimes[0])).hexdigest()
-    if manifest.get("source_sha") != expected_sha:
-        raise RuntimeError("the wheel's embedded source sha does not match the requested head")
     if manifest.get("platform_tag") != platform_tag or manifest.get("runtime_sha256") != runtime_sha:
         raise RuntimeError("the wheel's runtime manifest does not describe its runtime")
+    return str(manifest.get("source_sha"))
+
+
+def _check_native_wheel(wheel: Path, expected_sha: str, platform_tag: str) -> None:
+    """Fail unless the wheel seals one runtime built from ``expected_sha`` for ``platform_tag``."""
+    if _wheel_source_sha(wheel, platform_tag) != expected_sha:
+        raise RuntimeError("the wheel's embedded source sha does not match the requested head")
 
 
 def wheel_source(wheel: Path, expected_sha: str, inputs: Path, image: str) -> GuardSource:

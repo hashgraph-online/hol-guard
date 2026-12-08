@@ -14,6 +14,8 @@ from ci.gauntlet import full_task_docker_inputs as inputs_mod
 
 CI_YML = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
 HEAD = "c" * 40
+BASE = "b" * 40
+MERGE = "e" * 40
 
 
 def _upload_steps() -> dict[str, dict]:
@@ -45,7 +47,9 @@ def _native_wheel(path: Path, *, sha: str, tag: str = inputs_mod.AMD_WHEEL_TAG, 
         archive.writestr("codex_plugin_scanner/_native/runtime-manifest.json", json.dumps(manifest))
 
 
-def _fake_ci(monkeypatch, *, wheel_sha: str, tag: str = inputs_mod.AMD_WHEEL_TAG) -> list[list[str]]:
+def _fake_ci(
+    monkeypatch, *, wheel_sha: str, tag: str = inputs_mod.AMD_WHEEL_TAG, parents: tuple[str, ...] = ()
+) -> list[list[str]]:
     calls: list[list[str]] = []
 
     def fake_run(args, **_kwargs):
@@ -57,6 +61,8 @@ def _fake_ci(monkeypatch, *, wheel_sha: str, tag: str = inputs_mod.AMD_WHEEL_TAG
             dest.mkdir(parents=True)
             _native_wheel(dest / f"hol_guard-1.0.0-py3-none-{tag}.whl", sha=wheel_sha, tag=tag)
             return ""
+        if args[:2] == ["gh", "api"] and args[2].endswith(f"/commits/{wheel_sha}"):
+            return json.dumps(list(parents))
         raise AssertionError(args)
 
     monkeypatch.setattr(inputs_mod, "run", fake_run)
@@ -79,8 +85,17 @@ def test_pr_head_source_installs_the_ci_native_wheel(monkeypatch, tmp_path):
     assert source.wheel_sha256 == hashlib.sha256(wheel.read_bytes()).hexdigest()
 
 
-def test_pr_head_source_rejects_a_wheel_from_another_head(monkeypatch, tmp_path):
-    _fake_ci(monkeypatch, wheel_sha="d" * 40)
+def test_pr_head_source_accepts_the_pull_request_merge_build(monkeypatch, tmp_path):
+    # A pull_request CI run builds GitHub's merge of the head into the base, not the head itself.
+    _fake_ci(monkeypatch, wheel_sha=MERGE, parents=(BASE, HEAD))
+    source = inputs_mod.pr_head_source(HEAD, tmp_path, "image")
+    assert source.label == f"pr-head:{HEAD[:12]}"
+    assert source.expected_sha == MERGE
+
+
+@pytest.mark.parametrize("parents", [(), (BASE,), (HEAD, BASE), (BASE, "d" * 40)])
+def test_pr_head_source_rejects_a_wheel_from_another_head(monkeypatch, tmp_path, parents):
+    _fake_ci(monkeypatch, wheel_sha=MERGE, parents=parents)
     with pytest.raises(RuntimeError, match="embedded source sha"):
         inputs_mod.pr_head_source(HEAD, tmp_path, "image")
 
