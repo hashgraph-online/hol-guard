@@ -943,11 +943,11 @@ pub(super) fn exact_safe_segment_with_context(
             super::safe_scalar::version_probe_arguments(basename, &segment.arguments)
                 || super::python_filter::inline_program(basename, model, segment, context)
                 || (matches!(basename, "node" | "nodejs")
-                    && super::safe_scalar::node_syntax_check_arguments(
+                    && (super::safe_scalar::node_syntax_check_arguments(
                         &segment.arguments,
                         segment.pipeline_index > 0,
                         context,
-                    ))
+                    ) || super::safe_scalar::node_help_arguments(&segment.arguments, context)))
         }
         _ => false,
     }
