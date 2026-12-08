@@ -202,9 +202,12 @@ fn project(
     // before `$PWD` or `$HOME` is projected into it.
     let loop_settings_hold = loops::settings_hold(unopened);
     // `$HOME` names the declared home only while the shell's HOME does.
+    // Git's floor holds a shell assignment whose value expands, such as
+    // `h=$HOME/x; git status`: projecting `$HOME` would turn it into an
+    // unused literal and drop it, so that floor keeps the text as written.
     let homed = context
         .home_dir
-        .filter(|_| context.shell_home_matches)
+        .filter(|_| context.shell_home_matches && !git_floor)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
     // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
