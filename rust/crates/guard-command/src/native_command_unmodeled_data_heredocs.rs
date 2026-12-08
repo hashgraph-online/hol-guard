@@ -1,7 +1,7 @@
 //! Prove which heredocs supply literal data rather than executable input.
 
-use super::{python_reads_as_spelled, shell_pieces};
 use super::super::stdin_python::heredoc_python;
+use super::{python_reads_as_spelled, shell_pieces};
 
 /// Every heredoc in the text feeds data, and the text without them. A heredoc
 /// is data when its delimiter is quoted or its body expands nothing and it is

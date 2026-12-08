@@ -90,7 +90,7 @@ fn past_reserved_words(piece: &str) -> Option<&str> {
 /// that run the word after them (`builtin cd`, `command cd`, `time cd`), is
 /// one that moves the shell to another directory, a word that hands its
 /// arguments back to the shell, or a word that could expand to either.
-fn changes_directory(command: &str) -> bool {
+pub(super) fn changes_directory(command: &str) -> bool {
     let Some(words) = split_unquoted(command, char::is_whitespace) else {
         return true;
     };

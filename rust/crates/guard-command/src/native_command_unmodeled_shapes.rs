@@ -4,8 +4,8 @@
 
 #[path = "native_command_unmodeled_data_heredocs.rs"]
 mod data_heredocs;
-pub(super) use data_heredocs::data_heredocs;
 use super::SHELL_PREFIXES;
+pub(super) use data_heredocs::data_heredocs;
 
 /// Text a Python program needs to reach the operating system, load code it
 /// computes, or inspect its own objects. A program with none of it and no

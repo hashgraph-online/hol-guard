@@ -153,17 +153,17 @@ fn read(text: &str, inline_node: bool) -> Option<String> {
                     return None;
                 }
                 out.push('\'');
-                out.extend(
-                    chars[index + 1..close]
-                        .iter()
-                        .map(|c| {
-                            if *c == '`' {
-                                if inline_node { ' ' } else { 'x' }
-                            } else {
-                                *c
-                            }
-                        }),
-                );
+                out.extend(chars[index + 1..close].iter().map(|c| {
+                    if *c == '`' {
+                        if inline_node {
+                            ' '
+                        } else {
+                            'x'
+                        }
+                    } else {
+                        *c
+                    }
+                }));
                 out.push('\'');
                 index = close + 1;
                 continue;
@@ -202,8 +202,12 @@ fn read(text: &str, inline_node: bool) -> Option<String> {
 /// not a shell assignment, a command position, or a joined word. The prefix
 /// starts after a separator the complete quote reader saw at the top level.
 fn inline_node_operand(chars: &[char], start: usize, open: usize, close: usize) -> bool {
-    if !chars.get(open.wrapping_sub(1)).is_some_and(|c| c.is_whitespace())
-        || !chars.get(close + 1).is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|'))
+    if !chars
+        .get(open.wrapping_sub(1))
+        .is_some_and(|c| c.is_whitespace())
+        || !chars
+            .get(close + 1)
+            .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|'))
     {
         return false;
     }

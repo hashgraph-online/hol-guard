@@ -10,6 +10,8 @@ use crate::CanonicalCommandV1;
 
 #[path = "native_command_unmodeled_inline_sources.rs"]
 mod inline_sources;
+#[cfg(test)]
+use inline_sources::changes_directory;
 pub(super) use inline_sources::listed_inline_sources;
 
 /// Whether the only part of the command the parser could not read is a
