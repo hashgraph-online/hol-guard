@@ -471,12 +471,7 @@ fn evaluate_validated_envelope<Lease>(
     edge_result_check::check(&edge)?;
     // After the check, so a refused edge leaves no sink snapshot behind.
     edge_containment::attach(&envelope, &mut edge);
-    // The daemon may still replace this reply with a saved exact-command
-    // denial, so keep the staged note for the next allowed call instead.
-    if deliver_pretool_handoff
-        && edge.event_name == "PreToolUse"
-        && !crate::edge_receipt::daemon_may_deny_exact_command(&envelope, &edge)
-    {
+    if deliver_pretool_handoff && crate::edge_receipt::may_deliver_handoff(&envelope, &edge) {
         if let (Some(store), Some(reply)) = (origin_store, edge.harness_response.as_mut()) {
             let cwd = envelope
                 .source
