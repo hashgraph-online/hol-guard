@@ -537,7 +537,7 @@ use split::split;
 /// accepts it: no `GIT_` prefix, no name the shell or a pager reads
 /// (`PAGER`, `LESS`), and no part of a name a program reads to choose what it
 /// runs (`*_COMMAND`, `*_DIR`, `*_CONFIG`).
-fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool {
     let text = segment.text.trim();
     let Some((name, value)) = text.split_once('=') else {
         return false;
@@ -546,6 +546,11 @@ fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool {
         .iter()
         .find_map(|root| value.strip_prefix(root))
         .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            value
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+        })
         .unwrap_or(value);
     segment.executable.is_none()
         && segment.wrapper_chain.is_empty()

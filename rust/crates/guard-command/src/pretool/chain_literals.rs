@@ -361,6 +361,13 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 if let Some(&word) = stage.get(leading) {
                     rebinding_free(&chars, word, &stage[leading + 1..], &bindings)?;
                 }
+                // `git` is a program, never a shell builtin, so none of its
+                // words can name a shell variable for it to set: the
+                // `worktree` in `git worktree add` leaves a `worktree=` literal
+                // bound.
+                let program = stage.get(leading).is_some_and(|&(start, end)| {
+                    chars[start..end].iter().collect::<String>() == "git"
+                });
                 // Words expand before the prefix settings apply, so they see
                 // the bindings that came before this command.
                 let receiver = exit_status::receiver(&chars, &stage[leading..]);
@@ -373,7 +380,9 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                     // Any builtin may take a variable to set by name; zsh's
                     // `zformat -f`, `zstyle -s` and module builtins do. A
                     // substituted word can spell `IFS` the raw text did not.
-                    if names_variable(&word, |name| name == "IFS" || assigned.contains(name)) {
+                    if names_variable(&word, |name| {
+                        name == "IFS" || (!program && assigned.contains(name))
+                    }) {
                         return None;
                     }
                     sealed |= opaque(&word);
@@ -540,6 +549,13 @@ fn rebinding_free(
     }
     let name = word_text(chars, word, bindings)?;
     let stateful = |name: &str| listed(STATE_COMMANDS, name) || listed(KEYWORDS, name);
+    if name == "set" {
+        let words: Option<Vec<String>> = arguments
+            .iter()
+            .map(|&word| word_text(chars, word, bindings))
+            .collect();
+        return strict_mode(&words?).then_some(());
+    }
     if stateful(&name) {
         return None;
     }
@@ -564,6 +580,26 @@ fn rebinding_free(
         }
     }
     Some(())
+}
+
+/// `set` spelled as one of the strict-mode openers agents write
+/// (`set -e`, `set -eu`, `set -euo pipefail`, ...). They stop the script on
+/// a failure, an unset name or a failing pipe; none binds, exports or changes
+/// how a later word expands. Any other `set` keeps the chain opaque.
+pub(crate) fn strict_mode(words: &[String]) -> bool {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    matches!(
+        words.as_slice(),
+        ["-e"]
+            | ["-u"]
+            | ["-eu"]
+            | ["-ue"]
+            | ["-o", "errexit"]
+            | ["-o", "pipefail"]
+            | ["-eo", "pipefail"]
+            | ["-euo", "pipefail"]
+            | ["-ueo", "pipefail"]
+    )
 }
 
 /// The word after substitution with quotes and escapes removed; `None` while

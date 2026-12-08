@@ -39,6 +39,50 @@ pub(super) fn exact_safe_command(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
     proven_command(model, context, deadline, execution_environment, false)
+        || without_leading_literals(model).is_some_and(|rest| {
+            proven_command(&rest, context, deadline, execution_environment, false)
+        })
+}
+
+/// The command without the shell-local literal assignments and strict-mode
+/// `set` it opens with.
+///
+/// `set -e; worktree="../report"; git worktree add -b report "../report"` is
+/// what an agent's `"$worktree"` reads as once its literal is written in. The
+/// assignment names a plain shell variable with a literal value, so nothing
+/// runs and nothing reaches Git's environment, and `set -e` only stops the
+/// script on a failure. Each step must be followed by `;` or `&&`, and the
+/// add still has to prove on its own.
+fn without_leading_literals(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
+    let mut skip = 0;
+    while skip + 1 < model.segments.len() {
+        let segment = &model.segments[skip];
+        let strict_set = segment.executable.as_deref() == Some("set")
+            && segment.environment_names.is_empty()
+            && segment.wrapper_chain.is_empty()
+            && !segment.path_overridden
+            && super::generic::chain_literals::strict_mode(&segment.arguments);
+        if segment.pipeline_index != 0
+            || !(strict_set || super::git_read_floor::shell_local_assignment(segment))
+        {
+            break;
+        }
+        if !matches!(
+            separator_between(model, skip, skip + 1)
+                .as_deref()
+                .map(str::trim),
+            Some(";" | "&&")
+        ) {
+            return None;
+        }
+        skip += 1;
+    }
+    if skip == 0 {
+        return None;
+    }
+    let mut rest = model.clone();
+    rest.segments.drain(..skip);
+    Some(rest)
 }
 
 /// The proof above, told whether a step the model does not carry may already

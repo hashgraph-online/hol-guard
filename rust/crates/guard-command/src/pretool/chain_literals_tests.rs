@@ -534,3 +534,25 @@ fn an_assignment_a_word_still_mentions_stays() {
         assert_eq!(without_unused(command, candidates), command, "{command}");
     }
 }
+
+#[test]
+fn a_git_step_may_spell_the_variable_name_and_strict_mode_set_leads() {
+    for (command, expected) in [
+        (
+            r#"worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
+        (
+            r#"set -e; worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"set -e; worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
+    ] {
+        assert_eq!(substituted(command).as_deref(), Some(expected), "{command}");
+    }
+    for command in [
+        r#"set -a; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"worktree="../lane"; echo worktree; git worktree add -b lane "$worktree""#,
+    ] {
+        assert_eq!(substituted(command), None, "{command}");
+    }
+}

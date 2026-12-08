@@ -23,6 +23,13 @@ use std::path::{Component, Path, PathBuf};
 /// and `rg` only filter piped output: a file operand could read through the
 /// fresh link, which did not exist when the operand was proven.
 ///
+/// A `cd` may lead the chain, as in `cd ../wt && ln -s ../main/node_modules
+/// node_modules && ls -la`: it runs before the `ln`, so it cannot re-anchor
+/// the link once made. The segment proof judges every later step against
+/// the directory a verified `cd` names, and with no verified directory it
+/// proves no step that names a path.
+/// A `cd` anywhere after the first step still keeps the chain out.
+///
 /// Git joins only as `git branch --show-current` (see [`current_branch_read`]).
 /// Branch and tag listings can start a configured pager, and `git status`,
 /// `git diff` and `git grep` read the working tree, so they stay out.
@@ -37,6 +44,15 @@ pub(super) fn link_chain(
             .filter(|segment| segment.executable.as_deref() == Some(name))
             .count()
     };
+    let mut steps = model.clone();
+    if steps
+        .segments
+        .first()
+        .is_some_and(|first| first.executable.as_deref() == Some("cd"))
+    {
+        steps.segments.remove(0);
+    }
+    let model = &steps;
     model.segments.len() > 1
         && links("ln") == 1
         && links("cp") == 0
