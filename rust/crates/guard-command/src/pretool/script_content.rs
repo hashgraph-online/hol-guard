@@ -410,6 +410,23 @@ pub(crate) fn deno_eval_takes_value(option: &str) -> bool {
     launch::DENO_EVAL_VALUE_OPTIONS.contains(&option)
 }
 
+/// Match the value-taking options used by the launch reader before checking
+/// inline source flags in a raw shell command.
+pub(crate) fn inline_launch_option_takes_value(executable: &str, option: &str) -> bool {
+    let name = super::executable_basename(executable);
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    let python = name.strip_prefix("python").is_some_and(|version| {
+        version
+            .split('.')
+            .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+    });
+    if python {
+        PYTHON_VALUE_OPTIONS.contains(&option)
+    } else {
+        NODE_VALUE_OPTIONS.contains(&option)
+    }
+}
+
 /// The sources of the program, when the command is one interpreter launch,
 /// with no wrapper or environment prefix, whose inline source or program fed
 /// on standard input this scan read. The interpreter then runs only that
