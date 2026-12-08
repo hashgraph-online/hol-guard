@@ -16,7 +16,7 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::GuardExecutionEnvironmentV1;
 use std::time::Instant;
 
-const MAX_SEGMENTS: usize = 8;
+const MAX_SEGMENTS: usize = 12;
 
 pub(in crate::pretool) fn proven(
     model: &CanonicalCommandV1,
@@ -61,6 +61,8 @@ pub(in crate::pretool) fn proven(
             std::cmp::Ordering::Equal => true,
             std::cmp::Ordering::Greater => {
                 reads(model, index, context, deadline, execution_environment)
+                    || super::proven_alone(model, index, context, deadline, execution_environment)
+                    || label(segment)
             }
         })
 }
@@ -84,10 +86,13 @@ fn reads(
     let Some(executable) = segment.executable.as_deref() else {
         return false;
     };
-    if !plain_step(segment) || executable == "cd" {
+    if executable == "cd" {
         return false;
     }
     if super::super::executable_basename(executable) == "git" {
+        if !plain_step(segment) {
+            return false;
+        }
         // `git worktree list` has no configuration probe; it keeps the
         // segment proof it gets alone, pager screen included.
         let listing = matches!(
@@ -108,10 +113,33 @@ fn reads(
                 model, segment, false, context,
             ));
     }
+    // `ls <dir> 2>&1` merges its error into the output it already prints.
+    let merged = super::super::stderr_merge::without_stderr_merge(segment);
+    let segment = merged.as_ref().unwrap_or(segment);
     super::super::segment_proof::cwd_read_executable(Some(executable))
+        && plain_step(segment)
         && super::super::segment_proof::exact_safe_segment_with_context(
             model, segment, false, context,
         )
+}
+
+/// `echo ---` or `echo done`: a separator or label the agent prints between
+/// the steps. It reads nothing and writes only its own words.
+fn label(segment: &CommandSegmentV1) -> bool {
+    segment.executable.as_deref() == Some("echo")
+        && plain_step(segment)
+        && !segment
+            .text
+            .contains(['"', '\'', '\\', '*', '?', '[', '{', '~'])
+        && !segment.arguments.is_empty()
+        && segment.arguments.iter().all(|word| {
+            !word.is_empty()
+                && word.len() <= 32
+                && (word.bytes().all(|byte| byte == b'-') || !word.starts_with('-'))
+                && word.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'=' | b':' | b'.')
+                })
+        })
 }
 
 fn plain_step(segment: &CommandSegmentV1) -> bool {

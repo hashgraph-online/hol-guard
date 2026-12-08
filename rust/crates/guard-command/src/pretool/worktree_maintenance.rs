@@ -24,6 +24,15 @@ pub(super) fn exact_safe_command(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
+    // `cd <checkout> && git worktree remove <path>` runs the maintenance in
+    // the checkout the `cd` provably enters, so it is judged from there.
+    if let Some((cwd, rest)) = super::safe_reads::leading_and_cd_only(model, context) {
+        let entered = super::PathContext {
+            cwd: Some(&cwd),
+            ..context
+        };
+        return exact_safe_command(&rest, entered, deadline, execution_environment);
+    }
     if model.segments.len() > 1 {
         return chain::proven(model, context, deadline, execution_environment);
     }
@@ -112,6 +121,29 @@ pub(super) fn exact_safe_command(
                 ) == Some(true)
         }
     }
+}
+
+/// Segment `index` of a longer command, on its own: a prune, or a removal
+/// that passes the single-command proof. Neither writes the configuration a
+/// Git read of another checkout uses -- a removal drops only the removed
+/// worktree's own administrative directory, and the proof refuses one the
+/// shell stands in -- so the Git floor counts it as settled before a read.
+pub(super) fn proven_alone(
+    model: &CanonicalCommandV1,
+    index: usize,
+    context: super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    let Some(segment) = model.segments.get(index) else {
+        return false;
+    };
+    if parse(segment, context).is_none() {
+        return false;
+    }
+    let mut alone = model.clone();
+    alone.segments = vec![segment.clone()];
+    exact_safe_command(&alone, context, deadline, execution_environment)
 }
 
 fn parse<'a>(

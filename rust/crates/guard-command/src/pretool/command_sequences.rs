@@ -119,6 +119,7 @@ pub(in crate::pretool) fn exact_safe_sequence(
     exact_model(model)
         && (cd_then_read_sequence(model, allow_git_helper_context, context)
             || and_chained_cd_reads(model, allow_git_helper_context, context)
+            || and_chained_cd_reads_before_report(model, allow_git_helper_context, context)
             || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
             || created_file_probe(model, context))
 }
@@ -142,6 +143,24 @@ fn and_chained_cd_reads(
                 .all(|segment| read_step(part, segment, allow_git_helper_context, there))
         })
     })
+}
+
+/// The same `cd` chain of reads closed by a trailing report such as
+/// `; echo "exit=$?"`. The report only echoes a label and the last status,
+/// so the steps before it are read as the chain they are.
+fn and_chained_cd_reads_before_report(
+    model: &CanonicalCommandV1,
+    allow_git_helper_context: bool,
+    context: PathContext<'_>,
+) -> bool {
+    let reported =
+        crate::pretool::contained_wrapper::trailing_report_steps(model, &model.segments, 1);
+    if reported == 0 || reported >= model.segments.len() {
+        return false;
+    }
+    let mut head = model.clone();
+    head.segments.truncate(model.segments.len() - reported);
+    and_chained_cd_reads(&head, allow_git_helper_context, context)
 }
 
 /// A plain read a cd sequence may run: no directory change, and a GitHub
@@ -377,6 +396,31 @@ pub(in crate::pretool) fn nested_cd_proof(
         );
     }
     false
+}
+
+/// `cd <dir> && <steps>` joined only by `&&` and `|` with no other directory
+/// change: every step runs in `<dir>` or not at all. Returns the directory
+/// and the steps after the `cd`, which keep the original text and spans.
+pub(in crate::pretool) fn leading_and_cd_only(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<(String, CanonicalCommandV1)> {
+    if !exact_model(model) || model.segments.len() < 2 {
+        return None;
+    }
+    let separators = separators(model)?;
+    if separators.first().map(String::as_str) != Some("&&")
+        || !separators
+            .iter()
+            .all(|separator| matches!(separator.as_str(), "&&" | "|"))
+        || model.segments[1..].iter().any(changes_directory)
+    {
+        return None;
+    }
+    let cwd = leading_cd_target(model, context)?;
+    let mut rest = model.clone();
+    rest.segments = model.segments[1..].to_vec();
+    Some((cwd, rest))
 }
 
 /// `[<steps> &&] cd <a> && <steps> && cd <b> && <steps>`: a chain joined

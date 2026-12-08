@@ -430,6 +430,21 @@ fn verdict(
                 deadline,
                 execution_environment,
             )
+            || super::worktree_maintenance::proven_alone(
+                model,
+                prior,
+                read_context,
+                deadline,
+                execution_environment,
+            )
+            || (segment.pipeline_index == 0
+                && segment.environment_names.is_empty()
+                && segment.wrapper_chain.is_empty()
+                && !segment.path_overridden
+                && !segment
+                    .text
+                    .contains(['>', '<', '$', '`', '|', '&', ';', '\n', '\r'])
+                && super::directory_targets::sibling::link_removal(segment, read_context))
             || super::worktree_add::proven_alone(
                 model,
                 prior,

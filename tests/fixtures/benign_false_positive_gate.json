@@ -33260,6 +33260,71 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-read-across-checkouts-trailing-report",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && git status --short && cat .git && cd ${ORG} && git status --short && ls docs 2>/dev/null; echo \"docs-exit=$?\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-read-across-checkouts-trailing-config-write",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && git status --short && cd ${ORG} && git status --short; git config core.pager cat"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "session-git-worktree-remove-prune-list-chain",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree remove ../app-portal-fix && git worktree prune && echo --- && git worktree list && git status --short"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-remove-after-cd-main",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG} && git worktree remove ../app-portal-fix"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-worktree-remove-force-prune-chain",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree remove --force ../app-portal-fix && git worktree prune && git worktree list"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-git-worktree-add-trailing-branch-flag",
       "fix_area": "git",
       "harnesses": [
