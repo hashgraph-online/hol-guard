@@ -295,3 +295,20 @@ fn live_backticks_do_not_become_inert_through_ambiguous_quoting() {
         assert_eq!(code, FAILED, "{command}");
     }
 }
+
+#[test]
+fn default_substitution_rewrite_preserves_shell_quoting() {
+    let rewrite = super::substitution::with_default_substitutions_plain;
+    let escaped = r#"echo "\${X:-$(gh pr close 17)}""#;
+    assert_eq!(rewrite(escaped), None);
+    let literal = "echo '${X:-$(printf example)}'";
+    assert_eq!(rewrite(literal).as_deref(), Some(literal));
+    let even = r#"echo "\\${X:-$(printf example)}""#;
+    let expected = r#"echo "\\$(printf example)""#;
+    assert_eq!(rewrite(even).as_deref(), Some(expected));
+    assert!(rewrite("echo ok # comment\n echo ${X:-$(printf example)}").is_none());
+    let controls = controls(github("enabled", None), false);
+    let (action, code) = decision(&controls, escaped);
+    assert_eq!(action, "block", "{escaped}: {code}");
+    assert_eq!(code, FAILED, "{escaped}");
+}

@@ -268,6 +268,137 @@ fn has_unfollowable_word(text: &str) -> bool {
         })
 }
 
+/// Rewrite only a live, plain shell default that is exactly one command
+/// substitution. Its inherited branch may print different text, so it can
+/// never become proof of a numeric value.
+///
+/// Quoting, escapes and complete command substitutions are followed before
+/// identifying another default. Heredoc text and anything after its first
+/// declaration are left untouched for the heredoc reader.
+pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
+    if !text.contains("${") || !text.contains("$(") {
+        return Some(text.to_owned());
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if !(0..chars.len()).any(|at| {
+        chars[at] == '$'
+            && chars.get(at + 1) == Some(&'{')
+            && default_substitution(&chars, at).is_some()
+    }) {
+        return Some(text.to_owned());
+    }
+
+    let mut out = String::with_capacity(text.len());
+    let mut double = false;
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        let next = chars.get(index + 1).copied();
+        match character {
+            '\\' => {
+                let next = next?;
+                // An escaped outer dollar does not escape its inner dollar.
+                // Never collapse those distinct shell words to one escape.
+                if next == '\n' || next == '$' && chars.get(index + 2) == Some(&'{') {
+                    return None;
+                }
+                out.push(character);
+                out.push(next);
+                index += 2;
+                continue;
+            }
+            '\'' if !double => {
+                let close = index + 1 + chars[index + 1..].iter().position(|c| *c == '\'')?;
+                out.extend(&chars[index..=close]);
+                index = close + 1;
+                continue;
+            }
+            '"' => double = !double,
+            '#' if !double => return None,
+            '$' if !double && matches!(next, Some('\'' | '"')) => return None,
+            '`' => return None,
+            '<' if !double && next == Some('<') => {
+                out.extend(&chars[index..]);
+                break;
+            }
+            '$' if next == Some('{') => {
+                let (open, close) = default_substitution(&chars, index)?;
+                out.extend(&chars[open..close]);
+                index = close + 1;
+                continue;
+            }
+            '$' if next == Some('(') => {
+                // Do not reinterpret defaults in a nested shell's quoting
+                // context as though they were in the outer command.
+                let close = plain_substitution_end(&chars, index)?;
+                out.extend(&chars[index..=close]);
+                index = close + 1;
+                continue;
+            }
+            _ => {}
+        }
+        out.push(character);
+        index += 1;
+    }
+    if double || out != text && may_evaluate_quotes(&out) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Find a complete non-nested substitution. The existing closing-parenthesis
+/// reader refuses nested parentheses; reject syntax that could change how
+/// it reads the closing delimiter before using its result.
+fn plain_substitution_end(chars: &[char], open: usize) -> Option<usize> {
+    if chars.get(open + 2) == Some(&'(') {
+        return None;
+    }
+    let close = super::substitution::closing_parenthesis(chars, open + 2)?;
+    let inner: String = chars[open + 2..close].iter().collect();
+    if inner.contains(['#', '`'])
+        || inner.contains("$'")
+        || inner.contains("$\"")
+        || inner.contains("$(")
+        || inner.contains("${")
+        || inner.contains("<<")
+        || inner.contains("\\\n")
+    {
+        return None;
+    }
+    Some(close)
+}
+
+/// The `$(` and the closing `}` of `${NAME:-$(...)}` or `${NAME-$(...)}` at
+/// `start`, when the default is exactly one command substitution. The name
+/// must be a plain variable name: a subscript, an indirection or any other
+/// brace form evaluates text of its own and is left to the reader's refusal.
+fn default_substitution(chars: &[char], start: usize) -> Option<(usize, usize)> {
+    let mut index = start + 2;
+    let first = *chars.get(index)?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return None;
+    }
+    while chars
+        .get(index)
+        .is_some_and(|value| value.is_ascii_alphanumeric() || *value == '_')
+    {
+        index += 1;
+    }
+    if chars.get(index) == Some(&':') {
+        index += 1;
+    }
+    if chars.get(index) != Some(&'-')
+        || chars.get(index + 1) != Some(&'$')
+        || chars.get(index + 2) != Some(&'(')
+        || chars.get(index + 3) == Some(&'(')
+    {
+        return None;
+    }
+    let open = index + 1;
+    let paren = plain_substitution_end(chars, open)?;
+    (chars.get(paren + 1) == Some(&'}')).then_some((open, paren + 1))
+}
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_quotes_tests.rs"]
 mod tests;

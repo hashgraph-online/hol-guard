@@ -31,6 +31,8 @@
 
 use std::collections::BTreeSet;
 
+pub(super) use super::quotes::with_default_substitutions_plain;
+
 #[path = "native_command_unmodeled_clock.rs"]
 mod clock;
 #[path = "native_command_unmodeled_substitution_export.rs"]
@@ -528,76 +530,6 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
         exported: exports.exported,
         exported_ordinary: exports.ordinary,
     })
-}
-
-/// The text with each `${NAME:-$(...)}` and `${NAME-$(...)}` written as the
-/// `$(...)` it holds.
-///
-/// A default that is one whole substitution runs the programs that
-/// substitution names and nothing else, and the expansion prints either the
-/// variable's value or that substitution's output. Both are words the reads
-/// below already treat the way they treat a bare `$(...)`, so
-/// `git -c user.name="${GIT_AUTHOR_NAME:-$(git config user.name || echo dev)}"`
-/// is read as `git -c user.name="$(git config user.name || echo dev)"`. Before
-/// this, the nested form blocked a commit outright with no approval left to
-/// give, while the bare substitution reached review. A subscript, an
-/// indirection, or any brace form other than a plain name is left as written,
-/// and so keeps its evaluation failure.
-pub(super) fn with_default_substitutions_plain(text: &str) -> Option<String> {
-    if !text.contains("${") {
-        return Some(text.to_owned());
-    }
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let mut index = 0;
-    while index < chars.len() {
-        if chars[index] == '$' && chars.get(index + 1) == Some(&'{') {
-            if let Some((open, close)) = default_substitution(&chars, index) {
-                out.extend(&chars[open..close]);
-                index = close + 1;
-                continue;
-            }
-        }
-        out.push(chars[index]);
-        index += 1;
-    }
-    // The inherited value need not be numeric even when the fallback is.
-    // Never replace that branch with a numeric proof in an arithmetic context.
-    if out != text && super::quotes::may_evaluate_quotes(&out) {
-        return None;
-    }
-    Some(out)
-}
-
-/// The `$(` and the closing `}` of `${NAME:-$(...)}` or `${NAME-$(...)}` at
-/// `start`, when the default is exactly one command substitution. The name
-/// must be a plain variable name: a subscript, an indirection or any other
-/// brace form evaluates text of its own and is left to the reader's refusal.
-fn default_substitution(chars: &[char], start: usize) -> Option<(usize, usize)> {
-    let mut index = start + 2;
-    let first = *chars.get(index)?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return None;
-    }
-    while chars
-        .get(index)
-        .is_some_and(|value| value.is_ascii_alphanumeric() || *value == '_')
-    {
-        index += 1;
-    }
-    if chars.get(index) == Some(&':') {
-        index += 1;
-    }
-    if chars.get(index) != Some(&'-')
-        || chars.get(index + 1) != Some(&'$')
-        || chars.get(index + 2) != Some(&'(')
-        || chars.get(index + 3) == Some(&'(')
-    {
-        return None;
-    }
-    let open = index + 1;
-    let paren = closing_parenthesis(chars, open + 2)?;
-    (chars.get(paren + 1) == Some(&'}')).then_some((open, paren + 1))
 }
 
 /// Whether another word of the same simple command follows the position.
