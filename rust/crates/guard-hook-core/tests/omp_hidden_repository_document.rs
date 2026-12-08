@@ -211,7 +211,12 @@ fn the_session_repository_git_config_keeps_its_output() {
     let layout = layout();
     let config = layout.main.join(".git/config");
     std::fs::write(&config, GIT_CONFIG_TEXT).unwrap();
-    let result = review_post_tool(&read_result(&layout, &layout.main, &config, GIT_CONFIG_TEXT));
+    let result = review_post_tool(&read_result(
+        &layout,
+        &layout.main,
+        &config,
+        GIT_CONFIG_TEXT,
+    ));
     assert_eq!(result.model_output_action, "allow_original", "{result:?}");
     assert_eq!(result.reason_code, "source_full_scan_allow", "{result:?}");
 }

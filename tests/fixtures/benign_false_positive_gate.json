@@ -29735,10 +29735,10 @@
       "tool": "read",
       "event": "PostToolUse",
       "tool_input": {
-        "path": "${WORKTREE}/.git/config"
+        "path": "${ORG}/.git/config"
       },
       "source_ref": true,
-      "cwd": "worktree",
+      "cwd": "org",
       "expect": "allow"
     },
     {
@@ -29753,7 +29753,7 @@
         "path": ".git/config"
       },
       "source_ref": true,
-      "cwd": "worktree",
+      "cwd": "org",
       "expect": "allow"
     },
     {
