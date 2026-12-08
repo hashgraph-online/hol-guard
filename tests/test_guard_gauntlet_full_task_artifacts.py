@@ -14,8 +14,7 @@ from ci.gauntlet import full_task_docker_inputs as inputs_mod
 
 CI_YML = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
 HEAD = "c" * 40
-BASE = "b" * 40
-MERGE = "e" * 40
+BUILT = "e" * 40
 
 
 def _upload_steps() -> dict[str, dict]:
@@ -40,29 +39,42 @@ def test_pr_head_wheel_artifact_is_uploaded_by_ci():
     assert "--source-sha" in scripts
 
 
-def _native_wheel(path: Path, *, sha: str, tag: str = inputs_mod.AMD_WHEEL_TAG, runtime: bytes = b"elf") -> None:
-    manifest = {"source_sha": sha, "platform_tag": tag, "runtime_sha256": hashlib.sha256(runtime).hexdigest()}
+def _native_wheel(
+    path: Path,
+    *,
+    sha: str,
+    tag: str = inputs_mod.AMD_WHEEL_TAG,
+    runtime: bytes = b"elf",
+    runtime_sha256: str | None = None,
+) -> None:
+    digest = runtime_sha256 or hashlib.sha256(runtime).hexdigest()
+    manifest = {"source_sha": sha, "platform_tag": tag, "runtime_sha256": digest}
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("codex_plugin_scanner/_native/hol-guard-runtime", runtime)
         archive.writestr("codex_plugin_scanner/_native/runtime-manifest.json", json.dumps(manifest))
 
 
 def _fake_ci(
-    monkeypatch, *, wheel_sha: str, tag: str = inputs_mod.AMD_WHEEL_TAG, parents: tuple[str, ...] = ()
+    monkeypatch,
+    *,
+    wheel_sha: str,
+    tag: str = inputs_mod.AMD_WHEEL_TAG,
+    file_tag: str | None = None,
+    run_head: str = HEAD,
+    runtime_sha256: str | None = None,
 ) -> list[list[str]]:
     calls: list[list[str]] = []
 
     def fake_run(args, **_kwargs):
         calls.append(args)
         if args[:3] == ["gh", "run", "list"]:
-            return json.dumps([{"databaseId": 7, "conclusion": "success", "status": "completed"}])
+            return json.dumps([{"databaseId": 7, "conclusion": "success", "status": "completed", "headSha": run_head}])
         if args[:3] == ["gh", "run", "download"]:
             dest = Path(args[args.index("-D") + 1])
             dest.mkdir(parents=True)
-            _native_wheel(dest / f"hol_guard-1.0.0-py3-none-{tag}.whl", sha=wheel_sha, tag=tag)
+            name = f"hol_guard-1.0.0-py3-none-{file_tag or tag}.whl"
+            _native_wheel(dest / name, sha=wheel_sha, tag=tag, runtime_sha256=runtime_sha256)
             return ""
-        if args[:2] == ["gh", "api"] and args[2].endswith(f"/commits/{wheel_sha}"):
-            return json.dumps(list(parents))
         raise AssertionError(args)
 
     monkeypatch.setattr(inputs_mod, "run", fake_run)
@@ -78,6 +90,7 @@ def test_pr_head_source_installs_the_ci_native_wheel(monkeypatch, tmp_path):
     assert downloads[0][downloads[0].index("-n") + 1] == inputs_mod.PR_HEAD_WHEEL_ARTIFACT
     name = f"hol_guard-1.0.0-py3-none-{inputs_mod.AMD_WHEEL_TAG}.whl"
     wheel = tmp_path / "wheelhouse" / name
+    assert source.label == f"pr-head:{HEAD[:12]}"
     assert source.requirement == f"{inputs_mod.WHEELHOUSE_MOUNT}/{name}"
     assert source.expected_sha == HEAD
     assert source.runtime is None
@@ -85,18 +98,37 @@ def test_pr_head_source_installs_the_ci_native_wheel(monkeypatch, tmp_path):
     assert source.wheel_sha256 == hashlib.sha256(wheel.read_bytes()).hexdigest()
 
 
-def test_pr_head_source_accepts_the_pull_request_merge_build(monkeypatch, tmp_path):
-    # A pull_request CI run builds GitHub's merge of the head into the base, not the head itself.
-    _fake_ci(monkeypatch, wheel_sha=MERGE, parents=(BASE, HEAD))
+def test_pr_head_source_expects_the_commit_that_built_the_runtime(monkeypatch, tmp_path):
+    # CI reuses a runtime cached on identical native sources, or builds GitHub's pull-request merge,
+    # so the sealed manifest can name another commit. The executor must check against that commit.
+    _fake_ci(monkeypatch, wheel_sha=BUILT)
     source = inputs_mod.pr_head_source(HEAD, tmp_path, "image")
     assert source.label == f"pr-head:{HEAD[:12]}"
-    assert source.expected_sha == MERGE
+    assert source.expected_sha == BUILT
 
 
-@pytest.mark.parametrize("parents", [(), (BASE,), (HEAD, BASE), (BASE, "d" * 40)])
-def test_pr_head_source_rejects_a_wheel_from_another_head(monkeypatch, tmp_path, parents):
-    _fake_ci(monkeypatch, wheel_sha=MERGE, parents=parents)
-    with pytest.raises(RuntimeError, match="embedded source sha"):
+def test_pr_head_source_needs_a_run_of_the_requested_head(monkeypatch, tmp_path):
+    _fake_ci(monkeypatch, wheel_sha=HEAD, run_head=BUILT)
+    with pytest.raises(RuntimeError, match="no successful CI run"):
+        inputs_mod.pr_head_source(HEAD, tmp_path, "image")
+
+
+@pytest.mark.parametrize(
+    ("manifest_tag", "runtime_sha256"),
+    [(inputs_mod.ARM_WHEEL_TAG, None), (inputs_mod.AMD_WHEEL_TAG, "0" * 64)],
+    ids=["arm64-manifest", "wrong-runtime-digest"],
+)
+def test_pr_head_source_rejects_a_manifest_that_does_not_describe_the_runtime(
+    monkeypatch, tmp_path, manifest_tag, runtime_sha256
+):
+    _fake_ci(
+        monkeypatch,
+        wheel_sha=HEAD,
+        tag=manifest_tag,
+        file_tag=inputs_mod.AMD_WHEEL_TAG,
+        runtime_sha256=runtime_sha256,
+    )
+    with pytest.raises(RuntimeError, match="does not describe its runtime"):
         inputs_mod.pr_head_source(HEAD, tmp_path, "image")
 
 
@@ -104,3 +136,19 @@ def test_pr_head_source_rejects_a_wheel_for_another_platform(monkeypatch, tmp_pa
     _fake_ci(monkeypatch, wheel_sha=HEAD, tag=inputs_mod.ARM_WHEEL_TAG)
     with pytest.raises(RuntimeError, match="expected one"):
         inputs_mod.pr_head_source(HEAD, tmp_path, "image")
+
+
+@pytest.mark.parametrize(
+    ("tag", "platform"),
+    [(inputs_mod.AMD_WHEEL_TAG, inputs_mod.PLATFORM), (inputs_mod.ARM_WHEEL_TAG, inputs_mod.ARM_PLATFORM)],
+)
+def test_wheel_source_runs_a_downloaded_wheel_on_its_own_platform(monkeypatch, tmp_path, tag, platform):
+    seen: list[str] = []
+    monkeypatch.setattr(inputs_mod, "download_wheelhouse", lambda *_args, **kwargs: seen.append(kwargs["platform"]))
+    wheel = tmp_path / f"hol_guard-1.0.0-py3-none-{tag}.whl"
+    _native_wheel(wheel, sha=HEAD, tag=tag)
+    assert inputs_mod.wheel_platform(wheel) == platform
+    source = inputs_mod.wheel_source(wheel, HEAD, tmp_path / "inputs", "image")
+    assert (source.platform, source.expected_sha, seen) == (platform, HEAD, [platform])
+    with pytest.raises(RuntimeError, match="embedded source sha"):
+        inputs_mod.wheel_source(wheel, BUILT, tmp_path / "again", "image")

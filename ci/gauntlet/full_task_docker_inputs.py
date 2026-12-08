@@ -192,11 +192,15 @@ def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
                 "--limit",
                 "5",
                 "--json",
-                "databaseId,conclusion,status",
+                "databaseId,conclusion,status,headSha",
             ]
         )
     )
-    runs = [row for row in rows if row.get("status") == "completed" and row.get("conclusion") == "success"]
+    runs = [
+        row
+        for row in rows
+        if row.get("status") == "completed" and row.get("conclusion") == "success" and row.get("headSha") == sha
+    ]
     if not runs:
         raise RuntimeError("no successful CI run for that head yet")
     with tempfile.TemporaryDirectory(prefix="ft-artifacts-") as scratch:
@@ -218,9 +222,12 @@ def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
         wheels = sorted((base / "dist").rglob(f"hol_guard-*-{AMD_WHEEL_TAG}.whl"))
         if len(wheels) != 1:
             raise RuntimeError(f"expected one {AMD_WHEEL_TAG} hol-guard wheel in the {PR_HEAD_WHEEL_ARTIFACT} artifact")
+        # The run, found by head SHA, is the provenance: CI seals the wheel from that checkout. Its
+        # manifest names the commit that built the runtime, which differs from the head when CI
+        # reused a runtime cached on identical native sources, or built GitHub's pull-request merge.
         built = _wheel_source_sha(wheels[0], AMD_WHEEL_TAG)
-        if built != sha and not _is_pr_merge_of(built, sha):
-            raise RuntimeError("the wheel's embedded source sha does not match the requested head")
+        if not SHA.fullmatch(built):
+            raise RuntimeError("the wheel's runtime manifest names no source commit")
         wheelhouse = inputs / "wheelhouse"
         wheelhouse.mkdir(parents=True)
         shutil.copy2(wheels[0], wheelhouse / wheels[0].name)
@@ -231,14 +238,6 @@ def pr_head_source(sha: str, inputs: Path, image: str) -> GuardSource:
     # The wheel carries its own runtime, so the container needs no separate runtime override. The
     # executor checks the installed runtime against the commit CI actually built.
     return GuardSource(f"pr-head:{sha[:12]}", f"{WHEELHOUSE_MOUNT}/{name}", built, None, PLATFORM, digest)
-
-
-def _is_pr_merge_of(commit: str, head: str) -> bool:
-    """Whether ``commit`` is GitHub's pull-request merge of ``head``: a pull_request CI run builds that."""
-    if not SHA.fullmatch(commit):
-        return False
-    parents = json.loads(run(["gh", "api", f"repos/{SLUG}/commits/{commit}", "--jq", "[.parents[].sha]"]))
-    return len(parents) == 2 and parents[1] == head
 
 
 def _wheel_source_sha(wheel: Path, platform_tag: str) -> str:
@@ -262,21 +261,34 @@ def _check_native_wheel(wheel: Path, expected_sha: str, platform_tag: str) -> No
         raise RuntimeError("the wheel's embedded source sha does not match the requested head")
 
 
+WHEEL_PLATFORMS = {ARM_WHEEL_TAG: ARM_PLATFORM, AMD_WHEEL_TAG: PLATFORM}
+
+
+def wheel_platform(wheel: Path) -> str:
+    """The container platform a native hol-guard wheel runs on, from its file name."""
+    for tag, platform in WHEEL_PLATFORMS.items():
+        if wheel.name.startswith("hol_guard-") and wheel.name.endswith(f"-{tag}.whl"):
+            return platform
+    raise ValueError(f"--guard-wheel must be a {' or '.join(WHEEL_PLATFORMS)} hol-guard wheel")
+
+
 def wheel_source(wheel: Path, expected_sha: str, inputs: Path, image: str) -> GuardSource:
-    """An externally built arm64 native wheel, checked against the head it must have been built from."""
+    """An externally obtained native wheel, checked against the commit its runtime must have been built from."""
     if not SHA.fullmatch(expected_sha):
         raise ValueError("--guard-wheel needs --guard-pr-head with the full 40-hex commit it was built from")
     wheel = wheel.resolve()
-    if not wheel.is_file() or not wheel.name.endswith(f"-{ARM_WHEEL_TAG}.whl"):
-        raise ValueError(f"--guard-wheel must be a {ARM_WHEEL_TAG} hol-guard wheel")
-    _check_native_wheel(wheel, expected_sha, ARM_WHEEL_TAG)
+    platform = wheel_platform(wheel)
+    if not wheel.is_file():
+        raise ValueError("--guard-wheel must be an existing file")
+    tag = next(tag for tag, value in WHEEL_PLATFORMS.items() if value == platform)
+    _check_native_wheel(wheel, expected_sha, tag)
     wheelhouse = inputs / "wheelhouse"
     wheelhouse.mkdir(parents=True)
     shutil.copy2(wheel, wheelhouse / wheel.name)
-    download_wheelhouse(image, f"/in/{wheel.name}", wheelhouse, mount=wheelhouse, platform=ARM_PLATFORM)
+    download_wheelhouse(image, f"/in/{wheel.name}", wheelhouse, mount=wheelhouse, platform=platform)
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     return GuardSource(
-        f"wheel:{expected_sha[:12]}", f"{WHEELHOUSE_MOUNT}/{wheel.name}", expected_sha, None, ARM_PLATFORM, digest
+        f"wheel:{expected_sha[:12]}", f"{WHEELHOUSE_MOUNT}/{wheel.name}", expected_sha, None, platform, digest
     )
 
 
