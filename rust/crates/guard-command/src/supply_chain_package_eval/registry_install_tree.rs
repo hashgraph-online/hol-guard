@@ -87,9 +87,7 @@ pub(super) fn project_roots(root: &Path) -> Option<Vec<(String, String)>> {
 /// Popularity is evidence about the public package, not a private tarball
 /// with the same name. Refuse every project lock or manifest that could
 /// redirect the install, including npm's hidden lock in node_modules.
-pub(super) fn public_registry_project_sources(
-    directories: &BTreeSet<PathBuf>,
-) -> bool {
+pub(super) fn public_registry_project_sources(directories: &BTreeSet<PathBuf>) -> bool {
     directories.iter().all(|root| {
         let manifest_ok = match optional_project_object(&root.join("package.json")) {
             Some(None) => true,
@@ -111,13 +109,17 @@ pub(super) fn public_registry_project_sources(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return false,
         }
-        ["npm-shrinkwrap.json", "package-lock.json", "node_modules/.package-lock.json"]
-            .iter()
-            .all(|name| match optional_project_object(&root.join(name)) {
-                Some(None) => true,
-                Some(Some(lock)) => registry_only_lock(&lock).is_some(),
-                None => false,
-            })
+        [
+            "npm-shrinkwrap.json",
+            "package-lock.json",
+            "node_modules/.package-lock.json",
+        ]
+        .iter()
+        .all(|name| match optional_project_object(&root.join(name)) {
+            Some(None) => true,
+            Some(Some(lock)) => registry_only_lock(&lock).is_some(),
+            None => false,
+        })
     })
 }
 

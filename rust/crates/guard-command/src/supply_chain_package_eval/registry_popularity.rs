@@ -96,9 +96,10 @@ pub(super) fn apply_final_popularity(
                 && triggers.decision("package_script") == "monitor"
         })
         || result.reasons.is_empty()
-        || !result.reasons.iter().all(|reason| {
-            reason.get("code").and_then(Value::as_str) == Some("no_cached_match")
-        })
+        || !result
+            .reasons
+            .iter()
+            .all(|reason| reason.get("code").and_then(Value::as_str) == Some("no_cached_match"))
         || !registry_install_identity::registry_install_candidate(artifact, workspace_dir)
     {
         return;
@@ -150,10 +151,13 @@ pub(super) fn apply_final_popularity(
 /// Any other reason (an advisory, a malware or KEV match, a direct source)
 /// keeps the review regardless of popularity.
 fn only_unknown_package_reasons(package: &Map<String, Value>) -> bool {
-    package.get("reasons").and_then(Value::as_array).is_some_and(|reasons| {
-        !reasons.is_empty()
-            && reasons.iter().all(|reason| {
-                reason.get("code").and_then(Value::as_str) == Some("no_cached_match")
-            })
-    })
+    package
+        .get("reasons")
+        .and_then(Value::as_array)
+        .is_some_and(|reasons| {
+            !reasons.is_empty()
+                && reasons.iter().all(|reason| {
+                    reason.get("code").and_then(Value::as_str) == Some("no_cached_match")
+                })
+        })
 }

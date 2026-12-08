@@ -101,8 +101,7 @@ pub fn evaluate_package_request_artifact(
                 Some(triggers) => apply_review_triggers(deps, artifact, triggers, result),
                 None => result,
             };
-            let mut result =
-                super::hold_unresolved_package_cwd(deps.identity, artifact, result);
+            let mut result = super::hold_unresolved_package_cwd(deps.identity, artifact, result);
             registry_popularity::apply_final_popularity(
                 deps,
                 artifact,
