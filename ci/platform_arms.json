@@ -1334,9 +1334,9 @@
    "verdict": "windows-equivalent",
    "note": "Reports what CPython's `os.stat` reported on Windows: `0o444` or `0o666` from the read-only attribute. The mode is only recorded in the backup record and given back to a restored file, where `set_mode` turns it into the same attribute, so a file Guard restores is as writable as it was.",
    "file": "rust/crates/guard-runtime/src/cloud_actions_host_apply_files.rs",
-   "item": "pub(super) fn file_mode(path: &Path) -> io::Result<u32>",
+   "item": "pub(crate) fn file_mode(path: &Path) -> io::Result<u32>",
    "cfg": "not(unix)",
-   "body": "dc8c03491ee8"
+   "body": "0c21cf5cedd6"
   },
   {
    "verdict": "windows-equivalent",

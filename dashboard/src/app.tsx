@@ -36,6 +36,7 @@ import { selectNextAfterResolution, type QueueGroup } from "./queue-state";
 import { BulkBlockError, blockRequestsOnce, bulkBlockFailureMessage, bulkBlockSummary } from "./bulk-block-requests";
 import { useRouteFocus } from "./use-route-focus";
 import { commitDashboardLocation, useDashboardPathname } from "./dashboard-location";
+import { parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
 import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
 
@@ -62,6 +63,9 @@ const AboutWorkspace = lazyWorkspace("about-workspace", () =>
 );
 const ReleasesWorkspace = lazyWorkspace("releases-workspace", () =>
   import("./releases/releases-workspace").then((m) => ({ default: m.ReleasesWorkspace }))
+);
+const BrowserConnectPage = lazyWorkspace("browser-connect-page", () =>
+  import("./browser-connect/browser-connect-page").then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace("protection-repair-page", () =>
   import("./protection-repair-page").then((m) => ({ default: m.ProtectionRepairPage }))
@@ -311,6 +315,7 @@ export function App() {
   useRouteFocus(view);
   const requestId = parseRequestId(pathname);
   const appDetailHarness = parseAppDetail(pathname);
+  const browserConnect = parseBrowserConnectPath(pathname);
   const [requests, setRequests] = useState<RequestState>({ kind: "loading" });
   const [detail, setDetail] = useState<DetailState>({ kind: "idle" });
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
@@ -1146,7 +1151,11 @@ export function App() {
       extensionsContent={
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
-            <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
+            {browserConnect ? (
+              <BrowserConnectPage key={`${browserConnect.driver}/${browserConnect.harness}`} target={browserConnect} onNavigate={navigate} />
+            ) : (
+              <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
+            )}
           </Suspense>
         </ErrorBoundary>
       }
