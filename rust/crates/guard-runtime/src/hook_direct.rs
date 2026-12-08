@@ -656,6 +656,20 @@ fn answer(
         evidence[CONNECTOR_NOTICE_FIELD] = notice;
     }
     let evidence = fence::with_wait(evidence, fence_wait);
+    // Run live settings checks for any staged PreToolUse handoff inside the
+    // direct deadline without popping the note; if deadline or evidence offer
+    // fails, the note stays preserved for daemon fallback.
+    let handoff_ready = event == PRE_TOOL_USE
+        && handoff_payload.as_ref().is_some_and(|payload| {
+            crate::context_assistance_prompt::prepare_pretool_handoff(
+                &answered["harness_response"],
+                payload,
+                &request.harness,
+                policy_store,
+                Some(workspace.as_str()),
+                recording_only,
+            )
+        });
     // The bridge has stopped waiting and asked the daemon, which counts and
     // records this call itself. Kept here, the call would be counted twice.
     if caller_waits_for_budget
@@ -675,12 +689,12 @@ fn answer(
         snapshot.keep();
     }
     crate::local_cli_observer::offer(observation);
-    if event == PRE_TOOL_USE {
+    if handoff_ready {
         if let (Some(reply), Some(payload)) = (
             answered.get_mut("harness_response"),
             handoff_payload.as_ref(),
         ) {
-            crate::context_assistance_prompt::deliver_pretool_handoff(
+            crate::context_assistance_prompt::commit_pretool_handoff(
                 reply,
                 payload,
                 &request.harness,

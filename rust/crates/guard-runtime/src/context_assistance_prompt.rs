@@ -136,6 +136,71 @@ fn fallback_response(
     Some(response)
 }
 
+fn pretool_context_allowed(
+    store: &PolicySnapshotStore,
+    workspace: Option<&Path>,
+    root: Option<&Path>,
+    harness: &str,
+) -> bool {
+    let home = store.guard_home();
+    let check_root = root.or(workspace);
+    if cigar_off(store, check_root, harness) {
+        return false;
+    }
+    let service = store.context_assistance();
+    service.follow_saved_settings(home);
+    service.prompt_context_chosen()
+        && check_root.is_none_or(|dir| project_context_on(home, dir, harness))
+}
+
+/// Checks live CIGAR settings for a staged PreToolUse note before the direct
+/// deadline check without consuming the note; discards revoked notes early.
+pub(crate) fn prepare_pretool_handoff(
+    response: &Value,
+    raw_payload: &Value,
+    harness: &str,
+    store: &PolicySnapshotStore,
+    cwd: Option<&str>,
+    recording_only: bool,
+) -> bool {
+    if !pretool::uses_handoff(harness) {
+        return false;
+    }
+    let workspace = cwd.map(Path::new);
+    pretool::prepare(
+        response,
+        raw_payload,
+        harness,
+        store.guard_home(),
+        cwd,
+        recording_only,
+        |root| pretool_context_allowed(store, workspace, root, harness),
+    )
+}
+
+/// Attaches a previously prepared PreToolUse note in memory after the direct
+/// deadline and evidence offer succeed, recording savings off the reply path.
+pub(crate) fn commit_pretool_handoff(
+    response: &mut Value,
+    raw_payload: &Value,
+    harness: &str,
+    store: &PolicySnapshotStore,
+    cwd: Option<&str>,
+    recording_only: bool,
+) {
+    if !pretool::uses_handoff(harness) {
+        return;
+    }
+    pretool::commit(
+        response,
+        raw_payload,
+        harness,
+        store.guard_home(),
+        cwd,
+        recording_only,
+    );
+}
+
 /// Attaches a staged CIGAR prompt note to a finalized allowed `PreToolUse`
 /// response for handoff harnesses (Grok), after all policy overrides and
 /// evidence checks have settled so undelivered calls never consume the note.
@@ -150,25 +215,15 @@ pub(crate) fn deliver_pretool_handoff(
     if !pretool::uses_handoff(harness) {
         return;
     }
-    let home = store.guard_home();
     let workspace = cwd.map(Path::new);
     pretool::deliver(
         response,
         raw_payload,
         harness,
-        home,
+        store.guard_home(),
         cwd,
         recording_only,
-        |root| {
-            let check_root = root.or(workspace);
-            if cigar_off(store, check_root, harness) {
-                return false;
-            }
-            let service = store.context_assistance();
-            service.follow_saved_settings(home);
-            service.prompt_context_chosen()
-                && check_root.is_none_or(|dir| project_context_on(home, dir, harness))
-        },
+        |root| pretool_context_allowed(store, workspace, root, harness),
     );
 }
 
