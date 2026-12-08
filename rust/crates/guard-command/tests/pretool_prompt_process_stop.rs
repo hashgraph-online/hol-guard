@@ -55,6 +55,8 @@ fn kill_with_a_signal_and_named_process_ids_reaches_the_agent() {
         "Stop the watcher: kill -INT 51234.",
         "Check `kill -0 \"$pid\" && kill -TERM \"$pid\"` before you restart it.",
         "Use `kill -9 4242` to stop it, then rerun the build.",
+        "Run kill -TERM 4242, then run it again.",
+        "Use `kill 4242`; now run it.",
     ] {
         assert_allowed(text);
     }
