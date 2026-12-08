@@ -39,8 +39,8 @@ type Load<T> = { kind: "loading" } | { kind: "error"; code: string } | { kind: "
 
 /**
  * Reads once on mount. `retry` starts over from the loading state. `refresh` reads again and keeps
- * what is on screen until the answer arrives, so a focused control is not unmounted underneath the
- * person using it.
+ * what is on screen until the answer arrives, and if the read fails, so a focused control or an open
+ * dialog is not unmounted underneath the person using it.
  */
 function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void, () => void] {
   const [state, setState] = useState<Load<T>>({ kind: "loading" });
@@ -51,7 +51,14 @@ function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void, () => void] {
     read().then(
       (value) => live && setState({ kind: "ready", value }),
       (error: unknown) =>
-        live && setState({ kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" }),
+        live &&
+        setState((current) =>
+          // A failed refresh keeps the page that is already shown: swapping it for the error card
+          // would remove the control that just regained focus, or an open dialog and what it holds.
+          attempt.quiet && current.kind === "ready"
+            ? current
+            : { kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" },
+        ),
     );
     return () => {
       live = false;

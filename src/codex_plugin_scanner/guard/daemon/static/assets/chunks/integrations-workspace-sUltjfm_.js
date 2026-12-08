@@ -1140,7 +1140,13 @@ function useLoad(read) {
     if (!attempt.quiet) setState({ kind: "loading" });
     read().then(
       (value) => live && setState({ kind: "ready", value }),
-      (error) => live && setState({ kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" })
+      (error) => live && setState(
+        (current) => (
+          // A failed refresh keeps the page that is already shown: swapping it for the error card
+          // would remove the control that just regained focus, or an open dialog and what it holds.
+          attempt.quiet && current.kind === "ready" ? current : { kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" }
+        )
+      )
     );
     return () => {
       live = false;

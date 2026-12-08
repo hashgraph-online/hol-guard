@@ -49,7 +49,12 @@ function detail(state: "not_connected" | "connected") {
   };
 }
 
-type ProviderCalls = { previews: number; connects: Array<Record<string, unknown>> };
+type ProviderCalls = {
+  previews: number;
+  connects: Array<Record<string, unknown>>;
+  /** While true the provider page's detail read fails, as a daemon that is briefly unreachable does. */
+  failDetail?: boolean;
+};
 
 function json(body: unknown, status = 200) {
   return { status, contentType: "application/json", body: JSON.stringify(body) };
@@ -76,7 +81,9 @@ async function mountProviders(page: Page, calls: ProviderCalls): Promise<void> {
     } else if (path === "/v1/browser/drivers") {
       await route.fulfill(json({ drivers: [] }));
     } else if (path === base) {
-      await route.fulfill(json(detail(connected ? "connected" : "not_connected")));
+      await route.fulfill(
+        calls.failDetail ? json({ error: "provider_request_failed" }, 500) : json(detail(connected ? "connected" : "not_connected")),
+      );
     } else if (path === `${base}/connect/preview`) {
       calls.previews += 1;
       await route.fulfill(
@@ -193,6 +200,37 @@ test("connect dialog closes with Escape and returns focus to Connect", async ({ 
   await expect(connect).toBeFocused();
 });
 
+test("a failed refresh after the connect dialog closes keeps the page, its focus and a reopened dialog", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const calls: ProviderCalls = { previews: 0, connects: [] };
+  await mountProviders(page, calls);
+  await page.goto(`/extensions/${FIXTURE_ID}?${DAEMON}`);
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  await connect.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: `Connect ${FIXTURE_NAME}` });
+  await expect(dialog.getByLabel("API key")).toBeVisible();
+
+  // Closing starts a refresh of the page; make that read fail, and wait until it has.
+  calls.failDetail = true;
+  const failedRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/v1/integrations/providers/${FIXTURE_ID}` && response.status() === 500,
+  );
+  await page.keyboard.press("Escape");
+  await failedRead;
+  await expect(dialog).toHaveCount(0);
+  // The page was not swapped for the error card, so the Connect button kept the focus it got back.
+  await expect(page.getByTestId("extensions-load-error")).toHaveCount(0);
+  await expect(connect).toBeFocused();
+
+  // A second dialog still opens and keeps what is typed into it.
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByLabel("API key")).toBeVisible();
+  await dialog.getByLabel("API key").fill("typed-in-the-reopened-dialog");
+  await expect(dialog.getByLabel("API key")).toHaveValue("typed-in-the-reopened-dialog");
+  await expect(page.getByRole("heading", { level: 1, name: FIXTURE_NAME })).toBeVisible();
+});
+
 const REQUEST_ID = "request-provider-finding";
 const NOW = Date.now();
 
@@ -284,8 +322,11 @@ function browserRequest() {
 
 const SPONSOR_ID = "provider.example-sponsor";
 
-/** A discovery feed whose only placement is a live sponsored listing for `providerId`. */
-function discoveryWithPlacement(providerId: string) {
+/**
+ * A valid discovery feed. Its only placement is a live sponsored listing for `providerId`, or it has
+ * none when `providerId` is null.
+ */
+function discoveryFeed(providerId: string | null) {
   return {
     remainingLeaseMs: 600_000,
     policyAllowed: true,
@@ -297,29 +338,34 @@ function discoveryWithPlacement(providerId: string) {
       reasonCode: null,
       generatedAt: "2026-01-01T00:00:00Z",
       leaseExpiresAt: "2099-01-01T00:00:00Z",
-      placements: [
-        {
-          publicPlacementId: `placement-${providerId}`,
-          extensionId: providerId,
-          product: "sponsored",
-          slotIndex: 0,
-          windowIndex: null,
-          startsAt: "2026-01-01T00:00:00Z",
-          endsAt: "2099-01-01T00:00:00Z",
-          creativeVersion: "1",
-          creative: { headline: "Example Sponsor headline", body: "Paid creative body copy.", brandName: "Example Sponsor" },
-        },
-      ],
+      placements:
+        providerId === null
+          ? []
+          : [
+              {
+                publicPlacementId: `placement-${providerId}`,
+                extensionId: providerId,
+                product: "sponsored",
+                slotIndex: 0,
+                windowIndex: null,
+                startsAt: "2026-01-01T00:00:00Z",
+                endsAt: "2099-01-01T00:00:00Z",
+                creativeVersion: "1",
+                creative: { headline: "Example Sponsor headline", body: "Paid creative body copy.", brandName: "Example Sponsor" },
+              },
+            ],
       offers: [],
     },
   };
 }
 
 /**
- * The finding row's Sponsor label comes only from a live placement in the discovery feed (BP-T142),
- * so `livePlacement` is what turns it on; the row's own `sponsored` flag never does.
+ * The finding row's Sponsor label comes only from a live placement in the discovery feed (BP-T142)
+ * that names that provider, so `placementFor` is what turns it on; the row's own `sponsored` flag
+ * never does. The feed is always a valid one, so a case without a label is a feed that does not name
+ * the row's provider, not a feed the dashboard could not read.
  */
-async function mountFindingRequest(page: Page, options: { livePlacement: boolean }): Promise<void> {
+async function mountFindingRequest(page: Page, options: { placementFor: string | null }): Promise<void> {
   const request = browserRequest();
   await page.route("**/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -328,7 +374,7 @@ async function mountFindingRequest(page: Page, options: { livePlacement: boolean
     else if (path.endsWith(`/requests/${REQUEST_ID}`)) body = request;
     else if (path.endsWith("/requests")) body = { items: [request], total_pending_count: 1 };
     else if (path.endsWith("/diff")) body = null;
-    else if (path === "/v1/discovery/extensions/v2/placements" && options.livePlacement) body = discoveryWithPlacement(SPONSOR_ID);
+    else if (path === "/v1/discovery/extensions/v2/placements") body = discoveryFeed(options.placementFor);
     await route.fulfill(json(body));
   });
 }
@@ -337,7 +383,7 @@ for (const width of WIDTHS) {
   test(`browser card shows provider findings at ${width}px`, async ({ page }) => {
     const errors = watchPageErrors(page);
     await page.setViewportSize({ width, height: 900 });
-    await mountFindingRequest(page, { livePlacement: true });
+    await mountFindingRequest(page, { placementFor: SPONSOR_ID });
 
     await page.goto(`/requests/${REQUEST_ID}?${DAEMON}`);
     const card = page.locator('[data-browser-card="navigate"]');
@@ -359,16 +405,25 @@ for (const width of WIDTHS) {
   });
 }
 
-test("a finding row marked sponsored with no live placement shows no Sponsor label", async ({ page }) => {
-  const errors = watchPageErrors(page);
-  await page.setViewportSize({ width: 390, height: 900 });
-  await mountFindingRequest(page, { livePlacement: false });
+const NO_LABEL_CASES: { name: string; placementFor: string | null }[] = [
+  { name: "a live feed with no placements", placementFor: null },
+  { name: "a live placement that names another provider", placementFor: "provider.example-other" },
+];
 
-  await page.goto(`/requests/${REQUEST_ID}?${DAEMON}`);
-  const card = page.locator('[data-browser-card="navigate"]');
-  await expect(card).toBeVisible();
-  const row = card.locator(`[data-provider-finding="${SPONSOR_ID}"]`);
-  await expect(row.locator('[data-provider-verdict="ok"]')).toHaveText("No problems found");
-  await expect(card.getByText("Sponsor", { exact: true })).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
+for (const { name, placementFor } of NO_LABEL_CASES) {
+  test(`a finding row marked sponsored shows no Sponsor label with ${name}`, async ({ page }) => {
+    const errors = watchPageErrors(page);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await mountFindingRequest(page, { placementFor });
+
+    const feed = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/discovery/extensions/v2/placements");
+    await page.goto(`/requests/${REQUEST_ID}?${DAEMON}`);
+    expect((await feed).status()).toBe(200);
+    const card = page.locator('[data-browser-card="navigate"]');
+    await expect(card).toBeVisible();
+    const row = card.locator(`[data-provider-finding="${SPONSOR_ID}"]`);
+    await expect(row.locator('[data-provider-verdict="ok"]')).toHaveText("No problems found");
+    await expect(card.getByText("Sponsor", { exact: true })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
