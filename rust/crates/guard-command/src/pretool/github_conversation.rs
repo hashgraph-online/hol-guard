@@ -150,10 +150,15 @@ fn proven(
     for body in bodies {
         let text = match body {
             Body::Text(text) => text.to_owned(),
-            Body::File(value) => match files::body_file_text(value, context, &root) {
-                Some(text) => text,
-                None => return false,
-            },
+            Body::File(value) => {
+                if files::tmp_root_unknown(value, environment, &segment.environment_names) {
+                    return false;
+                }
+                match files::body_file_text(value, context, &root) {
+                    Some(text) => text,
+                    None => return false,
+                }
+            }
         };
         if text.len() > MAX_BODY_BYTES || super::curl_reads::url_secrets::text_carries_secret(&text)
         {

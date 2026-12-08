@@ -179,5 +179,23 @@ fn a_bare_relative_target_is_reviewed_while_cdpath_could_redirect_its_cd() {
     let tail =
         "echo hi > a.txt && git add a.txt && git -c user.name=t -c user.email=t@t commit -qm x";
     let bare = format!("git init -q guard-scratch && cd guard-scratch && {tail}");
-    assert!(allowed(&session, &bare, &parent).is_err(), "{bare}");
+    let result = crate::git_helper_fixture::evaluate_stamped(
+        ("codex", "PreToolUse"),
+        &serde_json::json!({"tool_name":"bash", "tool_input":{"command":bare}}),
+        (
+            Some(&crate::pretool_git_session_ops::default_controls()),
+            None,
+        ),
+        (session.home.to_str(), parent.to_str(), true),
+        std::env::var("PATH").unwrap(),
+        None,
+        |environment| {
+            environment.environment_names.push("CDPATH".to_owned());
+            environment.environment_names.sort();
+        },
+    );
+    assert_ne!(result.reason_code, CHAIN, "{bare}");
+    assert_ne!(result.minimum_action, "allow", "{bare}");
+    // With CDPATH known to be unset, the same fresh directory is quiet.
+    allowed(&session, &bare, &parent).unwrap();
 }

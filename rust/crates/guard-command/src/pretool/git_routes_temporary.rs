@@ -76,7 +76,51 @@ pub(in crate::pretool) fn owned_file_in_shared_root(
         })
 }
 
-#[cfg(not(unix))]
+/// Whether canonical `file` sits directly in a drive's top-level `tmp`
+/// folder (`C:\tmp`, where a shell that passes argv through unchanged sends
+/// a `/tmp/...` operand) and neither that folder nor the file can be changed
+/// by any account but the current user, LocalSystem and Administrators. The
+/// drive root must not let another account rename the folder away. A default
+/// `C:\tmp` inherits a modify grant for every signed-in user from the drive
+/// root, so it fails here and the file stays reviewed: anyone could rewrite
+/// it between the check and `gh` reading it.
+#[cfg(windows)]
+pub(in crate::pretool) fn owned_file_in_shared_root(
+    file: &std::path::Path,
+    _context: super::super::PathContext<'_>,
+) -> bool {
+    use guard_runtime_windows_process as process;
+    use std::path::{Component, Prefix};
+    let Some(parent) = file.parent() else {
+        return false;
+    };
+    let mut parts = parent.components();
+    let drive = matches!(
+        parts.next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    );
+    let rooted = matches!(parts.next(), Some(Component::RootDir));
+    let tmp =
+        matches!(parts.next(), Some(Component::Normal(name)) if name.eq_ignore_ascii_case("tmp"));
+    let Some(drive_root) = parent.parent() else {
+        return false;
+    };
+    let trusted = |path: &std::path::Path| {
+        process::owned_by_current_user(path) && process::writable_only_by_trusted(path)
+    };
+    drive
+        && rooted
+        && tmp
+        && parts.next().is_none()
+        && process::closed_to_replacement(drive_root)
+        && std::fs::symlink_metadata(parent).is_ok_and(|metadata| metadata.is_dir())
+        && trusted(parent)
+        && trusted(file)
+        && process::regular_file_id(file, false).is_ok_and(|(_, links)| links == 1)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(in crate::pretool) fn owned_file_in_shared_root(
     _file: &std::path::Path,
     _context: super::super::PathContext<'_>,

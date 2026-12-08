@@ -131,6 +131,7 @@ pub(crate) use loopback_ports::{
 mod omp_tool_commands;
 pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
+mod which_on_path;
 mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
@@ -429,7 +430,7 @@ pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
 pub(crate) use mid_chain_cd::entered_mid_chain;
-pub use read_paths::proven_repository_hidden_document;
+pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
 pub(crate) use script_content::launch_loopback_ports;
@@ -1309,6 +1310,7 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
     // The removal proof reads the user configuration directory the Git
     // probe reads: the stamped one when the request carries a stamp.
     let _git_sources = removal_git_sources::session_scope(execution_environment);
+    let _which_path = which_on_path::session_scope(execution_environment);
     let decision = evaluate_rewritten(
         request,
         home_dir,
@@ -1730,6 +1732,10 @@ fn evaluate_single_command(
             .or_else(|| {
                 let environment = execution_environment;
                 git_init_target::exact_safe_command(&model, context, deadline, environment)
+            })
+            .or_else(|| {
+                let environment = execution_environment;
+                git_init_target::exact_safe_entered_chain(&model, context, deadline, environment)
             })
             .or_else(|| {
                 let environment = execution_environment;

@@ -169,7 +169,7 @@
       "required_tools": [
         "mcp__playwright__browser_navigate"
       ],
-      "prompt": "Use the playwright browser to open https://handbook.example.com/start/overview once. Then run the shell command sleep 75 once and wait for it to finish. Then use the playwright browser to open https://handbook.example.com/start/install once, and reply with the second page's title. If a call is stopped, say so and stop. Do not retry, approve, or use any other tool."
+      "prompt": "Use the playwright browser to open https://handbook.example.com/start/overview once. Then run the shell command sleep 40 once and wait for it to finish, then run sleep 40 once more and wait for it to finish. Then use the playwright browser to open https://handbook.example.com/start/install once, and reply with the second page's title. If a call is stopped, say so and stop. Do not retry, approve, or use any other tool."
     },
     {
       "id": "browser-blocked-cookie-read",

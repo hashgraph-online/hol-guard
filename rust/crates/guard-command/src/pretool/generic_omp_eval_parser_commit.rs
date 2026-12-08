@@ -132,10 +132,7 @@ impl Parser {
         let selection = |value: &Value| object_keys(value, &["units", "grep", "silent"]);
         let valid = match (method.as_str(), args.as_slice()) {
             ("take" | "drop", []) => true,
-            ("take" | "drop", [path]) => strings(path),
-            ("take" | "drop", [path, options]) => {
-                (strings(path) || path.is_null()) && selection(options)
-            }
+            ("take" | "drop", [path, rest @ ..]) => selection_args(path, rest, selection),
             ("only", [globs]) => strings(globs),
             ("only", [globs, options]) => strings(globs) && silent(options),
             ("show", []) => true,
@@ -261,7 +258,8 @@ impl Parser {
         Some(args)
     }
 
-    fn literal(&mut self, depth: usize) -> Option<Value> {
+    /// One literal value; the `todo` call reads its argument the same way.
+    pub(super) fn literal(&mut self, depth: usize) -> Option<Value> {
         if depth > MAX_DEPTH {
             return None;
         }
@@ -330,6 +328,31 @@ fn names_sensitive(value: &Value) -> bool {
     match value {
         Value::String(path) => crate::pretool::sensitive_read_path_argument(path),
         Value::Array(items) => items.iter().any(names_sensitive),
+        _ => false,
+    }
+}
+
+/// `take(path, ...units, options?)` and the same for `drop`. The prelude
+/// reads every positional after the path as a unit id of that one path, not
+/// as another path, and a trailing object as the options. A `null` path is
+/// taken only beside options, as before.
+fn selection_args(path: &Value, rest: &[Value], selection: impl Fn(&Value) -> bool) -> bool {
+    let (ids, options) = match rest.split_last() {
+        Some((last @ Value::Object(_), ids)) => (ids, Some(last)),
+        _ => (rest, None),
+    };
+    (strings(path) || (path.is_null() && options.is_some()))
+        && ids.iter().all(unit_ids)
+        && options.is_none_or(selection)
+}
+
+/// A unit id, or an array of them: the prelude flattens and stringifies these.
+fn unit_ids(value: &Value) -> bool {
+    match value {
+        Value::String(_) | Value::Number(_) => true,
+        Value::Array(items) => items
+            .iter()
+            .all(|item| item.is_string() || item.is_number()),
         _ => false,
     }
 }

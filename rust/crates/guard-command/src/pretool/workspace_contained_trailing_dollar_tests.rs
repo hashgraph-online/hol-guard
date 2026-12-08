@@ -52,3 +52,24 @@ fn pattern_tools_keep_their_single_quoted_programs() {
     assert!(expands_variable("grep -E \"$PATTERN\" a.go", "grep"));
     assert!(expands_variable("grep -E $PATTERN a.go", "grep"));
 }
+
+#[test]
+fn only_the_first_stage_status_is_a_number_the_sink_reads() {
+    use super::{pipestatus_first_stage, sh_reads_pipestatus};
+    let after_dollar = |text: &str| text.chars().collect::<Vec<char>>();
+    for text in [
+        "{PIPESTATUS[1]}\"",
+        "{PIPESTATUS[@]}\"",
+        "{PIPESTATUS}\"",
+        "{PIPESTATUS[0",
+        "{pipestatus[0]}",
+        "PIPESTATUS[0]",
+        "{HOME}",
+        "",
+    ] {
+        assert_eq!(pipestatus_first_stage(&after_dollar(text)), None, "{text}");
+    }
+    // The spelling is only as good as the shell that reads it.
+    let first = pipestatus_first_stage(&after_dollar("{PIPESTATUS[0]}\""));
+    assert_eq!(first, sh_reads_pipestatus().then_some(15));
+}

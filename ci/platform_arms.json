@@ -323,11 +323,11 @@
    "body": "0d23cfc69082"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "A sticky shared temporary root and Unix owner and mode bits have no Windows counterpart, so no body file there is admitted. Fails closed: the gh post stays reviewed.",
+   "verdict": "other-platform",
+   "note": "Neither Unix nor Windows: no shared temporary root is modelled, so no body file there is admitted. Windows has its own arm for a closed <drive>:\\tmp. Fails closed: the gh post stays reviewed.",
    "file": "rust/crates/guard-command/src/pretool/git_routes_temporary.rs",
    "item": "pub(in crate::pretool) fn owned_file_in_shared_root( _file: &std::path::Path, _context: super::super::PathContext<'_>, ) -> bool",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "5f2cbf681cb9"
   },
   {
