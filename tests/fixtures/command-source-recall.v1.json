@@ -20,7 +20,9 @@
             "recall"
           ],
           "executables": [
-            "recall"
+            "recall",
+            "recall.exe",
+            "recall.cmd"
           ],
           "extension_id": "command.recall",
           "homepage": "https://github.com/samzong/Recall",
@@ -40,13 +42,13 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Identifies `recall session share`, which renders indexed local coding sessions to HTML and deploys them to a public Cloudflare Pages site. Passing `--allow-secrets` bypasses Recall's built-in credential scan. Passing `--dry-run` without `--output`, `--open`, or `--copy-url` validates and prints metadata without writing files, opening a browser, changing the clipboard, or deploying, so it stays a safe variant. Passing `--dry-run` with `--output`, `--open`, or `--copy-url` still has local or browser side effects and stays reviewed.",
+              "description": "Identifies `recall session share`, which renders indexed local coding sessions to HTML and deploys them to a public Cloudflare Pages site. Passing `--allow-secrets` bypasses Recall's built-in credential scan. Passing `--dry-run` without `--output`, `--open`, or `--copy-url` validates and prints metadata; it can create Recall's local index on a fresh profile, but writes no output file, opens no browser, changes no clipboard, and deploys nothing, so it stays a safe variant. Passing `--dry-run` with `--output`, `--open`, or `--copy-url` still has local or browser side effects and stays reviewed.",
               "example_command": "recall session share --id sess-0001",
               "family": null,
               "fixed_reason": null,
               "implementation_version": "1.0.0",
               "implied_permissions": [],
-              "introduced_version": "3.61.0",
+              "introduced_version": "3.62.0",
               "label": "Recall session share publish",
               "permission_id": "command.recall.permission.session-share",
               "replacement_permission_id": null,
@@ -73,7 +75,7 @@
               "fixed_reason": null,
               "implementation_version": "1.0.0",
               "implied_permissions": [],
-              "introduced_version": "3.61.0",
+              "introduced_version": "3.62.0",
               "label": "Recall share publication management",
               "permission_id": "command.recall.permission.share-manage",
               "replacement_permission_id": null,
@@ -100,14 +102,14 @@
               "fixed_reason": null,
               "implementation_version": "1.0.0",
               "implied_permissions": [],
-              "introduced_version": "3.61.0",
+              "introduced_version": "3.62.0",
               "label": "Recall session export",
               "permission_id": "command.recall.permission.session-export",
               "replacement_permission_id": null,
               "risk_tier": "medium",
               "safer_guidance": [
                 "Use `recall search` or `recall session show` when targeted local inspection is enough.",
-                "Pass `--reject-secrets` and narrow the scope with `--id` or `--limit` when an export is required."
+                "Pass `--reject-secrets` and narrow the scope with `--id` for `recall session export` or `--limit` for `recall export` when an export is required."
               ],
               "typed_capabilities": []
             },
@@ -127,7 +129,7 @@
               "fixed_reason": null,
               "implementation_version": "1.0.0",
               "implied_permissions": [],
-              "introduced_version": "3.61.0",
+              "introduced_version": "3.62.0",
               "label": "Recall remote synchronization",
               "permission_id": "command.recall.permission.remote-sync",
               "replacement_permission_id": null,
@@ -1067,7 +1069,7 @@
               ],
               "safer_alternatives": [
                 "Use `recall search` or `recall session show` to inspect specific messages locally.",
-                "Pass `--reject-secrets` and narrow the export with `--id` or `--limit` when exporting is required."
+                "Pass `--reject-secrets` and narrow the export with `--id` for `recall session export` or `--limit` for `recall export` when exporting is required."
               ],
               "severity": "medium",
               "title": "Recall session export"
@@ -1415,8 +1417,8 @@
           ],
           "safer_alternatives": [
             "Use `recall search`, `recall session list`, `recall session show`, `recall share list`, and `recall remote status` for read-only inspection.",
-            "Use `recall session share --dry-run` (without `--output`, `--open`, or `--copy-url`) and `recall share unpublish --dry-run` before modifying public share pages.",
-            "Pass `--reject-secrets` and narrow scope with `--id` or `--limit` when exporting local sessions."
+            "Use `recall session share --dry-run` (without `--output`, `--open`, or `--copy-url`) and `recall share unpublish <id> --dry-run` before modifying public share pages.",
+            "Pass `--reject-secrets` and narrow scope with `--id` for `recall session export` or `--limit` for `recall export` when exporting local sessions."
           ],
           "source": "built-in",
           "version": "1.0.0"
@@ -3264,6 +3266,71 @@
       "expected_effective_segments": [],
       "id": "grep-recall-not-matched",
       "rule_id": "command.recall.session-export"
+    },
+    {
+      "command": "recall session export --help && recall session share --id sess-0001",
+      "disabled_permissions": [
+        "command.recall.permission.session-share"
+      ],
+      "enabled_extensions": [
+        "command.recall"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "export-help-then-share-disabled-export",
+      "rule_id": "command.recall.session-export"
+    },
+    {
+      "command": "recall session export --help && recall session share --id sess-0001",
+      "disabled_permissions": [
+        "command.recall.permission.session-share"
+      ],
+      "enabled_extensions": [
+        "command.recall"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "export-help-then-share-disabled-share",
+      "rule_id": "command.recall.session-share"
+    },
+    {
+      "command": "recall session share --id sess-0001 --dry-run && recall session export --id sess-0001",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.recall"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "share-dry-run-then-export-share",
+      "rule_id": "command.recall.session-share"
+    },
+    {
+      "command": "recall session share --id sess-0001 --dry-run && recall session export --id sess-0001",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.recall"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "share-dry-run-then-export-export",
+      "rule_id": "command.recall.session-export"
+    },
+    {
+      "command": "recall.cmd session share --id sess-0001",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.recall"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "session-share-cmd-wrapper-name",
+      "rule_id": "command.recall.session-share"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
