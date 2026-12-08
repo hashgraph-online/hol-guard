@@ -161,13 +161,12 @@ def _run_backend_process(
         outputs = [result["stdout"]["bytes"]]
         if not merge_stderr:
             outputs.append(result["stderr"]["bytes"])
-        note = (
-            write_denial_note(outputs)
-            if callable(write_denial_note)
-            else write_denial_note
-            if result["write_denied"]
-            else None
-        )
+        if callable(write_denial_note):
+            note = write_denial_note(outputs)
+        elif result["write_denied"]:
+            note = write_denial_note
+        else:
+            note = None
         if note is not None:
             _write_sandbox_text(f"\n[HOL Guard] {note}\n", sys.stdout if merge_stderr else sys.stderr)
     return code
