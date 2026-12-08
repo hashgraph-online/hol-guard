@@ -344,13 +344,13 @@ fn a_shared_interpreter_is_not_the_package_shim() {
 49 48 /usr/bin/python3
 48 41 /usr/bin/python3
 41 1 /usr/local/bin/devin";
-    assert_eq!(signed_parent_harness(&table, 50, 49, devin_at(41)), None);
+    assert_eq!(signed_parent_harness(table, 50, 49, devin_at(41)), None);
     let table = "\
 50 49 /usr/bin/python3
 49 48 /usr/bin/python3
 48 41 /bin/bash
 41 1 /usr/local/bin/devin";
-    assert_eq!(signed_parent_harness(&table, 50, 49, devin_at(41)), None);
+    assert_eq!(signed_parent_harness(table, 50, 49, devin_at(41)), None);
 }
 
 #[test]
