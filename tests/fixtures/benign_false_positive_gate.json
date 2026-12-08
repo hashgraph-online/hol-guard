@@ -46778,6 +46778,23 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-mkdir-cd-git-init-temp-glob",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/guard-review-* && cd /tmp/guard-review-* && git init"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-init-chain-existing-repository",
       "fix_area": "negative",
       "harnesses": [
