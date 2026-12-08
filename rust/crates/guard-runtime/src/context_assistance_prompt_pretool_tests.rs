@@ -305,7 +305,10 @@ fn savings_payload_normalizes_camel_case_session_id() {
 fn grok_seen_history_and_pending_notes_share_session_identity() {
     let root = std::path::Path::new("example-project");
     for (raw, expected) in [
-        (json!({"conversation_id": " conversation-example "}), "conversation-example"),
+        (
+            json!({"conversation_id": " conversation-example "}),
+            "conversation-example",
+        ),
         (
             json!({"session_id": "snake", "sessionId": "camel", "conversation_id": "conversation"}),
             "snake",
@@ -317,7 +320,10 @@ fn grok_seen_history_and_pending_notes_share_session_identity() {
     ] {
         let session = super::session_for_prompt(&raw, root, "grok").unwrap();
         assert_eq!(session.id, expected);
-        assert_eq!(super::scope_key(&raw, None), Some(format!("session:{expected}")));
+        assert_eq!(
+            super::scope_key(&raw, None),
+            Some(format!("session:{expected}"))
+        );
     }
     assert!(super::session_for_prompt(
         &json!({"conversation_id": "conversation-example"}),
