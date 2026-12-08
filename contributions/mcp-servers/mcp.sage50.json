@@ -3,7 +3,7 @@
   "id": "mcp.sage50",
   "version": "1.0.0",
   "name": "Sage 50 MCP",
-  "description": "Read-only access to Sage 50 Accounts (UK & Ireland) over stdio through Sage's own ODBC driver (sage50-mcp v0.1.2). The ODBC driver cannot write back to Sage, so no tool can post, edit or delete accounting records. Named report tools (aged balances, sales and purchase summaries, VAT summary, stock, open orders, nominal balances, account and invoice lookups) inherit Guard's handling; the free-form query tool and unlisted tools require review. Off until you turn it on.",
+  "description": "Read-only access to Sage 50 Accounts (UK & Ireland) over stdio through Sage's own ODBC driver (sage50-mcp v0.1.2). The ODBC driver cannot write back to Sage, so no tool can post, edit or delete accounting records. Named report tools (aged balances, sales and purchase summaries, VAT summary, stock, open orders, nominal balances, account and invoice lookups) inherit Guard's handling; the free-form query tool and unlisted tools default to review in this catalog entry (a this-device grant can still override that default). Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -13,7 +13,7 @@
   },
   "icon": {
     "kind": "react-icon",
-    "name": "HiMiniServerStack",
+    "name": "HiMiniCommandLine",
     "background": "#0B6E4F"
   },
   "homepage": "https://github.com/Petrit23/sage50-mcp",
