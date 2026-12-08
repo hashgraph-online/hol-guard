@@ -31,7 +31,7 @@
         "default_enabled": true,
         "dependencies": [],
         "deprecated": false,
-        "description": "Checks agent configuration and runs a temporary local store probe.",
+        "description": "Checks agent configuration, probes the live Pithio store for writability, and may clean up expired stored originals.",
         "example_command": "pithio doctor",
         "fixed_reason": null,
         "implementation_version": "1.0.0",
@@ -90,7 +90,7 @@
           "Pithio diagnostic invocation"
         ],
         "default_mode": "review",
-        "description": "Checks agent configuration and runs a temporary local store probe.",
+        "description": "Checks agent configuration, probes the live Pithio store for writability, and may clean up expired stored originals.",
         "matcher": {
           "config": {
             "executables": [
