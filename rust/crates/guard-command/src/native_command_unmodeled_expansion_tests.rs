@@ -47,8 +47,8 @@ fn an_expansion_that_could_name_the_program_keeps_the_failure() {
         // Bash runs the commands inside `${ ...; }` and `${| ...; }`.
         "${ gh pr merge 17 --squash; }",
         "${| gh pr merge 17 --squash; }",
-        // A substitution inside the expansion still runs its own program.
-        "git log --oneline -5 ${BRANCH:-$(gh pr view --json headRefName -q .headRefName)}",
+        // A backtick substitution inside the expansion still runs its own
+        // program, unread.
         "echo ${X:-`gh pr merge 17`}",
         // `@P` expands the value as a prompt string, which substitutes
         // commands, and `printf -v` loads that value without an assignment
@@ -163,5 +163,102 @@ fn a_binding_that_evaluates_its_value_is_not_a_plain_binding() {
     ] {
         let (action, _code) = decision(&controls, command);
         assert_ne!(action, "allow", "{command}");
+    }
+}
+
+/// The decision for `command` with a real home and working directory, so a
+/// launch's program source can be read.
+fn decision_in(
+    controls: &super::CompiledNativeCommandControls,
+    home: &std::path::Path,
+    command: &str,
+) -> (String, String) {
+    let cwd = home.join("project");
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+        "claude-code",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        Some(controls),
+        None,
+        home.to_str(),
+        cwd.to_str(),
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+fn project_home() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join("project/src")).unwrap();
+    std::fs::write(home.path().join("project/src/main.js"), "console.log(1);\n").unwrap();
+    home
+}
+
+/// Ordinary agent commands that reached an evaluation failure, which blocks
+/// with no approval left to give: a commit whose author falls back to a
+/// substitution behind `${NAME:-$(...)}` and whose message is a quoted
+/// heredoc fed to `git commit -F -`, a checksum check over a process
+/// substitution followed by a commit whose trailer quotes an `<address>`,
+/// a syntax check chained before a heredoc commit, and a loop over a
+/// substituted directory that runs an inline Node program holding a template
+/// literal. Each now reaches review.
+#[test]
+fn ordinary_commit_check_and_inventory_shapes_reach_review() {
+    let controls = controls(github("enabled", None), false);
+    let home = project_home();
+    for command in [
+        "git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-$(git config --global user.name || echo app-dev)}\" -c user.email=\"${GIT_AUTHOR_EMAIL:-$(git config --global user.email || echo dev@localhost)}\" commit -q -F - <<'EOF'\nAdd converter\n\nPrints `convert 100 C F` as 212.\n\nCo-Authored-By: Example <dev@example.invalid>\nEOF\ngit log --oneline",
+        "shasum -a 256 -c <(printf '%s  %s\\n' 0123abcd dist/app.js) ; git add docs/release.md && git commit -q -m \"Add checksums\n\nCo-Authored-By: Example <dev@example.invalid>\" && git log --oneline -1",
+        "node --check src/main.js && echo SYNTAX_OK && git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-App Developer}\" commit -q -F - <<'EOF'\nAdd game\n\nCo-Authored-By: Example <dev@example.invalid>\nEOF\ngit log --stat --oneline | head -20",
+        "newest=$(find \"$HOME/.tools/versions\" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -1); printf 'newest=%s\\n' \"$newest\"; for p in \"$newest\"/lib/node_modules/*/package.json; do [ -f \"$p\" ] && printf '%s: ' \"$p\" && node -e 'const p=require(process.argv[1]); console.log(`${p.name}@${p.version}`)' \"$p\"; done",
+    ] {
+        let (action, code) = decision_in(&controls, home.path(), command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+}
+
+/// The readings above stay narrow: a substitution in a command position, a
+/// subscript that runs one, an unquoted heredoc that expands one, a heredoc
+/// fed to a shell, a backtick the shell still runs, a `node --check` that
+/// preloads a module, and a destructive command beside any of them never
+/// reach allow.
+#[test]
+fn commit_check_and_inventory_readings_stay_narrow() {
+    let controls = controls(github("enabled", None), false);
+    let home = project_home();
+    for command in [
+        "${X:-$(echo rm)} -rf ~/notes",
+        "echo ${X[$(id)]:-y}",
+        "git -c user.name=\"$(git config user.name)\" commit -q -F - <<EOF\n$(id)\nEOF",
+        "git -c user.name=\"$(git config user.name)\" commit -q -F - | sh <<'EOF'\nrm -rf ~/notes\nEOF",
+        "x=\"$(git config user.name)\" sh <<'EOF'\nrm -rf ~/notes\nEOF",
+        "git -c user.name=\"$(git config user.name)\" commit -q -F - <<'EOF'\nmsg\nEOF\nrm -rf ~/notes",
+        "x=$(cat f); for p in a; do node -e \"console.log(`$x`)\"; done",
+        "x=$(echo rm); for p in a; do bash -c \"$x -rf ~/notes\"; done",
+        "node --check src/main.js && rm -rf ~/notes",
+        "node --require ./hook.js --check src/main.js && git add -A",
+    ] {
+        let (action, code) = decision_in(&controls, home.path(), command);
+        assert_ne!(action, "allow", "{command}: {code}");
+    }
+    // A `$(...)` default runs its own program, which the text names: it is
+    // read as that substitution, so it reaches the review the plain
+    // `$(...)` spelling gets, never an allow.
+    for command in [
+        "git log --oneline -5 ${BRANCH:-$(gh pr view --json headRefName -q .headRefName)}",
+        "for l in a b; do j=${l:-$(gh pr merge 17)}; echo \"$j\"; done",
+        "echo \"${X:-$(gh pr close 17)}\"",
+        "rm -rf \"${D:-$(pwd)}\"",
+    ] {
+        let (action, code) = decision_in(&controls, home.path(), command);
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+    for command in [
+        "${X:-$(echo rm)} -rf ~/notes",
+        "git -c user.name=\"$(git config user.name)\" commit -q -F - | sh <<'EOF'\nrm -rf ~/notes\nEOF",
+        "node --check src/main.js && rm -rf ~/notes",
+    ] {
+        let (action, code) = decision_in(&controls, home.path(), command);
+        assert_eq!(action, "block", "{command}: {code}");
     }
 }

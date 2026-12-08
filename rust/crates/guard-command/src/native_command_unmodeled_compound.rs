@@ -336,15 +336,39 @@ pub(super) fn listed_inline_sources(
         return None;
     }
     let mut sources = Vec::new();
+    let mut checked = false;
     for launch in commands {
         if !prefix::interpreter_launch_reads_a_file(launch, false) {
+            continue;
+        }
+        // `node --check app.js` parses the file and runs none of it, so the
+        // file names no program the launch starts.
+        if node_syntax_check(launch) {
+            checked = true;
             continue;
         }
         let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
         let model = crate::parse_command(&request).ok()?;
         sources.extend(crate::pretool::sole_program_sources(&model, context)?);
     }
-    (!sources.is_empty()).then_some(sources)
+    (checked || !sources.is_empty()).then_some(sources)
+}
+
+/// Whether `launch` is exactly `node --check <file>` (or `-c`): Node parses
+/// the file and exits without running it. Any other word, such as a
+/// `--require` or `--import` that loads a module before the check, an
+/// assignment, a quote or an expansion, refuses the shape.
+fn node_syntax_check(launch: &str) -> bool {
+    let words: Vec<&str> = launch.split_whitespace().collect();
+    let [program, flag, file] = words.as_slice() else {
+        return false;
+    };
+    *program == "node"
+        && matches!(*flag, "--check" | "-c")
+        && !file.starts_with('-')
+        && file
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "._/-+@".contains(character))
 }
 
 /// The text between the characters `split` picks out that stand outside

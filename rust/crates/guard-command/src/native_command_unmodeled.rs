@@ -891,6 +891,9 @@ fn reviewable_structure(
         }
         Some("command_redirect_not_yet_supported") => {
             let text = without_lookups(normalized);
+            // A `<` or `>` in a double-quoted word is text, such as the
+            // address of a commit trailer (`quoted_angles`), not a redirect.
+            let text = quoted_angles::with_quoted_angles_inert(&text).unwrap_or(text);
             // `;2>&1 python3 evil.py` has no segments: the redirect is the
             // uncertainty. Reviewing it would hide the interpreter.
             !glued_redirect_runs_interpreter(&text)
@@ -938,12 +941,15 @@ fn reviewable_structure(
         // Any other substitution is read as the words it prints when every
         // command it runs is named in its text (see `substitution`).
         Some("command_substitution_not_yet_supported") => {
-            let looked =
-                substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
+            let looked = substitution::with_single_quoted_backticks_inert(
+                &substitution::with_plain_backticks(&without_lookups(&command.normalized_text)),
+            );
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
-                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                        plain_sequence(&bounded.text)
+                            || interpreter_free(&bounded.text)
+                            || inline_programs_only(&bounded.text, context)
                     })
                 })
                 .or_else(|| {
@@ -1221,6 +1227,19 @@ fn interpreter_free(text: &str) -> bool {
         .chain(substitution::LAUNCHERS)
         .chain(&["trap", ".", "alias"])
         .any(|name| commanded.contains(*name))
+}
+
+/// A loop or conditional whose every interpreter launch runs a program
+/// spelled in this text, such as `node -e '...' "$p"`, read the way the floor
+/// reads the same loop over a plain list (see
+/// `compound::listed_inline_sources`). The program's own words name the
+/// owners, so a substitution feeding the loop's values is no more opaque
+/// than a variable doing so, which already reaches review. A launch that
+/// runs a script file, or any text that changes directory or sources a
+/// file, keeps the refusal.
+fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
+    let bare = without_redirections(&shell_text(text));
+    compound::listed_inline_sources(&bare, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with
@@ -1988,9 +2007,13 @@ mod heredoc_substitution_tests;
 #[path = "native_command_unmodeled_home_program_tests.rs"]
 mod home_program_tests;
 
-/// `command` with each escape-free ANSI-C word written single-quoted.
+/// `command` with each escape-free ANSI-C word written single-quoted, and
+/// each `${NAME:-$(...)}` written as the substitution it holds (see
+/// `substitution::with_default_substitutions_plain`).
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {
     let mut plain = command.clone();
-    plain.normalized_text = crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text);
+    plain.normalized_text = substitution::with_default_substitutions_plain(
+        &crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text),
+    );
     plain
 }

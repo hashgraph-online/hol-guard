@@ -165,3 +165,71 @@ mod tests {
         }
     }
 }
+
+/// Where the command a heredoc feeds begins, following substitutions as well
+/// as quotes, for a command whose own words hold either.
+///
+/// `git -c user.name="$(git config user.name || echo dev)" commit -F - <<'EOF'`
+/// quotes a substitution with a `||` of its own. That operator belongs to the
+/// substitution, not to the line, so the split follows `$(…)` nesting, with
+/// the quoting each level opens afresh. A backtick, an ANSI-C or locale
+/// string, a `)` with nothing open, a quote or substitution left open, or a
+/// comment keeps the refusal. `earlier` is read first so a quote or
+/// substitution still open from an earlier line refuses too; a newline there
+/// ends a command like `;` does.
+///
+/// The caller decides which program may take a heredoc this way: the split
+/// only says where that program's words start.
+pub(super) fn nested_command_start(earlier: &str, before: &str) -> Option<usize> {
+    let joined = if earlier.is_empty() {
+        before.to_owned()
+    } else {
+        format!("{earlier}\n{before}")
+    };
+    let offset = joined.len() - before.len();
+    // One frame per open substitution, holding the double-quote state outside it.
+    let mut frames: Vec<bool> = Vec::new();
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut start = 0usize;
+    let mut previous: Option<char> = None;
+    let mut chars = joined.char_indices().peekable();
+    while let Some((at, character)) = chars.next() {
+        let word_start = previous.is_none_or(starts_word);
+        previous = Some(character);
+        if escaped {
+            escaped = false;
+            previous = Some('\\');
+            continue;
+        }
+        if single {
+            single = character != '\'';
+            continue;
+        }
+        let next = chars.peek().map(|(_, next)| *next);
+        match character {
+            '`' => return None,
+            '\\' => escaped = true,
+            '$' if matches!(next, Some('\'' | '"')) && !double => return None,
+            '$' if next == Some('(') => {
+                chars.next();
+                if chars.peek().map(|(_, next)| *next) == Some('(') {
+                    return None;
+                }
+                frames.push(double);
+                double = false;
+                previous = Some('(');
+            }
+            '"' => double = !double,
+            _ if double => {}
+            '\'' => single = true,
+            ')' => double = frames.pop()?,
+            '#' if word_start => return None,
+            ';' | '&' | '|' | '(' | '\n' if frames.is_empty() => start = at + 1,
+            _ => {}
+        }
+    }
+    if single || double || escaped || !frames.is_empty() || start < offset {
+        return None;
+    }
+    Some(start - offset)
+}

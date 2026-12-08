@@ -100,7 +100,17 @@ pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         if after.starts_with('<') {
             return None;
         }
-        let split = super::heredoc_lead::command_start(&out.join("\n"), before)?;
+        let earlier = out.join("\n");
+        // A commit message heredoc may follow a command whose own words quote
+        // a substitution, which the plain split refuses. That split is only
+        // used for `git commit -F -`, checked below.
+        let (split, nested) = match super::heredoc_lead::command_start(&earlier, before) {
+            Some(split) => (split, false),
+            None => (
+                super::heredoc_lead::nested_command_start(&earlier, before)?,
+                true,
+            ),
+        };
         let strip_tabs = after.starts_with('-');
         let after = after.strip_prefix('-').unwrap_or(after).trim_start();
         let quoted = after.starts_with(['\'', '"']);
@@ -148,14 +158,56 @@ pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         // blocked ordinary edit scripts outright, with no approval left to
         // give them, while the same program passed with `-c` was reviewed.
         let read = heredoc_python(command) && python_reads_as_spelled(&body);
-        // Any other program may do more than read its input.
-        if !read && command.split_whitespace().next() != Some("cat") {
+        // Any other program may do more than read its input. `git commit -F -`
+        // reads a commit message, never a program, from a body the shell
+        // leaves literal behind a quoted delimiter.
+        let message = quoted && git_commit_reads_message(command);
+        if nested && !message {
+            return None;
+        }
+        if !read && command.split_whitespace().next() != Some("cat") && !message {
             return None;
         }
         let command = if read { "true" } else { command };
         out.push(format!("{lead}{command}{rest}"));
     }
     Some((out.join("\n"), true))
+}
+
+/// Whether `command` is `git commit` taking its message from standard input
+/// (`-F -`, `-F-`, `--file -` or `--file=-`).
+///
+/// The subcommand is found after git's own options, so a `commit` inside a
+/// `-c` value is not taken for it, and git never lets an alias replace a
+/// built-in command. A pipeline, a list or a redirect in the command leaves
+/// the body's reader unclear, so any operator refuses the shape.
+fn git_commit_reads_message(command: &str) -> bool {
+    let Some(pieces) = shell_pieces(command) else {
+        return false;
+    };
+    if pieces.iter().any(|(_, operator)| *operator) {
+        return false;
+    }
+    let words: Vec<&str> = pieces.iter().map(|(word, _)| word.as_str()).collect();
+    if words.first() != Some(&"git") {
+        return false;
+    }
+    let mut index = 1;
+    while let Some(word) = words.get(index) {
+        match *word {
+            "-c" | "-C" => index += 2,
+            "--no-pager" | "--no-optional-locks" | "--literal-pathspecs" => index += 1,
+            _ => break,
+        }
+    }
+    if words.get(index) != Some(&"commit") {
+        return false;
+    }
+    let options = &words[index + 1..];
+    options.iter().any(|word| matches!(*word, "-F-" | "--file=-"))
+        || options
+            .windows(2)
+            .any(|pair| matches!(pair[0], "-F" | "--file") && pair[1] == "-")
 }
 
 /// One shell word or operator run, quoting kept, or `None` when a quote is
