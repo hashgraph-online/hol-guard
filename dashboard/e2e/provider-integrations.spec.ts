@@ -8,8 +8,9 @@ import {
   freeStateSnapshot,
 } from "./fixture-states";
 
-// BP-T135: the Integrations page, the connect dialog and the provider finding row at the
-// contract widths, served by the loopback test provider's shapes. Every name is synthetic.
+// BP-T135: the provider list in Settings > Browser, the provider page's connect dialog and the
+// provider finding row at the contract widths, served by the loopback test provider's shapes.
+// Every name is synthetic.
 
 const DAEMON = "guardDaemon=http://127.0.0.1:4175";
 const WIDTHS = [320, 390, 720, 800, 1024, 1440] as const;
@@ -72,6 +73,8 @@ async function mountProviders(page: Page, calls: ProviderCalls): Promise<void> {
     const base = `/v1/integrations/providers/${FIXTURE_ID}`;
     if (path === "/v1/integrations/providers") {
       await route.fulfill(json({ providers: [summary(connected ? "connected" : "not_connected")] }));
+    } else if (path === "/v1/browser/drivers") {
+      await route.fulfill(json({ drivers: [] }));
     } else if (path === base) {
       await route.fulfill(json(detail(connected ? "connected" : "not_connected")));
     } else if (path === `${base}/connect/preview`) {
@@ -108,17 +111,32 @@ function watchPageErrors(page: Page): string[] {
 }
 
 for (const width of WIDTHS) {
-  test(`integrations list names the fixture provider at ${width}px`, async ({ page }) => {
+  test(`provider list in Settings > Browser names the fixture provider at ${width}px`, async ({ page }) => {
     const errors = watchPageErrors(page);
     await page.setViewportSize({ width, height: 900 });
     await mountProviders(page, { previews: 0, connects: [] });
 
-    await page.goto(`/extensions/integrations?${DAEMON}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Integrations" })).toBeVisible();
+    await page.goto(`/settings?section=browser&${DAEMON}`);
+    await expect(page.getByRole("heading", { name: "Security providers" })).toBeVisible();
     const link = page.getByRole("link", { name: new RegExp(FIXTURE_NAME) });
     await expect(link).toBeVisible();
     await expect(link).toContainText("Test fixture");
     await expect(link).toContainText("Not connected");
+    // No live placement names it, so nothing on the row is paid.
+    await expect(link).not.toContainText("Sponsor");
+    await expectNoHorizontalOverflow(page);
+    expect(errors).toEqual([]);
+  });
+
+  test(`provider row opens the provider page at ${width}px`, async ({ page }) => {
+    const errors = watchPageErrors(page);
+    await page.setViewportSize({ width, height: 900 });
+    await mountProviders(page, { previews: 0, connects: [] });
+
+    await page.goto(`/settings?section=browser&${DAEMON}`);
+    await page.getByRole("link", { name: new RegExp(FIXTURE_NAME) }).click();
+    await expect(page.getByRole("heading", { level: 1, name: FIXTURE_NAME })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(`/extensions/${FIXTURE_ID}`);
     await expectNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });
@@ -250,7 +268,7 @@ function browserRequest() {
       provider_findings: [
         findingRow({}),
         findingRow({
-          provider_id: "provider.example-sponsor",
+          provider_id: SPONSOR_ID,
           provider_name: "Example Sponsor Check",
           verdict: "ok",
           reason_labels: [],
@@ -264,7 +282,44 @@ function browserRequest() {
   };
 }
 
-async function mountFindingRequest(page: Page): Promise<void> {
+const SPONSOR_ID = "provider.example-sponsor";
+
+/** A discovery feed whose only placement is a live sponsored listing for `providerId`. */
+function discoveryWithPlacement(providerId: string) {
+  return {
+    remainingLeaseMs: 600_000,
+    policyAllowed: true,
+    snapshot: {
+      schemaVersion: "guard.extensions.discovery.v1",
+      snapshotId: "snapshot-provider-e2e",
+      state: "ready",
+      enabled: true,
+      reasonCode: null,
+      generatedAt: "2026-01-01T00:00:00Z",
+      leaseExpiresAt: "2099-01-01T00:00:00Z",
+      placements: [
+        {
+          publicPlacementId: `placement-${providerId}`,
+          extensionId: providerId,
+          product: "sponsored",
+          slotIndex: 0,
+          windowIndex: null,
+          startsAt: "2026-01-01T00:00:00Z",
+          endsAt: "2099-01-01T00:00:00Z",
+          creativeVersion: "1",
+          creative: { headline: "Example Sponsor headline", body: "Paid creative body copy.", brandName: "Example Sponsor" },
+        },
+      ],
+      offers: [],
+    },
+  };
+}
+
+/**
+ * The finding row's Sponsor label comes only from a live placement in the discovery feed (BP-T142),
+ * so `livePlacement` is what turns it on; the row's own `sponsored` flag never does.
+ */
+async function mountFindingRequest(page: Page, options: { livePlacement: boolean }): Promise<void> {
   const request = browserRequest();
   await page.route("**/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -273,6 +328,7 @@ async function mountFindingRequest(page: Page): Promise<void> {
     else if (path.endsWith(`/requests/${REQUEST_ID}`)) body = request;
     else if (path.endsWith("/requests")) body = { items: [request], total_pending_count: 1 };
     else if (path.endsWith("/diff")) body = null;
+    else if (path === "/v1/discovery/extensions/v2/placements" && options.livePlacement) body = discoveryWithPlacement(SPONSOR_ID);
     await route.fulfill(json(body));
   });
 }
@@ -281,7 +337,7 @@ for (const width of WIDTHS) {
   test(`browser card shows provider findings at ${width}px`, async ({ page }) => {
     const errors = watchPageErrors(page);
     await page.setViewportSize({ width, height: 900 });
-    await mountFindingRequest(page);
+    await mountFindingRequest(page, { livePlacement: true });
 
     await page.goto(`/requests/${REQUEST_ID}?${DAEMON}`);
     const card = page.locator('[data-browser-card="navigate"]');
@@ -293,7 +349,7 @@ for (const width of WIDTHS) {
     await expect(danger.getByRole("list", { name: "Reasons" })).toContainText("Known phishing page");
     await expect(danger).not.toContainText("Sponsor");
 
-    const sponsored = card.locator('[data-provider-finding="provider.example-sponsor"]');
+    const sponsored = card.locator(`[data-provider-finding="${SPONSOR_ID}"]`);
     await expect(sponsored.locator('[data-provider-verdict="ok"]')).toHaveText("No problems found");
     await expect(sponsored.getByText("Sponsor", { exact: true })).toBeVisible();
     await expect(card.locator('[data-provider-more="1"]')).toHaveText("1 more provider");
@@ -302,3 +358,17 @@ for (const width of WIDTHS) {
     expect(errors).toEqual([]);
   });
 }
+
+test("a finding row marked sponsored with no live placement shows no Sponsor label", async ({ page }) => {
+  const errors = watchPageErrors(page);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await mountFindingRequest(page, { livePlacement: false });
+
+  await page.goto(`/requests/${REQUEST_ID}?${DAEMON}`);
+  const card = page.locator('[data-browser-card="navigate"]');
+  await expect(card).toBeVisible();
+  const row = card.locator(`[data-provider-finding="${SPONSOR_ID}"]`);
+  await expect(row.locator('[data-provider-verdict="ok"]')).toHaveText("No problems found");
+  await expect(card.getByText("Sponsor", { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

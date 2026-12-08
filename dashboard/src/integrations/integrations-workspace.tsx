@@ -37,12 +37,17 @@ const NO_SPONSORS: ReadonlySet<string> = new Set();
 
 type Load<T> = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; value: T };
 
-function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void] {
+/**
+ * Reads once on mount. `retry` starts over from the loading state. `refresh` reads again and keeps
+ * what is on screen until the answer arrives, so a focused control is not unmounted underneath the
+ * person using it.
+ */
+function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void, () => void] {
   const [state, setState] = useState<Load<T>>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState({ count: 0, quiet: false });
   useEffect(() => {
     let live = true;
-    setState({ kind: "loading" });
+    if (!attempt.quiet) setState({ kind: "loading" });
     read().then(
       (value) => live && setState({ kind: "ready", value }),
       (error: unknown) =>
@@ -52,7 +57,9 @@ function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void] {
       live = false;
     };
   }, [read, attempt]);
-  return [state, useCallback(() => setAttempt((value) => value + 1), [])];
+  const retry = useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: false })), []);
+  const refresh = useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: true })), []);
+  return [state, retry, refresh];
 }
 
 function BackLink(props: { href: string; label: string }) {
@@ -274,7 +281,7 @@ function MovedToBrowserSettings() {
 
 function ProviderDetailPage(props: { providerId: string }) {
   const read = useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
-  const [state, retry] = useLoad(read);
+  const [state, retry, refresh] = useLoad(read);
   const [connecting, setConnecting] = useState(false);
   const connectingRef = useRef(false);
   const openConnect = (open: boolean) => {
@@ -309,7 +316,9 @@ function ProviderDetailPage(props: { providerId: string }) {
           obtainUrl={state.value.obtainUrl}
           onClose={() => {
             openConnect(false);
-            retry();
+            // Refresh in place: reloading from the loading state would unmount the Connect button
+            // and drop the focus the dialog hands back when it closes.
+            refresh();
           }}
         />
       ) : null}
