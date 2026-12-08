@@ -27,6 +27,23 @@ def _public_text(value: str | None) -> str | None:
     return value
 
 
+def _public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
+    """Exclude local path operands from capability labels before publication."""
+    public = set()
+    for capability in capabilities:
+        if _public_text(capability) is None:
+            continue
+        kind, _, operand = capability.partition(":")
+        if kind == "component":
+            _, _, operand = operand.partition(":")
+            if "/" in operand or "\\" in operand:
+                continue
+        if operand and _public_text(operand) is None:
+            continue
+        public.add(capability)
+    return sorted(public)
+
+
 def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
     path = Path(package.manifest_path or package.root_path)
     try:
@@ -79,8 +96,8 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             package_node["version"] = version
         if package.components:
             package_node["components"] = sorted(set(package.components))
-        if package.declared_capabilities:
-            package_node["declaredCapabilities"] = sorted(set(package.declared_capabilities))
+        if capabilities := _public_capabilities(package.declared_capabilities):
+            package_node["declaredCapabilities"] = capabilities
 
     for package_id, package in sorted(packages.items()):
         if package_id not in nodes:
@@ -89,7 +106,7 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             surface_id = "surface-" + _hash([package_id, component])
             if not add(package_id, "exposes", surface_id, kind="surface", surfaceType=component):
                 break
-        for capability in sorted(set(package.declared_capabilities)):
+        for capability in _public_capabilities(package.declared_capabilities):
             capability_id = "capability-" + _hash(capability)
             if not add(package_id, "declares", capability_id, kind="capability", value=capability):
                 break
