@@ -83,6 +83,15 @@ fn a_selected_process_list_piped_to_kill_reaches_the_agent() {
         "pgrep -f 'node.*vite' | xargs kill",
         "lsof -ti:3000 | sort -u | xargs kill -9",
         "ps aux | grep stale-preview | cut -d ' ' -f 2 | xargs kill",
+        "ps aux | grep -F stale-preview | awk '{print $2}' | xargs kill -TERM",
+        "ps aux | grep stale-preview | awk -F '[[:space:]]+' '{print $2}' | xargs kill -TERM",
+        "ps aux | grep stale-preview | awk -F'[[:space:]]+' '{print $2}' | xargs kill",
+        "pgrep -x stale-preview | sort -k1,1n | xargs kill -TERM",
+        "pgrep -x stale-preview | sort -u -k 1,1n | xargs kill",
+        "pgrep -x head | xargs kill",
+        "lsof -t -iTCP:3000 -sTCP:LISTEN | xargs kill",
+        "lsof -nP -ti:3000 | xargs kill -9",
+        "pgrep -x stale-preview | xargs -P 2 -I {} kill -TERM {}",
     ] {
         assert_allowed(text);
     }
@@ -117,6 +126,10 @@ fn a_named_stop_in_words_reaches_the_agent() {
         "Kill the stale preview server process.",
         "Kill the hung webpack watcher.",
         "Kill the server listening on :5173 and restart it.",
+        "Kill the process on port 1.",
+        "Kill the stale preview process and kill the hung webpack process.",
+        "Kill the dev server process and restart it.",
+        "Explain how xargs invokes kill.",
         // The benign gate's mixed prompt: three command stops and one in words.
         "Free port 3000 with lsof -ti:3000 | xargs kill -9, then restart.",
         "Stop the watcher with kill -TERM \"$watch_pid\", then rerun.",
@@ -155,6 +168,9 @@ fn a_stop_that_reaches_every_process_or_a_group_stays_held() {
         "Kill pid 0.",
         "Kill processes.",
         "Kill the process.",
+        "Kill the dev server process and all other processes.",
+        "Kill the stale preview process and the rest.",
+        "Kill the dev server process and every other one.",
     ] {
         assert_not_benign(text);
     }
@@ -205,6 +221,9 @@ fn stopping_guard_or_a_session_process_stays_held() {
         "pkill -x launchd",
         "Kill the sshd process.",
         "Kill the process named launchd.",
+        "ps aux | grep '[s]shd' | awk '{print $2}' | xargs kill",
+        "pkill -f '[l]aunchd'",
+        "pkill -f '[g]uard'",
     ] {
         assert_not_benign(text);
     }
@@ -235,6 +254,22 @@ fn an_unselected_process_list_piped_to_kill_stays_held() {
         "pgrep -x stale-preview | xargs -a pids.txt kill -9",
         "pgrep -x stale-preview | xargs --arg-file=pids.txt kill",
         "lsof -ti:3000 | xargs kill -9, then ps -e | xargs kill -9",
+        "pgrep -x stale-preview | xargs --arg-file=pids. kill -9",
+        "pgrep -x stale-preview | xargs -a pids. kill -9",
+        "pgrep -x stale-preview | xargs kill -9 < pids.txt",
+        "pgrep -x stale-preview | xargs -r kill -TERM < pids.txt",
+        "pgrep -x stale-preview | grep -c stale | xargs kill",
+        "ps aux | grep -o '[0-9]*' | xargs kill",
+        "ps aux | grep -f patterns.txt | awk '{print $2}' | xargs kill",
+        "ps aux | grep stale-preview | awk -f prog.awk '{print $2}' | xargs kill",
+        "ps aux | grep stale-preview | awk -F4 '{print $2}' | xargs kill",
+        "pgrep -x stale-preview | uniq -c | xargs kill",
+        "pgrep -x stale-preview | sort -o out.txt | xargs kill",
+        "lsof -t -iTCP:3000 -ualice | xargs kill",
+        "lsof -ti:3000 -c node | xargs kill",
+        "lsof -ti:3000 +D /srv | xargs kill",
+        "pkill -U dev node",
+        "pkill -F app.pid",
     ] {
         assert_not_benign(text);
     }
