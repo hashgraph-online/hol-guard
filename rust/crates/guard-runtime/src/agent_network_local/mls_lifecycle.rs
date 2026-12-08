@@ -127,6 +127,41 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     )
 }
 
+pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let mut state = load(home);
+    let mut group = match restore_group(&state, &network_id) {
+        Ok(group) => group,
+        Err(answer) => return answer,
+    };
+    let Ok(commit) = group.remove_first_other_member() else {
+        return (409, json!({"error":"network_mls_membership_change_failed"}));
+    };
+    let Ok(snapshot) = group.snapshot() else {
+        return (500, json!({"error":"network_mls_snapshot_failed"}));
+    };
+    if let Some(network) = network_mut(&mut state, &network_id) {
+        network.mls_snapshot = Some(encode(&snapshot));
+    } else {
+        return (404, json!({"error":"network_not_found"}));
+    }
+    if save(home, &state).is_err() {
+        return (500, json!({"error":"network_state_write_failed"}));
+    }
+    (
+        201,
+        json!({"network_id":network_id,"commit":encode(&commit),"state":"member_removed","plaintext":false}),
+    )
+}
+
 pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;

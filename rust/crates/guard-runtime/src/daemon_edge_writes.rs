@@ -97,6 +97,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/recovery"
                 | "/v1/agent-network/key-package"
                 | "/v1/agent-network/members"
+                | "/v1/agent-network/members/remove"
                 | "/v1/agent-network/commits"
                 | "/v1/agent-network/encrypt"
                 | "/v1/agent-network/decrypt"
@@ -123,6 +124,8 @@ pub(super) fn respond(
             crate::agent_network_local::key_package(config.guard_home())
         } else if request.path == "/v1/agent-network/members" {
             crate::agent_network_local::add_member(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/members/remove" {
+            crate::agent_network_local::remove_member(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/commits" {
             crate::agent_network_local::apply_commit(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/encrypt" {

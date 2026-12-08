@@ -173,7 +173,7 @@ pub(crate) use delivery::{
 };
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{
-    add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
+    add_member, apply_commit, decrypt_message, encrypt, join_material, key_package, remove_member,
 };
 
 #[cfg(not(feature = "agent_network_mls"))]
@@ -182,6 +182,10 @@ pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn add_member(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn remove_member(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

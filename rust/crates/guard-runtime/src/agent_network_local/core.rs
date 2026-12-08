@@ -105,8 +105,12 @@ pub(crate) fn status(home: &Path) -> (u16, Value) {
 /// Return the release-signed capability provisioned by the alpha artifact.
 /// The runtime never manufactures a release assertion or private signing key.
 pub(crate) fn capability(home: &Path) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
+    if !crate::guard_config_load::network_alpha_eligible()
+        || !crate::guard_config_load::agent_networks_enabled(home)
+    {
+        // Capability discovery is intentionally indistinguishable from an
+        // unknown route until the alpha artifact and opt-in are both active.
+        return (404, json!({"error":"not_found"}));
     }
     let Some(encoded) = std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY").ok() else {
         return (503, json!({"error":"alpha_capability_unavailable"}));
