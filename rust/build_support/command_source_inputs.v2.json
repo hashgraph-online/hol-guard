@@ -81,6 +81,7 @@
       "src/command_compatibility/environment.rs",
       "src/command_compatibility/git.rs",
       "src/command_compatibility/git_allow_scope.rs",
+      "src/command_compatibility/git_allow_scope/checkout_index.rs",
       "src/command_compatibility/git_fetch.rs",
       "src/command_compatibility/git_hooks_path.rs",
       "src/command_compatibility/git_inline_config.rs",
