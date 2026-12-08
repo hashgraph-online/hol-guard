@@ -128,7 +128,7 @@
         "introduced_version": "1.0.0",
         "deprecated": false,
         "safer_guidance": [
-          "Use --dry-run on changelog writes that support it, or --check for a read-only validation.",
+          "Use --dry-run on changelog writes that support it, such as agentic-changelog init --dry-run. For a read-only validation run agentic-changelog --check with no subcommand; --check init still runs init.",
           "Use a read-only upstream command when a preview is enough."
         ],
         "example_command": "agentic-changelog init"
@@ -1283,7 +1283,7 @@
           "local-agent-tools file write"
         ],
         "safer_alternatives": [
-          "Use --dry-run on changelog writes that support it, or --check for a read-only validation.",
+          "Use --dry-run on changelog writes that support it, such as agentic-changelog init --dry-run. For a read-only validation run agentic-changelog --check with no subcommand; --check init still runs init.",
           "Use a read-only upstream command when a preview is enough."
         ],
         "default_mode": "review",
@@ -2135,84 +2135,6 @@
             }
           },
           {
-            "variant_id": "llm-generate-help",
-            "title": "Model generate help",
-            "matcher": {
-              "op": "any.v1",
-              "config": {},
-              "matchers": [
-                {
-                  "op": "executable.v1",
-                  "config": {
-                    "allow_leading_options": true,
-                    "executables": [
-                      "agentic-llm",
-                      "agentic-llm.cmd",
-                      "agentic-llm.exe"
-                    ],
-                    "fail_secure_unknown_options": true,
-                    "forbidden_flags": [],
-                    "interspersed_flags": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interspersed_options_with_values": [],
-                    "inverse_flag_pairs": [],
-                    "leading_options_with_values": [],
-                    "options_with_values": [],
-                    "required_flags": [
-                      "--help"
-                    ],
-                    "required_flags_in_all_arguments": true,
-                    "required_option_values": [],
-                    "subcommands": [
-                      "generate"
-                    ]
-                  }
-                }
-              ]
-            }
-          },
-          {
-            "variant_id": "llm-generate-short-help",
-            "title": "Model generate short help",
-            "matcher": {
-              "op": "any.v1",
-              "config": {},
-              "matchers": [
-                {
-                  "op": "executable.v1",
-                  "config": {
-                    "allow_leading_options": true,
-                    "executables": [
-                      "agentic-llm",
-                      "agentic-llm.cmd",
-                      "agentic-llm.exe"
-                    ],
-                    "fail_secure_unknown_options": true,
-                    "forbidden_flags": [],
-                    "interspersed_flags": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interspersed_options_with_values": [],
-                    "inverse_flag_pairs": [],
-                    "leading_options_with_values": [],
-                    "options_with_values": [],
-                    "required_flags": [
-                      "-h"
-                    ],
-                    "required_flags_in_all_arguments": true,
-                    "required_option_values": [],
-                    "subcommands": [
-                      "generate"
-                    ]
-                  }
-                }
-              ]
-            }
-          },
-          {
             "variant_id": "llm-benchmark-run-help",
             "title": "Benchmark run help",
             "matcher": {
@@ -2557,9 +2479,6 @@
                 "paths": [
                   [
                     "compact"
-                  ],
-                  [
-                    "generate"
                   ],
                   [
                     "benchmark",
