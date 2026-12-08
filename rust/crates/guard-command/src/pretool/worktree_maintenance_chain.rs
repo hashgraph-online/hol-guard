@@ -209,7 +209,9 @@ pub(super) fn prunable_entries(registry: &Path, removed: &[PathBuf]) -> Option<V
             .map(|text| path.join(text.trim_end_matches(['\r', '\n'])));
         if let Some(marker) = marker.filter(|marker| {
             path_survives(marker, removed)
-                && marker.symlink_metadata().is_ok_and(|metadata| metadata.is_file())
+                && marker
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file())
         }) {
             if !destinations.insert(std::fs::canonicalize(marker).ok()?) {
                 return None;
@@ -299,8 +301,12 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
     // Git reports to the read proof; older Git that cannot identify them
     // leaves an attribute-sensitive cleanup reviewed.
     if attribute_sensitive {
-        if ![Path::new(git_dir).join("info/attributes"), Path::new(common).join("info/attributes")]
-            .iter().all(|path| optional_path_survives(path, removed))
+        if ![
+            Path::new(git_dir).join("info/attributes"),
+            Path::new(common).join("info/attributes"),
+        ]
+        .iter()
+        .all(|path| optional_path_survives(path, removed))
             || !optional_path_survives(&probe.default_global_attributes_path(), removed)
         {
             return false;
@@ -312,7 +318,9 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
             let Ok(value) = std::str::from_utf8(&bytes) else {
                 return false;
             };
-            let Some(value) = value.strip_suffix('\n') else { return false; };
+            let Some(value) = value.strip_suffix('\n') else {
+                return false;
+            };
             let value = value.strip_suffix('\r').unwrap_or(value);
             if value.contains(['\0', '\r', '\n'])
                 || (!value.is_empty() && !optional_path_survives(Path::new(value), removed))
@@ -326,7 +334,11 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
 
 /// An attributes file that does not exist today cannot be taken away, and one
 /// that does must sit outside every removed path.
-pub(super) fn attributes_file_survives(value: Option<&str>, home: &Path, removed: &[PathBuf]) -> bool {
+pub(super) fn attributes_file_survives(
+    value: Option<&str>,
+    home: &Path,
+    removed: &[PathBuf],
+) -> bool {
     let Some(value) = value.filter(|value| !value.is_empty()) else {
         return false;
     };

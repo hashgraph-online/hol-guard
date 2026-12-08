@@ -139,12 +139,20 @@ fn prune_prediction_includes_backlinks_removed_by_an_earlier_step() {
     fs::create_dir_all(root.join("live")).unwrap();
     fs::write(nested.join(".git"), "").unwrap();
     fs::write(root.join("live/.git"), "").unwrap();
-    fs::write(registry.join("nested/gitdir"), format!("{}\n", nested.join(".git").display())).unwrap();
+    fs::write(
+        registry.join("nested/gitdir"),
+        format!("{}\n", nested.join(".git").display()),
+    )
+    .unwrap();
     assert_eq!(
         super::chain::prunable_entries(&registry, &[outer]),
         Some(vec![registry.join("nested")])
     );
-    fs::write(registry.join("nested/gitdir"), format!("{}\n", root.join("live/.git").display())).unwrap();
+    fs::write(
+        registry.join("nested/gitdir"),
+        format!("{}\n", root.join("live/.git").display()),
+    )
+    .unwrap();
     assert!(super::chain::prunable_entries(&registry, &[]).is_none());
 }
 
@@ -157,10 +165,19 @@ fn attribute_survival_uses_exact_filename_and_read_routes() {
     let attributes = removed.join("attributes ");
     fs::write(&attributes, "").unwrap();
     assert!(!super::chain::attributes_file_survives(
-        attributes.to_str(), &root, &[removed]
+        attributes.to_str(),
+        &root,
+        &[removed]
     ));
     for flag in ["--no-pager", "-P"] {
-        assert!(super::chain::safe_read_route(&[flag.to_owned(), "-C".to_owned(), "repo".to_owned()]));
+        assert!(super::chain::safe_read_route(&[
+            flag.to_owned(),
+            "-C".to_owned(),
+            "repo".to_owned()
+        ]));
     }
-    assert!(!super::chain::safe_read_route(&["-c".to_owned(), "core.fsmonitor=true".to_owned()]));
+    assert!(!super::chain::safe_read_route(&[
+        "-c".to_owned(),
+        "core.fsmonitor=true".to_owned()
+    ]));
 }

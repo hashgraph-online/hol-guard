@@ -167,3 +167,59 @@ fn cleanup_cannot_invalidate_a_later_git_configuration_proof() {
         );
     }
 }
+
+/// Attribute rules also come from `info/attributes` and the user's default
+/// attributes file, which no configuration names. A link in either that points
+/// into the worktree being removed loses its rule with the removal.
+#[test]
+fn cleanup_cannot_remove_an_implicit_attributes_source() {
+    let session = session("ctxstops-attrs");
+    let w = session.worktree.display().to_string();
+    // A configured filter is what an attribute rule can bind a path to.
+    std::fs::write(
+        session.home.join(".gitconfig"),
+        "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\
+         \tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\
+         \trequired = true\n",
+    )
+    .unwrap();
+    let chain = format!("git worktree remove {w} && git status --short");
+    let tracked = session.worktree.join("tracked.txt");
+    let info = session.primary.join(".git/info");
+    let global = session.home.join(".config/git");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::create_dir_all(&global).unwrap();
+    for source in [info.join("attributes"), global.join("attributes")] {
+        std::fs::write(&source, "*.dat -text\n").unwrap();
+        let result = session.evaluate_at(&chain, &session.primary);
+        assert_eq!(
+            result.minimum_action,
+            "allow",
+            "{}: {}",
+            source.display(),
+            result.reason_code
+        );
+        std::fs::remove_file(&source).unwrap();
+        std::os::unix::fs::symlink(&tracked, &source).unwrap();
+        let result = session.evaluate_at(&chain, &session.primary);
+        assert_ne!(result.minimum_action, "allow", "{}", source.display());
+        std::fs::remove_file(&source).unwrap();
+    }
+}
+
+/// `--no-pager` and `-P` only turn the pager off; the read after cleanup keeps
+/// the proof it gets without them.
+#[test]
+fn a_pager_flag_does_not_hold_a_read_after_cleanup() {
+    let session = session("ctxstops-pager");
+    let w = session.worktree.display().to_string();
+    for read in ["git --no-pager status --short", "git -P status --short"] {
+        let command = format!("git worktree remove {w} && {read}");
+        let result = session.evaluate_at(&command, &session.primary);
+        assert_eq!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+}
