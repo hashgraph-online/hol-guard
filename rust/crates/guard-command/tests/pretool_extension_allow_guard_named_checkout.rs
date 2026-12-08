@@ -203,6 +203,14 @@ fn a_git_command_that_reaches_guard_itself_still_waits_for_review() {
             "gh issue create --repo example-org/app-portal --title t --body-file $HOL_GUARD_HOME/receipts.json",
             "gh gist create {root}/.local/pipx/venvs/hol-guard/bin/hol-guard",
             "gh alias set tidy '!hol-guard hooks remove'",
+            // gh may run an alias or a configured pager or editor as a
+            // shell command, however it is spelled.
+            "gh alias set --shell tidy hol-guard",
+            "gh config set editor hol-guard",
+            "gh config set pager plugin-guard",
+            // A stage named by a bare name may resolve to another program in
+            // the directory a `cd` partway through the list entered.
+            "gh pr merge 12 --squash && cd {root}/hol-guard-pr-12 && gh pr merge 13 --squash | head -n 1",
             // A `cd` partway through a list is covered only when every step
             // after it is one the user's permissions cover.
             "gh auth switch -u example-user && cd {root}/hol-guard-pr-12 && python3 build.py",
@@ -230,6 +238,29 @@ fn a_named_checkout_without_an_allow_keeps_its_default() {
         ],
     ) {
         let result = decide(&root, "omp", &command, &controls);
+        assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_relative_argument_that_reaches_guard_from_the_starting_directory_waits() {
+    let (root, _cleanup) = checkout("from-start");
+    let controls = every_permission_allowed();
+    let venvs = root.join(".local/pipx/venvs");
+    for command in [
+        "gh gist create hol-guard/pyvenv.cfg",
+        "git -C hol-guard status --short",
+        "gh pr create --repo example-org/app-portal --title t --body-file hol-guard/notes.md",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            venvs.to_str(),
+        );
         assert_ne!(result.decision, "allow", "{command}");
     }
 }

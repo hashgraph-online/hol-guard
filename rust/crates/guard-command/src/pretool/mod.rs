@@ -577,6 +577,20 @@ fn names_guard_outside_message(
     })
 }
 
+/// Whether a Git, `gh` or directory-change argument relative to the
+/// directory the command started in reaches Guard there, for the callers that
+/// know that directory. See [`guard_names::names_guard_from_start`].
+pub(crate) fn names_guard_from_start(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    let Some(start) = context.cwd else {
+        return false;
+    };
+    model.segments.iter().any(|segment| {
+        guard_names::judged_by_location(segment)
+            && arguments_outside_message(segment)
+                .any(|argument| guard_names::names_guard_from_start(argument, start))
+    })
+}
+
 fn names_guard(argument: &str) -> bool {
     let lowered = argument.to_ascii_lowercase();
     ["hol-guard", "plugin-guard", ".hol-guard"]

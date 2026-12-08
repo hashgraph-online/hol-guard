@@ -633,6 +633,7 @@ impl CompiledNativeCommandControls {
     ) -> bool {
         observations.evaluation_error.is_none()
             && !crate::pretool::fixed_command_floor(command)
+            && !crate::pretool::names_guard_from_start(command, context)
             && !crate::pretool::protected_checkout_destination(command, context)
             && !crate::shell_secret_read_stdin_search::lone_home_dotpath_search(
                 command,

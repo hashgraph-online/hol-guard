@@ -8,7 +8,7 @@
 //! longer holds for those steps. The `cd` is therefore covered only when each
 //! step after it is covered by a permission the user enabled, which judges
 //! the program and not the directory, or is a bounded `head`, `tail` or `wc`
-//! of the previous stage's output.
+//! of the previous stage's output named by an absolute path.
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
@@ -40,6 +40,7 @@ pub(crate) fn entered_mid_chain(
             permitted(later)
                 || entered.contains(&later)
                 || (segments[later].pipeline_index > 0
+                    && absolute_program(&segments[later])
                     && super::worktree_add::stdin_stage(&segments[later], context, environment))
         });
         if rest_covered {
@@ -47,6 +48,17 @@ pub(crate) fn entered_mid_chain(
         }
     }
     entered
+}
+
+/// A stage named by an absolute path runs the same program in any directory.
+/// A bare `head` was checked against the directory the command started in;
+/// when the inherited `PATH` holds a relative entry, the shell may find
+/// another `head` in the directory the `cd` entered.
+fn absolute_program(segment: &CommandSegmentV1) -> bool {
+    segment
+        .executable
+        .as_deref()
+        .is_some_and(|program| program.starts_with('/'))
 }
 
 /// A step that makes a checkout this command then works in. The directory it

@@ -72,8 +72,25 @@ const PROGRAM_SUFFIXES: &[&str] = &[".exe", ".cmd", ".bat", ".ps1", ".app"];
 
 /// Whether `program`'s arguments are judged by where they point rather than
 /// by the plain name screen.
+///
+/// `gh alias` and `gh config` store text gh may later run as a shell command
+/// (`alias set --shell`, `config set pager` or `editor`), whatever its spelling,
+/// so their arguments keep the plain name screen.
 pub(super) fn judged_by_location(segment: &crate::CommandSegmentV1) -> bool {
-    LOCATION_PROGRAMS.contains(&crate::command_compatibility::basename(segment).as_str())
+    let program = crate::command_compatibility::basename(segment);
+    if !LOCATION_PROGRAMS.contains(&program.as_str()) {
+        return false;
+    }
+    program != "gh" || !stores_shell_text(&segment.arguments)
+}
+
+fn stores_shell_text(arguments: &[String]) -> bool {
+    let Some(start) = crate::github_command_capabilities::global_options_end(arguments) else {
+        return true;
+    };
+    arguments
+        .get(start)
+        .is_none_or(|command| matches!(command.as_str(), "alias" | "config"))
 }
 
 /// Where the steps before a segment may have left the shell's directory.
@@ -99,6 +116,31 @@ impl Moved {
             self.bases.push(base);
         }
     }
+}
+
+/// Whether a relative `argument` that itself names a Guard program, such as
+/// `hol-guard/config.toml`, reaches Guard from the directory the command
+/// started in (`/etc`, `~/.local/pipx/venvs`). The other screens never see
+/// that directory, so this is checked where it is known. A relative path that
+/// names no Guard program (`.`, `src/app.rs`) is left alone, so a checkout
+/// that happens to sit below such a directory keeps its Allow.
+pub(super) fn names_guard_from_start(argument: &str, start: &str) -> bool {
+    let lowered = argument.to_ascii_lowercase().replace('\\', "/");
+    let value = option_value(&lowered);
+    if value.is_empty() || !relative(value) || remote_url(value) {
+        return false;
+    }
+    if !components(value)
+        .iter()
+        .any(|component| guard_program(component))
+    {
+        return false;
+    }
+    let start = start.to_ascii_lowercase().replace('\\', "/");
+    path_names_guard(
+        &format!("{}/{value}", start.trim_end_matches('/')),
+        &Moved::default(),
+    )
 }
 
 /// The directories `segments` may leave the shell in, from their `cd` and
