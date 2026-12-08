@@ -149,6 +149,8 @@ pub(in crate::pretool) fn git_config_document(
 pub(in crate::pretool) fn git_config_text_free(content: &str) -> bool {
     content.len() <= 65_536
         && !content.contains('\0')
+        && !content.starts_with('\u{feff}')
+        && !content.replace("\r\n", "\n").contains('\r')
         && !continued_line(content)
         && crate::pretool::git_config_reads::file_text_free(content)
 }

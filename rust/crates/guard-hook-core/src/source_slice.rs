@@ -87,6 +87,7 @@ pub(crate) fn config_presentation_matches(output: &str, file: &str, path: &str) 
         }
         if let Some(note) = row.strip_prefix('[').and_then(|row| row.strip_suffix(']')) {
             if note.strip_suffix(" more lines").and_then(line_number).is_some()
+                || bounded_continuation_note(note, lines.len())
                 || note.strip_prefix("Showing lines ")
                     .and_then(|note| note.split_once(" of "))
                     .is_some_and(|(range, total)| {
@@ -124,6 +125,19 @@ pub(crate) fn config_presentation_matches(output: &str, file: &str, path: &str) 
         shown = true;
     }
     shown
+}
+
+fn bounded_continuation_note(note: &str, total: usize) -> bool {
+    let Some((remaining, next)) = note
+        .strip_suffix("- to continue")
+        .and_then(|note| note.split_once(" more lines in file. Use :"))
+    else {
+        return false;
+    };
+    match (line_number(remaining), line_number(next)) {
+        (Some(remaining), Some(next)) => next <= total && remaining == total - next + 1,
+        _ => false,
+    }
 }
 
 /// Whether a private key block overlaps lines `first..=last`.

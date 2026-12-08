@@ -624,7 +624,10 @@ fn review_source(
         // the generic error-output exception.
         if [candidate, target.as_str()]
             .iter()
-            .any(|value| repository_git_config_path(Path::new(value)))
+            .any(|value| {
+                let path = Path::new(value);
+                repository_git_config_path(path) || repository_git_pointer_path(path)
+            })
         {
             return inconclusive_source();
         }
@@ -673,6 +676,12 @@ fn review_source(
         );
     }
     let raw_output_matches = output_equivalent(text, &source.output_sha256, source.output_chars);
+    let git_pointer = [path.as_path(), Path::new(candidate), Path::new(&target)]
+        .iter()
+        .any(|path| repository_git_pointer_path(path));
+    if git_pointer && (!raw_output_matches || !worktree_pointer_text(text)) {
+        return inconclusive_source();
+    }
     let scan = scan_text(
         text,
         local_samples_should_be_unsuppressed(&source.path),
@@ -735,6 +744,19 @@ fn repository_hidden_document(
         request.cwd.as_deref(),
     )
     .then_some(canonical)
+}
+
+fn repository_git_pointer_path(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(".git"))
+}
+
+fn worktree_pointer_text(text: &str) -> bool {
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    text.len() <= 1024
+        && line
+            .strip_prefix("gitdir: ")
+            .is_some_and(|path| !path.is_empty() && !path.contains(['\n', '\r', '\0']))
 }
 
 /// The special repository configuration allowance is content-dependent,
