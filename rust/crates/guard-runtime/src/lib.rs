@@ -1296,6 +1296,8 @@ mod qoder_detect;
 #[path = "adapters/qoder_hook_config.rs"]
 mod qoder_hook_config;
 mod receipt_embedded_scripts;
+#[cfg(test)]
+mod registry_popularity_tests;
 mod registry_trust;
 #[cfg(test)]
 mod registry_vectors_tests;

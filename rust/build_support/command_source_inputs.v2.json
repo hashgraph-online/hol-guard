@@ -1199,6 +1199,7 @@
       "src/supply_chain_package_eval/python_lock.rs",
       "src/supply_chain_package_eval/registry_install_identity.rs",
       "src/supply_chain_package_eval/registry_install_tree.rs",
+      "src/supply_chain_package_eval/registry_popularity.rs",
       "src/supply_chain_package_eval/request_payload.rs",
       "src/supply_chain_package_eval/result_models.rs",
       "src/supply_chain_package_eval/review_settlement.rs",

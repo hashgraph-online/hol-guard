@@ -8,11 +8,12 @@
 //! policy (`guard_command::egress_broker`); the override replaces that fetch.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use guard_command::registry_metadata_transport::fetch_registry_metadata;
 use guard_command::supply_chain_package_eval::{
-    RegistryDocument, RegistryMetadataApi, SavedPolicyProbe,
+    RegistryDocument, RegistryMetadataApi, SavedPolicyProbe, NPM_WEEKLY_DOWNLOADS_BASE_URL,
 };
 use guard_contracts::SupplyChainEvalRequestV1;
 use serde_json::{Map, Value};
@@ -60,11 +61,56 @@ impl RegistryMetadataApi for ResidentRegistryMetadata {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 fetched
                     .entry(key)
-                    .or_insert_with(|| fetch_registry_metadata(url, accept))
+                    .or_insert_with(|| fetch_with_download_count_cache(url, accept))
                     .clone()
             }
         }
     }
+}
+
+/// How long a weekly download count is reused before npm is asked again. A
+/// package's popularity changes slowly, and repeat installs of the same
+/// package then skip the network.
+const DOWNLOAD_COUNT_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// Bound on cached download counts, so the resident's memory stays small.
+const DOWNLOAD_COUNT_CACHE_LIMIT: usize = 4096;
+
+type DownloadCountCache = HashMap<String, (Instant, RegistryDocument)>;
+
+fn download_count_cache() -> &'static Mutex<DownloadCountCache> {
+    static CACHE: OnceLock<Mutex<DownloadCountCache>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
+}
+
+/// The shared registry GET, with npm download counts kept across requests for
+/// [`DOWNLOAD_COUNT_TTL`]. Only an answered count is kept: a failed or
+/// pending read is asked again next time, and it keeps the review meanwhile.
+fn fetch_with_download_count_cache(url: &str, accept: &str) -> Option<RegistryDocument> {
+    if !url.starts_with(NPM_WEEKLY_DOWNLOADS_BASE_URL) {
+        return fetch_registry_metadata(url, accept);
+    }
+    let now = Instant::now();
+    {
+        let cache = download_count_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((fetched_at, document)) = cache.get(url) {
+            if now.duration_since(*fetched_at) < DOWNLOAD_COUNT_TTL {
+                return Some(document.clone());
+            }
+        }
+    }
+    let document = fetch_registry_metadata(url, accept)?;
+    if document.object.get("downloads").is_some() {
+        let mut cache = download_count_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.retain(|_, (fetched_at, _)| now.duration_since(*fetched_at) < DOWNLOAD_COUNT_TTL);
+        if cache.len() < DOWNLOAD_COUNT_CACHE_LIMIT {
+            cache.insert(url.to_owned(), (now, document.clone()));
+        }
+    }
+    Some(document)
 }
 
 /// Dedicated opt-in for the supply-chain test seams. It is deliberately not
@@ -83,8 +129,11 @@ pub(crate) fn test_seams_enabled_from(lookup: impl Fn(&str) -> Option<std::ffi::
 
 pub(crate) const TEST_SEAM_MAX_BYTES: usize = 8192;
 const TEST_ENTITLEMENT_KEYS: [&str; 4] = ["allowed", "reason", "tier", "upgrade_cta"];
-const TEST_REGISTRY_URL_PREFIXES: [&str; 2] =
-    ["https://registry.npmjs.org/", "https://pypi.org/pypi/"];
+const TEST_REGISTRY_URL_PREFIXES: [&str; 3] = [
+    "https://registry.npmjs.org/",
+    "https://pypi.org/pypi/",
+    "https://api.npmjs.org/downloads/point/last-week/",
+];
 const TEST_AUTH_KEYS: [&str; 5] = [
     "sync_url",
     "access_token",

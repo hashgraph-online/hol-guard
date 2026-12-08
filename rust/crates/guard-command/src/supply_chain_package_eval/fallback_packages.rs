@@ -60,6 +60,13 @@ pub(super) fn fallback_package_results(
             && optional_string(result.get("decision")).as_deref() == Some("monitor")
         {
             result.insert("scriptFreeRegistryInstall".to_string(), Value::Bool(true));
+        } else if !alternate_index && popular_watched_npm_package(deps, target, &result) {
+            // Package code may run, but the package is widely used and Guard
+            // holds no risk finding for it, so the watch need not pause.
+            result.insert(
+                POPULAR_REGISTRY_PACKAGE_FIELD.to_string(),
+                Value::Bool(true),
+            );
         }
         if scripts_guidance
             && registry_selector(target).is_some()
