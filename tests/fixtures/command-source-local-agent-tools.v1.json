@@ -1,0 +1,5030 @@
+{
+  "build": {
+    "base": "packaged",
+    "schema": "guard.command-extension-build.v1",
+    "sources": [
+      {
+        "schema": "guard.command-extension-source.v1",
+        "extension": {
+          "extension_id": "command.local-agent-tools",
+          "version": "1.0.0",
+          "name": "local-agent-tools command review",
+          "description": "Reviews local-agent-tools commands that run another command, write project files, or change an agent setup, after a local admin enables this extension. The commands, skills, and agent workflows are maintained upstream. These executables are not covered as their own commands by the shared shell floors, and the run wrapper hides the inner command unless it is unwrapped. This coverage does not certify the upstream project.",
+          "action_classes": [
+            "local-agent-tools wrapped command",
+            "local-agent-tools opted-in change",
+            "local-agent-tools file write",
+            "local-agent-tools driver",
+            "local-agent-tools setup write"
+          ],
+          "risk_classes": [
+            "execution",
+            "data_modification",
+            "network_egress"
+          ],
+          "safer_alternatives": [
+            "Use a read-only upstream command when a preview is enough.",
+            "Read the upstream project before enabling this extension."
+          ],
+          "reference_urls": [
+            "https://github.com/asjnaang/local-agent-tools",
+            "https://github.com/asjnaang/local-agent-tools/blob/main/README.md",
+            "https://github.com/asjnaang/local-agent-tools/blob/main/bin/install_runtime.py"
+          ],
+          "required": false,
+          "source": "built-in",
+          "aliases": [],
+          "dependencies": [],
+          "conflicts": [],
+          "ecosystem_ids": [
+            "local-agent-tools"
+          ],
+          "executables": [
+            "agentic-run",
+            "agentic-tools",
+            "agentic-llm",
+            "agentic-ready",
+            "agent-setup",
+            "agentic-media",
+            "agentic-web-agent",
+            "agentic-web-sweep",
+            "agentic-ui-agent",
+            "computer-use",
+            "agentic-changelog",
+            "agentic-usage",
+            "agent-usage"
+          ],
+          "project_markers": [],
+          "publisher": {
+            "id": "community.local-agent-tools",
+            "display_name": "local-agent-tools",
+            "url": "https://github.com/asjnaang/local-agent-tools"
+          },
+          "homepage": "https://github.com/asjnaang/local-agent-tools",
+          "license": "MIT",
+          "icon": {
+            "kind": "none"
+          },
+          "permissions": [
+            {
+              "permission_id": "command.local-agent-tools.permission.run",
+              "implementation_version": "1.0.0",
+              "label": "Wrapped command execution",
+              "description": "Reviews agentic-run when it is given a command to execute.",
+              "risk_tier": "high",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "local-agent-tools wrapped command"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Ask for a preview or a read-only command when the inner command does not need to run.",
+                "Read the upstream project before enabling this extension."
+              ],
+              "example_command": "agentic-run -- npm test"
+            },
+            {
+              "permission_id": "command.local-agent-tools.permission.apply",
+              "implementation_version": "1.0.0",
+              "label": "Opt-in local changes",
+              "description": "Reviews upstream commands only when their opt-in flag is present.",
+              "risk_tier": "medium",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "local-agent-tools opted-in change"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Run the same command without the opt-in flag to see the preview.",
+                "Use a read-only upstream command when a preview is enough."
+              ],
+              "example_command": "agentic-tools install --profile example --apply"
+            },
+            {
+              "permission_id": "command.local-agent-tools.permission.write",
+              "implementation_version": "1.0.0",
+              "label": "Project file writes",
+              "description": "Reviews upstream commands that write project files or model output.",
+              "risk_tier": "medium",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "local-agent-tools file write"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Use --dry-run on changelog writes that support it, or --check for a read-only validation.",
+                "Use a read-only upstream command when a preview is enough."
+              ],
+              "example_command": "agentic-changelog init"
+            },
+            {
+              "permission_id": "command.local-agent-tools.permission.drive",
+              "implementation_version": "1.0.0",
+              "label": "App and device drivers",
+              "description": "Reviews upstream commands that drive a browser, device, or local UI.",
+              "risk_tier": "high",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "local-agent-tools driver"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Skip the driver when a file or page can be inspected without controlling an app.",
+                "Read the upstream project before enabling this extension."
+              ],
+              "example_command": "agentic-web-agent --url https://example.test"
+            },
+            {
+              "permission_id": "command.local-agent-tools.permission.setup",
+              "implementation_version": "1.0.0",
+              "label": "Agent setup writes",
+              "description": "Reviews agent-setup install and init.",
+              "risk_tier": "medium",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "local-agent-tools setup write"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Use agent-setup check before install or init.",
+                "Use agent-setup rules without --apply to preview a rules change."
+              ],
+              "example_command": "agent-setup init /tmp/example"
+            }
+          ],
+          "rules": [
+            {
+              "rule_id": "command.local-agent-tools.run",
+              "rule_version": "1.0.0",
+              "title": "Wrapped command execution",
+              "description": "Matches agentic-run when a command follows -- or when --shell carries the command. Help for agentic-run itself does not match. A harmless build still matches, because the wrapper can run any command.",
+              "severity": "high",
+              "risk_classes": [
+                "execution"
+              ],
+              "action_classes": [
+                "local-agent-tools wrapped command"
+              ],
+              "safer_alternatives": [
+                "Ask for a preview or a read-only command when the inner command does not need to run.",
+                "Read the upstream project before enabling this extension."
+              ],
+              "default_mode": "review",
+              "permission_id": "command.local-agent-tools.permission.run",
+              "safe_variants": [],
+              "matcher": {
+                "op": "any.v1",
+                "config": {},
+                "matchers": [
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-run",
+                        "agentic-run.cmd",
+                        "agentic-run.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--json"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--shell",
+                        "--tail",
+                        "--errors",
+                        "--width",
+                        "--timeout",
+                        "--label"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--shell",
+                        "--tail",
+                        "--errors",
+                        "--width",
+                        "--timeout",
+                        "--label"
+                      ],
+                      "options_with_values": [
+                        "--shell",
+                        "--tail",
+                        "--errors",
+                        "--width",
+                        "--timeout",
+                        "--label"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "--"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-run",
+                        "agentic-run.cmd",
+                        "agentic-run.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--json"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--shell",
+                        "--tail",
+                        "--errors",
+                        "--width",
+                        "--timeout",
+                        "--label"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--shell",
+                        "--tail",
+                        "--errors",
+                        "--width",
+                        "--timeout",
+                        "--label"
+                      ],
+                      "options_with_values": [
+                        "--shell",
+                        "--tail",
+                        "--errors",
+                        "--width",
+                        "--timeout",
+                        "--label"
+                      ],
+                      "required_flags": [
+                        "--shell"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": []
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "rule_id": "command.local-agent-tools.apply",
+              "rule_version": "1.0.0",
+              "title": "Opt-in local changes",
+              "description": "Matches install, download, repair, rules, retro notes, media cache refresh, and computer-use connect only when the opt-in flag is present. Previews without that flag do not match.",
+              "severity": "medium",
+              "risk_classes": [
+                "data_modification",
+                "network_egress"
+              ],
+              "action_classes": [
+                "local-agent-tools opted-in change"
+              ],
+              "safer_alternatives": [
+                "Run the same command without the opt-in flag to see the preview.",
+                "Use a read-only upstream command when a preview is enough."
+              ],
+              "default_mode": "review",
+              "permission_id": "command.local-agent-tools.permission.apply",
+              "safe_variants": [
+                {
+                  "variant_id": "tools-install-help",
+                  "title": "Tool install help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-tools",
+                            "agentic-tools.cmd",
+                            "agentic-tools.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--profile",
+                            "--data-dir",
+                            "--state-dir"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--profile",
+                            "--data-dir",
+                            "--state-dir"
+                          ],
+                          "options_with_values": [
+                            "--profile",
+                            "--data-dir",
+                            "--state-dir"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "install"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "tools-install-short-help",
+                  "title": "Tool install short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-tools",
+                            "agentic-tools.cmd",
+                            "agentic-tools.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--profile",
+                            "--data-dir",
+                            "--state-dir"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--profile",
+                            "--data-dir",
+                            "--state-dir"
+                          ],
+                          "options_with_values": [
+                            "--profile",
+                            "--data-dir",
+                            "--state-dir"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "install"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-models-help",
+                  "title": "Model download help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--recommended",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--id"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--id"
+                          ],
+                          "options_with_values": [
+                            "--id"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "models"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-models-short-help",
+                  "title": "Model download short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--recommended",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--id"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--id"
+                          ],
+                          "options_with_values": [
+                            "--id"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "models"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "setup-rules-help",
+                  "title": "Rules update help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agent-setup",
+                            "agent-setup.cmd",
+                            "agent-setup.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--remove",
+                            "--include-linked",
+                            "--json",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--harness",
+                            "--expect-plan"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--harness",
+                            "--expect-plan"
+                          ],
+                          "options_with_values": [
+                            "--harness",
+                            "--expect-plan"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "rules"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "setup-rules-short-help",
+                  "title": "Rules update short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agent-setup",
+                            "agent-setup.cmd",
+                            "agent-setup.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--remove",
+                            "--include-linked",
+                            "--json",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--harness",
+                            "--expect-plan"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--harness",
+                            "--expect-plan"
+                          ],
+                          "options_with_values": [
+                            "--harness",
+                            "--expect-plan"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "rules"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "ready-repair-help",
+                  "title": "Ready repair help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-ready",
+                            "agentic-ready.cmd",
+                            "agentic-ready.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--quiet",
+                            "--cached",
+                            "--notify",
+                            "--core",
+                            "--json",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--repair",
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "ready-repair-short-help",
+                  "title": "Ready repair short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-ready",
+                            "agentic-ready.cmd",
+                            "agentic-ready.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--quiet",
+                            "--cached",
+                            "--notify",
+                            "--core",
+                            "--json",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--repair",
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "usage-retro-help",
+                  "title": "Retro note help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-usage",
+                            "agentic-usage.cmd",
+                            "agentic-usage.exe",
+                            "agent-usage",
+                            "agent-usage.cmd",
+                            "agent-usage.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--json",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--session",
+                            "--cwd",
+                            "--harness",
+                            "--claude-dir",
+                            "--codex-dir",
+                            "--grok-dir"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--session",
+                            "--cwd",
+                            "--harness",
+                            "--claude-dir",
+                            "--codex-dir",
+                            "--grok-dir"
+                          ],
+                          "options_with_values": [
+                            "--session",
+                            "--cwd",
+                            "--harness",
+                            "--claude-dir",
+                            "--codex-dir",
+                            "--grok-dir"
+                          ],
+                          "required_flags": [
+                            "--save",
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "retro"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "usage-retro-short-help",
+                  "title": "Retro note short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-usage",
+                            "agentic-usage.cmd",
+                            "agentic-usage.exe",
+                            "agent-usage",
+                            "agent-usage.cmd",
+                            "agent-usage.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--json",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--session",
+                            "--cwd",
+                            "--harness",
+                            "--claude-dir",
+                            "--codex-dir",
+                            "--grok-dir"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--session",
+                            "--cwd",
+                            "--harness",
+                            "--claude-dir",
+                            "--codex-dir",
+                            "--grok-dir"
+                          ],
+                          "options_with_values": [
+                            "--session",
+                            "--cwd",
+                            "--harness",
+                            "--claude-dir",
+                            "--codex-dir",
+                            "--grok-dir"
+                          ],
+                          "required_flags": [
+                            "--save",
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "retro"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-index-help",
+                  "title": "Media index refresh help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--force",
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "index"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-index-short-help",
+                  "title": "Media index refresh short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--force",
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "index"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "computer-use-connect-help",
+                  "title": "Computer-use connect help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "computer-use",
+                            "computer-use.cmd",
+                            "computer-use.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--client"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--client"
+                          ],
+                          "options_with_values": [
+                            "--client"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "connect"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "computer-use-connect-short-help",
+                  "title": "Computer-use connect short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "computer-use",
+                            "computer-use.cmd",
+                            "computer-use.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--client"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--client"
+                          ],
+                          "options_with_values": [
+                            "--client"
+                          ],
+                          "required_flags": [
+                            "--apply",
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "connect"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "matcher": {
+                "op": "any.v1",
+                "config": {},
+                "matchers": [
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-tools",
+                        "agentic-tools.cmd",
+                        "agentic-tools.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [
+                        "--profile",
+                        "--data-dir",
+                        "--state-dir"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--data-dir"
+                      ],
+                      "options_with_values": [
+                        "--profile",
+                        "--data-dir",
+                        "--state-dir"
+                      ],
+                      "required_flags": [
+                        "--apply"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "install"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-llm",
+                        "agentic-llm.cmd",
+                        "agentic-llm.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--recommended"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--id"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--id"
+                      ],
+                      "options_with_values": [
+                        "--id"
+                      ],
+                      "required_flags": [
+                        "--apply"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "models"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agent-setup",
+                        "agent-setup.cmd",
+                        "agent-setup.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--remove",
+                        "--include-linked",
+                        "--json"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--harness",
+                        "--expect-plan"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--harness",
+                        "--expect-plan"
+                      ],
+                      "options_with_values": [
+                        "--harness",
+                        "--expect-plan"
+                      ],
+                      "required_flags": [
+                        "--apply"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "rules"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-ready",
+                        "agentic-ready.cmd",
+                        "agentic-ready.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--quiet",
+                        "--cached",
+                        "--notify",
+                        "--core",
+                        "--json"
+                      ],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [],
+                      "required_flags": [
+                        "--repair"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": []
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-usage",
+                        "agentic-usage.cmd",
+                        "agentic-usage.exe",
+                        "agent-usage",
+                        "agent-usage.cmd",
+                        "agent-usage.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--json"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--session",
+                        "--cwd",
+                        "--harness",
+                        "--claude-dir",
+                        "--codex-dir",
+                        "--grok-dir"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--session",
+                        "--cwd",
+                        "--harness",
+                        "--claude-dir",
+                        "--codex-dir",
+                        "--grok-dir"
+                      ],
+                      "options_with_values": [
+                        "--session",
+                        "--cwd",
+                        "--harness",
+                        "--claude-dir",
+                        "--codex-dir",
+                        "--grok-dir"
+                      ],
+                      "required_flags": [
+                        "--save"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "retro"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-media",
+                        "agentic-media.cmd",
+                        "agentic-media.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [],
+                      "required_flags": [
+                        "--force"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "index"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "computer-use",
+                        "computer-use.cmd",
+                        "computer-use.exe"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [
+                        "--client"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--client"
+                      ],
+                      "options_with_values": [
+                        "--client"
+                      ],
+                      "required_flags": [
+                        "--apply"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "connect"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "rule_id": "command.local-agent-tools.write",
+              "rule_version": "1.0.0",
+              "title": "Project file writes",
+              "description": "Matches changelog commands that write, media commands that write an output file, and local model commands that write a result. Read-only status, bounds, archives, search, and compare commands do not match. init --check still matches because init writes before that check.",
+              "severity": "medium",
+              "risk_classes": [
+                "data_modification"
+              ],
+              "action_classes": [
+                "local-agent-tools file write"
+              ],
+              "safer_alternatives": [
+                "Use --dry-run on changelog writes that support it, or --check for a read-only validation.",
+                "Use a read-only upstream command when a preview is enough."
+              ],
+              "default_mode": "review",
+              "permission_id": "command.local-agent-tools.permission.write",
+              "safe_variants": [
+                {
+                  "variant_id": "changelog-help",
+                  "title": "Changelog help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "zero-operand-flags.v1",
+                        "config": {
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "options_with_values": [
+                            "--root"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "changelog-short-help",
+                  "title": "Changelog short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "zero-operand-flags.v1",
+                        "config": {
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "options_with_values": [
+                            "--root"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "changelog-check",
+                  "title": "Changelog check",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "zero-operand-flags.v1",
+                        "config": {
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "required_flags": [
+                            "--check"
+                          ],
+                          "options_with_values": [
+                            "--root"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "changelog-dry-run",
+                  "title": "Changelog dry run",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable-path-set.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--dry-run",
+                            "--check",
+                            "--sync-version",
+                            "--move",
+                            "--git",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--root"
+                          ],
+                          "options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "required_flags": [
+                            "--dry-run"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "paths": [
+                            [
+                              "init"
+                            ],
+                            [
+                              "archive"
+                            ],
+                            [
+                              "rotate"
+                            ],
+                            [
+                              "extract"
+                            ],
+                            [
+                              "history"
+                            ],
+                            [
+                              "between"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "changelog-write-help",
+                  "title": "Changelog init help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--dry-run",
+                            "--check",
+                            "--sync-version",
+                            "--move",
+                            "--git",
+                            "--help",
+                            "-h",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "init"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "changelog-write-short-help",
+                  "title": "Changelog init short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--dry-run",
+                            "--check",
+                            "--sync-version",
+                            "--move",
+                            "--git",
+                            "--help",
+                            "-h",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "init"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "changelog-write-help-paths",
+                  "title": "Changelog write help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable-path-set.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--dry-run",
+                            "--check",
+                            "--sync-version",
+                            "--move",
+                            "--git",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--root"
+                          ],
+                          "options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "paths": [
+                            [
+                              "init"
+                            ],
+                            [
+                              "archive"
+                            ],
+                            [
+                              "rotate"
+                            ],
+                            [
+                              "extract"
+                            ],
+                            [
+                              "history"
+                            ],
+                            [
+                              "between"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "changelog-write-short-help-paths",
+                  "title": "Changelog write short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable-path-set.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-changelog",
+                            "agentic-changelog.cmd",
+                            "agentic-changelog.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--dry-run",
+                            "--check",
+                            "--sync-version",
+                            "--move",
+                            "--git",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--root"
+                          ],
+                          "options_with_values": [
+                            "--root",
+                            "--title",
+                            "--version",
+                            "--dest",
+                            "--output",
+                            "--through",
+                            "--format"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "paths": [
+                            [
+                              "init"
+                            ],
+                            [
+                              "archive"
+                            ],
+                            [
+                              "rotate"
+                            ],
+                            [
+                              "extract"
+                            ],
+                            [
+                              "history"
+                            ],
+                            [
+                              "between"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-render-help",
+                  "title": "Media render help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "render"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-render-short-help",
+                  "title": "Media render short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "render"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-crop-help",
+                  "title": "Media crop help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "crop"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-crop-short-help",
+                  "title": "Media crop short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "crop"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-sheet-help",
+                  "title": "Media sheet help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "sheet"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-sheet-short-help",
+                  "title": "Media sheet short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "sheet"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-frames-help",
+                  "title": "Media frames help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "frames"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-frames-short-help",
+                  "title": "Media frames short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "frames"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-compact-help",
+                  "title": "Model compact help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "compact"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-compact-short-help",
+                  "title": "Model compact short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "compact"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-generate-help",
+                  "title": "Model generate help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "generate"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-generate-short-help",
+                  "title": "Model generate short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "generate"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-benchmark-run-help",
+                  "title": "Benchmark run help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "benchmark",
+                            "run"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-benchmark-run-short-help",
+                  "title": "Benchmark run short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "benchmark",
+                            "run"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-benchmark-import-help",
+                  "title": "Benchmark import help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "benchmark",
+                            "import"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-benchmark-import-short-help",
+                  "title": "Benchmark import short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "benchmark",
+                            "import"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "matcher": {
+                "op": "any.v1",
+                "config": {},
+                "matchers": [
+                  {
+                    "op": "zero-operand-flags.v1",
+                    "config": {
+                      "executables": [
+                        "agentic-changelog",
+                        "agentic-changelog.cmd",
+                        "agentic-changelog.exe"
+                      ],
+                      "required_flags": [],
+                      "options_with_values": [
+                        "--root"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable-path-set.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-changelog",
+                        "agentic-changelog.cmd",
+                        "agentic-changelog.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--dry-run",
+                        "--check",
+                        "--sync-version",
+                        "--move",
+                        "--git",
+                        "--help",
+                        "-h"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--root",
+                        "--title",
+                        "--version",
+                        "--dest",
+                        "--output",
+                        "--through",
+                        "--format"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--root"
+                      ],
+                      "options_with_values": [
+                        "--root",
+                        "--title",
+                        "--version",
+                        "--dest",
+                        "--output",
+                        "--through",
+                        "--format"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "paths": [
+                        [
+                          "init"
+                        ],
+                        [
+                          "archive"
+                        ],
+                        [
+                          "rotate"
+                        ],
+                        [
+                          "extract"
+                        ],
+                        [
+                          "history"
+                        ],
+                        [
+                          "between"
+                        ]
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable-path-set.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-media",
+                        "agentic-media.cmd",
+                        "agentic-media.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "paths": [
+                        [
+                          "render"
+                        ],
+                        [
+                          "crop"
+                        ],
+                        [
+                          "sheet"
+                        ],
+                        [
+                          "frames"
+                        ]
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable-path-set.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-llm",
+                        "agentic-llm.cmd",
+                        "agentic-llm.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [
+                        "--task",
+                        "--model",
+                        "--input",
+                        "--schema",
+                        "--max-tokens",
+                        "--transcript",
+                        "--out",
+                        "--git-dir",
+                        "--notes",
+                        "--suite",
+                        "--run-id",
+                        "--input-dir",
+                        "--provider"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--task",
+                        "--model",
+                        "--input",
+                        "--schema",
+                        "--max-tokens",
+                        "--transcript",
+                        "--out",
+                        "--git-dir",
+                        "--notes",
+                        "--suite",
+                        "--run-id",
+                        "--input-dir",
+                        "--provider"
+                      ],
+                      "options_with_values": [
+                        "--task",
+                        "--model",
+                        "--input",
+                        "--schema",
+                        "--max-tokens",
+                        "--transcript",
+                        "--out",
+                        "--git-dir",
+                        "--notes",
+                        "--suite",
+                        "--run-id",
+                        "--input-dir",
+                        "--provider"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "paths": [
+                        [
+                          "compact"
+                        ],
+                        [
+                          "generate"
+                        ],
+                        [
+                          "benchmark",
+                          "run"
+                        ],
+                        [
+                          "benchmark",
+                          "import"
+                        ]
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "rule_id": "command.local-agent-tools.drive",
+              "rule_version": "1.0.0",
+              "title": "App and device drivers",
+              "description": "Matches browser, device, and UI drivers, computer-use call, and the local vision server start and stop commands. Status and doctor commands do not match.",
+              "severity": "high",
+              "risk_classes": [
+                "execution"
+              ],
+              "action_classes": [
+                "local-agent-tools driver"
+              ],
+              "safer_alternatives": [
+                "Skip the driver when a file or page can be inspected without controlling an app.",
+                "Read the upstream project before enabling this extension."
+              ],
+              "default_mode": "review",
+              "permission_id": "command.local-agent-tools.permission.drive",
+              "safe_variants": [
+                {
+                  "variant_id": "web-agent-help",
+                  "title": "Web agent help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-web-agent",
+                            "agentic-web-agent.cmd",
+                            "agentic-web-agent.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--trust-cmd",
+                            "--trust-js",
+                            "--isolated",
+                            "--keep-open",
+                            "--eyes",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--url",
+                            "--cdp",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--session",
+                            "--port",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--url",
+                            "--cdp",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--session",
+                            "--port",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "options_with_values": [
+                            "--url",
+                            "--cdp",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--session",
+                            "--port",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "web-agent-short-help",
+                  "title": "Web agent short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-web-agent",
+                            "agentic-web-agent.cmd",
+                            "agentic-web-agent.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--trust-cmd",
+                            "--trust-js",
+                            "--isolated",
+                            "--keep-open",
+                            "--eyes",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--url",
+                            "--cdp",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--session",
+                            "--port",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--url",
+                            "--cdp",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--session",
+                            "--port",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "options_with_values": [
+                            "--url",
+                            "--cdp",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--session",
+                            "--port",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "web-sweep-help",
+                  "title": "Web sweep help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-web-sweep",
+                            "agentic-web-sweep.cmd",
+                            "agentic-web-sweep.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--triage",
+                            "--keep-open",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--session",
+                            "--tabs",
+                            "--deny",
+                            "--max-options",
+                            "--out",
+                            "--only",
+                            "--block",
+                            "--fake",
+                            "--watch"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--session",
+                            "--tabs",
+                            "--deny",
+                            "--max-options",
+                            "--out",
+                            "--only",
+                            "--block",
+                            "--fake",
+                            "--watch"
+                          ],
+                          "options_with_values": [
+                            "--session",
+                            "--tabs",
+                            "--deny",
+                            "--max-options",
+                            "--out",
+                            "--only",
+                            "--block",
+                            "--fake",
+                            "--watch"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "web-sweep-short-help",
+                  "title": "Web sweep short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-web-sweep",
+                            "agentic-web-sweep.cmd",
+                            "agentic-web-sweep.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--triage",
+                            "--keep-open",
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--session",
+                            "--tabs",
+                            "--deny",
+                            "--max-options",
+                            "--out",
+                            "--only",
+                            "--block",
+                            "--fake",
+                            "--watch"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--session",
+                            "--tabs",
+                            "--deny",
+                            "--max-options",
+                            "--out",
+                            "--only",
+                            "--block",
+                            "--fake",
+                            "--watch"
+                          ],
+                          "options_with_values": [
+                            "--session",
+                            "--tabs",
+                            "--deny",
+                            "--max-options",
+                            "--out",
+                            "--only",
+                            "--block",
+                            "--fake",
+                            "--watch"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "ui-agent-help",
+                  "title": "UI agent help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-ui-agent",
+                            "agentic-ui-agent.cmd",
+                            "agentic-ui-agent.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--serial",
+                            "--package",
+                            "--bundle-id",
+                            "--pid",
+                            "--window",
+                            "--ocr",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--serial",
+                            "--package",
+                            "--bundle-id",
+                            "--pid",
+                            "--window",
+                            "--ocr",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "options_with_values": [
+                            "--serial",
+                            "--package",
+                            "--bundle-id",
+                            "--pid",
+                            "--window",
+                            "--ocr",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "ui-agent-short-help",
+                  "title": "UI agent short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-ui-agent",
+                            "agentic-ui-agent.cmd",
+                            "agentic-ui-agent.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--serial",
+                            "--package",
+                            "--bundle-id",
+                            "--pid",
+                            "--window",
+                            "--ocr",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--serial",
+                            "--package",
+                            "--bundle-id",
+                            "--pid",
+                            "--window",
+                            "--ocr",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "options_with_values": [
+                            "--serial",
+                            "--package",
+                            "--bundle-id",
+                            "--pid",
+                            "--window",
+                            "--ocr",
+                            "--goal",
+                            "--expect",
+                            "--scenarios",
+                            "--deny",
+                            "--hint",
+                            "--max-steps",
+                            "--max-lines",
+                            "--settle",
+                            "--json",
+                            "--only"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-device-help",
+                  "title": "Media device help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "device"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "media-device-short-help",
+                  "title": "Media device short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-media",
+                            "agentic-media.cmd",
+                            "agentic-media.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "device"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "computer-use-call-help",
+                  "title": "Computer-use call help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "computer-use",
+                            "computer-use.cmd",
+                            "computer-use.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "call"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "computer-use-call-short-help",
+                  "title": "Computer-use call short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "computer-use",
+                            "computer-use.cmd",
+                            "computer-use.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "call"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-eyes-start-help",
+                  "title": "Vision server start help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "eyes",
+                            "start"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-eyes-start-short-help",
+                  "title": "Vision server start short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "eyes",
+                            "start"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-eyes-stop-help",
+                  "title": "Vision server stop help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "eyes",
+                            "stop"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "llm-eyes-stop-short-help",
+                  "title": "Vision server stop short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agentic-llm",
+                            "agentic-llm.cmd",
+                            "agentic-llm.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "options_with_values": [
+                            "--model",
+                            "--port"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "eyes",
+                            "stop"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "matcher": {
+                "op": "any.v1",
+                "config": {},
+                "matchers": [
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-web-agent",
+                        "agentic-web-agent.cmd",
+                        "agentic-web-agent.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--trust-cmd",
+                        "--trust-js",
+                        "--isolated",
+                        "--keep-open",
+                        "--eyes"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--url",
+                        "--cdp",
+                        "--goal",
+                        "--expect",
+                        "--scenarios",
+                        "--session",
+                        "--port",
+                        "--deny",
+                        "--hint",
+                        "--max-steps",
+                        "--max-lines",
+                        "--settle",
+                        "--json",
+                        "--only"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--url",
+                        "--cdp",
+                        "--goal",
+                        "--expect",
+                        "--scenarios",
+                        "--session",
+                        "--port",
+                        "--deny",
+                        "--hint",
+                        "--max-steps",
+                        "--max-lines",
+                        "--settle",
+                        "--json",
+                        "--only"
+                      ],
+                      "options_with_values": [
+                        "--url",
+                        "--cdp",
+                        "--goal",
+                        "--expect",
+                        "--scenarios",
+                        "--session",
+                        "--port",
+                        "--deny",
+                        "--hint",
+                        "--max-steps",
+                        "--max-lines",
+                        "--settle",
+                        "--json",
+                        "--only"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": []
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-web-sweep",
+                        "agentic-web-sweep.cmd",
+                        "agentic-web-sweep.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--triage",
+                        "--keep-open"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--session",
+                        "--tabs",
+                        "--deny",
+                        "--max-options",
+                        "--out",
+                        "--only",
+                        "--block",
+                        "--fake",
+                        "--watch"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--session",
+                        "--tabs",
+                        "--deny",
+                        "--max-options",
+                        "--out",
+                        "--only",
+                        "--block",
+                        "--fake",
+                        "--watch"
+                      ],
+                      "options_with_values": [
+                        "--session",
+                        "--tabs",
+                        "--deny",
+                        "--max-options",
+                        "--out",
+                        "--only",
+                        "--block",
+                        "--fake",
+                        "--watch"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": []
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-ui-agent",
+                        "agentic-ui-agent.cmd",
+                        "agentic-ui-agent.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [
+                        "--serial",
+                        "--package",
+                        "--bundle-id",
+                        "--pid",
+                        "--window",
+                        "--ocr",
+                        "--goal",
+                        "--expect",
+                        "--scenarios",
+                        "--deny",
+                        "--hint",
+                        "--max-steps",
+                        "--max-lines",
+                        "--settle",
+                        "--json",
+                        "--only"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--serial",
+                        "--package",
+                        "--bundle-id",
+                        "--pid",
+                        "--window",
+                        "--ocr",
+                        "--goal",
+                        "--expect",
+                        "--scenarios",
+                        "--deny",
+                        "--hint",
+                        "--max-steps",
+                        "--max-lines",
+                        "--settle",
+                        "--json",
+                        "--only"
+                      ],
+                      "options_with_values": [
+                        "--serial",
+                        "--package",
+                        "--bundle-id",
+                        "--pid",
+                        "--window",
+                        "--ocr",
+                        "--goal",
+                        "--expect",
+                        "--scenarios",
+                        "--deny",
+                        "--hint",
+                        "--max-steps",
+                        "--max-lines",
+                        "--settle",
+                        "--json",
+                        "--only"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": []
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-media",
+                        "agentic-media.cmd",
+                        "agentic-media.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "device"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "computer-use",
+                        "computer-use.cmd",
+                        "computer-use.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "call"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable-path-set.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agentic-llm",
+                        "agentic-llm.cmd",
+                        "agentic-llm.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [
+                        "--model",
+                        "--port"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--model",
+                        "--port"
+                      ],
+                      "options_with_values": [
+                        "--model",
+                        "--port"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "paths": [
+                        [
+                          "eyes",
+                          "start"
+                        ],
+                        [
+                          "eyes",
+                          "stop"
+                        ]
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "rule_id": "command.local-agent-tools.setup",
+              "rule_version": "1.0.0",
+              "title": "Agent setup writes",
+              "description": "Matches agent-setup install and init. agent-setup check does not match, and rules changes match only under the opt-in rule.",
+              "severity": "medium",
+              "risk_classes": [
+                "data_modification"
+              ],
+              "action_classes": [
+                "local-agent-tools setup write"
+              ],
+              "safer_alternatives": [
+                "Use agent-setup check before install or init.",
+                "Use agent-setup rules without --apply to preview a rules change."
+              ],
+              "default_mode": "review",
+              "permission_id": "command.local-agent-tools.permission.setup",
+              "safe_variants": [
+                {
+                  "variant_id": "setup-install-help",
+                  "title": "Setup install help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agent-setup",
+                            "agent-setup.cmd",
+                            "agent-setup.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--source",
+                            "--link-dir"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--source",
+                            "--link-dir"
+                          ],
+                          "options_with_values": [
+                            "--source",
+                            "--link-dir"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "install"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "setup-install-short-help",
+                  "title": "Setup install short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agent-setup",
+                            "agent-setup.cmd",
+                            "agent-setup.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--source",
+                            "--link-dir"
+                          ],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [
+                            "--source",
+                            "--link-dir"
+                          ],
+                          "options_with_values": [
+                            "--source",
+                            "--link-dir"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "install"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "setup-init-help",
+                  "title": "Setup init help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agent-setup",
+                            "agent-setup.cmd",
+                            "agent-setup.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "init"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant_id": "setup-init-short-help",
+                  "title": "Setup init short help",
+                  "matcher": {
+                    "op": "any.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "executable.v1",
+                        "config": {
+                          "allow_leading_options": true,
+                          "executables": [
+                            "agent-setup",
+                            "agent-setup.cmd",
+                            "agent-setup.exe"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "-h"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "init"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "matcher": {
+                "op": "any.v1",
+                "config": {},
+                "matchers": [
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agent-setup",
+                        "agent-setup.cmd",
+                        "agent-setup.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [
+                        "--source",
+                        "--link-dir"
+                      ],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [
+                        "--source",
+                        "--link-dir"
+                      ],
+                      "options_with_values": [
+                        "--source",
+                        "--link-dir"
+                      ],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "install"
+                      ]
+                    }
+                  },
+                  {
+                    "op": "executable.v1",
+                    "config": {
+                      "allow_leading_options": true,
+                      "executables": [
+                        "agent-setup",
+                        "agent-setup.cmd",
+                        "agent-setup.exe"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [],
+                      "required_flags": [],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "init"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "trust": {
+      "schemaVersion": "guard.extension-trust-class-map.v1",
+      "classes": {
+        "first-party": [],
+        "trusted-library": [],
+        "external": [
+          "command.local-agent-tools"
+        ]
+      },
+      "publishers": {
+        "hol": {
+          "id": "hol",
+          "displayName": "HOL"
+        },
+        "hol-curated": {
+          "id": "hol-curated",
+          "displayName": "HOL curated library"
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "run-command",
+      "command": "agentic-run -- npm test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-shell",
+      "command": "agentic-run --shell \"npm test\"",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-shell-equals",
+      "command": "agentic-run --shell=echo",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-reordered",
+      "command": "agentic-run --json --tail 5 --label example -- npm test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-timeout-shell",
+      "command": "agentic-run --timeout 3 --shell \"npm test\"",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-inner-help",
+      "command": "agentic-run -- rm --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-own-help",
+      "command": "agentic-run --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "run-bare",
+      "command": "agentic-run",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "run-help-before-separator",
+      "command": "agentic-run --help -- npm test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-windows",
+      "command": "agentic-run.exe -- npm test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-basename",
+      "command": "\"/opt/example/agentic-run\" -- true",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-compound",
+      "command": "pwd && agentic-run -- true",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        1
+      ]
+    },
+    {
+      "id": "run-unknown-flag",
+      "command": "agentic-run --unknown -- true",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-quoted",
+      "command": "agentic-run -- \"npm test\"",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "run-malformed",
+      "command": "agentic-run -- \"npm test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "block",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "run-inactive",
+      "command": "agentic-run -- npm test",
+      "enabled_extensions": [],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "run-permission-off",
+      "command": "agentic-run -- npm test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [
+        "command.local-agent-tools.permission.run"
+      ],
+      "expected_action": "block",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "tools-apply",
+      "command": "agentic-tools install --profile example --apply",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "tools-preview",
+      "command": "agentic-tools install --profile example",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "tools-help",
+      "command": "agentic-tools install --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "tools-apply-help",
+      "command": "agentic-tools install --profile example --apply --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "tools-unknown",
+      "command": "agentic-tools install --profile example --apply --unknown",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "tools-list",
+      "command": "agentic-tools list",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "llm-models-apply",
+      "command": "agentic-llm models --id example --apply",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "llm-models-preview",
+      "command": "agentic-llm models --id example",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "ready-repair",
+      "command": "agentic-ready --repair",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "ready-plain",
+      "command": "agentic-ready",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "ready-repair-help",
+      "command": "agentic-ready --repair --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "setup-rules-apply",
+      "command": "agent-setup rules --apply",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "setup-rules-preview",
+      "command": "agent-setup rules",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "setup-rules-remove-preview",
+      "command": "agent-setup rules --remove",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "setup-rules-remove-apply",
+      "command": "agent-setup rules --remove --apply",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "usage-save",
+      "command": "agentic-usage retro --save",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "usage-alias-save",
+      "command": "agent-usage retro --save",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "usage-retro",
+      "command": "agentic-usage retro",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "usage-summary",
+      "command": "agentic-usage summary",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "media-force",
+      "command": "agentic-media index example.pdf --force",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "media-index",
+      "command": "agentic-media index example.pdf",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "connect-apply",
+      "command": "computer-use connect --apply",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "connect-plan",
+      "command": "computer-use connect",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.apply",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-bare",
+      "command": "agentic-changelog",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-sync",
+      "command": "agentic-changelog --sync-version",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-root",
+      "command": "agentic-changelog --root /tmp/example",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-init",
+      "command": "agentic-changelog init",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-init-dry",
+      "command": "agentic-changelog init --dry-run",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-dry-false",
+      "command": "agentic-changelog init --dry-run=false",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-init-check",
+      "command": "agentic-changelog init --check",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-check",
+      "command": "agentic-changelog --check",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-status",
+      "command": "agentic-changelog status",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-archives",
+      "command": "agentic-changelog archives",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-bounds",
+      "command": "agentic-changelog bounds",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-help",
+      "command": "agentic-changelog --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-init-help",
+      "command": "agentic-changelog init --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "changelog-history",
+      "command": "agentic-changelog history",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-between",
+      "command": "agentic-changelog between 0.1.0 0.2.0",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-windows",
+      "command": "agentic-changelog.cmd init",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "changelog-compound",
+      "command": "true && agentic-changelog init",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        1
+      ]
+    },
+    {
+      "id": "media-render",
+      "command": "agentic-media render example.pdf 1 example.png",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "media-render-help",
+      "command": "agentic-media render --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "media-crop",
+      "command": "agentic-media crop example.png example-crop.png --box 0,0,1,1",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "media-search",
+      "command": "agentic-media search example",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "llm-generate",
+      "command": "agentic-llm generate --task extract --model example --input example.txt",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "llm-doctor",
+      "command": "agentic-llm doctor",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "llm-compare",
+      "command": "agentic-llm benchmark compare --runs example.json",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "llm-benchmark-run",
+      "command": "agentic-llm benchmark run --model example --run-id example --out example.json",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.write",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "web-agent",
+      "command": "agentic-web-agent --url https://example.test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "web-agent-help",
+      "command": "agentic-web-agent --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "web-sweep",
+      "command": "agentic-web-sweep https://example.test",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "ui-agent",
+      "command": "agentic-ui-agent android --goal \"open the example screen\"",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "media-device",
+      "command": "agentic-media device /tmp/example-out",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "media-device-help",
+      "command": "agentic-media device --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "computer-use-call",
+      "command": "computer-use call example-tool",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "computer-use-call-help",
+      "command": "computer-use call --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "computer-use-doctor",
+      "command": "computer-use doctor",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "llm-eyes-start",
+      "command": "agentic-llm eyes start",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "llm-eyes-status",
+      "command": "agentic-llm eyes status",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "llm-eyes-stop",
+      "command": "agentic-llm eyes stop",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.drive",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "setup-install",
+      "command": "agent-setup install",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.setup",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "setup-init",
+      "command": "agent-setup init /tmp/example",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.setup",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "setup-check",
+      "command": "agent-setup check",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.setup",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "setup-install-help",
+      "command": "agent-setup install --help",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.setup",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "code-outline",
+      "command": "agentic-code outline example.py",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "unrelated-pwd",
+      "command": "pwd",
+      "enabled_extensions": [
+        "command.local-agent-tools"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "allow",
+      "rule_id": "command.local-agent-tools.run",
+      "expected_effective_segments": []
+    }
+  ],
+  "schema": "guard.command-extension-fixtures.v1"
+}
