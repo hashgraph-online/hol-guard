@@ -128,11 +128,14 @@ fn candidate_paths(
     Some(candidates)
 }
 
-/// An alternative must stay absent or retain its scanned content. A missing
-/// immediate parent is not enough evidence: another account may be able to
-/// create that parent and the body file. Existing ancestors may not be
-/// reparse points or permit replacement; the direct parent must also prohibit
-/// untrusted accounts from adding new entries.
+/// An alternative must stay absent or retain its scanned content. The
+/// directory that decides who can create it is its parent when that exists,
+/// or else the nearest ancestor that does: only the current user, LocalSystem
+/// and Administrators may add entries there, so no other account can create
+/// the missing folders and plant the body file. That directory and every
+/// ancestor above it must be a real directory, not a reparse point, that no
+/// other account can replace. A missing `C:\tmp` below a default drive root,
+/// where every signed-in user may create folders, is not stable.
 #[cfg(windows)]
 fn stable_candidate(candidate: &Path, exists: bool) -> bool {
     use guard_runtime_windows_process as process;
@@ -152,10 +155,24 @@ fn stable_candidate(candidate: &Path, exists: bool) -> bool {
     let Some(parent) = candidate.parent() else {
         return false;
     };
+    let mut anchor = None;
+    for ancestor in parent.ancestors() {
+        match std::fs::symlink_metadata(ancestor) {
+            Ok(_) => {
+                anchor = Some(ancestor);
+                break;
+            }
+            Err(error) if !exists && error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return false,
+        }
+    }
+    let Some(anchor) = anchor else {
+        return false;
+    };
     const REPARSE_POINT: u32 = 0x400;
-    if !process::owned_by_current_user(parent)
-        || !process::writable_only_by_trusted(parent)
-        || !parent
+    if !process::owned_by_current_user(anchor)
+        || !process::writable_only_by_trusted(anchor)
+        || !anchor
             .ancestors()
             .take_while(|ancestor| ancestor.is_absolute())
             .all(|ancestor| {

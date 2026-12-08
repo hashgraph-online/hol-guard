@@ -104,9 +104,7 @@ fn other_rooted_and_drive_relative_operands_are_refused() {
 fn alternatives(fixture: &Fixture) -> (PathBuf, PathBuf) {
     let temporary = fixture.profile_temp();
     let other = temporary.join("alternate");
-    assert!(
-        guard_runtime_windows_process::create_owner_only_directory(&other).unwrap()
-    );
+    assert!(guard_runtime_windows_process::create_owner_only_directory(&other).unwrap());
     (temporary.join("body.md"), other.join("body.md"))
 }
 
@@ -123,7 +121,10 @@ fn a_file_only_in_the_profile_temp_is_read_with_a_closed_alternative() {
     let fixture = Fixture::new();
     let (profile, alternate) = alternatives(&fixture);
     std::fs::write(&profile, BODY).unwrap();
-    assert_eq!(fixture.read(profile.to_str().unwrap()).as_deref(), Some(BODY));
+    assert_eq!(
+        fixture.read(profile.to_str().unwrap()).as_deref(),
+        Some(BODY)
+    );
     assert!(stable_candidate(&alternate, false));
     assert_eq!(
         read_alternatives(&fixture, &profile, &alternate).as_deref(),
@@ -150,16 +151,71 @@ fn an_absent_alternative_in_an_open_directory_is_reviewed() {
 }
 
 #[test]
-fn an_absent_parent_is_not_proof_of_absence() {
+fn missing_folders_below_a_closed_directory_stay_absent() {
+    // A Gauntlet or agent home may have no `AppData\Local\Temp` yet: only
+    // the user and administrators can create it below a closed directory.
     let fixture = Fixture::new();
     let (profile, alternate) = alternatives(&fixture);
     std::fs::write(&profile, BODY).unwrap();
+    let missing_parent = alternate
+        .parent()
+        .unwrap()
+        .join("missing")
+        .join("deeper")
+        .join("body.md");
+    assert!(stable_candidate(&missing_parent, false));
+    assert!(!stable_candidate(&missing_parent, true));
+    assert_eq!(
+        read_alternatives(&fixture, &profile, &missing_parent).as_deref(),
+        Some(BODY)
+    );
+}
+
+#[test]
+fn missing_folders_below_an_open_directory_are_reviewed() {
+    let fixture = Fixture::new();
+    let (profile, alternate) = alternatives(&fixture);
+    std::fs::write(&profile, BODY).unwrap();
+    grant_authenticated_users_modify(alternate.parent().unwrap());
     let missing_parent = alternate.parent().unwrap().join("missing").join("body.md");
     assert!(!stable_candidate(&missing_parent, false));
-    assert_eq!(
-        read_alternatives(&fixture, &profile, &missing_parent),
-        None
-    );
+    assert_eq!(read_alternatives(&fixture, &profile, &missing_parent), None);
+}
+
+#[test]
+fn a_missing_drive_tmp_below_an_open_drive_root_is_reviewed() {
+    // Every signed-in user may create folders in a default drive root, so a
+    // missing `<drive>:\tmp` there could appear, holding another body, before
+    // `gh` runs. Only checked when the drive has no `tmp` and its root is
+    // open, so the test never touches the machine's shared folder.
+    let fixture = Fixture::new();
+    let drive_tmp = drive_tmp(&fixture.work);
+    let drive_root = drive_tmp.parent().unwrap();
+    if drive_tmp.exists() || guard_runtime_windows_process::writable_only_by_trusted(drive_root) {
+        return;
+    }
+    let (profile, _) = alternatives(&fixture);
+    std::fs::write(&profile, BODY).unwrap();
+    let missing = drive_tmp.join("body.md");
+    assert!(!stable_candidate(&missing, false));
+    assert_eq!(read_alternatives(&fixture, &profile, &missing), None);
+}
+
+#[test]
+fn a_drive_root_open_to_other_users_is_not_a_closed_anchor() {
+    // The rule behind the previous test, checked on the real drive root
+    // whether or not the machine has a `<drive>:\tmp`: a directory below a
+    // default root that does not exist yet is never stable.
+    let fixture = Fixture::new();
+    let drive_root = drive_tmp(&fixture.work).parent().unwrap().to_path_buf();
+    if guard_runtime_windows_process::writable_only_by_trusted(&drive_root) {
+        return;
+    }
+    let missing = drive_root
+        .join(format!("hg-missing-{}", std::process::id()))
+        .join("body.md");
+    assert!(!missing.parent().unwrap().exists());
+    assert!(!stable_candidate(&missing, false));
 }
 
 #[test]
