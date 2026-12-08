@@ -388,9 +388,11 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             ("(cat package.json) >/dev/null 2>&1; ls", true),
             ("{ cat package.json; ls; } 2>&1 && ls", true),
             // A file sink, a pipe or a background job after the group, or a
-            // sink the shell reads as a file name, keeps the refusal.
-            ("(cat package.json) > out.txt && ls", false),
-            ("(cat package.json) 2>&1 > out.txt && ls", false),
+            // sink the shell reads as a file name, keeps the refusal. The
+            // file sinks write outside the workspace: a write inside it is
+            // allowed on its own merits.
+            ("(cat package.json) > ~/out.txt && ls", false),
+            ("(cat package.json) 2>&1 > ~/out.txt && ls", false),
             ("(cat package.json) 2>/dev/nullx && ls", false),
             ("(cat package.json) >&1} && ls", false),
             ("(cat package.json) 2>&1 | cat", false),
