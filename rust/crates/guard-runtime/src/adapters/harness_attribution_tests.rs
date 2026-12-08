@@ -354,6 +354,16 @@ fn a_shared_interpreter_is_not_the_package_shim() {
 }
 
 #[test]
+fn a_parent_id_the_table_disagrees_with_is_not_a_signed_parent() {
+    let table = shim_table(&[(48, "/bin/bash"), (41, "/usr/local/bin/devin")]);
+    assert_eq!(signed_parent_harness(&table, 50, 48, devin_at(41)), None);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, devin_at(41)),
+        Some(("devin", 41))
+    );
+}
+
+#[test]
 fn only_two_leading_shim_processes_are_skipped() {
     let table = format!(
         "50 49 {SHIM}\n49 48 {SHIM}\n48 47 {SHIM}\n47 46 {SHIM}\n46 41 /bin/bash\n41 1 devin"

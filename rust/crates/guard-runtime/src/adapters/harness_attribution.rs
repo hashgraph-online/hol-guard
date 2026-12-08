@@ -299,7 +299,12 @@ fn signed_walk(
     trusted_passthrough: impl Fn(i64, &str) -> bool,
 ) -> Option<(&'static str, i64)> {
     let parents: HashMap<i64, (i64, &str)> = table.lines().filter_map(row).collect();
-    let own = parents.get(&pid).map(|(_, executable)| *executable)?;
+    // `ppid` was captured before this table. A row that names another parent
+    // is a reused process id, and that walk has no harness.
+    let (own_parent, own) = parents.get(&pid).copied()?;
+    if own_parent != ppid {
+        return None;
+    }
     let mut current = ppid;
     let mut seen = HashSet::new();
     let mut shim_left = SHIM_PROCESSES;
