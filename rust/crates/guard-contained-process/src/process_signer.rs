@@ -29,7 +29,9 @@ pub fn process_signed_by_team(_pid: i64, _team: &str) -> bool {
 }
 
 /// A Developer ID team identifier is ten upper-case letters and digits. Any
-/// other text never reaches the requirement language.
+/// other text never reaches the requirement language. The signature check is
+/// macOS-only, so other production builds omit this helper; tests still cover it.
+#[cfg(any(target_os = "macos", test))]
 fn valid_team(team: &str) -> bool {
     team.len() == 10
         && team

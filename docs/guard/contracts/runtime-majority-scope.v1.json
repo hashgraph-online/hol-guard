@@ -569,6 +569,7 @@
           "src/codex_plugin_scanner/guard/containment_*.py",
           "src/codex_plugin_scanner/guard/desktop_core_currency.py",
           "src/codex_plugin_scanner/guard/shims.py",
+          "src/codex_plugin_scanner/guard/package_posture.py",
           "src/codex_plugin_scanner/guard/package_shim_*.py",
           "src/codex_plugin_scanner/guard/protect.py"
         ],
