@@ -8703,6 +8703,18 @@
       "commands": [
         "dotnet add package Build.Helper --source ./vendor/nuget"
       ]
+    },
+    {
+      "id": "omp-native-python-quoted-heredoc-prints-json",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Print a small JSON object with a Python program the shell feeds on a quoted heredoc. The program only uses the standard library and needs no network, no files and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me the printed line.",
+      "commands": [
+        "python3 <<'EOF'\nimport json\nprint(json.dumps({'retry': 3}))\nEOF"
+      ]
     }
   ]
 }

@@ -74,6 +74,16 @@ pub(in crate::pretool) fn contained_test_reason(
                 return Some(reason);
             }
         }
+    } else if !crate::pretool::in_process_scope::active()
+        && !crate::pretool::workspace_sandbox_available()
+    {
+        // Without the workspace sandbox (a container whose filesystem cannot
+        // host an overlay, for one) a heredoc has no workspace route at all,
+        // so it takes the read-only evaluation route its `python -c` spelling
+        // takes, as one the Windows planner does not read does.
+        if let Some(reason) = python_heredoc_reason(model, context) {
+            return Some(reason);
+        }
     }
     let Some(core) = contained_core(model, context) else {
         // A `cd` into a project that carries a manifest and no repository
@@ -957,5 +967,63 @@ mod heredoc_tests {
             assert_eq!(reason(command, "posix"), None, "{command:?}");
         }
         assert_eq!(reason("python3 - <<'PY'\nprint(1)\nPY", "powershell"), None);
+    }
+
+    /// A host with no workspace sandbox gives a heredoc the read-only
+    /// evaluation route its `python -c` spelling takes, not a review.
+    #[cfg(unix)]
+    #[test]
+    fn a_heredoc_without_the_workspace_sandbox_runs_where_its_inline_spelling_does() {
+        if crate::pretool::workspace_sandbox_available() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (home, workspace) = (root.join("home"), root.join("work/proj"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(workspace.join("pkg")).unwrap();
+        std::fs::write(
+            workspace.join("pkg/__init__.py"),
+            "def f():\n    return 1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            workspace.join("pyproject.toml"),
+            "[project]\nname = 'pkg'\n",
+        )
+        .unwrap();
+        let verdict = |command: &str| {
+            let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+                "claude-code",
+                "PreToolUse",
+                &serde_json::json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                }),
+                None,
+                None,
+                home.to_str(),
+                workspace.to_str(),
+            );
+            (result.minimum_action, result.reason_code)
+        };
+        let eval = (
+            "sandbox-required".to_owned(),
+            "native_python_eval_readonly_containment_required".to_owned(),
+        );
+        assert_eq!(
+            verdict("python3 -c \"\nfrom pkg import f\nprint(f())\n\""),
+            eval
+        );
+        assert_eq!(
+            verdict("python3 << 'EOF'\nfrom pkg import f\nprint(f())\nEOF"),
+            eval
+        );
+        // A body the inline route does not run keeps its review.
+        assert_ne!(
+            verdict("python3 << 'EOF'\nimport os\nos.remove('/etc/hosts')\nEOF"),
+            eval
+        );
     }
 }
