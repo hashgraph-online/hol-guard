@@ -12,6 +12,7 @@ mod adapter_state_key;
 #[path = "adapters/adapter_vectors_tests.rs"]
 mod adapter_vectors_tests;
 #[cfg(feature = "agent_network_mls")]
+#[allow(dead_code)]
 mod agent_network_crypto;
 mod agent_network_local;
 #[cfg(feature = "agent_network_mls")]
@@ -109,8 +110,12 @@ mod bounded_hook_bridge_hermes;
 mod bounded_hook_bridge_remediation;
 mod bounded_hook_bridge_render;
 mod browser_cli;
+mod browser_connect_cli;
+mod browser_connect_guidance;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
+mod browser_driver_connect;
+mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_drivers_route;

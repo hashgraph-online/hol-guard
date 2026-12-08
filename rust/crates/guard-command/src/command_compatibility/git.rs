@@ -9,7 +9,8 @@ mod git_hooks_path;
 #[path = "git_inline_config.rs"]
 mod git_inline_config;
 pub(crate) use git_allow_scope::{
-    repository_routes_verified, runs_configured_program, subcommand_settles_uncertainty,
+    checkout_index_writes_work_tree_only, repository_routes_verified, runs_configured_program,
+    subcommand_settles_uncertainty,
 };
 pub(crate) use git_hooks_path::rooted_hooks_inert;
 use git_inline_config::inline_setting_is_inert;

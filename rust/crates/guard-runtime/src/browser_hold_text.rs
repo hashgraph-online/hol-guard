@@ -38,7 +38,9 @@ pub(crate) fn browser_hold_note(
     Some(if approval_can_unblock {
         format!(
             "Guard is holding this browser action on {site} until the person reviews it. \
-             Wait for their decision and do not retry the action in a loop."
+             Wait for their decision and do not retry the action in a loop. \
+             If a wait ends with the review still pending and you have no other work, \
+             end your turn and give the person the approval link."
         )
     } else {
         format!(

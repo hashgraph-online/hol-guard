@@ -49,6 +49,25 @@ fn python_names_are_recognized() {
 }
 
 #[test]
+fn only_python_interpreters_run_with_winsock() {
+    for path in [
+        r"C:\Program Files\Python312\python.exe",
+        r"C:\Python\python3.12.exe",
+    ] {
+        assert!(winsock(Path::new(path)), "{path}");
+    }
+    for path in [
+        r"C:\Program Files\nodejs\node.exe",
+        r"C:\Users\u\.cargo\bin\cargo.exe",
+        r"C:\Program Files\Go\bin\go.exe",
+        r"C:\Program Files\Git\cmd\git.exe",
+        r"C:\Python\pythonw.exe",
+    ] {
+        assert!(!winsock(Path::new(path)), "{path}");
+    }
+}
+
+#[test]
 fn credential_and_bulky_paths_are_withheld() {
     let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
         .iter()

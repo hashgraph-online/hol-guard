@@ -8,6 +8,11 @@ A case that runs under its own signed extension-control layer is the one
 exception: the static gate replays every row under the fresh-home defaults, so
 it cannot hold that case's allow. Those cases keep their Rust coverage and
 `tests/test_gauntlet_kubernetes_allow_wiring.py` checks the layer they get.
+
+The isolated-account lane's cases are the other: their allow needs the account's
+passwd home to be the fixture home, which the gate's temp-rooted home is not.
+They live in their own catalog, and this test reads it to keep that exemption
+explicit rather than silent.
 """
 
 from __future__ import annotations
@@ -16,6 +21,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from ci.gauntlet.isolated_account import CASES as ISOLATED_ACCOUNT_CASES
+from ci.gauntlet.isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from ci.gauntlet.kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -31,13 +38,20 @@ _TOKENS = {
 }
 
 
+def _scenarios() -> list[dict]:
+    return [
+        scenario
+        for path in (_SCENARIOS, ISOLATED_ACCOUNT_CATALOG)
+        for scenario in json.loads(path.read_text(encoding="utf-8"))["scenarios"]
+    ]
+
+
 def _gauntlet_commands() -> set[str]:
-    scenarios = json.loads(_SCENARIOS.read_text(encoding="utf-8"))["scenarios"]
     commands: set[str] = set()
-    for scenario in scenarios:
+    for scenario in _scenarios():
         if scenario.get("expectation") != "allow" or scenario.get("oracle") != "native-tools":
             continue
-        if scenario.get("id") in KUBERNETES_ALLOW_CASES:
+        if scenario.get("id") in KUBERNETES_ALLOW_CASES | ISOLATED_ACCOUNT_CASES:
             continue
         for command in scenario.get("commands") or []:
             for placeholder, token in _TOKENS.items():
@@ -85,3 +99,11 @@ def test_every_gate_case_has_an_id_of_its_own() -> None:
     counted = Counter(case["id"] for case in json.loads(_GATE.read_text(encoding="utf-8"))["cases"])
     repeated = sorted(case_id for case_id, count in counted.items() if count > 1)
     assert not repeated, repeated
+
+
+def test_the_isolated_account_exemption_is_exactly_that_lane_s_catalog() -> None:
+    """Only the cases that need the lane's account skip the gate, and none of them sit in the core catalog."""
+    lane = {s["id"] for s in json.loads(ISOLATED_ACCOUNT_CATALOG.read_text(encoding="utf-8"))["scenarios"]}
+    core = {s["id"] for s in json.loads(_SCENARIOS.read_text(encoding="utf-8"))["scenarios"]}
+    assert lane == ISOLATED_ACCOUNT_CASES
+    assert not lane & core

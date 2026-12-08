@@ -122,6 +122,10 @@ pub enum Program {
     /// toolchain on the private copy with no network; `toolchain` is the
     /// `+name` the command carried.
     Cargo { toolchain: Option<String> },
+    /// `go build|test|vet ...` of a module the root holds that requires no
+    /// other module. The sink runs the Go toolchain found on `PATH` from a
+    /// copy of its root, on the private copy, with no network or module proxy.
+    Go,
 }
 
 /// What a run does with its standard error.
@@ -1361,6 +1365,8 @@ fn enter(
 
 #[path = "windows_workspace_cargo.rs"]
 pub mod cargo_step;
+#[path = "windows_workspace_go.rs"]
+pub mod go_step;
 #[path = "windows_workspace_home_bun.rs"]
 mod home_bun;
 #[path = "windows_workspace_host.rs"]
