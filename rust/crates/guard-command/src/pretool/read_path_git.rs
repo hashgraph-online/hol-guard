@@ -142,7 +142,17 @@ pub(in crate::pretool) fn git_config_document(
         .and_then(|file| file.take(65_537).read_to_string(&mut content))
         .is_ok()
         && content.len() <= 65_536
+        && !continued_line(&content)
         && crate::pretool::git_config_reads::file_text_free(&content)
+}
+
+/// Git joins a line that ends in a backslash with the next one, so a value can
+/// hide a credential across two physical lines that each look clean. Such a
+/// config keeps the ordinary hidden-path review.
+fn continued_line(content: &str) -> bool {
+    content
+        .lines()
+        .any(|line| line.trim_end_matches('\r').ends_with('\\'))
 }
 
 /// A linked worktree's `.git` pointer file: a small regular file whose only

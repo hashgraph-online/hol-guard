@@ -251,3 +251,16 @@ fn a_git_config_with_credentials_or_from_another_repository_stays_withheld() {
     let result = review_post_tool(&read_result(&layout, &layout.main, &other, GIT_CONFIG_TEXT));
     assert_ne!(result.model_output_action, "allow_original", "{result:?}");
 }
+
+#[test]
+fn a_git_config_with_a_continued_line_stays_withheld() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    let continued = format!(
+        "{GIT_CONFIG_TEXT}[remote \"origin\"]\n\turl = https://agent:\\\n{}@example.test/org/app.git\n",
+        "pw".repeat(8)
+    );
+    std::fs::write(&config, &continued).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, &continued));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+}
