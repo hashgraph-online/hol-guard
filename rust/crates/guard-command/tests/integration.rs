@@ -172,6 +172,7 @@ pub mod pretool_git_cd_reads;
 pub mod pretool_git_cd_temp_saves;
 pub mod pretool_git_check_ignore_globs;
 pub mod pretool_git_context_boundaries;
+pub mod pretool_git_context_stops;
 pub mod pretool_git_developer_checkout;
 pub mod pretool_git_editor_config_environment;
 pub mod pretool_git_execution_environment;
