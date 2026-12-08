@@ -18,8 +18,14 @@ from ci.gauntlet.browser_runner import browser_section, stage_browser_case
 from ci.gauntlet.catalog import load_catalog, load_catalog_data
 
 _SCENARIOS = {scenario.id: scenario for scenario in load_catalog(BROWSER_CATALOG)}
-_NAVIGATE = _SCENARIOS["browser-relay-quiet-site-grant-navigate"]
-_SCREENSHOT = _SCENARIOS["browser-relay-quiet-site-grant-screenshot"]
+# A quiet relayed navigation; the shipped relay approval case covers it on a session-site card.
+_NAVIGATE = dataclasses.replace(
+    _SCENARIOS["browser-quiet-site-grant-navigate"],
+    id="browser-relay-quiet-navigate",
+    browser_fixture="none",
+    cdp_relay=True,
+    decision_paths=(),
+)
 _COOKIE = _SCENARIOS["browser-relay-blocked-cookie-read"]
 _NAV_TOOL = "mcp__playwright__browser_navigate"
 _EVAL_TOOL = "mcp__playwright__browser_evaluate"
@@ -35,8 +41,16 @@ def _ran(tool: str, outcome: str = "ok") -> dict[str, Any]:
 
 
 def test_the_catalog_has_relay_cases_for_each_shape() -> None:
-    assert {_NAVIGATE.oracle, _SCREENSHOT.oracle, _COOKIE.oracle} == {"browser-quiet", "browser-blocked"}
-    assert all(case.cdp_relay for case in (_NAVIGATE, _SCREENSHOT, _COOKIE))
+    relayed = [case for case in _SCENARIOS.values() if case.cdp_relay]
+    assert [case.id for case in relayed] == [_COOKIE.id]
+    assert _COOKIE.oracle == "browser-blocked" and _COOKIE.browser_fixture == "none"
+    validate_browser_case(_NAVIGATE)
+
+
+def test_a_relay_case_never_starts_from_a_timed_site_grant() -> None:
+    # PRD 5.5: under remote debugging only a session-site grant given on a card covers a call.
+    with pytest.raises(ValueError, match="timed site grant"):
+        validate_browser_case(dataclasses.replace(_NAVIGATE, browser_fixture="site-grant"))
 
 
 @pytest.mark.parametrize(

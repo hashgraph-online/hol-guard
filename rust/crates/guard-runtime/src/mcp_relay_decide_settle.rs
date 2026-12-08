@@ -9,18 +9,27 @@ use std::time::Instant;
 const DEFAULT_APPROVAL_CENTER_ORIGIN: &str = "http://127.0.0.1:4781";
 
 pub(super) fn approval_center_origin(guard_home: &str, bound: Option<&str>) -> String {
+    live_approval_center_origin(guard_home, bound)
+        .unwrap_or_else(|| DEFAULT_APPROVAL_CENTER_ORIGIN.to_owned())
+}
+
+/// The bound origin, or else the port the authenticated daemon state records.
+/// A binding published before the daemon recorded where it listens carries no
+/// origin until the next publication, while the daemon already serves reviews
+/// there. `None` only when neither names one, never the default address.
+pub(super) fn live_approval_center_origin(guard_home: &str, bound: Option<&str>) -> Option<String> {
     if let Some(bound) = bound.filter(|origin| !origin.trim().is_empty()) {
-        return bound.to_owned();
+        return Some(bound.to_owned());
     }
-    crate::daemon_policy_authority::load_authenticated_daemon_state(Path::new(guard_home))
-        .and_then(|state| {
+    crate::daemon_policy_authority::load_authenticated_daemon_state(Path::new(guard_home)).and_then(
+        |state| {
             state
                 .get("port")
                 .and_then(Value::as_u64)
                 .filter(|port| (1..=u64::from(u16::MAX)).contains(port))
                 .map(|port| format!("http://127.0.0.1:{port}"))
-        })
-        .unwrap_or_else(|| DEFAULT_APPROVAL_CENTER_ORIGIN.to_owned())
+        },
+    )
 }
 
 /// Answer a forward or block route and queue or hold its evidence; a claimed

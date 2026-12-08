@@ -39,7 +39,7 @@ def test_a_macos_fixture_home_gets_its_own_unlocked_default_keychain(
     keychain = fixture_keychain.stage_fixture_keychain(home)
     assert keychain == home / fixture_keychain.KEYCHAIN_DIRECTORY / fixture_keychain.KEYCHAIN_NAME
     assert keychain.read_bytes() == b"empty keychain"
-    # A harness links the operator's Library/Keychains in later; the fixture keychain stays clear of it.
+    # The operator's Library/Keychains is never linked in.
     assert not (home / "Library" / "Keychains").exists()
     assert [argv[1] for argv, _ in calls] == ["create-keychain", "set-keychain-settings", "unlock-keychain"]
     assert all(argv[0] == fixture_keychain.SECURITY for argv, _ in calls)
@@ -57,11 +57,8 @@ def test_a_macos_fixture_home_gets_its_own_unlocked_default_keychain(
     resolved = home.resolve()
     fixture = str(resolved / fixture_keychain.KEYCHAIN_DIRECTORY / fixture_keychain.KEYCHAIN_NAME)
     assert [entry["DbName"] for entry in preferences["DefaultKeychain"]] == [fixture]
-    # The home's login keychain stays in the search list, after the fixture keychain.
-    assert [entry["DbName"] for entry in preferences["DLDBSearchList"]] == [
-        fixture,
-        str(resolved / "Library" / "Keychains" / "login.keychain-db"),
-    ]
+    # The fixture keychain is the only one searched: no case can ask for a login keychain's unlock.
+    assert [entry["DbName"] for entry in preferences["DLDBSearchList"]] == [fixture]
 
 
 def test_a_run_of_many_homes_starts_security_once_per_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -130,10 +127,10 @@ def test_a_real_fixture_keychain_is_the_homes_default_and_stores_a_key(tmp_path:
     assert stored.returncode == 0, stored.stderr
     found = security("find-generic-password", "-s", "guard-fixture", "-a", "fixture", "-w", str(keychain))
     assert found.returncode == 0 and found.stdout.strip() == "fixture-value"
-    # The copy keeps the no-timeout setting, and the login keychain is still searched after it.
+    # The copy keeps the no-timeout setting, and it is the only keychain the home searches.
     assert "no-timeout" in security("show-keychain-info", str(keychain)).stderr
     searched = security("list-keychains", "-d", "user").stdout.split()
-    assert len(searched) == 2 and "Library/Keychains/login.keychain" in searched[1]
+    assert len(searched) == 1 and searched[0].strip('"').endswith(fixture_keychain.KEYCHAIN_NAME)
     # A second home's keychain is a usable file of its own: its own item reads back, and the
     # first home's item is missing from it (exit 44 is "item not found", not "cannot read").
     other = tmp_path / "other"

@@ -70,6 +70,7 @@ class _ReceiptWriter:
     """Records receipt submissions; every other evidence call is accepted."""
 
     supports_final_pre_tool_activity = False
+    supports_hook_edge_evidence = True
 
     def __init__(self) -> None:
         self.receipts: list[object] = []
@@ -79,6 +80,20 @@ class _ReceiptWriter:
         return True
 
     def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+        return True
+
+    def submit_hook_edge_evidence(
+        self,
+        *,
+        receipt: object,
+        receipt_recorded: bool,
+        activity: object,
+        activity_recorded: bool,
+    ) -> bool:
+        if receipt is not None and not receipt_recorded:
+            self.submit_native_decision_receipt(receipt=receipt)
+        if isinstance(activity, dict) and not activity_recorded:
+            self.submit_pre_tool_activity(**activity)
         return True
 
     def submit_post_tool_activity(self, **_kwargs: object) -> bool:
@@ -228,7 +243,8 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
     # Evidence is submitted behind the answer; run it in line to observe it.
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native.run_resident_evidence", lambda _host, act: act()
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.run_resident_evidence",
+        lambda _host, act: act(),
     )
     activities: list[object] = []
     writer = _ReceiptWriter()
@@ -252,20 +268,17 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     assert activities == ([] if recorded else ["warn"])
 
 
-def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pre_tool_activity_uses_the_rust_edge_handoff(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     calls: list[dict[str, object]] = []
 
     class _FinalWriter:
-        supports_final_pre_tool_activity = True
+        supports_hook_edge_evidence = True
 
-        def submit_final_pre_tool_activity(self, **kwargs: object) -> bool:
+        def submit_hook_edge_evidence(self, **kwargs: object) -> bool:
             calls.append(kwargs)
             return True
-
-        def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
-            pytest.fail("legacy split handoff used")
 
     writer = _FinalWriter()
     host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
@@ -282,14 +295,45 @@ def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, m
     assert response["policy_action"] == "warn"
     assert calls == [
         {
-            "harness": "codex",
-            "payload": {"tool_name": "Bash"},
-            "response": {"policy_action": "warn", "prompted": False},
-            "settled": True,
             "receipt": {"decision_id": "decision-1"},
-            "receipt_id": "decision-1",
+            "receipt_recorded": False,
+            "activity": {
+                "harness": "codex",
+                "payload": {"tool_name": "Bash"},
+                "response": {"policy_action": "warn", "prompted": False},
+                "settled": True,
+            },
+            "activity_recorded": False,
         }
     ]
+
+
+def test_edge_handoff_links_a_previously_recorded_receipt_once(native_hook_force: Path, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    writer = _writer(store)
+    host = type("Host", (), {"activity_writer": writer})()
+    receipt = _valid_native_receipt()
+    payload = {"tool_name": "Bash", "tool_use_id": "call-1", "tool_input": {"command": "echo evidence"}}
+    try:
+        evidence.submit_edge_receipt(host, receipt, recorded=False)
+        for already_recorded in (False, True):
+            evidence._record_native_pre_activity(
+                host,
+                "codex",
+                payload,
+                {"policy_action": "warn"},
+                receipt,
+                receipt_recorded=True,
+                recorded=already_recorded,
+            )
+        assert writer.stats()["receipt_accepted"] == 1
+    finally:
+        assert writer.stop(timeout_seconds=5)
+    with sqlite3.connect(store.path) as connection:
+        rows = connection.execute("select receipt_id from command_activity").fetchall()
+    assert rows == [(receipt["decision_id"],)]
 
 
 @pytest.mark.parametrize(

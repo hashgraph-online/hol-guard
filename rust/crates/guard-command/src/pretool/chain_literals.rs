@@ -154,7 +154,12 @@ fn project(
     // HOME is the declared home.
     let opened = inert::project(&command, allowed).or_else(|| {
         let home = context.home_dir.filter(|_| context.shell_home_matches);
-        let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)?;
+        // A conditional or polling loop opens as the steps written inside it.
+        let unrolled: String =
+            crate::pretool::for_loop_unroll::unroll_at(&command, home).or_else(|| {
+                let masked = crate::shell_comment_lines::mask_comments(&command);
+                crate::pretool::control_flow_flatten::flatten(&masked)
+            })?;
         inert::project(&unrolled, allowed)
     });
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
@@ -196,9 +201,16 @@ fn project(
         .filter(|_| context.shell_home_matches)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
+    // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
+    // opens once those name the literal directory they expand to.
+    let reopened = (opened.is_none() && base != command)
+        .then(|| inert::project(base, allowed))
+        .flatten();
+    let base = reopened.as_deref().unwrap_or(base);
     let Some(substituted) = loop_settings_hold
         .then(|| substitute_in(base, Some(context)))
         .flatten()
+        .or(reopened)
         .or(homed)
         .or(directory)
         .or(opened)

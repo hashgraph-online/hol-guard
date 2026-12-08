@@ -106,19 +106,25 @@ impl BrowserPage {
         self.covering = true;
     }
 
-    /// The allowed call `message` will be written: it opens a cover for its destination, armed
-    /// only when the call is written (`browser_relay_cover.rs`).
+    /// The allowed call `message` will be written: it opens a cover for its destination, or a
+    /// page cover for the known page's origin when it names none, armed only when the call is
+    /// written (`browser_relay_cover.rs`).
     pub(crate) fn cover(&self, message: &Value) {
+        let (true, Some(call)) = (self.covering, crate::browser_relay_cover::call_key(message))
+        else {
+            return;
+        };
         let destination = message
             .get("params")
             .and_then(Value::as_object)
             .and_then(crate::browser_relay_cover::call_destination);
-        if let (true, Some(url), Some(call)) = (
-            self.covering,
-            destination,
-            crate::browser_relay_cover::call_key(message),
-        ) {
+        if let Some(url) = destination {
             crate::browser_relay_cover::open(&call, url);
+        } else if let Some(origin) = self
+            .current()
+            .and_then(guard_browser_relay::targets::origin)
+        {
+            crate::browser_relay_cover::open_page(&call, &origin);
         }
     }
 

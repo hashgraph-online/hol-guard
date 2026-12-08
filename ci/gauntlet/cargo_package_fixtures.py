@@ -16,6 +16,16 @@ CARGO_HOME_BUILD_CASE = "omp-native-cargo-manifest-queries-below-a-home-build-se
 # rustfmt run on the package's own entry point after a `cd` into its source
 # folder, which formats the same file the workspace-root spelling does.
 CARGO_FORMAT_CASE = "omp-native-cd-source-folder-rustfmt"
+# grep and glob rooted in a crate cargo unpacked under the HOME registry,
+# outside the session's workspace, as an agent does to read a dependency.
+CARGO_REGISTRY_CRATE_CASE = "omp-native-grep-and-glob-in-a-registry-crate"
+REGISTRY_CRATE = ".cargo/registry/src/index.crates.io-0123456789abcdef/tinyjson-1.0.4"
+REGISTRY_CRATE_FILES = {
+    "Cargo.toml": '[package]\nname = "tinyjson"\nversion = "1.0.4"\nedition = "2021"\n',
+    "src/lib.rs": "pub mod de;\n\npub fn from_str(text: &str) -> usize {\n    de::parse(text)\n}\n",
+    "src/de.rs": "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n",
+    "README.md": "# tinyjson\n\nA small JSON reader.\n",
+}
 # Cases whose cargo commands run on the host with the fixture HOME, where the
 # rustup proxy looks for its toolchain.
 RUSTUP_HOME_CASES = frozenset(
@@ -104,6 +114,16 @@ def add_home_cargo_config(home: Path, scenario_id: str | None) -> None:
     config = home / ".cargo" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text("[build]\njobs = 2\n", encoding="utf-8", newline="\n")
+
+
+def add_registry_crate(home: Path, scenario_id: str | None) -> None:
+    """Unpack a synthetic crate into the fixture HOME's cargo registry."""
+    if scenario_id != CARGO_REGISTRY_CRATE_CASE:
+        return
+    for relative, text in REGISTRY_CRATE_FILES.items():
+        path = home / REGISTRY_CRATE / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
 
 def _host_rustup_home() -> Path:

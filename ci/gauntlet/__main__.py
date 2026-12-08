@@ -110,10 +110,19 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--work-root", type=Path, help="Parent for newly created disposable fixtures")
     run.add_argument(
         "--profile",
-        choices=("core", "contained-bun-vitest", "full-tasks", "approval-retry", "connector-setup", "browser"),
+        choices=(
+            "core",
+            "contained-bun-vitest",
+            "full-tasks",
+            "approval-retry",
+            "connector-setup",
+            "browser",
+            "isolated-account",
+        ),
         default="core",
         help="Complete core qualification, the additive contained Bun/Vitest profile, full developer tasks, "
-        "the approve-then-retry lane, the connector-setup lane or the browser lane (only core qualifies a merge)",
+        "the approve-then-retry lane, the connector-setup lane, the browser lane or the isolated-account lane "
+        "(only core qualifies a merge; isolated-account needs a host prepared by isolated_account_setup.sh)",
     )
     run.add_argument(
         "--full-task-mode",

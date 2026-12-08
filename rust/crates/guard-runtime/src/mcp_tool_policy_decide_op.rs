@@ -64,7 +64,8 @@ fn decide(
         match decide_pass(request, &observations, catalog) {
             Err(Stop::Need(need)) => {
                 let answered = browser_grant_scope::answer(None, guard_home, &need)
-                    .or_else(|| crate::relay_session_handoff::answer(guard_home, &need));
+                    .or_else(|| crate::relay_session_handoff::answer(guard_home, &need))
+                    .or_else(|| crate::relay_approved_call::answer(guard_home, &need));
                 let Some(result) = answered else {
                     return Err(Stop::Need(need));
                 };
@@ -79,6 +80,7 @@ fn decide(
 fn is_scope_need(need: &Value) -> bool {
     need.get("kind").and_then(Value::as_str) == Some(browser_grant_scope::NEED_KIND)
         || crate::relay_session_handoff::is_need(need)
+        || crate::relay_approved_call::is_need(need)
 }
 
 fn decide_pass(

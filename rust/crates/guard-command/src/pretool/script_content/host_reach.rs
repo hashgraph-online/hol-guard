@@ -64,7 +64,7 @@ pub(in crate::pretool) use computed::python_reaches_host_beyond_dynamic_code;
 mod workspace;
 
 use super::system_files::lexical;
-use super::{code_lines, Language};
+use super::{code_line_views, Language};
 use literals::{format_template, literal_value, spec_fill};
 use shell::{command_reaches, git_config_list_writes, unquote};
 use signals::signals_processes;
@@ -495,20 +495,24 @@ impl Graph {
 /// the program loads.
 pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bool {
     let source = workspace::localize(source, &graph.workspace);
-    let code = code_lines(Language::Python, &source);
-    reaches_beyond_dynamic_code(&code, graph)
+    let views = code_line_views(Language::Python, &source);
+    let code = views.join("\n");
+    reaches_beyond_dynamic_code(&code, &views, graph)
         || DYNAMIC_CODE.is_match(&super::constant_import::without_constant_imports(
             &code,
             graph.imports_unshadowed,
         ))
 }
 
-fn reaches_beyond_dynamic_code(code: &str, graph: &Graph) -> bool {
+/// The path screen reads each of `code`'s `views` apart (`code_line_views`).
+fn reaches_beyond_dynamic_code(code: &str, views: &[String], graph: &Graph) -> bool {
     HOST_MODULE.is_match(code)
         || super::constant_import::held(code, |imports| HOST_MODULE.is_match(imports))
         || signals_processes(code)
         || git_config_list_writes(code)
-        || names_outside_path(code, graph.docstrings_read)
+        || views
+            .iter()
+            .any(|view| names_outside_path(view, graph.docstrings_read))
 }
 
 #[cfg(test)]

@@ -28,6 +28,10 @@ def write_org_repos(org: Path, home: Path) -> None:
         # A workflow named after a tool, and a published agent card whose name
         # is the vendor word on its own.
         _write(repository / ".github" / "workflows" / "docker.yml", "name: docker\n")
+        # A composite action and an issue form, the folders an agent searches
+        # when it edits the workflows that call them.
+        _write(repository / ".github" / "actions" / "setup" / "action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n")
+        _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
         # administrative tree, a credential store name and a compiled blob.

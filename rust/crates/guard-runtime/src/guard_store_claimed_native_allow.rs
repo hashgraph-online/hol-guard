@@ -239,6 +239,23 @@ pub(crate) fn settle_review(
     })
 }
 
+/// A reviewed response only needs a final spend if the caller can claim and
+/// the resident actually granted an approval. A distinct method prevents an
+/// older store from treating missing review evidence as an authorized spend.
+pub(crate) fn finish_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let status = args
+        .raw("final_review")
+        .and_then(|review| review.get("approval_reuse_status"));
+    if !args.flag("claim_saved_approval")? || !crate::native_admitted_call::accepted(status) {
+        return Ok(json!("unchanged"));
+    }
+    settle_review(connection, guard_home, args)
+}
+
 /// Normalize the raw hook payload used by the daemon retry adapter into the
 /// same identity fields the established claimed-review owner consumes.
 fn normalized_args(args: &Args<'_>) -> StoreResult<Map<String, Value>> {
@@ -246,14 +263,16 @@ fn normalized_args(args: &Args<'_>) -> StoreResult<Map<String, Value>> {
     let Some(payload) = args.raw("payload") else {
         return Ok(normalized);
     };
-    let facts = crate::hook_payload_facts_op::review_facts(payload)
-        .ok_or(StoreError::Invalid("native_hook_payload_facts_invalid"))?;
     let harness = args.str("harness")?;
-    let identity = args.str("identity")?;
-    normalized.insert(
-        "artifact_id".to_owned(),
-        json!(format!("{harness}:native-pretool:{}", facts.tool_name)),
+    let facts = crate::hook_payload_facts_op::review_facts(
+        payload
+            .as_object()
+            .ok_or(StoreError::Invalid("native_hook_payload_facts_invalid"))?,
+        harness,
+        None,
     );
+    let identity = args.str("identity")?;
+    normalized.insert("artifact_id".to_owned(), json!(facts.artifact_id));
     normalized.insert("artifact_name".to_owned(), json!(facts.tool_name));
     normalized.insert("launch_target".to_owned(), json!(facts.launch_target));
     normalized.insert("artifact_hash".to_owned(), json!(identity));

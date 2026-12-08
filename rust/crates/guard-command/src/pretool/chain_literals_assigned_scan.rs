@@ -292,8 +292,9 @@ pub(super) fn single_quoted(masked: &[char], spans: &[ShellCommandSubstitution])
     quoted
 }
 
-/// Whether the expansion at `start` is an argument of `echo`, ahead of any
-/// redirection in that command. It prints the value the judged command
+/// Whether the expansion at `start` is an argument of `echo`, or of a
+/// `printf` after a literal format whose conversions only print text, ahead
+/// of any redirection in that command. It prints the value the judged command
 /// printed, so it is read as the printed stand-in.
 pub(super) fn echoed(
     masked: &[char],
@@ -312,7 +313,19 @@ pub(super) fn echoed(
             break;
         }
     }
-    words.first().is_some_and(|program| program == "echo")
+    let printed = match words {
+        [program, ..] if program == "echo" => true,
+        // The value is never the format, which comes first and names no
+        // option (`-v` would make the next word a variable name).
+        [program, format, ..] if program == "printf" => {
+            super::own_word(masked, begin, start)
+                && !format.starts_with('-')
+                && !format.contains(['$', '`'])
+                && super::display::plain_format(format)
+        }
+        _ => false,
+    };
+    printed
         && !masked[begin..start].iter().any(|c| matches!(c, '<' | '>'))
         && !piped(masked, spans, begin)
 }

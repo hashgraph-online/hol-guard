@@ -4,21 +4,32 @@
 //! expansion here lets the native renderer answer the outage path without
 //! making Python choose a harness envelope.
 
+use std::sync::OnceLock;
+
 use serde_json::{Map, Value};
 
 const CONTRACT: &str = include_str!(
     "../../../../../src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json"
 );
 
-fn contract() -> Value {
-    serde_json::from_str(CONTRACT).expect("hook fail-closed contract parses")
+fn contract() -> &'static Value {
+    static DOCUMENT: OnceLock<Value> = OnceLock::new();
+    DOCUMENT
+        .get_or_init(|| serde_json::from_str(CONTRACT).expect("hook fail-closed contract parses"))
+}
+
+/// The bounded bridge's output mode when delivery of a reviewed hook fails.
+pub fn cli_bridge_outage(harness: &str) -> Option<&'static str> {
+    contract()["cli_bridge_outage"].get(harness)?.as_str()
 }
 
 fn compact_event(event: &str) -> String {
     event.trim().to_ascii_lowercase().replace(['_', '-'], "")
 }
 
-fn kind(event: &str, document: &Value) -> String {
+/// The fixed envelope kind for a failed hook at this event.
+pub fn event_kind(event: &str) -> &'static str {
+    let document = contract();
     let compact = compact_event(event);
     document["events"]
         .get(&compact)
@@ -32,7 +43,6 @@ fn kind(event: &str, document: &Value) -> String {
             })
         })
         .unwrap_or("lifecycle")
-        .to_owned()
 }
 
 fn fill(value: &Value, reason: &str, reason_code: &str, event: &str) -> Value {
@@ -67,7 +77,7 @@ pub fn response(
     prompt_reason: Option<&str>,
 ) -> Result<Map<String, Value>, &'static str> {
     let document = contract();
-    let response_kind = kind(event, &document);
+    let response_kind = event_kind(event);
     let selected_reason = if response_kind == "prompt" {
         prompt_reason
             .filter(|value| !value.is_empty())
@@ -77,7 +87,7 @@ pub fn response(
         reason
     };
     let envelopes = document["envelopes"]
-        .get(&response_kind)
+        .get(response_kind)
         .and_then(Value::as_object)
         .ok_or("native_hook_render_invalid")?;
     let template = envelopes

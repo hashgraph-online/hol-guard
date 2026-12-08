@@ -35,8 +35,29 @@ fn names_signed_in_user(original: &[String], index: usize) -> bool {
         && index
             .checked_sub(1)
             .and_then(|option| original.get(option))
-            .is_some_and(|option| USER_OPTIONS.contains(&option.as_str()))
+            .is_some_and(|option| {
+                USER_OPTIONS.contains(&option.as_str()) || short_user_option(original, option)
+            })
         && !original[..index].iter().any(|value| value == "--")
+}
+
+/// gh's one-letter user options, which mean a user only on these
+/// subcommands: `-a` is `--assignee` on `pr`/`issue` `create` and `list`,
+/// `-r` is `--reviewer` on `pr create`, and `-A` is `--author` on `pr` and
+/// `issue` `list`.
+/// The subcommand is read after any leading `--repo`/`--hostname` globals.
+fn short_user_option(original: &[String], option: &str) -> bool {
+    let command = options::strip_globals(original).unwrap_or(original);
+    let (Some(top), Some(subcommand)) = (command.first(), command.get(1)) else {
+        return false;
+    };
+    let pr_or_issue = matches!(top.as_str(), "pr" | "issue");
+    match option {
+        "-a" => pr_or_issue && matches!(subcommand.as_str(), "create" | "list"),
+        "-r" => top == "pr" && subcommand == "create",
+        "-A" => pr_or_issue && subcommand == "list",
+        _ => false,
+    }
 }
 
 /// `probe` is where native proofs run the segment (after a verified leading
@@ -49,13 +70,30 @@ pub(super) fn observe(
 ) {
     match classify(&segment.arguments, &segment.text) {
         Some(mut capabilities) => {
-            // One secret-free comment or review reply on the work tree's own
-            // repository is review conversation, owned like a routine
-            // review-thread resolution instead of a content mutation.
-            if capabilities == ["content_remote"]
-                && crate::pretool::github_conversation::current_repository_write(segment, probe)
-            {
-                capabilities = vec!["routine_review_thread_remote"];
+            // One secret-free comment, review reply, or issue or pull-request
+            // title or body edit on the work tree's own repository is review
+            // conversation, owned like a routine review-thread resolution
+            // instead of a content mutation.
+            // A pull request whose body comes from a checked file proposes
+            // the same change as one written inline.
+            if capabilities == ["content_remote"] {
+                if crate::pretool::github_conversation::current_repository_write(segment, probe) {
+                    capabilities = vec!["routine_review_thread_remote"];
+                } else if options::file_proposal(&segment.arguments).is_some_and(|proposal| {
+                    crate::pretool::github_conversation::current_repository_proposal(
+                        segment,
+                        proposal.selector.as_deref(),
+                        &proposal.file,
+                        &proposal
+                            .titles
+                            .iter()
+                            .map(String::as_str)
+                            .collect::<Vec<_>>(),
+                        probe,
+                    )
+                }) {
+                    capabilities = vec!["propose_remote"];
+                }
             }
             for capability in capabilities {
                 let (owner, permission_only) = github_owner(capability);
@@ -66,8 +104,46 @@ pub(super) fn observe(
                 }
             }
         }
+        // `gh api -F body=@path` reads a file the static classifier cannot
+        // see; the native proof reads and scans it.
+        None if file_field_only(segment)
+            && crate::pretool::github_conversation::current_repository_write(segment, probe) =>
+        {
+            result.permission(github_owner("routine_review_thread_remote").0, index, false);
+        }
         None => result.rule("command.github.unknown", index, true),
     }
+}
+
+/// Whether a `gh api` call is unclassified only because a `title` or `body`
+/// field reads `@<path>`: with each such value written literally, the static
+/// grammar accepts it, so every other literal check still holds.
+fn file_field_only(segment: &CommandSegmentV1) -> bool {
+    if segment.arguments.first().map(String::as_str) != Some("api") {
+        return false;
+    }
+    let mut replaced = false;
+    let literal: Vec<String> = segment
+        .arguments
+        .iter()
+        .map(|value| {
+            // A field may be attached to its option: `-Fbody=@x`, `--field=body=@x`.
+            let (option, field) = ["--field=", "-F"]
+                .iter()
+                .find_map(|option| value.strip_prefix(option).map(|rest| (*option, rest)))
+                .unwrap_or(("", value.as_str()));
+            match field.split_once("=@") {
+                Some((key, path))
+                    if matches!(key, "body" | "title") && !path.contains(['$', '`', '\0']) =>
+                {
+                    replaced = true;
+                    format!("{option}{key}=file")
+                }
+                _ => value.clone(),
+            }
+        })
+        .collect();
+    replaced && classify(&literal, &segment.text).is_some()
 }
 
 fn one(capability: &'static str) -> Capabilities {
@@ -174,7 +250,26 @@ fn classify(original: &[String], text: &str) -> Capabilities {
     if filters.any(|filter| !api::jq_is_static(filter) || !api::jq_formats_are_bare(filter)) {
         return None;
     }
-    options::validate_selectors(original)?;
+    // `gh pr create` attaches option values (`-FREADME.md`), so its options
+    // are read under their long names before the `--repo` screen looks for
+    // an `R` inside a one-letter cluster.
+    let long_names;
+    let leading = original.len() - options::strip_globals(original).map_or(0, <[String]>::len);
+    let selectors = if original.get(leading).is_some_and(|word| word == "pr")
+        && original
+            .get(leading + 1)
+            .is_some_and(|word| word == "create")
+    {
+        long_names = original[..leading + 2]
+            .iter()
+            .cloned()
+            .chain(options::long_create_options(&original[leading + 2..]))
+            .collect::<Vec<_>>();
+        long_names.as_slice()
+    } else {
+        original
+    };
+    options::validate_selectors(selectors)?;
     let args = options::strip_globals(original)?;
     // A trailing `--help` prints the subcommand's help and runs nothing, so
     // `gh repo delete owner/name --help` reads as locally as `gh --help`. The
@@ -295,7 +390,7 @@ fn classify(original: &[String], text: &str) -> Capabilities {
         }
     }
     if top == "pr" && subcommand == "create" {
-        return match options::inline_proposal(tail) {
+        return match options::inline_proposal(&options::long_create_options(tail)) {
             Some(true) => one("propose_remote"),
             Some(false) => one("content_remote"),
             None => None,

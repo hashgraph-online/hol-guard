@@ -45,7 +45,7 @@ def _run(tmp_path: Any, monkeypatch: Any, answer: str | None) -> tuple[dict[str,
     monkeypatch.setattr(review_module, "native_recording_only_for_binding", lambda *_a, **_k: False)
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker_native._record_native_pre_activity",
-        lambda _w, _h, _p, response, _r: response,
+        lambda _w, _h, _p, response, _r, **_flags: response,
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker_native._record_unavailable_native",
@@ -77,6 +77,7 @@ def test_the_final_claimed_spend_sends_the_hooks_answer_by_time(tmp_path, monkey
     response, sent = _run(tmp_path, monkeypatch, "allowed")
     assert response["policy_action"] == "allow"
     assert sent["spend"] is True
+    assert sent["final_response"]["approval_reuse_status"] == "accepted"
     assert sent["claimed_saved_allow_hash"] == "sha256:claimed"
     assert sent["spend_before_ms"] == pytest.approx(before + 5000, abs=1000)
 

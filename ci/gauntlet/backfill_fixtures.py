@@ -62,6 +62,9 @@ CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache
 ESCAPED_RUNBOOK_CASE = "omp-native-grep-escaped-runbook-then-glob-workflows"
 # That branch, recorded in `.git/config` the way `git push -u` leaves it.
 ESCAPED_RUNBOOK_BRANCH = "fix/rotate-token-cache"
+# A grep rooted at `.github` and a glob below `.github/actions`, the
+# folders an agent searches when it edits the workflows that call them.
+GITHUB_FOLDER_CASE = "omp-native-grep-and-glob-rooted-in-github-folder"
 # Reads of committed files in checkouts tools keep in hidden home folders.
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
 # Each checkout below the fixture home and the files it commits.
@@ -323,6 +326,12 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
+    if scenario_id == GITHUB_FOLDER_CASE:
+        return {
+            ".github/workflows/ci.yml": b"name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/setup\n",
+            ".github/actions/setup/action.yml": b"name: setup\nruns:\n  using: composite\n  steps:\n    - run: npm ci\n      shell: bash\n",
+            ".github/ISSUE_TEMPLATE/bug.yml": b"name: Bug report\nbody: []\n",
+        }
     if scenario_id == ESCAPED_RUNBOOK_CASE:
         return {
             "handbook/README.md": b"# Handbook\n\nOperational runbooks.\n",

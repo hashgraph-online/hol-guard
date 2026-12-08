@@ -39,7 +39,8 @@ const MAX_WATCH_AUTO_REVERT_HOURS: i64 = 168;
 pub(crate) const AGENT_NETWORKS_ENABLED: &str = "experimental_agent_networks_enabled";
 
 pub(crate) fn network_alpha_eligible() -> bool {
-    option_env!("HOL_GUARD_PACKAGE_VERSION").is_some_and(is_canonical_alpha_version)
+    cfg!(feature = "agent_network_mls")
+        && option_env!("HOL_GUARD_PACKAGE_VERSION").is_some_and(is_canonical_alpha_version)
         && crate::BUILD_SHA.len() == 40
         && crate::BUILD_SHA
             .bytes()

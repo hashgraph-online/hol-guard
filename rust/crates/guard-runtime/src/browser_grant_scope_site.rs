@@ -38,9 +38,10 @@ pub(super) fn site_selectors_for(
     if !at_first_epoch(phase, &filed, &hash) {
         return Ok(selectors);
     }
-    let hooked = crate::hook_direct::saved_decision::review_request::browser::as_hook_filed(
+    let hooked = crate::hook_direct::saved_decision::review_request::browser::as_hook_filed_from(
         &filed,
         &subject.harness,
+        &subject.artifact,
     );
     if let Some(hooked) = hooked {
         let handed = handed_session(ctx, subject, &hooked)?;
@@ -95,6 +96,47 @@ fn handed_session(
             Ok(Some(digest.clone()))
         }
         Some(Value::Null) => Ok(None),
+        _ => Err(Stop::Fail(ERR_OBSERVATION)),
+    }
+}
+
+/// Whether the harness's hook allowed this exact call on the user's approval moments ago
+/// (`relay_approved_call.rs`). Only a relayed browser call (one with a noise session and a hook
+/// identity for its driver) asks, and the resident claims the hook's row for this relay.
+pub(crate) fn hook_approved_call(
+    ctx: &Ctx,
+    subject: &McpToolPolicySubjectV1,
+    intent: Option<&BrowserAutomationIntentV1>,
+) -> Flow<bool> {
+    let Some(relay) = subject.noise_session.as_deref() else {
+        return Ok(false);
+    };
+    let Some(filed) = intent.and_then(filed_intent) else {
+        return Ok(false);
+    };
+    let Some(hooked) =
+        crate::hook_direct::saved_decision::review_request::browser::as_hook_filed_from(
+            &filed,
+            &subject.harness,
+            &subject.artifact,
+        )
+    else {
+        return Ok(false);
+    };
+    let text = |key| hooked.get(key).and_then(Value::as_str);
+    let (Some(server), Some(tool)) = (text("mcp_server_identity_hash"), text("mcp_tool_name"))
+    else {
+        return Ok(false);
+    };
+    let arguments = arguments_map(&subject.arguments);
+    let Some(call) = handoff::call_digest(&subject.harness, server, tool, &arguments) else {
+        return Ok(false);
+    };
+    match ctx
+        .ask(crate::relay_approved_call::need(&call, relay, server))?
+        .get("approved")
+    {
+        Some(Value::Bool(approved)) => Ok(*approved),
         _ => Err(Stop::Fail(ERR_OBSERVATION)),
     }
 }
@@ -173,3 +215,7 @@ fn selectors_in(
 #[cfg(test)]
 #[path = "browser_grant_scope_site_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "browser_grant_scope_approved_tests.rs"]
+mod approved_tests;

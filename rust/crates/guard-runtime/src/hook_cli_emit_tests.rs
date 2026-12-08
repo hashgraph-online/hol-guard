@@ -7,12 +7,28 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::cli_hook_emit_document;
+use super::{cli_hook_emit_document, cli_hook_emit_printed_document, PrintedDocument};
 
 const VECTORS: &str = include_str!("../testdata/hook_cli_emit/vectors.json");
 
 fn field<'a>(case: &'a Value, key: &str) -> &'a str {
     case[key].as_str().expect("vector field")
+}
+
+#[test]
+fn empty_documents_are_silent_only_when_the_event_cannot_pause() {
+    let printed = PrintedDocument { home_dir: None };
+    for (event, expected_stdout) in [
+        ("Stop", ""),
+        ("post_tool_call", ""),
+        ("PreToolUse", "{}"),
+        ("UserPromptSubmit", "{}"),
+    ] {
+        let output = cli_hook_emit_printed_document("codex", event, "{}", None, false, &printed)
+            .expect("CLI output");
+        assert_eq!(output["stdout"], expected_stdout, "{event}");
+        assert_eq!(output["exit_code"], 0, "{event}");
+    }
 }
 
 #[test]

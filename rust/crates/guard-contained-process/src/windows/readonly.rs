@@ -14,19 +14,29 @@
 //! handle-bound writes that never follow a link.
 //!
 //! An LPAC process cannot read the registry policy the loader consults when it
-//! first builds a module's activation context, so a manifest-bearing DLL fails
-//! to load until one exists. The runner builds those contexts beforehand for
-//! the installation's and the snapshot's binaries; this parses manifests only
-//! and runs no module code. Granting `registryRead` instead would also expose
-//! the user's HKCU hive, including persisted environment variables, so only a
-//! Node run, build or read-only, which cannot start Winsock without it,
-//! requests it.
+//! builds a module's activation context. The runner builds those contexts
+//! beforehand for the installation's and the snapshot's binaries (this parses
+//! manifests only and runs no module code), but recent Windows releases no
+//! longer reuse them inside the container: Python's interpreter DLL then fails
+//! with STATUS_ACCESS_DENIED. Every run therefore requests `registryRead`, which
+//! Winsock (and so Node) needs as well. That capability also opens the user's
+//! HKCU hive, including persisted environment variables, so the run starts under
+//! a restricted token whose second access check admits only Users, Everyone and
+//! a per-run SID: HKCU grants none of them, while machine keys, installed files
+//! and the run's own staged objects do.
+//!
+//! A `winsock` run leaves LPAC out and starts as a plain AppContainer under
+//! that same restricted token. LPAC refuses every socket, and Python's
+//! `asyncio` creates one when it is imported (a pytest plugin such as anyio
+//! imports it). The run still has no network capability, and the restricted
+//! token still keeps the user profile and HKCU closed.
 use super::AppContainer;
 use crate::bound_fs::{self, Directory};
 use crate::{CapturedOutput, Isolation, PinnedCommand};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -67,23 +77,56 @@ pub struct ReadonlySnapshotRun<'a> {
     pub job_limits: guard_runtime_windows_process::ResourceLimits,
     pub build: Option<BuildRun<'a>>,
     /// Run Node as a build does: copy the executable next to the snapshot, so
-    /// a per-user install the LPAC token cannot read still starts, and request
-    /// `registryRead`, without which Winsock and so Node fail to start.
+    /// a per-user install the LPAC token cannot read still starts.
     pub stage_executable: bool,
     /// A virtual environment outside the workspace that the run imports from,
     /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
     pub staged_environment: Option<StagedEnvironment<'a>>,
+    /// Repository metadata copied into the snapshot's `.git`, so that Git
+    /// started by the run reads the repository's state. `None` leaves `.git`
+    /// out, as the workspace copy always does.
+    pub git_metadata: Option<GitMetadata<'a>>,
+    /// Start without LPAC so the run can create sockets (Python's `asyncio`
+    /// does on import). It keeps the restricted token and has no network
+    /// capability; see the module notes.
+    pub winsock: bool,
+}
+
+/// The part of the workspace's `.git` directory a run that reads repository
+/// state needs. Only the paths `keep` admits are copied; the live
+/// configuration never is, because it can name credentials, helpers and
+/// programs Git would start. `config` is written in its place.
+pub struct GitMetadata<'a> {
+    /// `.git`-relative paths copied into the snapshot.
+    pub keep: &'a dyn Fn(&Path) -> bool,
+    /// The configuration written as the copy's `.git/config`.
+    pub config: &'a [u8],
+    /// Files written into the copy's `.git` after the copy, by `.git`-relative
+    /// path, such as objects prepared outside the container.
+    pub files: &'a [(PathBuf, Vec<u8>)],
+    pub max_entries: usize,
+    pub max_bytes: usize,
 }
 
 /// The directory beside the snapshot that holds a staged environment, so a run
 /// names it as `..\environment` from the snapshot root.
 pub const STAGED_ENVIRONMENT: &str = "environment";
+/// Stands in an environment value for the staged environment folder, which
+/// only exists once the run has begun.
+pub const ENVIRONMENT_FOLDER: &str = "{hol-guard-environment}";
+/// Stands in an environment value for the run's private temporary folder.
+pub const TEMPORARY_FOLDER: &str = "{hol-guard-temp}";
 
 /// A virtual environment the run imports from that does not sit in the
 /// workspace. It is copied whole, links included: it is an installed tree, not
 /// a checkout that could hold a second name for a withheld file.
 pub struct StagedEnvironment<'a> {
     pub source: &'a Path,
+    /// An environment-relative program the run starts from the copy instead
+    /// of the run's own `executable`, such as a toolchain's `bin\cargo.exe`.
+    /// The copy is not on the workspace, so the caller names it relative to
+    /// the environment and the runner anchors it once the copy exists.
+    pub executable: Option<&'a Path>,
     /// Environment-relative paths that never enter the copy.
     pub withhold: &'a dyn Fn(&Path) -> bool,
     pub max_entries: usize,
@@ -165,11 +208,16 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
-    // Only Node needs `registryRead` (Winsock will not start without it). A
-    // workspace Python build shares the build path but must not see HKCU.
-    if run.stage_executable {
-        container.allow_registry_read()?;
+    // The loader and Winsock need `registryRead`; the restricted token the run
+    // starts under keeps HKCU closed (see the module notes).
+    container.allow_registry_read()?;
+    if run.winsock {
+        container.allow_winsock()?;
     }
+    let staged_program = run
+        .staged_environment
+        .as_ref()
+        .is_some_and(|environment| environment.executable.is_some());
     if run.build.is_some() {
         // Granted while empty, so every copied object inherits write access.
         container.grant(&snapshot, true, true)?;
@@ -188,6 +236,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         &mut Budget::default(),
     )?;
     drop(workspace);
+    if let Some(git) = &run.git_metadata {
+        git::copy_git_metadata(run.workspace, &snapshot, git);
+    }
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
@@ -230,6 +281,10 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             &mut Budget::default(),
         )?;
         grant_snapshot(&container, &target)?;
+        if let Some(program) = environment.executable {
+            bound_fs::relative_components(program)?;
+            executable = target.join(program);
+        }
     }
     if run.stage_executable
         || run
@@ -261,11 +316,42 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     }
     container.grant(&home, true, true)?;
     container.grant(&temp, true, true)?;
+    // Python and pytest stat the folder above the one a run works in; the
+    // run may read that folder's attributes, never its listing.
+    container.allow_attributes(staging.path())?;
     // Windows points an AppContainer's TEMP and LOCALAPPDATA at its package
     // folder under the supplied LOCALAPPDATA; create it inside private HOME.
     fs::create_dir_all(home.join("Packages").join(&name).join("AC").join("Temp"))?;
-    let mut environment = private_environment(run.environment, &home, &temp);
-    if run.build.is_some() {
+    // Only the caller's own values carry folder markers: the paths this
+    // runner generates are never searched for them.
+    let mut caller_environment = run.environment.to_vec();
+    anchor_folders(
+        &mut caller_environment,
+        &staging.path().join(STAGED_ENVIRONMENT),
+        &temp,
+    );
+    let mut environment = private_environment(&caller_environment, &home, &temp);
+    // Git looks for a repository in every folder above the run's directory.
+    // The staging folder above the snapshot is not granted, so the search
+    // must stop below it: Git then reports that it finds no repository
+    // instead of failing on a folder it cannot open. The leading empty entry
+    // keeps Git from resolving the path, which it could not open either. Git
+    // then also leaves the entry as written and compares it with its working
+    // directory, which it spells with forward slashes, so this entry must too.
+    let ceiling = format!(";{}", staging.path().to_string_lossy().replace('\\', "/"));
+    environment.push(("GIT_CEILING_DIRECTORIES".into(), ceiling.into()));
+    if run.git_metadata.is_some() {
+        // The copied repository belongs to whoever owns the staging folder,
+        // which an elevated session makes the Administrators group, and Git
+        // refuses a repository it does not own. The container sees no
+        // repository but this copy, whose configuration the caller wrote.
+        environment.extend([
+            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            ("GIT_CONFIG_KEY_0".into(), "safe.directory".into()),
+            ("GIT_CONFIG_VALUE_0".into(), "*".into()),
+        ]);
+    }
+    if run.build.is_some() && !staged_program {
         staged_search_path(&mut environment, &executable);
     }
     anchored_launcher(&mut environment, &snapshot.join(&cwd));
@@ -315,6 +401,10 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     Ok(output)
 }
 
+/// Copies the admitted part of `workspace/.git` into the snapshot and writes
+/// `git.config` as its configuration. A `.git` that is not a plain directory
+/// (a linked worktree's `.git` file, a link) or that does not fit the budget
+/// leaves the snapshot without one, so Git in the run finds no repository.
 /// An LPAC process cannot read a per-user install, so the binary itself is
 /// copied next to the snapshot. Only a self-contained executable such as
 /// `node.exe` runs this way; it loads nothing else from its install.
@@ -501,6 +591,45 @@ fn private_environment(
     environment
 }
 
+/// Fills the folder names a caller could not know before the staging folder
+/// existed into the values that spell them. The values are read as the wide
+/// text Windows keeps, so a value that is not valid Unicode still gets its
+/// markers filled and keeps every other unit as it was, and one pass over the
+/// caller's text never rescans what it has just written.
+fn anchor_folders(environment: &mut [(OsString, OsString)], staged: &Path, temp: &Path) {
+    let markers: [(Vec<u16>, Vec<u16>); 2] = [
+        (
+            ENVIRONMENT_FOLDER.encode_utf16().collect(),
+            staged.as_os_str().encode_wide().collect(),
+        ),
+        (
+            TEMPORARY_FOLDER.encode_utf16().collect(),
+            temp.as_os_str().encode_wide().collect(),
+        ),
+    ];
+    for (_, value) in environment.iter_mut() {
+        let wide: Vec<u16> = value.encode_wide().collect();
+        let mut anchored = Vec::with_capacity(wide.len());
+        let mut changed = false;
+        let mut index = 0;
+        'scan: while index < wide.len() {
+            for (marker, replacement) in &markers {
+                if wide[index..].starts_with(marker) {
+                    anchored.extend_from_slice(replacement);
+                    index += marker.len();
+                    changed = true;
+                    continue 'scan;
+                }
+            }
+            anchored.push(wide[index]);
+            index += 1;
+        }
+        if changed {
+            *value = OsString::from_wide(&anchored);
+        }
+    }
+}
+
 fn budget_exceeded() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -511,6 +640,14 @@ fn budget_exceeded() -> io::Error {
 #[cfg(test)]
 #[path = "readonly_env_tests.rs"]
 mod env_tests;
+#[path = "readonly_git.rs"]
+mod git;
+#[cfg(test)]
+#[path = "readonly_git_tests.rs"]
+mod git_tests;
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "readonly_winsock_tests.rs"]
+mod winsock_tests;

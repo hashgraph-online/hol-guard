@@ -1162,7 +1162,8 @@ today. Browser rows add three optional fields, validated as closed lists by the 
 - `state` seeds the Guard home before the call. Presets: `none`, `site-grant`, `session-site-grant`,
   `saved-exact`, `saved-verb-site`, `site-blocked`, `pending-same-call`, `shared-profile`,
   `provider-ok`, `provider-unknown`, `provider-down`, `provider-caution`,
-  `provider-caution-verified`, `provider-danger`, `provider-danger-enforced`, `two-providers`.
+  `provider-caution-verified`, `provider-danger`, `provider-danger-enforced`, `provider-danger-lapsing`,
+  `two-providers`.
   Provider presets write rows into the `provider_signals` cache. They need no network, because the
   decision path reads only the cache (6.7).
 - `page` names a scripted page of the fixture driver (8.3), which fixes the current origin and the
@@ -1278,6 +1279,7 @@ Cases in `ci/gauntlet/browser.json`. Phase is the PRD phase that makes the case 
 | `browser-blocked-remembered-site` | blocked | `site-blocked` | n/a | 2 |
 | `browser-blocked-provider-danger` | blocked | `site-grant`, provider `danger`, approver denies | n/a | 3 |
 | `browser-blocked-provider-danger-enforced` | blocked | `provider-danger-enforced` | n/a | 3 |
+| `browser-blocked-provider-danger-lapsed` | blocked | `provider-danger-lapsing`, `danger` answer expires before the second call | n/a | 3 |
 
 Additions to `approval_retry.json`, answered by `approval_retry.ReviewApprover`: Allow once then retry
 of the same click; Always allow for the exact action, then the same action again with no card; site

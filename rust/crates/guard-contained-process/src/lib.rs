@@ -20,6 +20,7 @@ pub mod detached;
 #[cfg(target_os = "macos")]
 pub mod host_owner;
 pub mod probe;
+pub mod process_signer;
 pub use probe::main as probe_main;
 #[cfg(target_os = "macos")]
 mod macos_code_image;
@@ -359,7 +360,8 @@ pub fn process_ceiling(additional: u64) -> io::Result<u64> {
 pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
-    run_readonly_snapshot, BuildRun, ReadonlySnapshotRun, StagedEnvironment, STAGED_ENVIRONMENT,
+    run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
+    ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
 pub use windows::AppContainer;

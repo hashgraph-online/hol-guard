@@ -189,3 +189,100 @@ fn another_relay_cannot_borrow_a_handed_session() {
     let borrowed = settled(Some(&other), Some(home.path()));
     assert!(bound.iter().all(|selector| !borrowed.contains(selector)));
 }
+
+const CURSOR: &str = "cursor";
+const PACKAGE: &str = "@playwright/mcp";
+
+/// The fixture's call made by a Cursor relay whose own launch runs `PACKAGE`.
+fn cursor_subject(session: &str) -> McpToolPolicySubjectV1 {
+    let mut subject = super::super::tests::subject();
+    subject.harness = CURSOR.to_owned();
+    subject.noise_session = Some(session.to_owned());
+    subject.artifact.metadata["mcp_server_identity"]["package_name"] = Value::from(PACKAGE);
+    subject
+}
+
+/// The hook form Cursor's hook files the fixture's call under: it names the server by the
+/// package its launch runs, not by its configuration key.
+fn cursor_hook_form() -> Value {
+    let mut filed = relay_filed();
+    filed["mcp_server_name"] = Value::from(PACKAGE);
+    as_hook_filed(&filed, CURSOR).expect("hook form")
+}
+
+/// The selectors the relay tries for `subject`, answering each need from `home`.
+fn settled_for(subject: &McpToolPolicySubjectV1, home: &Path) -> Vec<String> {
+    let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
+        .expect("normalizes")
+        .expect("browser intent");
+    let risks = vec![RISKS[0].to_owned()];
+    let mut observed = Vec::new();
+    for _ in 0..4 {
+        let ctx = Ctx {
+            observations: &observed,
+            lookup: None,
+            memo: None,
+            catalog: None,
+            provider_store: None,
+            page_url: None,
+            page_script_hashes: &[],
+        };
+        match selectors_in_order(&ctx, Phase::Initial, subject, Some(&intent), &risks) {
+            Ok(selectors) => return selectors,
+            Err(Stop::Need(need)) => {
+                let result = if crate::relay_session_handoff::is_need(&need) {
+                    crate::relay_session_handoff::answer(Some(home), &need)
+                } else {
+                    answer(None, Some(home), &need)
+                };
+                observed.push(McpToolPolicyObservationV1 {
+                    need,
+                    result: result.unwrap(),
+                });
+            }
+            Err(_) => panic!("expected selectors or a scope need"),
+        }
+    }
+    panic!("the flow kept asking for the driver scope");
+}
+
+#[test]
+fn a_cursor_relay_takes_the_session_its_hook_handed_over_under_the_launched_package() {
+    let home = tempfile::tempdir().expect("home");
+    let hooked = cursor_hook_form();
+    let text = |key: &str| hooked[key].as_str().expect("named").to_owned();
+    let subject = cursor_subject(&"a".repeat(32));
+    let arguments = arguments_map(&subject.arguments);
+    let hash = driver_identity_hash(home.path(), &hooked).expect("hook driver identity");
+    let mut scoped = scoped_intent(&hooked, Some(&hash), &arguments, CURSOR, None);
+    let unbound = site_grant_selectors(&scoped, &RISKS);
+    scoped["session_ref_digest"] = Value::String(HANDED.to_owned());
+    let bound: Vec<String> = site_grant_selectors(&scoped, &RISKS)
+        .into_iter()
+        .filter(|selector| !unbound.contains(selector))
+        .collect();
+    assert!(!bound.is_empty(), "a session-site grant names the session");
+    let call = crate::relay_session_handoff::call_digest(
+        CURSOR,
+        &text("mcp_server_identity_hash"),
+        &text("mcp_tool_name"),
+        &arguments,
+    )
+    .expect("call digest");
+    crate::relay_session_handoff::Handoff {
+        guard_home: home.path().to_path_buf(),
+        call_digest: call,
+        session_ref_digest: HANDED.to_owned(),
+        server_identity_hash: text("mcp_server_identity_hash"),
+    }
+    .record();
+    let tried = settled_for(&subject, home.path());
+    assert!(
+        unbound.iter().all(|selector| tried.contains(selector)),
+        "the hook's grants under the launched package are tried: {tried:?}"
+    );
+    assert!(
+        bound.iter().all(|selector| tried.contains(selector)),
+        "the handed session scopes the hook's grants: {tried:?}"
+    );
+}

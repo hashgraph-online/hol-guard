@@ -5,6 +5,8 @@
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::context_assistance_op::FEATURE,
+    crate::hook_review_pause_op::FEATURE,
+    crate::hook_review_pause_effect_op::FEATURE,
     crate::swarm_op::FEATURE,
     crate::context_assistance_op::WORKSPACE_FEATURE,
     crate::context_assistance_op::ACTION_FEATURE,
@@ -105,11 +107,13 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::RUNTIME_DETECTOR_RUN_FEATURE,
     guard_contracts::RUNNER_AUTHORITY_FEATURE,
     guard_contracts::LOCAL_CLI_GRANT_FEATURE,
+    guard_contracts::LOCAL_CLI_REALLOW_FEATURE,
     guard_contracts::LOCAL_CLI_HOOK_FEATURE,
     guard_contracts::HOOK_LOCAL_CLI_RULE_FEATURE,
     guard_contracts::EDGE_LOCAL_CLI_RULE_FEATURE,
     guard_contracts::EDGE_LOCAL_CLI_RULE_STAMP_FEATURE,
     guard_contracts::EDGE_REVIEW_EVIDENCE_FEATURE,
+    guard_contracts::EDGE_REVIEW_PAYLOAD_FACTS_FEATURE,
     guard_contracts::CONNECTOR_SETUP_CONTEXT_FEATURE,
     guard_contracts::ARTIFACT_RISK_FEATURE,
     guard_contracts::SUPPLY_CHAIN_BUNDLE_VERIFY_FEATURE,

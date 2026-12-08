@@ -64,6 +64,7 @@ fn cli_availability_owns_event_posture_without_a_resident() {
 
     let output = cli_availability(br#"{"hook_event_name":"copilotPermissionRequest"}"#).unwrap();
     assert_eq!(output["event_name"], "PermissionRequest");
+    assert_eq!(output["worker_event_name"], "copilotPermissionRequest");
 }
 
 #[test]

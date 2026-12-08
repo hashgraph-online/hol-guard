@@ -31,6 +31,8 @@
 
 use std::collections::BTreeSet;
 
+pub(super) use super::quotes::with_default_substitutions_plain;
+
 #[path = "native_command_unmodeled_clock.rs"]
 mod clock;
 #[path = "native_command_unmodeled_substitution_export.rs"]
@@ -79,8 +81,7 @@ pub(super) struct BoundedSubstitutions {
     pub(super) text: String,
     /// The programs the substitutions run and the commands their output
     /// reaches. The floor reads every name in the text instead, so only the
-    /// scan's tests read this set.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// scan's tests and the listing-only check read this set.
     pub(super) programs: BTreeSet<String>,
     /// The commands a substitution's output reaches: the program it is an
     /// argument of, and every command that expands a value one keeps. Their

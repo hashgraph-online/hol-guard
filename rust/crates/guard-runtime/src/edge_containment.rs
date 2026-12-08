@@ -33,7 +33,6 @@ pub(super) const KEPT: &str = "kept";
 const SINK_ROUTE: &str = "sink";
 const CURSOR: &str = "cursor";
 const ROUTED_REASON: &str = "native_contained_execution_routed";
-const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 /// A review pauses for approval before any containment step.
 const REVIEW_ACTIONS: [&str; 2] = ["review", "require-reapproval"];
 
@@ -198,7 +197,7 @@ fn inputs(
         harness: harness.to_owned(),
         platform: host_platform().to_owned(),
         bridge: false,
-        receipt_only: payload.get(RECEIPT_ONLY_FIELD) == Some(&Value::Bool(true)),
+        receipt_only: crate::hook_payload_facts_op::receipt_only(payload),
         event_name: payload_text(&["hook_event_name", "hookEventName"]),
         tool_name: payload_text(&["tool_name", "toolName"]),
         tool_input: payload_value(&["tool_input", "toolInput"]),

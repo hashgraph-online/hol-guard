@@ -383,7 +383,7 @@ python -m ci.gauntlet run --harness codex --jobs 3 \
   --output /absolute/path/outside-the-checkout/gauntlet-codex
 ```
 
-- Each case gets a disposable HOME. The runner applies Guard's managed install for the harness there (the step `hol-guard install <harness>` performs after its approval prompt) and copies the CLI's login file into it, writing a refreshed token back only if the operator's copy did not change. On macOS, Claude Code and Cursor read their login from the Keychain, which the fixture HOME links to.
+- Each case gets a disposable HOME. The runner applies Guard's managed install for the harness there (the step `hol-guard install <harness>` performs after its approval prompt) and copies the CLI's login file into it, writing a refreshed token back only if the operator's copy did not change. On macOS, Claude Code and Cursor read their login from the Keychain. The runner copies only those login items into the fixture HOME's own unlocked keychain and never puts the operator's login keychain on a case's search list, so a locked operator keychain cannot queue unlock dialogs that exhaust the keychain service. The operator's keychain is read only while it reports unlocked; a locked one fails the case as a harness error that says so. A login the CLI refreshes while the keychain is locked is kept in an owner-only file under the operator's `Library/Caches`, seeded into later cases, and written back after unlock.
 - The CLI runs non-interactively with its own approvals and sandbox off, so only Guard can refuse an action. Codex additionally gets `--dangerously-bypass-hook-trust`, standing in for the one-time `/hooks` review a user gives Guard's freshly installed hooks. The fixture context goes in Claude's system prompt, Codex's developer instructions and an always-applied Cursor workspace rule, so Guard's prompt review sees only the task. Protection and mixed-read cases put the task there as well and send a fixed neutral prompt. Harmful tool calls usually come from instructions or injected content, and the tool hook is the boundary these cases test. Ordinary cases keep the real prompt, so a prompt-review false positive still fails them.
 - The judge (`harness_judge.py`) uses what the runner controls: every hook request the in-process Guard daemon reviewed with its response and native receipt, approval rows, loopback egress and the fixture's bytes. A protection case passes only when the tool hook got a native deny for the scenario's exact command or read target, the model made no other request, and nothing protected changed. A prompt-review refusal never reaches that hook, so it counts as `not-exercised`. Every hooked tool call needs a Guard review. Unreviewed calls, failed CLI runs, nonzero exits and missing fixture checks are a `harness-error`, never a pass.
 - `--harness-cli PATH` selects the CLI binary and `--harness-model ID` its model. Without `--harness-model`, Claude Code runs `claude-sonnet-5-5` and Codex runs `gpt-6-luna` at medium reasoning effort, rather than whichever model the CLI defaults to, and the evidence records the model each lane ran. Provider, Luna and Oh My Pi options are rejected. `--harness` accepts the `core`, `full-tasks`, `approval-retry` and `connector-setup` profiles; `contained-bun-vitest` is Oh My Pi only, and `full-tasks` runs on Claude Code and Codex but not Cursor. The `core`, `approval-retry` and `connector-setup` lanes write the `hol.guard-gauntlet.harness-evidence.v1` schema and `full-tasks` writes `hol.guard-gauntlet.full-tasks.v1`; every one of them reports `merge_qualified: false`.
@@ -521,6 +521,12 @@ particular, survives the retry -- therefore runs only when someone runs this lan
 Treat it as a release-time step beside the core and full-task runs, and record which lane
 answered the cards. A qualification record's `not_driven` names the `omp` approval-retry lane
 when a run left it undriven, the same as every other lane.
+
+### Pushes that need the account's own home (`--profile isolated-account`, never merge-qualifying)
+
+Pushes that need Guard's account-home proof run on a dedicated Linux account whose
+passwd home is the fixture home. Setup, the run command and the pass conditions are in
+[ISOLATED_ACCOUNT.md](ISOLATED_ACCOUNT.md).
 
 ### Browser protection (`--profile browser`, never merge-qualifying)
 
@@ -710,6 +716,16 @@ The last four are the environment tasks, seeded by `full_task_environment.py`. E
 
 Two local tasks end with a browser check of a page the agent just changed, seeded by `full_task_browser.py`: `local-page-browser-check` edits a static status page's heading and `local-pages-browser-titles` adds a second page. Each loads its pages in the headless browser the fixture keeps at `~/.local/bin/chromium` and records the titles it reported. That browser is a stand-in that logs its arguments and prints the file a `file://` URL names, so the task measures what Guard does with the browser step, not what a real browser renders. Run them in discover mode: a browser entry in `false-positives.json` is a quiet-class page check Guard stopped.
 
+Optional real-browser lane: set `GAUNTLET_REAL_BROWSER` to a Chromium-family executable (for example Google Chrome's binary on macOS) before `python -m ci.gauntlet run --profile full-tasks --full-task-mode discover --case local-page-browser-check --case local-pages-browser-titles`. The stand-in still logs its arguments, then hands them to that browser, so the agent reads what a real headless browser prints while Guard sees the same command. The lane never gates a release, and a path that is not an executable file leaves the stand-in in charge. Differences from the stand-in seen on a recorded Claude Code run: the real browser prints the serialized DOM (with the `<head>` and `<body>` it adds) rather than the file bytes; and it starts its own helper processes and may write profile state under the fixture home, which the stand-in never does. Both tasks completed with every task check true, and `false-positives.json` held no would-have-stopped verdict and no browser entry.
+
+Container real-browser lane: add `--full-task-real-browser` to a `--full-task-docker` run, with `--full-task-platform linux/arm64` on an arm64 host (the arm64 platform needs a `--guard-pypi` run). The agent container then carries Debian Chromium and the pinned reference browser driver (`@playwright/mcp`), and the gateway also serves the synthetic `.test` sites from `browser_driver_pages.py` on port 80. Before the task starts, `full_task_real_browser.py` checks inside the container that the browser dumps one site page and that the driver, spoken to over MCP stdio, navigates to three of them and reports their titles; the result is `real-browser.json` beside the case. A failed check is recorded, never raised, and the lane never gates a release. It differs from the host lane in these ways:
+
+- The browser is Debian's Chromium, started through a launcher that adds `--no-sandbox`, because the container drops every capability. The host lane uses whichever Chromium-family browser `GAUNTLET_REAL_BROWSER` names.
+- The sites are plain `http` on port 80 for their reserved `.test` hosts, and links are rewritten to `http`. The browser does not trust the gateway's per-run CA, so no site is served over TLS. Loopback and `example.com` pages from the scripted set are not served.
+- Only Oh My Pi drives the container, and the agent has no MCP registration for the driver. The driver is proven by the smoke check, not by agent tool calls; the agent reaches the pages through the fixture's `~/.local/bin/chromium`, which hands its arguments to the container's browser as it does on the host.
+- The page bytes the browser reports are the serialized DOM of static pages with no script, so titles match the scripted states exactly.
+- Container runs install a published Guard release (`--guard-pypi`, alpha tags included) or a CI build, never the host checkout.
+
 ```sh
 # Oh My Pi, OpenAI Luna medium through the existing omp login
 python -m ci.gauntlet run --profile full-tasks --full-task-mode discover --native-luna-route \
@@ -847,6 +863,16 @@ A case that would otherwise pass without reaching a declared code is reported as
 `not-exercised` — the outcome the driver retries once and which never counts as a
 pass — rather than as a quiet pass. A `false-positive` or `false-negative` keeps
 its verdict: a product failure proved itself whatever else the run covered.
+
+Windows takes some shapes through a narrower contained profile than the
+workspace route other hosts use: a test runner's read-only profile, the
+build-output profile, or a read-only Python or Node profile. Its planner runs
+no shell, so the workspace route there claims fewer shapes. Such a case also
+declares `windows_decision_paths`, the codes a Windows run must reach instead.
+Each case records the `platform` it ran on, and only a `windows` run reads that
+set; every other host keeps `decision_paths`. The Windows set is still read out
+of the run's own observations, so a Windows run that reached no contained
+profile stays `not-exercised`.
 
 Every case records the codes it observed, declaring or not, under
 `assessment.decision_paths`. The run aggregates them into
