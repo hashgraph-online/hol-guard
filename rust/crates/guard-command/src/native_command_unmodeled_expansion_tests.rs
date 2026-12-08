@@ -184,7 +184,17 @@ fn decision_with_names(
     command: &str,
     exported: &[&str],
 ) -> (String, String) {
-    let cwd = home.join("project");
+    decision_at(controls, home, &home.join("project"), command, exported)
+}
+
+/// [`decision_with_names`] from a working directory of the caller's choosing.
+fn decision_at(
+    controls: &super::CompiledNativeCommandControls,
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    command: &str,
+    exported: &[&str],
+) -> (String, String) {
     // The agent's stamped environment stands in for the test process's own,
     // which carries loader variables (cargo sets `LD_LIBRARY_PATH` on Linux)
     // that rightly keep `node --check` from counting as an inert launch.
@@ -332,6 +342,42 @@ fn a_loader_or_npm_variable_sends_the_syntax_check_chain_to_review() {
         }
     }
     assert!(moved.is_empty(), "{moved:#?}");
+}
+
+/// Whatever a loader or npm variable makes Node load first is not in the
+/// text, so it may start a program the user turned off. The chain still
+/// reaches review for the user to decide when nothing is turned off, and a
+/// permission the user disabled for a program the text never names blocks it.
+/// With a clean environment the same chain cannot start that program, so it
+/// is only a review.
+#[test]
+fn a_loader_variable_keeps_the_block_of_a_disabled_permission() {
+    let home = project_home();
+    // Outside a workspace the sandbox does not claim the chain, so the
+    // extension floor decides it.
+    let cwd = home.path();
+    let chain = "node --check src/main.js && echo SYNTAX_OK && git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-App Developer}\" commit -q -F - <<'EOF'\nAdd game\nEOF\ngit log --stat --oneline | head -20";
+    let enabled = controls(github("enabled", None), false);
+    let disabled = controls(
+        github("enabled", Some("command.github.permission.merge-remote")),
+        false,
+    );
+    // The chain does not name `gh`, and with a clean environment nothing
+    // starts it, so the disabled permission is not its owner's to judge.
+    let plain = decision_at(&disabled, home.path(), cwd, chain, &[]);
+    assert_eq!(plain.0, "review", "{plain:?}");
+    for exported in [
+        &["LD_LIBRARY_PATH"][..],
+        &["LD_PRELOAD"],
+        &["NODE_OPTIONS"],
+        &["npm_config_registry"],
+    ] {
+        let (action, code) = decision_at(&disabled, home.path(), cwd, chain, exported);
+        assert_eq!(action, "block", "{exported:?}: {code}");
+        assert_ne!(code, FAILED, "{exported:?}: the block names its owner");
+        let (action, code) = decision_at(&enabled, home.path(), cwd, chain, exported);
+        assert_eq!(action, "review", "{exported:?}: {code}");
+    }
 }
 
 /// A default's inherited branch is unproven, even when its fallback prints a number.
