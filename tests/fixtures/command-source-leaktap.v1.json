@@ -100,7 +100,9 @@
                 "config": {
                   "allow_leading_options": false,
                   "executables": [
-                    "leaktap"
+                    "leaktap",
+                    "leaktap.cmd",
+                    "leaktap.exe"
                   ],
                   "fail_secure_unknown_options": false,
                   "forbidden_flags": [],
@@ -279,7 +281,9 @@
                 "config": {
                   "allow_leading_options": false,
                   "executables": [
-                    "leaktap"
+                    "leaktap",
+                    "leaktap.cmd",
+                    "leaktap.exe"
                   ],
                   "fail_secure_unknown_options": false,
                   "forbidden_flags": [],
@@ -617,6 +621,32 @@
         0
       ],
       "id": "op-9a4f4de4aa7304d3-review-clean-apply",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap.cmd clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-review-clean-apply-cmd",
+      "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
+    },
+    {
+      "command": "leaktap.exe clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.leaktap"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "op-9a4f4de4aa7304d3-review-clean-apply-exe",
       "rule_id": "command.leaktap.op-9a4f4de4aa7304d3"
     },
     {

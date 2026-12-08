@@ -95,7 +95,9 @@
           "config": {
             "allow_leading_options": false,
             "executables": [
-              "leaktap"
+              "leaktap",
+              "leaktap.cmd",
+              "leaktap.exe"
             ],
             "fail_secure_unknown_options": false,
             "forbidden_flags": [],
@@ -274,7 +276,9 @@
           "config": {
             "allow_leading_options": false,
             "executables": [
-              "leaktap"
+              "leaktap",
+              "leaktap.cmd",
+              "leaktap.exe"
             ],
             "fail_secure_unknown_options": false,
             "forbidden_flags": [],
