@@ -92,8 +92,11 @@ pub(super) fn apply_final_popularity(
     if result.decision != "monitor"
         || !matches!(result.enforcement.as_str(), "free_local" | "local_fallback")
         || !triggers.is_some_and(|triggers| {
+            // The default package-script action is a warning, which is quieter
+            // than a review. Only a setting that asks or blocks holds the
+            // install; package-unknown still has to be a plain watch.
             triggers.decision(super::review_triggers::PACKAGE_UNKNOWN) == "monitor"
-                && triggers.decision("package_script") == "monitor"
+                && decision_rank(triggers.decision("package_script")) < decision_rank("ask")
         })
         || result.reasons.is_empty()
         || !result
