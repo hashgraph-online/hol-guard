@@ -45,10 +45,19 @@ pub(crate) fn listed_inline_sources(
         }
         // `node --check app.js` parses the file and runs none of it, so the
         // file names no program the launch starts.
+        //
+        // An exported loader or npm variable (`LD_LIBRARY_PATH`,
+        // `NODE_OPTIONS`, `npm_config_*`) can make Node load a module first,
+        // which is why `npm_config_inert` is false then. That only means this
+        // text cannot prove the launch inert, not that it cannot be read:
+        // the check names no program of its own either way, so the floor
+        // below starts at review and the user decides. Refusing here ended
+        // in an evaluation failure with no approval to give, for any shell
+        // profile that exports a loader path. A preload the text spells out
+        // (`--require`, `--import`) is not this shape and is still refused
+        // below, as is any command beside the check that is not a known
+        // listing or Git peer.
         if node_syntax_check(launch) {
-            if !context.npm_config_inert {
-                return None;
-            }
             checked = true;
             continue;
         }
@@ -381,26 +390,36 @@ mod tests {
     }
 
     #[test]
-    fn syntax_check_requires_inert_startup_and_known_peers() {
-        let inert = PathContext {
-            npm_config_inert: true,
-            ..Default::default()
-        };
+    fn syntax_check_supplies_no_source_and_needs_known_peers() {
         let syntax = "node --check src/main.js";
-        assert_eq!(
-            listed_inline_sources(syntax, false, inert),
-            Some(Vec::new())
-        );
-        assert!(listed_inline_sources(syntax, false, PathContext::default()).is_none());
-        assert!(
-            listed_inline_sources("node --check src/main.js; rm -rf example", false, inert)
-                .is_none()
-        );
-        assert!(listed_inline_sources(
-            "node --check src/main.js; trap 'echo example' EXIT",
-            false,
-            inert
-        )
-        .is_none());
+        // Whether the environment is provably inert changes nothing here: the
+        // check names no program either way, and the floor reviews the text.
+        for npm_config_inert in [true, false] {
+            let context = PathContext {
+                npm_config_inert,
+                ..Default::default()
+            };
+            assert_eq!(
+                listed_inline_sources(syntax, false, context),
+                Some(Vec::new())
+            );
+            assert_eq!(
+                listed_inline_sources("node --check src/main.js; git add -A", false, context),
+                Some(Vec::new())
+            );
+            for refused in [
+                "node --check src/main.js; rm -rf example",
+                "node --check src/main.js; trap 'echo example' EXIT",
+                "node --require ./hook.js --check src/main.js",
+                "node --import ./hook.mjs --check src/main.js",
+                "node --check \"$file\"",
+            ] {
+                assert!(
+                    listed_inline_sources(refused, false, context).is_none(),
+                    "{refused}"
+                );
+            }
+            assert!(listed_inline_sources(syntax, true, context).is_none());
+        }
     }
 }

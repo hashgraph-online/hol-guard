@@ -173,12 +173,24 @@ fn decision_in(
     home: &std::path::Path,
     command: &str,
 ) -> (String, String) {
+    decision_with_names(controls, home, command, &[])
+}
+
+/// [`decision_in`] for an agent whose stamped environment also names
+/// `exported`, such as a loader search path or an npm setting.
+fn decision_with_names(
+    controls: &super::CompiledNativeCommandControls,
+    home: &std::path::Path,
+    command: &str,
+    exported: &[&str],
+) -> (String, String) {
     let cwd = home.join("project");
     // The agent's stamped environment stands in for the test process's own,
     // which carries loader variables (cargo sets `LD_LIBRARY_PATH` on Linux)
     // that rightly keep `node --check` from counting as an inert launch.
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap_or_default(),
+        environment_names: exported.iter().map(|name| (*name).to_owned()).collect(),
         environment_digest: "0".repeat(64),
         home: home.to_str().map(str::to_owned),
         ..Default::default()
@@ -275,6 +287,51 @@ fn commit_check_and_inventory_readings_stay_narrow() {
         let (action, code) = decision_in(&controls, home.path(), command);
         assert_eq!(action, "block", "{command}: {code}");
     }
+}
+
+/// A loader or npm variable in the agent's environment means Guard cannot
+/// prove `node --check` inert, because Node may load a module before it
+/// parses the file. That is a reason to ask, not a reason the command cannot
+/// be read, so the chain reaches review, where the user can Allow once or
+/// Always allow, instead of an evaluation failure with nothing to approve.
+/// What the text itself spells out stays refused whatever the environment
+/// holds.
+#[test]
+fn a_loader_or_npm_variable_sends_the_syntax_check_chain_to_review() {
+    let controls = controls(github("enabled", None), false);
+    let home = project_home();
+    let chain = "node --check src/main.js && echo SYNTAX_OK && git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-App Developer}\" commit -q -F - <<'EOF'\nAdd game\n\nCo-Authored-By: Example <dev@example.invalid>\nEOF\ngit log --stat --oneline | head -20";
+    for exported in [
+        &["LD_LIBRARY_PATH"][..],
+        &["DYLD_LIBRARY_PATH"],
+        &["LD_PRELOAD"],
+        &["NODE_OPTIONS"],
+        &["NODE_PATH"],
+        &["npm_config_registry"],
+        &["LD_LIBRARY_PATH", "NODE_OPTIONS", "npm_config_registry"],
+    ] {
+        let (action, code) = decision_with_names(&controls, home.path(), chain, exported);
+        assert_ne!(code, FAILED, "{exported:?}");
+        assert_eq!(action, "review", "{exported:?}: {code}");
+    }
+    let mut moved = Vec::new();
+    for command in [
+        "node --check src/main.js && rm -rf ~/notes",
+        "node --check src/main.js; trap 'echo example' EXIT",
+        "node --check src/main.js && ${X:-$(echo rm)} -rf ~/notes",
+        "node --require ./hook.js --check src/main.js && git add -A",
+        "node --import ./hook.mjs --check src/main.js && git add -A",
+        "node --check src/main.js && git -c user.name=\"$(git config user.name)\" commit -q -F - | sh <<'EOF'\nrm -rf ~/notes\nEOF",
+    ] {
+        let plain = decision_in(&controls, home.path(), command);
+        let exported = decision_with_names(&controls, home.path(), command, &["LD_LIBRARY_PATH"]);
+        // The variable changes nothing for these, and none of them reaches
+        // a review or an allow in either environment.
+        if exported != plain || !matches!(plain.0.as_str(), "block" | "sandbox-required") {
+            moved.push(format!("{command}: {plain:?} / {exported:?}"));
+        }
+    }
+    assert!(moved.is_empty(), "{moved:#?}");
 }
 
 /// A default's inherited branch is unproven, even when its fallback prints a number.
