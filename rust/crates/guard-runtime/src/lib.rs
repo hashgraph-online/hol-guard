@@ -806,6 +806,8 @@ mod harness_setup_contract;
 mod harness_shell_command;
 #[path = "adapters/harness_shim_refresh.rs"]
 mod harness_shim_refresh;
+#[path = "adapters/harness_signer.rs"]
+mod harness_signer;
 mod harness_version_compat;
 mod health_lease_contract;
 mod health_lease_state;

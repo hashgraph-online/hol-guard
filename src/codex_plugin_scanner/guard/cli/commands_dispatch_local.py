@@ -369,6 +369,7 @@ def _run_guard_protect_command(
             config=config,
             current_config_provider=current_protect_config,
             unsafe_raw_output=bool(getattr(args, "unsafe_raw_output", False)),
+            package_shim=bool(getattr(args, "package_shim_ui", False)),
         )
     except NativeProtectRequestError as error:
         return _emit_protect_resident_failure(error)
@@ -436,6 +437,7 @@ def _run_guard_protect_command(
                         # here, by the install that waited on them, and only
                         # here.
                         waited_request_ids=tuple(request_ids),
+                        package_shim=bool(getattr(args, "package_shim_ui", False)),
                     )
                 except NativeProtectRequestError as error:
                     return _emit_protect_resident_failure(error)
