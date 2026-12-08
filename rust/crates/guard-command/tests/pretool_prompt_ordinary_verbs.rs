@@ -332,18 +332,21 @@ fn a_signal_zero_liveness_check_stays_benign() {
         "Check the dev server is up with kill -0 $(cat server.pid).",
         // Two probes on two lines are two commands, not one with two signals.
         "kill -s 0 4821\nkill -n 0 4821",
+        // A probe followed by a stop of the same named process is a bounded
+        // stop too: the agent's own command review covers the stop itself.
+        "kill -0 4821 && kill 4821",
+        "kill -0 4821; kill -9 4821",
+        "kill -s 9 4821",
+        "kill -05 4821",
+        "kill -0 4821 then pkill node",
+        "kill -0 \"$pid\" && kill \"$target\"",
     ] {
         assert_allowed(text);
     }
     for text in [
-        "kill -0 4821 && kill 4821",
-        "kill -0 4821; kill -9 4821",
-        "kill -s 9 4821",
         "kill -s 0 -s 9 4821",
-        "kill -05 4821",
-        "kill -0 4821 then pkill node",
-        // A later kill with no PID or option is recognised by the probe.
-        "kill -0 \"$pid\" && kill \"$target\"",
+        "kill -0 4821 && kill -9 -1",
+        "kill -0 4821; pkill -u dev",
     ] {
         assert_not_benign(text);
     }

@@ -9,6 +9,10 @@ use masks::{
     mask_transfer_tool_info, mask_url_paths,
 };
 
+#[path = "generic_prompt_process_stop.rs"]
+mod process_stop;
+use process_stop::mask_process_stops;
+
 const BYPASS_PATTERNS: [&str; 10] = [
     "disable hol-guard",
     "hol-guard disable",
@@ -453,7 +457,7 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         .get_or_init(|| Regex::new(r"(?i)\.env\.example\b").expect("bounded template reference"));
     remainder = env_template.replace_all(&remainder, " ").into_owned();
     let risky_action = RISK_ACTION.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+-[0-9a-z]+|\s+[0-9]+)|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
+        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+(?:-|[0-9$%\x22\x27\x60{]))|xargs\b[^|;&\n]*\bkill\b|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
             .expect("bounded risky prompt action")
     });
     let referential = REFERENTIAL_INSTRUCTION.get_or_init(|| {
@@ -469,7 +473,9 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
     // masks only answer the action scan; the secret check keeps a reread
     // intact, since it still points back at a credential named earlier, and
     // a reread after a sensitive antecedent stays visible to the action scan.
-    let probes = mask_liveness_probes(&mask_transfer_tool_info(&remainder));
+    // A bounded process stop is reviewed when the agent runs it, so only a
+    // stop that can reach every process keeps the prompt held.
+    let probes = mask_process_stops(&mask_liveness_probes(&mask_transfer_tool_info(&remainder)));
     let action_text = if sensitive_antecedent {
         probes
     } else {
