@@ -26,6 +26,10 @@ fn a_held_browser_action_names_the_site_the_wait_and_no_loop() {
     assert!(note.contains("on `https://shop.example`"), "{note}");
     assert!(note.contains("Wait for their decision"), "{note}");
     assert!(note.contains("do not retry the action in a loop"), "{note}");
+    assert!(
+        note.contains("end your turn and give the person the approval link"),
+        "a pending review must not keep the agent waiting forever: {note}"
+    );
 }
 
 #[test]
