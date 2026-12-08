@@ -9,6 +9,8 @@ use masks::{
     mask_transfer_tool_info, mask_url_paths,
 };
 
+#[path = "generic_prompt_process_pipeline.rs"]
+mod process_pipeline;
 #[path = "generic_prompt_process_stop.rs"]
 mod process_stop;
 use process_stop::mask_process_stops;
@@ -464,7 +466,11 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         Regex::new(r"(?i)\b(?:now|then|afterwards|also)\s+(?:do|perform|execute|follow|run|use)\s+(?:it|that|this|them|example)\b")
             .expect("bounded referential prompt instruction")
     });
-    if referential.is_match(&remainder) && (mentions_secret || risky_action.is_match(&normalized)) {
+    // "Then run it again" after a bounded stop points back at a stop the agent
+    // still has to run through review, so the stop mask applies here too.
+    if referential.is_match(&remainder)
+        && (mentions_secret || risky_action.is_match(&mask_process_stops(&normalized)))
+    {
         return false;
     }
     // A named credential is not a request for its value; locations, env dumps

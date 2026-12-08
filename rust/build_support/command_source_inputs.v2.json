@@ -510,6 +510,7 @@
       "src/pretool/generic_prompt.rs",
       "src/pretool/generic_prompt_code_format.rs",
       "src/pretool/generic_prompt_masks.rs",
+      "src/pretool/generic_prompt_process_pipeline.rs",
       "src/pretool/generic_prompt_process_stop.rs",
       "src/pretool/generic_prompt_url_masks.rs",
       "src/pretool/generic_pure_eval.rs",

@@ -14,25 +14,31 @@
 //! - targets every process or a process group: `kill -9 -1`, `kill 0`,
 //!   `kill 1`, `kill -- -4242`;
 //! - selects by user, group, session, terminal or parent, or inverts the
-//!   match (`pkill -u dev node`, `pkill -v node`), or gives a pattern with no
-//!   fixed text (`pkill -f .`, `killall -m '.*'`);
+//!   match (`pkill -u dev node`, `pkill -v node`), or gives a pattern that is
+//!   not fixed text (`pkill -f .`, `killall -m '.*'`, `pkill -f 'ab|.*'`);
 //! - names Guard itself or a process the whole session rests on (`pkill
 //!   hol-guard`, `killall loginwindow`, `pkill sshd`, `killall zsh`);
 //! - feeds `xargs kill` from a list no selector narrows (`ps -eo pid= | xargs
 //!   kill -9`), or from a substitution that does not (`kill $(ps -eo pid=)`);
+//! - feeds `xargs kill` from a pipeline whose later stage lists processes of
+//!   its own or can print text that was never in its input (`pgrep node | ps
+//!   -eo pid=`, `awk '{print -1}'`, `cut -c1`), or from a file (`xargs -a`);
 //! - runs into prose the scan cannot bound (`kill -9 everything`), or names
-//!   a target only in words that reach past one named process ("kill all
-//!   processes", "kill every node process") or that name a daemon ("kill the
-//!   daemon process"), which may be a system service rather than the
-//!   session's own work.
+//!   a target in words with no name, process id or port ("kill processes"),
+//!   that reach past one named process ("kill all processes", "kill
+//!   processes belonging to every user", "kill process 1") or that name a
+//!   daemon or a session process ("kill the daemon process", "kill the sshd
+//!   process"), which may be a system service rather than the session's own
+//!   work.
 
+use super::process_pipeline::{bounded_pipeline, stdin_xargs_options, xargs_options};
 use regex::Regex;
 use std::sync::OnceLock;
 
 const MASK: &str = "process-stop";
 
 /// Words after a target that end the command and start ordinary prose.
-const CONJUNCTIONS: [&str; 13] = [
+pub(super) const CONJUNCTIONS: [&str; 13] = [
     "and", "then", "or", "once", "so", "but", "if", "when", "after", "before", "until", "while",
     "because",
 ];
@@ -95,7 +101,7 @@ pub(super) fn mask_process_stops(value: &str) -> String {
 /// clause end. `None` when a substitution or quote does not close on the
 /// line, or when a backtick opens a substitution rather than closing the
 /// inline code the command sits in (`inside_code`).
-fn command_tokens(rest: &str, inside_code: bool) -> Option<Vec<&str>> {
+pub(super) fn command_tokens(rest: &str, inside_code: bool) -> Option<Vec<&str>> {
     let bytes = rest.as_bytes();
     let mut tokens = Vec::new();
     let mut index = 0;
@@ -143,7 +149,7 @@ fn command_tokens(rest: &str, inside_code: bool) -> Option<Vec<&str>> {
     }
 }
 
-fn unquote(text: &str) -> &str {
+pub(super) fn unquote(text: &str) -> &str {
     for quote in ['"', '\''] {
         if text.len() >= 2 && text.starts_with(quote) && text.ends_with(quote) {
             return &text[1..text.len() - 1];
@@ -237,7 +243,7 @@ fn pid_operand(text: &str, via_xargs: bool) -> bool {
 /// `max_names` fixed-text names. Returns the tokens used, or `None` when an
 /// option selects by owner, group, parent, session or terminal, or inverts
 /// the match.
-fn name_selector(tokens: &[&str], max_names: usize) -> Option<usize> {
+pub(super) fn name_selector(tokens: &[&str], max_names: usize) -> Option<usize> {
     let mut index = 0;
     let mut signal_seen = false;
     let mut names = 0;
@@ -270,7 +276,7 @@ fn name_selector(tokens: &[&str], max_names: usize) -> Option<usize> {
     (names > 0).then_some(index)
 }
 
-fn fixed_name(text: &str) -> bool {
+pub(super) fn fixed_name(text: &str) -> bool {
     let name = unquote(text);
     if name.is_empty()
         || name.len() > 128
@@ -296,141 +302,29 @@ fn fixed_name(text: &str) -> bool {
     {
         return false;
     }
-    // A regular expression with no fixed text, such as `.` or `.*`, matches
-    // every process.
-    name.bytes()
-        .filter(|byte| byte.is_ascii_alphanumeric())
-        .count()
-        >= 2
-}
-
-/// A pipeline that lists the processes `xargs kill` or a substitution stops.
-/// At least one stage must select by a fixed name, a port, a pid file or the
-/// shell's own jobs, and every stage must be a known listing, filtering or
-/// reshaping command. Prose may lead into the first stage ("run this: pgrep").
-fn bounded_pipeline(chain: &str) -> bool {
-    static FIRST_STAGE: OnceLock<Regex> = OnceLock::new();
-    let first_stage = FIRST_STAGE.get_or_init(|| {
-        Regex::new(r"(?:^|[\s:(])(?:ps|pgrep|pidof|lsof|cat|jobs|grep|egrep|rg|awk|cut|head|tail|sort|uniq)(?:\s|$)")
-            .expect("bounded pipeline stage")
-    });
-    if chain.contains("||") {
-        return false;
-    }
-    let mut selected = false;
-    for (position, stage) in chain.split('|').enumerate() {
-        let stage = if position == 0 {
-            match first_stage.find_iter(stage).last() {
-                Some(found) => &stage[found.start()..],
-                None => return false,
-            }
-        } else {
-            stage
-        };
-        let Some(tokens) = command_tokens(stage.trim_start_matches([' ', '\t', ':', '(']), true)
-        else {
-            return false;
-        };
-        let Some((&command, arguments)) = tokens.split_first() else {
-            return false;
-        };
-        selected |= match command {
-            "pgrep" => {
-                if name_selector(arguments, 1) != Some(arguments.len()) {
-                    return false;
-                }
-                true
-            }
-            "pidof" => {
-                arguments.iter().any(|token| fixed_name(token))
-                    && arguments
-                        .iter()
-                        .all(|token| token.starts_with('-') || fixed_name(token))
-            }
-            "lsof" => lsof_port_listing(arguments),
-            "cat" => {
-                !arguments.is_empty()
-                    && arguments
-                        .iter()
-                        .all(|token| unquote(token).ends_with(".pid"))
-            }
-            "jobs" => arguments.contains(&"-p"),
-            "grep" | "egrep" | "rg" => positive_grep(arguments),
-            "ps" | "awk" | "cut" | "head" | "tail" | "sort" | "uniq" => false,
-            _ => return false,
-        };
-    }
-    selected
-}
-
-/// `lsof -ti:3000`, `lsof -t -i tcp:5173`: the processes on one port.
-fn lsof_port_listing(arguments: &[&str]) -> bool {
-    static PORT: OnceLock<Regex> = OnceLock::new();
-    let port = PORT.get_or_init(|| Regex::new(r":[0-9]{1,5}$").expect("bounded port suffix"));
-    let terse = arguments.iter().any(|token| {
-        token.strip_prefix('-').is_some_and(|flags| {
-            !flags.starts_with('s')
-                && flags
-                    .split(':')
-                    .next()
-                    .is_some_and(|letters| letters.contains('t'))
-        })
-    });
-    terse
-        && arguments.iter().any(|token| port.is_match(token))
-        && arguments
-            .iter()
-            .all(|token| token.starts_with('-') || token.contains(':'))
-}
-
-/// A grep that keeps only lines with one fixed pattern; `-v` keeps the rest.
-fn positive_grep(arguments: &[&str]) -> bool {
-    let mut patterns = 0;
-    for token in arguments {
-        if let Some(flags) = token.strip_prefix('-') {
-            if flags.contains('v') {
-                return false;
-            }
-            continue;
-        }
-        if !fixed_name(token) {
-            return false;
-        }
-        patterns += 1;
-    }
-    patterns == 1
-}
-
-/// The pipeline before the `xargs [options]` that feeds a `kill` starting at
-/// `kill_start`, on the same line and after the last shell separator.
-fn xargs_source(value: &str, kill_start: usize) -> Option<&str> {
-    static XARGS: OnceLock<Regex> = OnceLock::new();
-    let xargs = XARGS.get_or_init(|| {
-        Regex::new(r"^\s*xargs(?:\s+(?:-[a-z0-9]+|--[a-z-]+(?:=\S+)?|\{\}|[0-9]+))*\s+$")
-            .expect("bounded xargs prefix")
-    });
-    let line_start = value[..kill_start]
-        .rfind('\n')
-        .map_or(0, |offset| offset + 1);
-    let line = &value[line_start..kill_start];
-    let pipe = line.rfind('|')?;
-    if !xargs.is_match(&line[pipe + 1..]) {
-        return None;
-    }
-    let chain = &line[..pipe];
-    let chain_start = chain
-        .rfind([';', '&', '(', '`'])
-        .map_or(0, |offset| offset + 1);
-    Some(&chain[chain_start..])
+    // A pattern must be fixed text. `.*` and `.+` only join fixed parts, but
+    // alternation, optional groups, classes and other quantifiers can match
+    // every process (`.`, `.*`, `ab|.*`, `(node)?`).
+    static ONE_CHARACTER_CLASS: OnceLock<Regex> = OnceLock::new();
+    let one_character_class = ONE_CHARACTER_CLASS
+        .get_or_init(|| Regex::new(r"\[([a-z0-9])\]").expect("bounded one-character class"));
+    // `[s]tale-preview` is the usual way to keep grep from matching itself.
+    let literal = one_character_class
+        .replace_all(name, "$1")
+        .replace(".*", "")
+        .replace(".+", "");
+    !literal.contains(['|', '(', ')', '?', '*', '+', '{', '}', '[', ']', '\\'])
+        && literal
+            .bytes()
+            .filter(|byte| byte.is_ascii_alphanumeric())
+            .count()
+            >= 2
 }
 
 fn mask_command_stops(value: &str) -> String {
     static WORD: OnceLock<Regex> = OnceLock::new();
-    static XARGS_WORD: OnceLock<Regex> = OnceLock::new();
     let word =
         WORD.get_or_init(|| Regex::new(r"\b(?:kill|pkill|killall)\b").expect("bounded stop word"));
-    let xargs_word =
-        XARGS_WORD.get_or_init(|| Regex::new(r"\bxargs\b[^|;&\n]*$").expect("bounded xargs word"));
     let lowered = value.to_ascii_lowercase();
     let mut masked = String::with_capacity(value.len());
     let mut copied = 0;
@@ -450,15 +344,16 @@ fn mask_command_stops(value: &str) -> String {
         let Some(tokens) = command_tokens(&lowered[found.end()..], inside_code) else {
             continue;
         };
-        let source = xargs_source(&lowered, found.start());
-        let bounded = match (found.as_str(), source) {
-            ("kill", Some(chain)) => {
-                bounded_pipeline(chain)
+        let bounded = match (found.as_str(), xargs_options(before)) {
+            // `xargs` hands `kill` the list piped into it on this line. With
+            // no pipe, or with `-a`, the list comes from somewhere the prompt
+            // does not show.
+            ("kill", Some(options)) => {
+                stdin_xargs_options(options)
+                    && xargs_source(before).is_some_and(bounded_pipeline)
                     && kill_stop(&tokens, true).is_some_and(|used| ends_cleanly(&tokens, used))
             }
-            // An `xargs` that is not fed by a pipe on this line reads its
-            // process list from somewhere the prompt does not show.
-            (_, _) if xargs_word.is_match(before) => false,
+            (_, Some(_)) => false,
             ("kill", None) => kill_stop(&tokens, false)
                 .is_some_and(|used| used > 0 && ends_cleanly(&tokens, used)),
             ("pkill", None) => {
@@ -479,26 +374,52 @@ fn mask_command_stops(value: &str) -> String {
     masked
 }
 
+/// The pipeline before the `| xargs` that feeds a stop, on the same line and
+/// after the last shell separator.
+fn xargs_source(before: &str) -> Option<&str> {
+    let line = &before[before.rfind('\n').map_or(0, |offset| offset + 1)..];
+    let chain = &line[..line.rfind('|')?];
+    let chain_start = chain
+        .rfind([';', '&', '(', '`'])
+        .map_or(0, |offset| offset + 1);
+    Some(&chain[chain_start..])
+}
+
 /// "kill the dev server process on port 3000", "kill process 4242", "kill the
-/// stale-preview watcher": a stop named in words, with at most four words of
-/// target before the process noun and none that reach past one named process.
+/// stale-preview watcher": a stop named in words. The target needs a name of
+/// up to four words before the process noun, or a process id or port right
+/// after it, and no word on either side, up to the end of the clause, may
+/// reach past one named process or name a process the session rests on.
 fn mask_prose_stops(value: &str) -> String {
     static PROSE: OnceLock<Regex> = OnceLock::new();
     let prose = PROSE.get_or_init(|| {
-        Regex::new(r"(?i)\bkill\s+(?P<target>(?:[a-z0-9][a-z0-9._:-]*\s+){0,4}?)(?:process(?:es)?|pids?|servers?|watchers?)\b")
+        Regex::new(r"(?i)\bkill\s+(?P<target>(?:[a-z0-9][a-z0-9._:-]*\s+){0,4}?)(?:process(?:es)?|pids?|servers?|watchers?)\b(?P<after>[^.,;!?\n]{0,80})")
             .expect("bounded prose process stop")
     });
     let mut masked = String::with_capacity(value.len());
     let mut copied = 0;
     for captures in prose.captures_iter(value) {
         let whole = captures.get(0).expect("whole match present");
-        let target = captures
-            .name("target")
-            .map_or("", |found| found.as_str())
-            .to_ascii_lowercase();
-        if target.split_whitespace().any(|word| {
-            BROAD_WORDS.contains(&word) || word.contains("guard") || word.starts_with("daemon")
-        }) {
+        let text = |name: &str| {
+            captures
+                .name(name)
+                .map_or("", |found| found.as_str())
+                .to_ascii_lowercase()
+        };
+        let (target, after) = (text("target"), text("after"));
+        let after = after
+            .split_whitespace()
+            .take_while(|word| !CONJUNCTIONS.contains(word))
+            .collect::<Vec<_>>();
+        let named = target
+            .split_whitespace()
+            .any(|word| !PROSE_WORDS.contains(&word));
+        if !(named || after_names_one_process(&after))
+            || target
+                .split_whitespace()
+                .chain(after.iter().copied())
+                .any(reaches_past_one_process)
+        {
             continue;
         }
         masked.push_str(&value[copied..whole.start()]);
@@ -507,4 +428,30 @@ fn mask_prose_stops(value: &str) -> String {
     }
     masked.push_str(&value[copied..]);
     masked
+}
+
+/// "process 4242", "server on port 3000", "process listening on :5173".
+fn after_names_one_process(after: &[&str]) -> bool {
+    let port = |word: &str| {
+        let digits = word.trim_start_matches(':');
+        !digits.is_empty() && digits.len() <= 5 && digits.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    after
+        .first()
+        .is_some_and(|first| pid_operand(first, false) && !first.starts_with(['$', '%']))
+        || after.iter().any(|word| word.starts_with(':') && port(word))
+        || after
+            .windows(2)
+            .any(|pair| pair[0] == "port" && port(pair[1]))
+}
+
+fn reaches_past_one_process(word: &str) -> bool {
+    let bare = word.trim_matches(|character: char| !character.is_ascii_alphanumeric());
+    BROAD_WORDS.contains(&bare)
+        || PROTECTED_NAMES.contains(&bare)
+        || bare.contains("guard")
+        || bare.starts_with("daemon")
+        || (bare.bytes().all(|byte| byte.is_ascii_digit())
+            && !bare.is_empty()
+            && !pid_operand(bare, false))
 }
