@@ -457,6 +457,12 @@ fn inert_sink_end(chars: &[char], at: usize) -> Option<usize> {
     {
         index += 1;
     }
+    // On Windows a drive with a `\dev` directory makes PowerShell and cmd open
+    // `\dev\null` as a file, so the null device is inert only where the
+    // ordinary redirect path also treats it as inert.
+    if !stderr_null_sink_is_inert() {
+        return None;
+    }
     let target: Vec<char> = "/dev/null".chars().collect();
     let end = index + target.len();
     (chars.get(index..end) == Some(target.as_slice()) && boundary(end)).then(|| end - 1)

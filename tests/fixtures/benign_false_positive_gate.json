@@ -90091,7 +90091,8 @@
       "tool": "shell",
       "tool_input": { "command": "ls -la && (cat package.json 2>/dev/null; rm -rf src) 2>&1" },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-file-sink-after-subshell-group",
