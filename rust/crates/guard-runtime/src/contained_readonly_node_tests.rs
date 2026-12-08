@@ -30,6 +30,15 @@ fn only_an_outright_allow_or_a_transform_runs_vitest_route_lets_the_help_run() {
     let outright = response(json!({ "decision": "allow", "policy_action": "allow" }));
     assert!(allowed(&outright, false));
     assert!(allowed(&outright, true));
+    // Guard's default `warn` floor answers a proven-safe probe with a silent
+    // warning; the help runs on the host on that answer, so it may run here.
+    let default_floor = response(json!({
+        "decision": "allow",
+        "policy_action": "warn",
+        "reason_code": "native_policy_warning",
+    }));
+    assert!(allowed(&default_floor, false));
+    assert!(allowed(&default_floor, true));
     // The transform image runs under Vitest's route, so a run that starts
     // one may read the help as that route; no other run may.
     let vitest = response(json!({
@@ -47,6 +56,16 @@ fn only_an_outright_allow_or_a_transform_runs_vitest_route_lets_the_help_run() {
         json!({ "decision": "allow", "policy_action": "require-reapproval" }),
         json!({ "decision": "deny", "policy_action": "allow" }),
         json!({ "decision": "allow", "policy_action": "allow", "observe_mode": true }),
+        json!({ "decision": "allow", "policy_action": "warn" }),
+        json!({ "decision": "allow", "policy_action": "warn", "reason_code": "native_policy_observed_floor" }),
+        json!({ "decision": "allow", "policy_action": "warn", "reason_code": "native_command_review_required" }),
+        json!({
+            "decision": "allow",
+            "policy_action": "warn",
+            "reason_code": "native_policy_warning",
+            "observe_mode": true,
+        }),
+        json!({ "decision": "deny", "policy_action": "warn", "reason_code": "native_policy_warning" }),
         json!({
             "decision": "deny",
             "policy_action": "sandbox-required",

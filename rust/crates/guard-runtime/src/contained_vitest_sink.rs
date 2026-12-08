@@ -175,10 +175,8 @@ pub(super) fn transform_image(
 /// Whether the resident lets the run start the transform image: allowed
 /// outright, or read as a capability of this read-only Vitest run.
 fn capability_allowed(response: &Map<String, Value>, route: readonly::Route) -> bool {
-    let text = |name: &str| response.get(name).and_then(Value::as_str);
     response.get("observe_mode") != Some(&Value::Bool(true))
-        && ((text("decision") == Some("allow") && text("policy_action") == Some("allow"))
-            || readonly::readonly_route(response) == Some(route))
+        && (super::split::proven(response) || readonly::readonly_route(response) == Some(route))
 }
 
 /// Write the `localhost` preload, read-only, into the run's private root.
