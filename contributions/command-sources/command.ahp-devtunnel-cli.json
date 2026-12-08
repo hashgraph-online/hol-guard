@@ -112,7 +112,7 @@
     "dependencies": [],
     "deprecated": false,
     "description": "Identifies ahp-devtunnel-cli connect/disconnect runs that clear or set the local .disconnected kill-switch flag that enables or blocks tunnel connections to AHP hosts. Neither opens or closes a live transport; the flag gates every later host command. Both directions are reviewed: connect re-enables egress, and disconnect can strand automation and mask host state behind a stuck flag.",
-    "example_command": "ahp-devtunnel-cli disconnect --tunnel t",
+    "example_command": "ahp-devtunnel-cli disconnect",
     "family": null,
     "fixed_reason": null,
     "implementation_version": "1.0.0",
@@ -123,7 +123,7 @@
     "replacement_permission_id": null,
     "risk_tier": "low",
     "safer_guidance": [
-     "Check hosts/health first to confirm which tunnel the command targets; disconnect only the tunnel you mean."
+     "Check hosts/health first; disconnect blocks every later host command, not one tunnel."
     ],
     "typed_capabilities": []
    }
@@ -717,7 +717,7 @@
     "rule_version": "1.0.0",
     "safe_variants": [],
     "safer_alternatives": [
-     "Check hosts/health first to confirm which tunnel the command targets; disconnect only the tunnel you mean."
+     "Check hosts/health first; disconnect blocks every later host command, not one tunnel."
     ],
     "severity": "low",
     "title": "ahp-devtunnel-cli tunnel connection"

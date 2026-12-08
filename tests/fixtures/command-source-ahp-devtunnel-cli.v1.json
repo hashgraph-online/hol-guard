@@ -117,7 +117,7 @@
        "dependencies": [],
        "deprecated": false,
        "description": "Identifies ahp-devtunnel-cli connect/disconnect runs that clear or set the local .disconnected kill-switch flag that enables or blocks tunnel connections to AHP hosts. Neither opens or closes a live transport; the flag gates every later host command. Both directions are reviewed: connect re-enables egress, and disconnect can strand automation and mask host state behind a stuck flag.",
-       "example_command": "ahp-devtunnel-cli disconnect --tunnel t",
+       "example_command": "ahp-devtunnel-cli disconnect",
        "family": null,
        "fixed_reason": null,
        "implementation_version": "1.0.0",
@@ -128,7 +128,7 @@
        "replacement_permission_id": null,
        "risk_tier": "low",
        "safer_guidance": [
-        "Check hosts/health first to confirm which tunnel the command targets; disconnect only the tunnel you mean."
+        "Check hosts/health first; disconnect blocks every later host command, not one tunnel."
        ],
        "typed_capabilities": []
       }
@@ -722,7 +722,7 @@
        "rule_version": "1.0.0",
        "safe_variants": [],
        "safer_alternatives": [
-        "Check hosts/health first to confirm which tunnel the command targets; disconnect only the tunnel you mean."
+        "Check hosts/health first; disconnect blocks every later host command, not one tunnel."
        ],
        "severity": "low",
        "title": "ahp-devtunnel-cli tunnel connection"
@@ -895,7 +895,7 @@
    "rule_id": "command.ahp-devtunnel-cli.session-spawn"
   },
   {
-   "command": "ahp-devtunnel-cli disconnect --tunnel t",
+   "command": "ahp-devtunnel-cli disconnect",
    "disabled_permissions": [],
    "enabled_extensions": [
     "command.ahp-devtunnel-cli"
@@ -976,6 +976,139 @@
    ],
    "id": "send-dry-run-swallowed-flag",
    "rule_id": "command.ahp-devtunnel-cli.session-send"
+  },
+  {
+   "command": "ahp-devtunnel-cli send --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --text-file msg.txt --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000 --dry-run && ahp-devtunnel-cli send --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --text-file msg.txt --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "review",
+   "expected_effective_segments": [
+    1
+   ],
+   "id": "send-dry-run-then-live",
+   "rule_id": "command.ahp-devtunnel-cli.session-send"
+  },
+  {
+   "command": "ahp-devtunnel-cli send --help",
+   "disabled_permissions": [],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "review",
+   "expected_effective_segments": [],
+   "id": "send-help",
+   "rule_id": "command.ahp-devtunnel-cli.session-send"
+  },
+  {
+   "command": "env AHP_TRACE=1 ahp-devtunnel-cli send --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --text-file msg.txt --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "review",
+   "expected_effective_segments": [
+    0
+   ],
+   "id": "send-env-wrapper",
+   "rule_id": "command.ahp-devtunnel-cli.session-send"
+  },
+  {
+   "command": "ahp-devtunnel-cli send --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --text-file msg.txt --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [],
+   "enabled_extensions": [],
+   "expected_action": "review",
+   "expected_effective_segments": [],
+   "id": "session-send-default-off",
+   "rule_id": "command.ahp-devtunnel-cli.session-send"
+  },
+  {
+   "command": "ahp-devtunnel-cli send --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --text-file msg.txt --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [
+    "command.ahp-devtunnel-cli.permission.session-send"
+   ],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "block",
+   "expected_effective_segments": [
+    0
+   ],
+   "id": "session-send-permission-off",
+   "rule_id": "command.ahp-devtunnel-cli.session-send"
+  },
+  {
+   "command": "ahp-devtunnel-cli spawn --tunnel t --spec-file spec.json --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [],
+   "enabled_extensions": [],
+   "expected_action": "review",
+   "expected_effective_segments": [],
+   "id": "session-spawn-default-off",
+   "rule_id": "command.ahp-devtunnel-cli.session-spawn"
+  },
+  {
+   "command": "ahp-devtunnel-cli spawn --tunnel t --spec-file spec.json --ticket-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [
+    "command.ahp-devtunnel-cli.permission.session-spawn"
+   ],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "block",
+   "expected_effective_segments": [
+    0
+   ],
+   "id": "session-spawn-permission-off",
+   "rule_id": "command.ahp-devtunnel-cli.session-spawn"
+  },
+  {
+   "command": "ahp-devtunnel-cli archive --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --confirm-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [],
+   "enabled_extensions": [],
+   "expected_action": "review",
+   "expected_effective_segments": [],
+   "id": "session-archive-default-off",
+   "rule_id": "command.ahp-devtunnel-cli.session-archive"
+  },
+  {
+   "command": "ahp-devtunnel-cli archive --tunnel t --session ahp-session:/b4b4b4b4-0000-4000-8000-000000000001 --confirm-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+   "disabled_permissions": [
+    "command.ahp-devtunnel-cli.permission.session-archive"
+   ],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "block",
+   "expected_effective_segments": [
+    0
+   ],
+   "id": "session-archive-permission-off",
+   "rule_id": "command.ahp-devtunnel-cli.session-archive"
+  },
+  {
+   "command": "ahp-devtunnel-cli disconnect",
+   "disabled_permissions": [],
+   "enabled_extensions": [],
+   "expected_action": "review",
+   "expected_effective_segments": [],
+   "id": "tunnel-connection-default-off",
+   "rule_id": "command.ahp-devtunnel-cli.tunnel-connection"
+  },
+  {
+   "command": "ahp-devtunnel-cli disconnect",
+   "disabled_permissions": [
+    "command.ahp-devtunnel-cli.permission.tunnel-connection"
+   ],
+   "enabled_extensions": [
+    "command.ahp-devtunnel-cli"
+   ],
+   "expected_action": "block",
+   "expected_effective_segments": [
+    0
+   ],
+   "id": "tunnel-connection-permission-off",
+   "rule_id": "command.ahp-devtunnel-cli.tunnel-connection"
   }
  ],
  "schema": "guard.command-extension-fixtures.v1"
