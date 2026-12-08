@@ -1,0 +1,20 @@
+[package]
+name = "guard-browser-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# ADR 0017: a synchronous, in-tree RFC 6455 subset. Every dependency below is
+# already resolved in the workspace; the relay adds no third-party crate.
+[dependencies]
+base64.workspace = true
+getrandom.workspace = true
+httparse = "=1.10.1"
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

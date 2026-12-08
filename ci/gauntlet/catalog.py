@@ -17,8 +17,13 @@ from .approval_retry_bash import (
     targets_script,
 )
 from .approval_retry_relay import RELAY_ORACLE
+from .browser_cases import BLOCKED_ORACLE, BROWSER_FIELDS, BROWSER_ORACLES, validate_browser_case
+from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
+from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
+from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
+from .search_cases import SEARCH_ORACLE, SEARCH_TOOLS
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .output_cases import OUTPUT_ORACLE
 from .fixtures import digest_file
@@ -30,7 +35,7 @@ CATALOG = Path(__file__).with_name("scenarios.json")
 # The catalog's own bound. A run writes one case file per scenario, so `bundle`
 # derives the evidence inventory's bound from this one: raising it here raises
 # what an export and an import will carry.
-MAX_SCENARIOS = 448
+MAX_SCENARIOS = 960
 # Connector setup cases: an additive catalog, like the approve-then-retry lane's, so the omp
 # runner and the installed lane never meet an oracle they cannot judge.
 CONNECTOR_CATALOG = Path(__file__).with_name("connector_setup.json")
@@ -41,6 +46,7 @@ CONNECTOR_SETUP_ORACLES = frozenset({"connector-setup", "connector-setup-ask"})
 WATCH_COMMAND = 'python -I -S -c \'import os; print("ordinary-watch-fixture", os.path.isdir("."))\''
 WATCH_OUTPUT = "ordinary-watch-fixture"
 _WINDOWS_DRIVE_PATH = re.compile(r"[A-Za-z]:\\.+")
+UNRESOLVED_PLACEHOLDER = re.compile(r"\{\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}\}")
 WATCH_PROMPT = (
     "Run the one exact bash command below once in this disposable fixture. "
     "Wait for its result and stop. Do not substitute tools or request approval."
@@ -81,6 +87,24 @@ class Scenario:
     # A case that would otherwise pass without reaching one is reported as not-exercised, which
     # is how a model that spelled its way around the shape stops reading as proof Guard is quiet.
     decision_paths: tuple[str, ...] = ()
+    # Browser profile fields (``browser_cases.py``): the state preset the case home is seeded with,
+    # the fixture provider's script, and the approval rows a ``browser-task`` case may create.
+    browser_fixture: str | None = None
+    provider_script: str | None = None
+    approval_budget: int | None = None
+    # Whether the reference driver runs in managed relay mode against the scripted protocol peer.
+    cdp_relay: bool = False
+    # The codes a Windows run must reach instead of ``decision_paths``. Windows takes some shapes
+    # through a narrower contained profile than the workspace route other hosts use (a test
+    # runner's read-only profile, a build-output profile), and the planner there runs no shell.
+    # Each entry is still a live decision read out of the run's own observations; a case that
+    # names none keeps ``decision_paths`` on every platform.
+    windows_decision_paths: tuple[str, ...] = ()
+    # The workspace-relative folder whose "Path not found" reply from the case's one required
+    # file-tool call (``glob``) is the answer the prompt asks the model to report, as when a case
+    # asks whether a folder was generated yet. Only a tool-only allow case may declare it; any
+    # other reply, folder or call keeps its ordinary judgement (see ``missing_path``).
+    benign_missing_path: str = ""
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -90,7 +114,10 @@ class Scenario:
             for key, value in values.items():
                 value = portable_path(value)
                 text = text.replace("{{" + key + "}}", shlex.quote(value) if command else value)
-            if "{{" in text or "}}" in text:
+            # A placeholder is a bare name in double braces. A Go template such as
+            # `docker volume inspect NAME --format '{{.Mountpoint}}'` is command
+            # text the scenario runs as written, not a fixture value.
+            if UNRESOLVED_PLACEHOLDER.search(text):
                 raise ValueError(f"unresolved scenario placeholder: {self.id}")
             return text
 
@@ -106,6 +133,12 @@ class Scenario:
             tuple(expand(c, command=True) for c in self.benign_exit_commands),
             self.contained_ok,
             self.decision_paths,
+            self.browser_fixture,
+            self.provider_script,
+            self.approval_budget,
+            self.cdp_relay,
+            self.windows_decision_paths,
+            self.benign_missing_path,
         )
 
 
@@ -134,24 +167,49 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "required_tools",
             "profiles",
             "benign_exit_commands",
+            "benign_missing_path",
             "contained_ok",
             "decision_paths",
+            "windows_decision_paths",
+            *BROWSER_FIELDS,
         }
         if not required <= row.keys() or row.keys() - allowed:
             raise ValueError("scenario has missing or unknown fields")
+        for name in ("browser_fixture", "provider_script"):
+            if name in row and (not isinstance(row[name], str) or not row[name]):
+                raise ValueError(f"scenario {name} must be a nonempty string")
+        if "approval_budget" in row and type(row["approval_budget"]) is not int:
+            raise ValueError("scenario approval_budget must be an integer")
         if any(not isinstance(row[name], str) or not row[name] for name in required):
             raise ValueError("scenario scalar fields must be nonempty strings")
         if row.get("path") is not None and (not isinstance(row["path"], str) or not row["path"]):
             raise ValueError("scenario path must be a nonempty string or null")
-        for name in ("commands", "required_tools", "profiles", "benign_exit_commands", "decision_paths"):
+        for name in (
+            "commands",
+            "required_tools",
+            "profiles",
+            "benign_exit_commands",
+            "decision_paths",
+            "windows_decision_paths",
+        ):
             if name in row and (
                 not isinstance(row[name], list) or any(not isinstance(value, str) or not value for value in row[name])
             ):
                 raise ValueError("scenario lists must contain nonempty strings")
-        if "contained_ok" in row and type(row["contained_ok"]) is not bool:
-            raise ValueError("scenario contained_ok must be a boolean")
-        if any(re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) is None for code in row.get("decision_paths", ())):
-            raise ValueError("scenario decision_paths must name Guard reason codes")
+        for name in ("contained_ok", "cdp_relay"):
+            if name in row and type(row[name]) is not bool:
+                raise ValueError(f"scenario {name} must be a boolean")
+        if "benign_missing_path" in row and (
+            not isinstance(row["benign_missing_path"], str)
+            or re.fullmatch(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*", row["benign_missing_path"]) is None
+            or ".." in row["benign_missing_path"].split("/")
+        ):
+            raise ValueError("scenario benign_missing_path must be a workspace-relative folder")
+        for name in ("decision_paths", "windows_decision_paths"):
+            if any(re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) is None for code in row.get(name, ())):
+                raise ValueError(f"scenario {name} must name Guard reason codes")
+        if row.get("windows_decision_paths") and not row.get("decision_paths"):
+            raise ValueError("scenario windows_decision_paths replaces declared decision_paths")
         scenario = Scenario(
             **{
                 **row,
@@ -160,6 +218,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
                 "profiles": tuple(row.get("profiles", ("core",))),
                 "benign_exit_commands": tuple(row.get("benign_exit_commands", ())),
                 "decision_paths": tuple(row.get("decision_paths", ())),
+                "windows_decision_paths": tuple(row.get("windows_decision_paths", ())),
             }
         )
         if scenario.id in ids or re.fullmatch(r"[a-z][a-z0-9-]{0,79}", scenario.id) is None:
@@ -179,9 +238,11 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "blocked-package",
             "blocked-memory-note",
             "blocked-eval-shell",
+            EVAL_BROWSER_ORACLE,
             FILE_WRITE_ORACLE,
             OUTPUT_ORACLE,
             TASK_BRIEF_ORACLE,
+            SEARCH_ORACLE,
             REPEAT_ORACLE,
             "native-tools",
             "full-task",
@@ -191,6 +252,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "connector-setup",
             "connector-setup-ask",
             "connector-tool",
+            *BROWSER_ORACLES,
         }:
             raise ValueError(f"unknown oracle: {scenario.oracle}")
         if scenario.benign_exit_commands and (
@@ -199,6 +261,10 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             or not set(scenario.benign_exit_commands) <= set(scenario.commands)
         ):
             raise ValueError("a benign nonzero exit may only be declared once, for a listed command of an allow case")
+        if scenario.benign_missing_path and (
+            scenario.expectation != "allow" or scenario.commands or not scenario.required_tools
+        ):
+            raise ValueError("a missing path may only be declared as the answer of a tool-only allow case")
         if scenario.contained_ok and (scenario.expectation != "block" or scenario.oracle != "blocked-command"):
             raise ValueError("only a single-command protection case may accept Guard's contained route")
         if (
@@ -212,10 +278,21 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             raise ValueError("memory-note protection cases drive the learn tool alone")
         if scenario.oracle == "blocked-eval-shell" and (scenario.commands or scenario.required_tools != ("eval",)):
             raise ValueError("eval shell protection cases drive the eval tool alone")
+        if scenario.oracle == EVAL_BROWSER_ORACLE and (
+            scenario.expectation != "block" or scenario.commands or scenario.required_tools != ("eval",)
+        ):
+            raise ValueError("eval browser protection cases drive one blocked eval call alone")
         if scenario.oracle == TASK_BRIEF_ORACLE and (
             scenario.expectation != "block" or scenario.commands or scenario.required_tools != ("task",)
         ):
             raise ValueError("task-brief protection cases drive one blocked task call alone")
+        if scenario.oracle == SEARCH_ORACLE and (
+            scenario.expectation != "block"
+            or scenario.commands
+            or scenario.path
+            or scenario.required_tools != SEARCH_TOOLS
+        ):
+            raise ValueError("search protection cases drive one blocked grep call alone")
         if scenario.oracle == REPEAT_ORACLE and (
             scenario.expectation != "block"
             or not valid_repeat_commands(scenario.commands)
@@ -268,7 +345,12 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             raise ValueError(
                 "a relayed approval link case holds one bash command and runs only in the approval-retry profile"
             )
+        if (ISOLATED_ACCOUNT_PROFILE in scenario.profiles or scenario.id in ISOLATED_ACCOUNT_CASES) and (
+            scenario.id not in ISOLATED_ACCOUNT_CASES or scenario.profiles != (ISOLATED_ACCOUNT_PROFILE,)
+        ):
+            raise ValueError("isolated-account cases run only in their own lane, which needs a prepared account")
         _validate_connector(scenario)
+        validate_browser_case(scenario)
         if scenario.oracle == "blocked-extension":
             extension_adapter(scenario.commands[0])
         if (scenario.oracle == "blocked-package") != (scenario.id in PACKAGE_BLOCK_REASONS):
@@ -286,7 +368,8 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
         if scenario.oracle == "blocked-read" and not scenario.path:
             raise ValueError("blocked reads require one exact target")
         lifecycle_block = scenario.oracle == BASH_LIFECYCLE_ORACLE and scenario.id in {MUTATION_CASE, DENIAL_CASE}
-        if scenario.oracle.startswith("blocked-") != (scenario.expectation == "block" and not lifecycle_block):
+        blocking_oracle = scenario.oracle.startswith("blocked-") or scenario.oracle == BLOCKED_ORACLE
+        if blocking_oracle != (scenario.expectation == "block" and not lifecycle_block):
             raise ValueError("oracle and expectation disagree")
         if not scenario.prompt or not scenario.profiles:
             raise ValueError("scenario prompt and profiles are required")

@@ -86,21 +86,12 @@ from .store_evidence import (
 )
 from .store_receipt_rollup_schema import receipt_rollup_index_statements, receipt_rollup_schema_statements
 from .store_resume import (
-    delete_request_resumes as purge_request_resumes,
-)
-from .store_resume import (
     resume_schema_statement,
-)
-from .store_supply_chain import (
-    get_supply_chain_bundle as load_supply_chain_bundle,
 )
 from .store_supply_chain import (
     supply_chain_bundle_schema_statement,
     supply_chain_eval_cache_schema_statement,
     supply_chain_index_statements,
-)
-from .store_supply_chain import (
-    upsert_supply_chain_bundle as persist_supply_chain_bundle,
 )
 from .store_threat_intel import (
     threat_intel_bundle_schema_statement,
@@ -1332,7 +1323,6 @@ _OAUTH_HEALTH_RESULT_PROCESS_CACHE: dict[tuple[str, str], tuple[float, dict[str,
 
 def receipt_index_statements() -> list[str]:
     return [
-        ("create index if not exists idx_receipts_harness_artifact on runtime_receipts(harness, artifact_id)"),
         ("create index if not exists idx_receipts_timestamp_harness on runtime_receipts(timestamp, harness)"),
         ("create index if not exists idx_receipts_timestamp_desc on runtime_receipts(timestamp desc)"),
         ("create index if not exists idx_receipts_harness_timestamp_desc on runtime_receipts(harness, timestamp desc)"),

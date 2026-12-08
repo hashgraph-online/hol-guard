@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use guard_command::effect_decision::GuardAction;
 use guard_context_assistance::{restrict_value, ContextAssistanceConfig};
+use guard_contracts::is_canonical_alpha_version;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -24,14 +25,37 @@ use crate::package_authority_config as base;
 pub(crate) mod cigar_updates;
 #[path = "context_assistance_config_snapshot.rs"]
 mod context_snapshot;
+#[path = "guard_config_python_view.rs"]
+mod python_view;
 #[cfg(all(test, unix))]
 pub(crate) use context_snapshot::with_changed_reads;
+use python_view::python_view;
 
 const SCHEMA: &str = "guard-config-load.v1";
 const MAX_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
 static TRUE: Value = Value::Bool(true);
 const DEFAULT_WATCH_AUTO_REVERT_HOURS: i64 = 24;
 const MAX_WATCH_AUTO_REVERT_HOURS: i64 = 168;
+pub(crate) const AGENT_NETWORKS_ENABLED: &str = "experimental_agent_networks_enabled";
+
+pub(crate) fn network_alpha_eligible() -> bool {
+    cfg!(feature = "agent_network_mls")
+        && option_env!("HOL_GUARD_PACKAGE_VERSION").is_some_and(is_canonical_alpha_version)
+        && crate::BUILD_SHA.len() == 40
+        && crate::BUILD_SHA
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub(crate) fn agent_networks_allowed_by_managed_policy(managed: Option<&ManagedInput>) -> bool {
+    managed.is_none_or(|policy| match policy.settings.get(AGENT_NETWORKS_ENABLED) {
+        Some(value) => value.as_bool() == Some(true),
+        None => !policy
+            .locked_settings
+            .iter()
+            .any(|key| key == AGENT_NETWORKS_ENABLED),
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,7 +90,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     }
     // A load failure is data, not a crash: the caller maps it to its own error.
     let response = match load(&request) {
-        Ok(config) => json!({"ok": true, "config": config}),
+        Ok(config) => json!({"ok": true, "config": python_view(config)}),
         Err(reason) => json!({"ok": false, "error": reason}),
     };
     serde_json::to_vec(&response).map_err(|_| "guard_config_response_encode_failed".to_owned())
@@ -92,6 +116,23 @@ fn load(request: &LoadRequest) -> Result<Value, String> {
     load_from_home(request, &home)
 }
 
+pub(crate) fn agent_networks_enabled(home: &Path) -> bool {
+    if !network_alpha_eligible() {
+        return false;
+    }
+    let mut source = ManagedPolicySource::native();
+    source.write_cache = false;
+    let managed_state = load_managed_policy(&source);
+    if managed_state.status.fails_closed() {
+        return false;
+    }
+    let managed = effective_managed_policy(&managed_state);
+    load_under(home, None, managed.as_ref())
+        .ok()
+        .and_then(|value| value.get(AGENT_NETWORKS_ENABLED).and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
 fn load_from_home(request: &LoadRequest, home: &Map<String, Value>) -> Result<Value, String> {
     let workspace: Option<&Path> = request.workspace.as_deref();
     let (workspace_config, assistance_restrictions) =
@@ -109,6 +150,13 @@ fn load_from_home(request: &LoadRequest, home: &Map<String, Value>) -> Result<Va
         merged = apply_managed_policy(&merged, policy);
     }
     let mut value = coerce_config(&merged, request.managed.as_ref());
+    if network_alpha_eligible() {
+        value["network_alpha_eligible"] = Value::Bool(true);
+        value[AGENT_NETWORKS_ENABLED] = Value::Bool(
+            home.get(AGENT_NETWORKS_ENABLED).and_then(Value::as_bool) == Some(true)
+                && agent_networks_allowed_by_managed_policy(request.managed.as_ref()),
+        );
+    }
     // A person's own CIGAR "off" holds: project or managed settings can add one, never clear it.
     let mut cigar_off = harness::loaded_cigar(value.get("harness_cigar"));
     cigar_off.extend(harness::loaded_cigar(home.get("harness_cigar")));
@@ -317,6 +365,22 @@ pub(crate) fn desktop_notifications(
     )
 }
 
+/// Effective blocked-request posture for a hook review, composed from the
+/// Guard home and optional workspace configuration.
+pub(crate) fn blocked_request_mode(
+    guard_home: &Path,
+    workspace: Option<&Path>,
+) -> Result<Option<String>, String> {
+    let value = effective_config(guard_home, workspace, &ManagedPolicySource::native())
+        .ok()
+        .and_then(|config| config.get("blocked_request_mode").cloned());
+    Ok(match value.as_ref().and_then(Value::as_str) {
+        Some("ask") => Some("ask".to_owned()),
+        Some("safe-alternative") => Some("safe-alternative".to_owned()),
+        _ => None,
+    })
+}
+
 /// Effective evidence retention for storage maintenance: detail retention
 /// days and the receipt-detail and guard-event row limits, each limit
 /// defaulting to 250,000 when unset.
@@ -341,7 +405,7 @@ pub(crate) fn approval_browser_allowed_under(
         != Some("native-only"))
 }
 
-fn effective_config(
+pub(crate) fn effective_config(
     guard_home: &Path,
     workspace: Option<&Path>,
     source: &ManagedPolicySource,

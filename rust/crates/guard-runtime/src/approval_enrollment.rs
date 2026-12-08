@@ -10,6 +10,9 @@ use std::path::Path;
 
 #[path = "approval_enrollment_platform.rs"]
 mod platform;
+#[cfg(any(target_os = "macos", test))]
+#[path = "approval_enrollment_secret_cache.rs"]
+mod secret_cache;
 #[path = "approval_enrollment_state.rs"]
 mod state;
 #[cfg(not(test))]
@@ -57,6 +60,32 @@ pub(super) fn write_platform_secret_for_workspace_review(
     max_bytes: usize,
 ) -> Result<(), String> {
     write_platform_secret_for_state(state_base, account, value, max_bytes)
+}
+
+/// Read a user secret from a platform store using a caller-owned namespace.
+///
+/// Approval enrollment keeps its own fixed namespace. User-managed secrets
+/// must never share those records, so this wrapper exposes the same bounded
+/// platform primitives with an explicit service or target namespace.
+pub(crate) fn read_native_secret(
+    namespace: &str,
+    account: &str,
+    max_bytes: usize,
+) -> Result<Option<String>, String> {
+    platform::read_platform_secret_for_namespace(namespace, account, max_bytes)
+}
+
+pub(crate) fn write_native_secret(
+    namespace: &str,
+    account: &str,
+    value: &str,
+    max_bytes: usize,
+) -> Result<(), String> {
+    platform::write_platform_secret_for_namespace(namespace, account, value, max_bytes)
+}
+
+pub(crate) fn delete_native_secret(namespace: &str, account: &str) -> Result<(), String> {
+    platform::delete_platform_secret_for_namespace(namespace, account)
 }
 
 const STATE_VERSION: u16 = 4;
@@ -245,7 +274,7 @@ where
         #[cfg(windows)]
         _directory_binding: opened.directory_binding,
     };
-    operation()
+    platform::run_locked_operation(operation)
 }
 
 pub(super) fn account_for_state_base(state_base: &Path) -> Result<String, String> {

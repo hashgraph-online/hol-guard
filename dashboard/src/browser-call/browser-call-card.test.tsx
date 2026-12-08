@@ -1,0 +1,259 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import type {
+  GuardActionEnvelope,
+  GuardApprovalGatePublicConfig,
+  GuardApprovalRequest,
+  GuardBrowserCardV1,
+} from "../guard-types";
+import { PrimaryActionCard } from "../review-states";
+import { browserGatePromptShown } from "./browser-gate-prompt";
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+function envelope(tool: string, toolInput: unknown): GuardActionEnvelope {
+  const toolName = `mcp__example-pilot__${tool}`;
+  return {
+    schema_version: 1,
+    action_id: "act-browser",
+    harness: "claude-code",
+    event_name: "PreToolUse",
+    action_type: "mcp_tool",
+    workspace: "/workspace/project",
+    workspace_hash: null,
+    tool_name: toolName,
+    command: null,
+    prompt_excerpt: null,
+    prompt_text: null,
+    target_paths: [],
+    network_hosts: [],
+    mcp_server: "example-pilot",
+    mcp_tool: tool,
+    package_manager: null,
+    package_name: null,
+    script_name: null,
+    raw_payload_redacted: { hook_event_name: "PreToolUse", tool_name: toolName, tool_input: toolInput },
+  };
+}
+
+function card(overrides: Partial<GuardBrowserCardV1>): GuardBrowserCardV1 {
+  return {
+    headline: "Claude Code wants to open shop.example.test",
+    verb: "navigate",
+    site: { origin: "https://shop.example.test", first_visit_in_task: false, left_granted_site: false },
+    profile_line: "isolated",
+    detail: { element_preview: null, input_kind: null, input_length: null, input_masked: false },
+    risk_chips: [],
+    provider_findings: [],
+    choices: ["allow_once", "always_allow", "deny"],
+    steps: [],
+    ...overrides,
+  };
+}
+
+function item(tool: string, input: unknown, browserCard: GuardBrowserCardV1 | null): GuardApprovalRequest {
+  const env = envelope(tool, input);
+  return {
+    request_id: "request-browser-card",
+    harness: "claude-code",
+    artifact_id: `tool:${env.tool_name}`,
+    artifact_name: env.tool_name ?? "tool",
+    artifact_type: "tool_call",
+    artifact_hash: "sha256-browser",
+    publisher: null,
+    policy_action: "require-reapproval",
+    recommended_scope: "artifact",
+    changed_fields: ["runtime_tool_call"],
+    source_scope: "project",
+    config_path: "./mcp.json",
+    launch_target: env.tool_name ?? "tool",
+    transport: "stdio",
+    review_command: "hol-guard approvals approve request-browser-card",
+    approval_url: "http://127.0.0.1:4781/approvals/request-browser-card",
+    status: "pending",
+    resolution_action: null,
+    resolution_scope: null,
+    reason: null,
+    created_at: "2026-11-26T12:00:00Z",
+    resolved_at: null,
+    action_envelope_json: env,
+    browser_card: browserCard,
+  };
+}
+
+const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryActionCard({ item: request }));
+
+// The card names the step, the site and the browser.
+{
+  const markup = render(item("page_open", { url: "https://shop.example.test/cart" }, card({})));
+  assert(markup.includes('data-browser-card="navigate"'), "T-BCC-1: a browser card renders the browser layout");
+  // The page heading says Core's headline; the card names the step instead of repeating it.
+  assert(!markup.includes("Claude Code wants to open shop.example.test"), "T-BCC-2: the card does not repeat the headline");
+  assert(/<h3[^>]*>[^<]+<\/h3>/.test(markup), "T-BCC-2b: the card names the step");
+  assert(markup.includes(">Site<") && markup.includes(">shop.example.test<"), "T-BCC-3: the site line names the host");
+  assert(markup.includes("A throwaway browser"), "T-BCC-4: the browser line names the profile");
+  assert(!markup.includes("signed-in sites"), "T-BCC-5: a throwaway browser is not flagged");
+  assert(!markup.includes("Can reach"), "T-BCC-6: no chips, no chip list");
+  assert(markup.includes("See the exact input"), "T-BCC-7: the exact input stays one click away");
+}
+
+// Site history and a shared profile are flagged in words.
+{
+  const markup = render(
+    item(
+      "page_open",
+      { url: "https://docs.example.test/" },
+      card({
+        headline: "Claude Code wants to open docs.example.test",
+        site: { origin: "https://docs.example.test", first_visit_in_task: true, left_granted_site: true },
+        profile_line: "shared",
+      }),
+    ),
+  );
+  assert(markup.includes("First visit in this task"), "T-BCC-8: a first visit is said");
+  assert(markup.includes("Outside the site you allowed"), "T-BCC-9: leaving the granted site is said");
+  assert(markup.includes("Your own browser profile") && markup.includes("signed-in sites"), "T-BCC-10: a shared profile says what it can reach");
+}
+
+// Typed text never appears; masked input shows only its length; chips are named list items.
+{
+  const markup = render(
+    item(
+      "page_fill",
+      { element: "Password", text: "typed-sample-value" },
+      card({
+        headline: "Claude Code wants to type into a form on shop.example.test",
+        verb: "type",
+        detail: { element_preview: "Password", input_kind: "text", input_length: 18, input_masked: true },
+        risk_chips: ["password_field", "cookies", "password_field"],
+      }),
+    ),
+  );
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(!markup.includes("typed-sample-value"), "T-BCC-11: masked typed text appears nowhere on the card, the exact input included");
+  assert(markup.includes("so Guard does not show its input."), "T-BCC-11b: the exact input says why it is withheld");
+  assert(visible.includes(">On<") && visible.includes(">Password<"), "T-BCC-12: the element is named");
+  assert(visible.includes("Hidden · 18 characters"), "T-BCC-13: masked input shows only its length");
+  assert(visible.includes("Guard does not show what it types here."), "T-BCC-14: masking is explained");
+  const chips = visible.match(/data-browser-surface="[a-z_]+"/g) ?? [];
+  assert(chips.length === 2, `T-BCC-15: duplicate chips collapse (${chips.length})`);
+  assert(/<ul aria-labelledby="[^"]+"/.test(visible) && visible.includes(">Password field</li>"), "T-BCC-16: each chip is a labelled list item with its own text");
+}
+
+// A chip named after an inherited object property is dropped, not rendered.
+{
+  const markup = render(
+    item(
+      "page_fill",
+      { element: "Search" },
+      card({
+        verb: "type",
+        risk_chips: ["__proto__", "constructor", "toString", "cookies"] as unknown as GuardBrowserCardV1["risk_chips"],
+      }),
+    ),
+  );
+  const chips = markup.match(/data-browser-surface="[a-z_]+"/g) ?? [];
+  assert(chips.length === 1 && markup.includes('data-browser-surface="cookies"'), `T-BCC-16b: only own surface keys become chips (${chips.length})`);
+}
+
+// Script steps show their code; a missing site is said, not guessed.
+{
+  const markup = render(
+    item(
+      "page_eval",
+      { script: "() => document.title" },
+      card({
+        headline: "Claude Code wants to run a script in the browser",
+        verb: "evaluate",
+        site: { origin: null, first_visit_in_task: false, left_granted_site: false },
+        profile_line: "unknown",
+        detail: { element_preview: null, input_kind: "script", input_length: 20, input_masked: false },
+        risk_chips: ["script_eval"],
+      }),
+    ),
+  );
+  assert(markup.includes("Guard could not tell which site"), "T-BCC-17: an unknown site is said plainly");
+  assert(markup.includes("document.title"), "T-BCC-18: page code is shown");
+  assert(markup.includes("Guard treats it as your own profile."), "T-BCC-19: an unknown browser is treated as shared");
+}
+
+// A masked script keeps its code off the card: only its length shows.
+{
+  const markup = render(
+    item(
+      "page_eval",
+      { script: "() => 'masked-sample-script'" },
+      card({
+        headline: "Claude Code wants to run a script in the browser",
+        verb: "evaluate",
+        detail: { element_preview: null, input_kind: "script", input_length: 27, input_masked: true },
+        risk_chips: ["script_eval"],
+      }),
+    ),
+  );
+  assert(!markup.includes("masked-sample-script"), "T-BCC-19b: a masked script appears nowhere on the card");
+  assert(markup.includes("Hidden · 27 characters"), "T-BCC-19c: a masked script shows only its length");
+}
+
+// Without a card, the ordinary MCP card renders.
+{
+  const markup = render(item("page_open", { url: "https://shop.example.test/" }, null));
+  assert(!markup.includes("data-browser-card"), "T-BCC-20: no card, no browser layout");
+}
+
+// R-GATE: a shared or remote-debugging step with no approval gate links to approval setup.
+{
+  const gate = (enabled: boolean, configured = enabled): GuardApprovalGatePublicConfig => ({
+    enabled,
+    configured,
+    cooldown_seconds: 0,
+    cooldown_active: false,
+    cooldown_expires_at: null,
+    locked_until: null,
+    fail_closed: false,
+    strict_all_decisions: false,
+  });
+  const withGate = (profile: GuardBrowserCardV1["profile_line"], approvalGate: GuardApprovalGatePublicConfig | null) => {
+    const request = item("page_open", { url: "https://shop.example.test/" }, card({ profile_line: profile }));
+    return {
+      markup: renderToStaticMarkup(PrimaryActionCard({ item: request, approvalGate })),
+      shown: browserGatePromptShown(request, approvalGate),
+    };
+  };
+  for (const profile of ["shared", "remote-debugging"] as const) {
+    const { markup, shown } = withGate(profile, gate(false));
+    assert(markup.includes("data-browser-gate-prompt"), `T-BCC-21: ${profile} without a gate shows the setup prompt`);
+    assert(markup.includes('href="/settings?section=approval"'), `T-BCC-22: ${profile} prompt links to approval setup`);
+    assert(shown, `T-BCC-23: ${profile} prompt is reported so the general notice is not repeated`);
+  }
+  for (const profile of ["isolated", "dedicated", "unknown"] as const) {
+    const { markup, shown } = withGate(profile, gate(false));
+    assert(!markup.includes("data-browser-gate-prompt") && !shown, `T-BCC-24: ${profile} shows no browser setup prompt`);
+  }
+  for (const [label, approvalGate] of [["a ready gate", gate(true)], ["an unloaded gate", null]] as const) {
+    const { markup, shown } = withGate("shared", approvalGate);
+    assert(!markup.includes("data-browser-gate-prompt") && !shown, `T-BCC-25: ${label} shows no prompt`);
+  }
+  {
+    const { markup } = withGate("shared", gate(true, false));
+    assert(markup.includes("data-browser-gate-prompt"), "T-BCC-26: an enabled gate with nothing configured still asks");
+  }
+  // The two required choices live below the card and stay: the card never carries them.
+  const plain = item("page_open", { url: "https://shop.example.test/" }, card({ profile_line: "shared" }));
+  assert(
+    !browserGatePromptShown({ ...plain, browser_card: null }, gate(false)),
+    "T-BCC-27: a request without a browser card never claims the prompt",
+  );
+  assert(
+    !browserGatePromptShown({ ...plain, action_envelope_json: null }, gate(false)),
+    "T-BCC-27b: a card the decision view cannot draw leaves the general notice",
+  );
+  assert(
+    !browserGatePromptShown({ ...plain, native_business_review_display_only: true }, gate(false)),
+    "T-BCC-27c: a display-only review leaves the general notice",
+  );
+  assert(browserGatePromptShown(plain, gate(false)), "T-BCC-27d: a drawn shared card carries the prompt");
+}

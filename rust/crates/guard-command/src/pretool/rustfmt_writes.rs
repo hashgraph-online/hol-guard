@@ -77,7 +77,7 @@ fn source_without_child_modules(target: &str, cwd: Option<&str>) -> bool {
         return false;
     }
     let mut source = String::new();
-    std::fs::File::open(&path)
+    crate::pretool::regular_file::open_regular(&path)
         .and_then(|file| file.take(MAX_SOURCE_BYTES + 1).read_to_string(&mut source))
         .is_ok_and(|read| read as u64 <= MAX_SOURCE_BYTES)
         && !declares_out_of_line_module(&source)

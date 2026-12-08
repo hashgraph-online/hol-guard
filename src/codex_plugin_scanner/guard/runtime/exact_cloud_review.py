@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, cast
 
+from ..native_guard_store import NativeGuardStoreUnavailable
 from ..review_contracts import (
     GuardReviewContractError,
     GuardReviewOAuthMetadata,
@@ -67,6 +68,9 @@ def _now(now: str | None = None) -> datetime:
     return parsed
 
 
+_OAUTH_STATE_KEY = "oauth_local_credentials"
+
+
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -108,7 +112,7 @@ def _signing_key(store: GuardStore, envelope: object, *, create: bool = False) -
 
     if envelope is not _FOR_SIGNING and not create and not isinstance(envelope, dict):
         return {"key": None, "key_id": None}
-    from .command_capability import _signing_material_for_resident
+    from .command_capability_keys import _signing_material_for_resident
 
     key, key_id = _signing_material_for_resident(store, create=create)
     return {"key": key, "key_id": key_id}
@@ -132,8 +136,7 @@ def _capability_digest(capability: dict[str, object], store: GuardStore | None =
 
 
 def _oauth_metadata(store: GuardStore) -> GuardReviewOAuthMetadata:
-    oauth_state = store.get_sync_payload("oauth_local_credentials")
-    if not isinstance(oauth_state, dict) or _text(oauth_state.get("device_id")) is None:
+    if not store.oauth_sign_in_presence(_OAUTH_STATE_KEY).device_bound:
         raise ExactCloudReviewError("cloud_review_device_binding_missing")
     try:
         oauth = guard_review_oauth_metadata(store, require_device_dpop_binding=True)
@@ -157,11 +160,17 @@ def _oauth_binding(store: GuardStore) -> dict[str, object]:
     }
 
 
-def _oauth_state(store: GuardStore) -> dict[str, object]:
-    payload = store.get_sync_payload("oauth_local_credentials")
-    if not isinstance(payload, dict):
+def _oauth_state(store: GuardStore) -> None:
+    """Refuse when no sign-in record is stored; the record itself stays in the store."""
+
+    if not store.oauth_sign_in_presence(_OAUTH_STATE_KEY).present:
         raise ExactCloudReviewError("cloud_review_oauth_state_missing")
-    return payload
+
+
+def _consent_row(store: GuardStore, name: str) -> object:
+    """The stored consent capability or revocation, as parsed JSON or None."""
+
+    return store.exact_cloud_review_state().get(name)
 
 
 def _audit(store: GuardStore, event_name: str, payload: dict[str, object], *, now: datetime) -> None:
@@ -238,7 +247,7 @@ def disable_exact_cloud_review(
     revoked_at = _now(now)
     if not _text(issuer):
         raise ExactCloudReviewError("cloud_review_capability_issuer_required")
-    raw = store.get_sync_payload(EXACT_CLOUD_REVIEW_CAPABILITY_STATE_KEY)
+    raw = _consent_row(store, "capability")
     try:
         capability = _verify(store, raw)
     except ExactCloudReviewError:
@@ -274,7 +283,8 @@ def _verified_capability(
     now: str | None = None,
     revoke_binding_drift: bool = True,
 ) -> dict[str, object]:
-    raw = store.get_sync_payload(EXACT_CLOUD_REVIEW_CAPABILITY_STATE_KEY)
+    consent = store.exact_cloud_review_state()
+    raw = consent["capability"]
     binding: dict[str, object] | None = None
     binding_error: Exception | None = None
     if isinstance(raw, dict):
@@ -288,7 +298,7 @@ def _verified_capability(
             "op": "capability",
             **_signing_key(store, raw),
             "capability": raw,
-            "revocation": store.get_sync_payload(EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY),
+            "revocation": consent["revocation"],
             "binding": binding,
             "now": _clock(now),
         },
@@ -309,7 +319,7 @@ def _verified_capability(
 
 
 def _revoke_binding_drift(store: GuardStore, capability_digest: str, *, now: datetime) -> None:
-    raw_capability = store.get_sync_payload(EXACT_CLOUD_REVIEW_CAPABILITY_STATE_KEY)
+    raw_capability = _consent_row(store, "capability")
     if not isinstance(raw_capability, dict):
         return
     revocation = _sign(
@@ -332,28 +342,20 @@ def _revoke_binding_drift(store: GuardStore, capability_digest: str, *, now: dat
     )
 
 
-def exact_cloud_review_operations(store: GuardStore, *, now: str | None = None) -> tuple[str, ...]:
-    if store.get_sync_payload(EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY) is not None:
-        return ()
-    try:
-        _verified_capability(store, now=now)
-        return (EXACT_CLOUD_REVIEW_OPERATION,)
-    except (AttributeError, ExactCloudReviewError):
-        pass
-    if store.get_sync_payload(EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY) is not None:
-        return ()
-    try:
-        _oauth_metadata(store)
-    except (AttributeError, ExactCloudReviewError):
-        return ()
-    return (EXACT_CLOUD_REVIEW_OPERATION,)
+def _status_failure_reason(error: Exception) -> str:
+    """Why the status reports Cloud Review as off; an unavailable store fails closed."""
+    if isinstance(error, ExactCloudReviewError):
+        return error.code
+    if isinstance(error, NativeGuardStoreUnavailable):
+        return error.reason
+    return "cloud_review_capability_missing"
 
 
 def exact_cloud_review_status(store: GuardStore, *, now: str | None = None) -> dict[str, object]:
     try:
         capability = _verified_capability(store, now=now)
-    except (AttributeError, ExactCloudReviewError) as error:
-        reason = error.code if isinstance(error, ExactCloudReviewError) else "cloud_review_capability_missing"
+    except (AttributeError, ExactCloudReviewError, NativeGuardStoreUnavailable) as error:
+        reason = _status_failure_reason(error)
         return enrich_exact_cloud_review_status(
             store,
             {
@@ -406,7 +408,7 @@ def authorize_exact_cloud_review_job(
         payload = job.get("payload")
         native_command = native_workspace_review_payload(payload)
         if native_command is not None:
-            if store.get_sync_payload(EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY) is not None:
+            if _consent_row(store, "revocation") is not None:
                 raise ExactCloudReviewError("cloud_review_capability_revoked")
             oauth = _oauth_metadata(store)
             if identity["deviceId"] != oauth.device_id:
@@ -423,7 +425,7 @@ def authorize_exact_cloud_review_job(
                 raise ExactCloudReviewError("remote_exact_job_invalid")
             approval = {str(key): value for key, value in remote_approval.items() if isinstance(key, str)}
             if remote_approval_uses_workspace_admin_mfa(approval):
-                if store.get_sync_payload(EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY) is not None:
+                if _consent_row(store, "revocation") is not None:
                     raise ExactCloudReviewError("cloud_review_capability_revoked")
                 oauth = _oauth_metadata(store)
                 if identity["deviceId"] != oauth.device_id:
@@ -472,4 +474,5 @@ def _exact_job_identity(
     return _ask({"op": "job", "job": dict(job), "now": _clock(now)}, "identity", store)
 
 
+from .exact_cloud_review_advertise import exact_cloud_review_operations  # noqa: E402, F401
 from .exact_cloud_review_apply import apply_exact_cloud_review  # noqa: E402, F401

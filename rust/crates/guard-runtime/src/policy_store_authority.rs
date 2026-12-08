@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-const AUTHORITY_WATCH_INTERVAL: Duration = Duration::from_millis(5);
+#[path = "policy_store_authority_watch.rs"]
+mod watch;
 
 pub(super) fn authority_fingerprint(path: &Path) -> Option<String> {
     let metadata = fs::symlink_metadata(path).ok()?;
@@ -31,7 +32,8 @@ pub(super) fn authority_fingerprint(path: &Path) -> Option<String> {
     if !opened.is_file() || opened.len() != metadata.len() {
         return None;
     }
-    let mut bytes = Vec::new();
+    let capacity = usize::try_from(opened.len().min(AUTHORITY_RECORD_MAX_BYTES)).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(capacity);
     file.by_ref()
         .take(AUTHORITY_RECORD_MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -84,21 +86,25 @@ fn start_authority_watcher_with_sample_hook<F>(
 {
     let _ = thread::Builder::new()
         .name("hol-guard-policy-authority-watch".to_owned())
-        .spawn(move || loop {
-            let Some(changed) = changed.upgrade() else {
-                break;
-            };
-            match observed.lock() {
-                Ok(expected) => {
-                    let current = authority_fingerprint(&path);
-                    after_sample();
-                    if *expected != current {
-                        changed.store(true, Ordering::SeqCst);
+        .spawn(move || {
+            let mut watcher = watch::AuthorityWatcher::new(&path);
+            loop {
+                let Some(changed) = changed.upgrade() else {
+                    break;
+                };
+                watcher.arm(&path);
+                match observed.lock() {
+                    Ok(expected) => {
+                        let current = authority_fingerprint(&path);
+                        after_sample();
+                        if *expected != current {
+                            changed.store(true, Ordering::SeqCst);
+                        }
                     }
+                    Err(_) => changed.store(true, Ordering::SeqCst),
                 }
-                Err(_) => changed.store(true, Ordering::SeqCst),
+                watcher.wait();
             }
-            thread::sleep(AUTHORITY_WATCH_INTERVAL);
         });
 }
 
@@ -150,45 +156,51 @@ pub(super) fn now_ms() -> Result<u64, String> {
 }
 
 pub(super) fn authorities_unchanged(store: &PolicySnapshotStore) -> bool {
-    let policy_current = authority_fingerprint(&store.authority_path);
-    let approval_current = store
-        .approval_authority
-        .as_ref()
-        .map(|authority| authority_fingerprint(&authority.path))
-        .unwrap_or_else(|| {
-            authority_fingerprint(
-                &store
-                    .authority_path
-                    .with_file_name(approval_authority::APPROVAL_AUTHORITY_FILE_NAME),
-            )
-        });
-    let policy_matches = store
-        .authority_observed
-        .lock()
-        .map(|observed| *observed == policy_current)
-        .unwrap_or(false);
-    let approval_matches = store
-        .approval_authority_observed
-        .lock()
-        .map(|observed| *observed == approval_current)
-        .unwrap_or(false);
-    let approval_v4_current = store
-        .approval_v4_authority
-        .as_ref()
-        .and_then(|authority| authority_fingerprint(&authority.path));
-    let approval_v4_current = approval_v4_current.or_else(|| {
-        authority_fingerprint(
-            &store
-                .authority_path
-                .with_file_name(approval_v4_authority::AUTHORITY_FILE_NAME),
-        )
+    let policy_matches = sampled_under_lock(&store.authority_observed, || {
+        authority_fingerprint(&store.authority_path)
     });
-    let approval_v4_matches = store
-        .approval_v4_authority_observed
-        .lock()
-        .map(|observed| *observed == approval_v4_current)
-        .unwrap_or(false);
+    let approval_matches = sampled_under_lock(&store.approval_authority_observed, || {
+        store
+            .approval_authority
+            .as_ref()
+            .map(|authority| authority_fingerprint(&authority.path))
+            .unwrap_or_else(|| {
+                authority_fingerprint(
+                    &store
+                        .authority_path
+                        .with_file_name(approval_authority::APPROVAL_AUTHORITY_FILE_NAME),
+                )
+            })
+    });
+    let approval_v4_matches = sampled_under_lock(&store.approval_v4_authority_observed, || {
+        store
+            .approval_v4_authority
+            .as_ref()
+            .and_then(|authority| authority_fingerprint(&authority.path))
+            .or_else(|| {
+                authority_fingerprint(
+                    &store
+                        .authority_path
+                        .with_file_name(approval_v4_authority::AUTHORITY_FILE_NAME),
+                )
+            })
+    });
     policy_matches && approval_matches && approval_v4_matches
+}
+
+/// Whether the authority file still has the fingerprint last recorded for
+/// it, sampled while holding the record's lock as the watcher does. A push
+/// replaces the file and its recorded fingerprint under that lock, so a
+/// sample taken before it could pair the old file with the new record and
+/// mark the store changed until the next push.
+fn sampled_under_lock(
+    observed: &Mutex<Option<String>>,
+    sample: impl FnOnce() -> Option<String>,
+) -> bool {
+    observed
+        .lock()
+        .map(|observed| *observed == sample())
+        .unwrap_or(false)
 }
 
 pub(super) fn authority_unchanged_fenced(store: &PolicySnapshotStore) -> bool {

@@ -57,7 +57,6 @@ from ..policy_bundle_delivery import (
     reportable_policy_bundle_acknowledgement,
 )
 from ..policy_bundle_parser import (
-    CANONICAL_COMPILE_REJECTION_PREFIX,
     policy_bundle_acceptance_checkpoint,
     policy_bundle_admission_rejection,
     policy_bundle_downgrade_verdict,
@@ -67,7 +66,6 @@ from ..policy_bundle_parser import (
     policy_bundle_rejection_payload as _policy_bundle_rejection_payload,
 )
 from ..policy_bundle_trusted_keys import (
-    MANAGED_POLICY_BUNDLE_KEYRING_PROVENANCE_STATE_KEY,
     PolicyBundleVerificationKey,
     policy_bundle_keyring_payload,
     validate_synced_policy_bundle,
@@ -75,12 +73,16 @@ from ..policy_bundle_trusted_keys import (
 from ..policy_bundle_v2 import (
     POLICY_BUNDLE_V2_CONTRACT,
 )
-from ..policy_document_io import PolicyCompilationError, compile_policy_bundle_document
+from ..policy_document_io import compile_policy_bundle_document
 from ..redaction import redact_sensitive_text
 from ..review_signature_verification import sync_review_verification_keys
-from ..shims import package_shim_cloud_coverage
 from ..store import GuardStore
-from ..synced_policy import cached_policy_bundle_validation, validated_synced_policy_bundle
+from ..store_policy_trust_rows import PolicyBundleTrustRows
+from ..synced_policy import (
+    cached_policy_bundle_validation,
+    last_good_policy_bundle_validation,
+    validated_synced_policy_bundle,
+)
 from . import runner_native_authority as _authority
 from . import runner_native_sync as _sync
 from . import runner_policy_shadow as _shadow
@@ -124,6 +126,7 @@ from .managed_controls_sync import (
     managed_controls_runtime_sync_posture as _managed_controls_runtime_sync_posture,
 )
 from .policy_bundle_failure_ack import cached_bundle_failure_acknowledgement, failed_acknowledgement
+from .runner_package_coverage import cloud_package_manager_coverage as _cloud_package_manager_coverage
 from .sync_retry_delay import parse_retry_after_value
 from .workspace_assessment_sync import (
     build_workspace_assessment_sync_safely,
@@ -234,10 +237,17 @@ def _policy_bundle_admission_rejection(
     store: GuardStore,
     existing_bundle: dict[str, object] | None,
     candidate: dict[str, object],
+    *,
+    rows: PolicyBundleTrustRows | None = None,
 ) -> str | None:
-    """The first gate a validated synced candidate fails, or ``None``."""
+    """The first gate a validated synced candidate fails, or ``None``.
 
-    return policy_bundle_admission_rejection(candidate, _policy_bundle_downgrade_reference(store, existing_bundle))
+    ``rows`` is the snapshot that validated ``candidate``; its checkpoint and
+    workspace then pick the downgrade reference.
+    """
+
+    reference = _policy_bundle_downgrade_reference(store, existing_bundle, rows=rows)
+    return policy_bundle_admission_rejection(candidate, reference)
 
 
 def _policy_bundle_acceptance_checkpoint(policy_bundle: Mapping[str, object]) -> dict[str, object]:
@@ -247,24 +257,34 @@ def _policy_bundle_acceptance_checkpoint(policy_bundle: Mapping[str, object]) ->
 def _policy_bundle_downgrade_reference(
     store: GuardStore,
     existing_bundle: dict[str, object] | None,
+    *,
+    rows: PolicyBundleTrustRows | None = None,
 ) -> dict[str, object] | None:
+    if rows is None:
+        checkpoint = store.get_sync_payload("policy_bundle_acceptance_checkpoint")
+        workspace_id = store.get_cloud_workspace_id()
+    else:
+        checkpoint = rows.acceptance_checkpoint
+        workspace_id = rows.workspace_id
     return _sync.policy_bundle_downgrade_reference(
-        (
-            store.get_sync_payload("policy_bundle_acceptance_checkpoint"),
-            existing_bundle,
-            store.get_sync_payload("policy_bundle_last_good"),
-        ),
-        store.get_cloud_workspace_id(),
+        (checkpoint, existing_bundle, store.get_sync_payload("policy_bundle_last_good")),
+        workspace_id,
     )
 
 
 def _validate_cached_policy_bundle(
     store: GuardStore,
     policy_bundle: object,
+    *,
+    rows: PolicyBundleTrustRows | None = None,
 ) -> tuple[dict[str, object] | None, str | None]:
-    """Revalidate cached policy authority before any rule is made effective."""
+    """Revalidate cached policy authority before any rule is made effective.
 
-    return cached_policy_bundle_validation(store, policy_bundle)
+    ``rows`` is the trust-row snapshot ``policy_bundle`` came from, so the
+    bundle is judged with the keyrings and workspace of the same sync.
+    """
+
+    return cached_policy_bundle_validation(store, policy_bundle, rows=rows)
 
 
 def _build_canonical_policy_bundle_decisions(
@@ -338,97 +358,27 @@ def policy_bundle_candidate_decisions(
     cannot prove the two agree keeps the policy it already has. A bundle that
     fails to compile is reported here rather than raised at the caller, which
     on the daemon route would otherwise drop the request without a response.
+    The resident answers the whole question in one query; when it cannot, the
+    candidate is refused as ``native_policy_bundle_unavailable``. A legacy
+    shadow that changes while the resident answers voids the verdict, which
+    was reached against the copy it was sent.
     """
 
-    try:
-        if not is_v2:
-            return (
-                _build_policy_bundle_decisions(
-                    policy_bundle,
-                    device_id=device_id,
-                    device_name=device_name,
-                ),
-                None,
-                None,
-            )
-        canonical_decisions = _build_canonical_policy_bundle_decisions(
-            policy_bundle,
-            device_id=device_id,
-            device_name=device_name,
-        )
-    except PolicyCompilationError as error:
-        # The stored record drops the rule id for a code about the whole document.
-        return [], f"{CANONICAL_COMPILE_REJECTION_PREFIX}{error.code}", error.rule_id
-    except PolicyBundleNativeError as error:
-        return [], native_rejection_code(error), None
-
-    stored_legacy = store.get_sync_payload("policy_bundle_legacy_last_good")
-    try:
-        shadow_source, evaluating = _shadow.policy_shadow_source(
-            policy_bundle,
-            stored_legacy=stored_legacy,
-            existing=existing_policy_bundle,
-        )
-    except NativeRunnerAuthorityError:
-        # Rust picks the shadow. Without that choice the candidate cannot be
-        # proven equivalent, so it is held like a missing comparison below.
-        shadow_source, evaluating, native_shadow_unavailable = None, False, True
-    else:
-        native_shadow_unavailable = False
-    legacy_payload = {"stored": stored_legacy, "existing": existing_policy_bundle}.get(shadow_source or "")
-    try:
-        legacy_decisions = (
-            _build_policy_bundle_decisions(
-                legacy_payload,
-                device_id=device_id,
-                device_name=device_name,
-            )
-            if isinstance(legacy_payload, dict)
-            else []
-        )
-    except PolicyCompilationError:
-        # The stored legacy bundle is the shadow, not the candidate. One that no
-        # longer compiles cannot show agreement, so it stands in as unavailable
-        # rather than refusing a candidate that is itself well formed.
-        legacy_decisions = []
-    except PolicyBundleNativeError as error:
-        return [], native_rejection_code(error), None
-
-    mismatch_reasons: tuple[str, ...] = ("native_shadow_unavailable",)
-    rejection: str | None = "native_shadow_unavailable"
-    if not native_shadow_unavailable and evaluating:
-        # An Evaluate bundle keeps its canonical rows empty on purpose, so it
-        # has nothing to drift from and needs no verdict from the resident.
-        # This is the answer the Rust policy_shadow_verdict kind gives for an
-        # evaluating candidate; test_policy_bundle_v2 pins that answer, so the
-        # two stay in step. Asking anyway would refuse the bundle whenever the
-        # resident is unreachable, which the Evaluate rollout must not do.
-        mismatch_reasons, rejection = (), None
-    elif not native_shadow_unavailable:
-        try:
-            mismatch_reasons, rejection = _shadow.policy_shadow_verdict(
-                legacy_decisions,
-                canonical_decisions,
-                evaluating=evaluating,
-                canonical_enforcement=canonical_enforcement,
-            )
-        except NativeRunnerAuthorityError:
-            # Rust owns the shadow comparison. Without its verdict the candidate
-            # cannot be proven equivalent, so treat it as a blocking mismatch:
-            # keep the existing policy and never activate the new bundle.
-            mismatch_reasons, rejection = ("native_shadow_unavailable",), "native_shadow_unavailable"
-    if mismatch_reasons:
-        store.add_event(
-            "policy_bundle/shadow_mismatch",
-            {
-                "canonicalRows": len(canonical_decisions),
-                "legacyRows": len(legacy_decisions),
-                "reasonCodes": list(mismatch_reasons),
-                "status": "mismatch",
-            },
-            now,
-        )
-    return canonical_decisions, rejection, None
+    stored_legacy = store.get_sync_payload("policy_bundle_legacy_last_good") if is_v2 else None
+    answer = _shadow.policy_bundle_candidate(
+        policy_bundle,
+        is_v2=is_v2,
+        device_id=device_id,
+        device_name=device_name,
+        canonical_enforcement=canonical_enforcement,
+        stored_legacy=stored_legacy,
+        existing=existing_policy_bundle if is_v2 else None,
+    )
+    if is_v2 and store.get_sync_payload("policy_bundle_legacy_last_good") != stored_legacy:
+        return [], NATIVE_UNAVAILABLE_REJECTION, None
+    if answer.mismatch is not None:
+        store.add_event("policy_bundle/shadow_mismatch", answer.mismatch, now)
+    return answer.decisions, answer.rejection, answer.rule_id
 
 
 def sync_receipts(
@@ -517,7 +467,7 @@ def sync_receipts(
         if workspace_id is not None:
             aibom_context["workspace_id"] = workspace_id
     if aibom_context:
-        store.set_sync_payload("aibom_inventory_context", aibom_context, now)
+        store.record_aibom_inventory_context(aibom_context, now=now)
     # Top-level ``policy``, ``teamPolicyPack``, and ``exceptions`` fields are
     # legacy unsigned siblings. They may be present on an authenticated HTTPS
     # response, but they are not covered by the pinned policy-bundle signature
@@ -526,7 +476,12 @@ def sync_receipts(
     # The native upload already cached the advisories, stored the alert
     # preferences and recorded the advisory events.
     advisories_stored = upload_answer.advisories_stored
-    cloud_workspace_id = store.get_cloud_workspace_id()
+    # One snapshot of the cached bundle and every row it is judged against,
+    # so a sync landing mid-cycle cannot pair this bundle with another sync's
+    # keyring, checkpoint or workspace, and managed controls are checked
+    # against the same workspace.
+    trust_rows = store.policy_bundle_trust_rows()
+    cloud_workspace_id = trust_rows.workspace_id
     canonical_enforcement = _sync.canonical_policy_enforcement_enabled(
         device_id=device_id,
         workspace_id=cloud_workspace_id,
@@ -546,10 +501,11 @@ def sync_receipts(
     failed_policy_bundle_reason: str | None = None
     trusted_policy_bundle_keys: tuple[PolicyBundleVerificationKey, ...] = ()
     update_last_good = False
-    existing_policy_bundle_payload = store.get_sync_payload("policy_bundle")
+    existing_policy_bundle_payload = trust_rows.policy_bundle
     existing_policy_bundle, existing_policy_bundle_error = _validate_cached_policy_bundle(
         store,
         existing_policy_bundle_payload,
+        rows=trust_rows,
     )
     runtime_session_summary = store.get_sync_payload("runtime_session_summary")
     delivery_device_id = runtime_summary_device_id(runtime_session_summary, device_id)
@@ -562,13 +518,11 @@ def sync_receipts(
             validated_policy_bundle, policy_bundle_rejection_reason, trusted_policy_bundle_keys = (
                 validate_synced_policy_bundle(
                     policy_bundle_payload,
-                    stored_keyring=store.get_sync_payload("policy_bundle_keyring"),
+                    stored_keyring=trust_rows.policy_bundle_keyring,
                     sync_payload=policy_bundle_sync_payload,
-                    supply_chain_keyring=store.get_sync_payload("supply_chain_bundle_keyring"),
-                    managed_keyring_provenance=store.get_sync_payload(
-                        MANAGED_POLICY_BUNDLE_KEYRING_PROVENANCE_STATE_KEY
-                    ),
-                    expected_workspace_id=store.get_cloud_workspace_id(),
+                    supply_chain_keyring=trust_rows.supply_chain_keyring,
+                    managed_keyring_provenance=trust_rows.managed_keyring_provenance,
+                    expected_workspace_id=trust_rows.workspace_id,
                 )
             )
         if existing_policy_bundle_error == NATIVE_UNAVAILABLE_REJECTION:
@@ -580,7 +534,9 @@ def sync_receipts(
             admission_rejection = (
                 None
                 if validated_policy_bundle is None
-                else _policy_bundle_admission_rejection(store, existing_policy_bundle, validated_policy_bundle)
+                else _policy_bundle_admission_rejection(
+                    store, existing_policy_bundle, validated_policy_bundle, rows=trust_rows
+                )
             )
             if admission_rejection is not None:
                 validated_policy_bundle = None
@@ -634,11 +590,7 @@ def sync_receipts(
             # same policy through unsigned sibling fields after verification
             # fails. Keep only a still-valid signed current/LKG bundle.
             remote_decisions.clear()
-            last_good_bundle_payload = store.get_sync_payload("policy_bundle_last_good")
-            last_good_bundle, _last_good_error = _validate_cached_policy_bundle(
-                store,
-                last_good_bundle_payload,
-            )
+            last_good_bundle, _last_good_error = last_good_policy_bundle_validation(store)
             # A valid current bundle may be newer than last-good when a prior
             # sync stopped after persisting current but before advancing the
             # checkpoint. Prefer current so a rejected refresh cannot roll
@@ -654,11 +606,7 @@ def sync_receipts(
     else:
         effective_policy_bundle = existing_policy_bundle
         if effective_policy_bundle is None:
-            last_good_bundle_payload = store.get_sync_payload("policy_bundle_last_good")
-            effective_policy_bundle, last_good_error = _validate_cached_policy_bundle(
-                store,
-                last_good_bundle_payload,
-            )
+            effective_policy_bundle, last_good_error = last_good_policy_bundle_validation(store)
             if (
                 effective_policy_bundle is None
                 and isinstance(existing_policy_bundle_payload, dict)
@@ -670,31 +618,36 @@ def sync_receipts(
                 failed_policy_bundle_reason = rejection_reason
                 store.record_policy_bundle_rejection(activation_last_error, now=now)
         if not activation_last_error:
-            stored_last_error = store.get_sync_payload("policy_bundle_last_error")
+            stored_last_error = trust_rows.policy_bundle_last_error
             if isinstance(stored_last_error, dict):
                 activation_last_error = stored_last_error
     cloud_exception_items: list[dict[str, object]] = []
     remote_policies_stored = 0
     remote_policy_sync_blocked = False
+    activation_rows = trust_rows
     if effective_policy_bundle is not None:
-        activation_keyring = store.get_sync_payload("policy_bundle_keyring")
+        # The final trust check reads the rows again, in one fresh snapshot,
+        # so a key rotation, revocation, checkpoint advance or workspace change
+        # that landed after selection is seen before anything is activated.
+        activation_rows = store.policy_bundle_trust_rows(keys_only=True)
+        activation_keyring = activation_rows.policy_bundle_keyring
         if effective_policy_bundle is validated_policy_bundle and trusted_policy_bundle_keys:
             activation_keyring = policy_bundle_keyring_payload(
                 trusted_policy_bundle_keys,
-                workspace_id=store.get_cloud_workspace_id(),
+                workspace_id=activation_rows.workspace_id,
             )
         activation_bundle, activation_reason, activation_keys = validate_synced_policy_bundle(
             effective_policy_bundle,
             stored_keyring=activation_keyring,
-            supply_chain_keyring=store.get_sync_payload("supply_chain_bundle_keyring"),
-            managed_keyring_provenance=store.get_sync_payload(MANAGED_POLICY_BUNDLE_KEYRING_PROVENANCE_STATE_KEY),
-            expected_workspace_id=store.get_cloud_workspace_id(),
+            supply_chain_keyring=activation_rows.supply_chain_keyring,
+            managed_keyring_provenance=activation_rows.managed_keyring_provenance,
+            expected_workspace_id=activation_rows.workspace_id,
         )
         try:
             if activation_bundle is not None and not policy_bundle_is_enforceable(activation_bundle):
                 activation_bundle = None
                 activation_reason = "inactive_rollout_state"
-            acceptance_checkpoint = store.get_sync_payload("policy_bundle_acceptance_checkpoint")
+            acceptance_checkpoint = activation_rows.acceptance_checkpoint
             if (
                 activation_bundle is not None
                 and isinstance(acceptance_checkpoint, dict)
@@ -821,7 +774,7 @@ def sync_receipts(
                     policy_bundle=effective_policy_bundle,
                     policy_bundle_keyring=policy_bundle_keyring_payload(
                         trusted_policy_bundle_keys,
-                        workspace_id=store.get_cloud_workspace_id(),
+                        workspace_id=activation_rows.workspace_id,
                     ),
                     cloud_exceptions=cloud_exception_items,
                     policy_bundle_ack=policy_bundle_ack,
@@ -2757,32 +2710,6 @@ def _cloud_local_identity(*, observed_at: str) -> tuple[dict[str, object], dict[
             "daemonStatus": "local-guard",
             "relayState": "local-guard",
         }
-
-
-def _cloud_package_manager_coverage(
-    store: GuardStore,
-    *,
-    workspace: str,
-    generated_at: str,
-) -> dict[str, object]:
-    coverage = package_shim_cloud_coverage(
-        HarnessContext(
-            home_dir=Path.home(),
-            workspace_dir=Path(workspace),
-            guard_home=store.guard_home,
-        ),
-        generated_at=generated_at,
-    )
-    coverage["staleIntel"] = _sync.stale_intel(
-        (
-            store.get_sync_payload("sync_summary"),
-            store.get_sync_payload("runtime_session_summary"),
-            store.get_sync_payload("supply_chain_bundle_summary"),
-        ),
-        generated_at=generated_at,
-        now=_now(),
-    )
-    return coverage
 
 
 def _guard_device_metadata(store: GuardStore) -> tuple[str, str]:

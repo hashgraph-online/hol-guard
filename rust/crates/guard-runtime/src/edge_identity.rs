@@ -97,8 +97,40 @@ pub(super) fn request_payload_identity(
         for key in transport_call_id_keys(harness) {
             identity.remove(*key);
         }
+        drop_retry_label(&mut identity, harness);
     }
     Ok(Value::Object(identity))
+}
+
+/// Claude Code's shell tools: `Bash`, and `PowerShell`, which Claude Code uses
+/// on Windows (always when Git Bash is not installed). Both take the same
+/// model-written `description` next to `command`.
+const CLAUDE_LABELLED_SHELL_TOOLS: [&str; 2] = ["Bash", "PowerShell"];
+
+/// Claude Code's shell tools carry a `description`: a label the model writes
+/// for the person watching, which the shell never sees. The agent often words
+/// it differently on the retry an approval unblocks, so committing it sent an
+/// unchanged command back to review. On Windows that made every Allow once
+/// miss its PowerShell retry and queue a new review in a loop (#9416). Only
+/// that one field of those tools is dropped; `command`, `timeout`,
+/// `run_in_background` and the sandbox switch stay in the commitment.
+fn drop_retry_label(identity: &mut serde_json::Map<String, Value>, harness: &str) {
+    if harness != "claude-code"
+        || !identity
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .is_some_and(|tool| CLAUDE_LABELLED_SHELL_TOOLS.contains(&tool))
+    {
+        return;
+    }
+    if let Some(input) = identity
+        .get_mut("tool_input")
+        .and_then(Value::as_object_mut)
+    {
+        if input.get("description").is_some_and(Value::is_string) {
+            input.remove("description");
+        }
+    }
 }
 
 /// The root payload keys that carry a harness's own session identity.
@@ -109,7 +141,7 @@ pub(super) fn request_payload_identity(
 /// `generation_id`. Reading only `session_id` left the Cursor retry guard
 /// unreachable, so a Cursor retry kept its moving `generation_id` and could
 /// never reach the approval the user had just given.
-fn session_identity_keys(harness: &str) -> &'static [&'static str] {
+pub(crate) fn session_identity_keys(harness: &str) -> &'static [&'static str] {
     match harness {
         "cursor" => &["session_id", "conversation_id", "conversationId"],
         _ => &["session_id"],

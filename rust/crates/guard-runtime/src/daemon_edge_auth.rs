@@ -38,6 +38,8 @@ const EXPIRY_MARGIN_MICROS: i128 = 1_000_000;
 const SESSION_VERSION: &str = "guard-local-daemon-session.v1";
 const STARTED_AT_CLAIM: &str = "session_started_at";
 const REPAIR_SURFACE: &str = "protection-repair";
+/// Link sessions refreshed as themselves: repair and browser driver connect.
+const LINK_SURFACES: [&str; 2] = [REPAIR_SURFACE, "browser-connect"];
 /// How long a refreshed session lasts, at most.
 const SESSION_TTL_MICROS: i128 = 12 * 60 * 60 * 1_000_000;
 /// How long after it was first opened a session may still be refreshed.
@@ -128,13 +130,30 @@ fn holds_link_bound_session(request: &Request<'_>, token: &[u8]) -> bool {
         candidates.into_iter().any(|candidate| {
             signed_payload(candidate, token, now - REFRESH_GRACE_MICROS).is_some_and(|claims| {
                 text(&claims, "surface").is_some_and(|surface| {
-                    DASHBOARD_SURFACES.contains(&surface.as_str()) || surface == REPAIR_SURFACE
+                    DASHBOARD_SURFACES.contains(&surface.as_str())
+                        || LINK_SURFACES.contains(&surface.as_str())
                 }) && claims
                     .get("request_id")
                     .is_some_and(|bound| !bound.is_null())
             })
         })
     })
+}
+
+/// Whether the caller holds only browser connect link sessions: no auth
+/// header and no session from any other surface.
+pub(super) fn holds_only_connect_sessions(request: &Request<'_>, token: &[u8]) -> bool {
+    if token_matches(request, token) == Some(true) {
+        return false;
+    }
+    let now = now_micros();
+    let surfaces: Vec<String> = session_candidates(request)
+        .into_iter()
+        .flatten()
+        .filter_map(|candidate| verified_payload(candidate, token, now))
+        .filter_map(|claims| text(&claims, "surface"))
+        .collect();
+    !surfaces.is_empty() && surfaces.iter().all(|surface| surface == LINK_SURFACES[1])
 }
 
 /// A caller of `POST /v1/initialize`, which the daemon opens to any allowed
@@ -191,7 +210,7 @@ pub(super) fn authorize_session_write(request: &Request<'_>, token: &[u8]) -> Op
 ///
 /// A session that expired within the grace window still refreshes, but never
 /// past seven days from when it was first opened, and one bound to a single
-/// request ends with the link that opened it.
+/// request or driver ends with the link that opened it.
 pub(super) fn refreshed_session(
     request: &Request<'_>,
     token: &[u8],
@@ -203,13 +222,15 @@ pub(super) fn refreshed_session(
         .find_map(|candidate| {
             let claims = signed_payload(candidate, token, now - REFRESH_GRACE_MICROS)?;
             let refreshable = text(&claims, "surface").is_some_and(|surface| {
-                DASHBOARD_SURFACES.contains(&surface.as_str()) || surface == REPAIR_SURFACE
+                DASHBOARD_SURFACES.contains(&surface.as_str())
+                    || LINK_SURFACES.contains(&surface.as_str())
             });
             refreshable.then_some(claims)
         })?;
-    if claims
-        .get("request_id")
-        .is_some_and(|bound| !bound.is_null())
+    // A refresh carries only the surface, so a bound session is never refreshed.
+    if ["request_id", "driver"]
+        .iter()
+        .any(|claim| claims.get(*claim).is_some_and(|bound| !bound.is_null()))
     {
         return None;
     }
@@ -227,8 +248,12 @@ pub(super) fn refreshed_session(
     if remaining < 1_000_000 {
         return None;
     }
-    let refreshed_surface = if text(&claims, "surface").as_deref() == Some(REPAIR_SURFACE) {
-        REPAIR_SURFACE
+    let scoped = text(&claims, "surface");
+    let link = LINK_SURFACES
+        .iter()
+        .find(|own| scoped.as_deref() == Some(**own));
+    let refreshed_surface = if let Some(own) = link {
+        own
     } else if DASHBOARD_SURFACES.contains(&surface) {
         surface
     } else {
@@ -433,6 +458,7 @@ fn session_payload(payload: &Map<String, Value>) -> DaemonSessionPayloadV1 {
         daemon_origin: text("daemon_origin"),
         daemon_origin_camel: text("daemonOrigin"),
         dashboard_session_nonce: text("dashboard_session_nonce"),
+        driver: text("driver"),
         managers,
     }
 }
@@ -583,6 +609,7 @@ fn verified_claims(session: &str, token: &[u8], now: i128) -> Option<DaemonSessi
         allowed_action_paths: strings(&claims, "allowed_action_paths"),
         managers: strings(&claims, "managers"),
         request_id: text(&claims, "request_id"),
+        driver: text(&claims, "driver"),
     })
 }
 

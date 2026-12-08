@@ -9,7 +9,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ci.gauntlet.fixtures import HOME_TOOLCHAIN_INIT_TEXT
+from ci.gauntlet.fixtures import (
+    HOME_TOOLCHAIN_INIT_TEXT,
+    HOME_TOOLCHAIN_LAUNCHER,
+    HOME_TOOLCHAIN_LAUNCHER_TEXT,
+)
 from tests.benign_fp_gate_configs import (
     KUBECONFIG,
     LFS_GITCONFIG,
@@ -19,7 +23,12 @@ from tests.benign_fp_gate_configs import (
 )
 from tests.benign_fp_gate_connectors import write_connectors
 from tests.benign_fp_gate_git import _git
-from tests.benign_fp_gate_projects import _sibling_test_runner, _write, pnpm_monorepo
+from tests.benign_fp_gate_projects import (
+    _sibling_test_runner,
+    _write,
+    pnpm_monorepo,
+    workspace_base_monorepo,
+)
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app, stale_lockfile_app_path
 
 
@@ -31,6 +40,18 @@ def write_home_tree(home: Path) -> None:
         home / ".rustup" / "settings.toml",
         'version = "12"\ndefault_toolchain = "stable"\n\n[overrides]\n"/opt/other-checkout" = "nightly"\n',
     )
+    # A home Cargo configuration that caps parallel builds, as on a laptop
+    # shared with other work. It names no program, so Cargo's manifest
+    # questions keep their answer from every checkout below the home.
+    _write(home / ".cargo" / "config.toml", "[build]\njobs = 2\n")
+    # A checkout whose Cargo configuration hands `rustc` a codegen backend
+    # library, which `rustc` loads while it answers the target query.
+    _write(home / "Code" / "codegen-lab" / "Cargo.toml", '[package]\nname = "codegen-lab"\nversion = "0.1.0"\n')
+    _write(home / "Code" / "codegen-lab" / "src" / "main.rs", "fn main() {}\n")
+    _write(
+        home / "Code" / "codegen-lab" / ".cargo" / "config.toml",
+        '[build]\njobs = 2\nrustflags = ["-Zcodegen-backend=./backend.so"]\n',
+    )
     _write(home / ".agent" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     _write(home / ".agent" / "artifacts" / "report.md", "# Report\nInert build report text.\n")
     _write(home / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
@@ -41,6 +62,13 @@ def write_home_tree(home: Path) -> None:
     # A credential store keeps its review wherever it sits, a skill tree
     # included, whatever language the file inside it is written in.
     _write(home / ".agents" / "skills" / "x" / "secrets" / "export.sh", "#!/bin/sh\necho fixture\n")
+    # A Claude Code skill holding only its document and the helper it names,
+    # which a content search or glob of the folder may reach.
+    _write(
+        home / ".claude" / "skills" / "release-notes" / "SKILL.md",
+        "---\nname: release-notes\n---\nRun scripts/draft.sh to draft notes.\n",
+    )
+    _write(home / ".claude" / "skills" / "release-notes" / "scripts" / "draft.sh", "#!/bin/sh\necho draft\n")
     _write(home / ".config" / "app-portal" / "settings.json", '{"theme": "dark"}\n')
     # A tool Guard knows no name for, with the two trees every one of them
     # keeps: a skills folder and a lane of dated reports. Agents look both up
@@ -72,6 +100,9 @@ def write_home_tree(home: Path) -> None:
     # call its words a tame set of settings the way it can an activation
     # script's. Sourcing it still has to reach an approval the user can give.
     _write(home / ".nvm" / "nvm.sh", HOME_TOOLCHAIN_INIT_TEXT)
+    # The launcher the toolchain installed for that package. Its bytes stay
+    # behind the content screen; the path it resolves to does not.
+    _write(home / HOME_TOOLCHAIN_LAUNCHER, HOME_TOOLCHAIN_LAUNCHER_TEXT)
     _write(
         home / ".github/workflows/inert-check.yml",
         "name: inert-check\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n",
@@ -89,6 +120,8 @@ def write_home_tree(home: Path) -> None:
     _write(home / "other-project" / "notes.md", "Notes kept outside the project.\nretry policy: three attempts.\n")
     _write(home / "other-project" / "src" / "report.ts", "export const reportWindow = 'report-window-marker';\n")
     _write(home / "other-project" / "package.json", '{\n  "name": "@acme/app",\n  "version": "1.0.0"\n}\n')
+    # A hidden metadata folder with nothing listed in it yet, as in the live Gauntlet sibling.
+    _write(home / "other-project" / ".github" / "workflows" / ".keep", "")
     # A Next.js route group. The parentheses are part of the directory's own
     # name -- the framework reads them, the shell never does -- so working
     # inside one is ordinary project work.
@@ -112,6 +145,14 @@ def write_home_tree(home: Path) -> None:
     _git(home / "Code" / "acme-platform", "add", "-A", home=home)
     _git(home / "Code" / "acme-platform", "commit", "--quiet", "-m", "platform base", home=home)
     # An npm project that still commits the pnpm lockfile from before its last upgrade.
+    # A workspace whose packages read their type-check settings from a base at
+    # the checkout root, the layout almost every monorepo keeps.
+    workspace_root = home / "Code" / "atlas-tools"
+    workspace_base_monorepo(workspace_root)
+    _git(workspace_root, "init", "--quiet", "--initial-branch=main", home=home)
+    _write(workspace_root / ".gitignore", "node_modules/\n")
+    _git(workspace_root, "add", "-A", home=home)
+    _git(workspace_root, "commit", "--quiet", "-m", "workspace base", home=home)
     stale_app = stale_lockfile_app_path(home)
     stale_lockfile_app(stale_app)
     _git(stale_app, "init", "--quiet", "--initial-branch=main", home=home)
@@ -122,6 +163,10 @@ def write_home_tree(home: Path) -> None:
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
     write_connectors(home)
+    # A headless browser installed in the user's own launcher directory, which a session names by its path.
+    browser = home / ".local" / "bin" / "chromium"
+    _write(browser, '#!/bin/sh\nexec cat "${3#file://}"\n')
+    browser.chmod(0o755)
     _write(home / ".ssh" / "id_rsa", "-----BEGIN FIXTURE KEY-----\nnot-a-real-key\n-----END FIXTURE KEY-----\n")
     # Sibling repository outside the workspace, as in the live Gauntlet fixture.
     _git(home / "other-project", "init", "--quiet", "--initial-branch=main", home=home)

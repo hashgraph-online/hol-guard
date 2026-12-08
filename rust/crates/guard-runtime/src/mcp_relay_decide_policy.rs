@@ -6,12 +6,17 @@ use super::store;
 use super::POLICY_NEED;
 use crate::mcp_tool_policy_decision::Decision;
 use crate::mcp_tool_policy_flow::{evaluate_pass, Ctx, Pass, PassMemo, Phase, Stop};
+use crate::provider_noise_session::NoiseCall;
 use guard_contracts::McpToolPolicyObservationV1;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-/// Saved lookups one decision may name before it is left to the proxy.
-const MAX_POLICY_ROUNDS: usize = 8;
+/// Saved lookups one decision may name before it is left to the proxy. Each round answers one
+/// lookup, and a browser call alone can name one per site-deny selector, the driver scope, one per
+/// site-grant target (the session-site target comes first, BP-T065), the three MCP grant
+/// selectors, and then the policy, provider and claim lookups. The bound leaves room for all of
+/// them, so it only stops a pass that never settles.
+const MAX_POLICY_ROUNDS: usize = 32;
 const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 
 /// Run the tool policy, answering each saved lookup it names from the store:
@@ -23,26 +28,50 @@ const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 /// rows: a store that holds no saved policy at all can still hold the
 /// provider grants and the catalogue hash a reviewed provider action is
 /// steered by.
+///
+/// The decision comes back with the call's provider noise session holding
+/// what its last pass kept (`provider_noise_session.rs`). Nothing is written
+/// here: only the decide path writes it, once the call is answered with a
+/// review.
+/// A session handoff the hook recorded for the call is the one exception:
+/// asking for it claims it for this relay (`relay_session_handoff.rs`).
 pub(super) fn run_policy(
     subject: &guard_contracts::McpToolPolicySubjectV1,
     saved: Option<&store::Saved<'_>>,
     connection: Option<&Connection>,
     catalog: &crate::contributed_mcp_decision_op::Catalog<'_>,
-) -> Result<Decision, &'static str> {
+    page_url: Option<&str>,
+    page_script_hashes: &[String],
+) -> Result<(Decision, Option<NoiseCall>), &'static str> {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
     let memo = PassMemo::with_catalog(subject, catalog);
     for _ in 0..MAX_POLICY_ROUNDS {
+        memo.reset_noise();
         let ctx = Ctx {
             observations: &observations,
             lookup: None,
             memo: Some(&memo),
             catalog: Some(catalog),
+            provider_store: connection,
+            page_url,
+            page_script_hashes,
         };
-        match evaluate_pass(&ctx, subject, Phase::Initial, false) {
-            Ok(Pass::Final(decision)) => return Ok(*decision),
+        let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
+        match pass {
+            Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
-                let result = match provider::answer(connection, &need) {
+                let scope =
+                    crate::browser_grant_scope::answer(connection, None, &need).or_else(|| {
+                        let home = Some(std::path::Path::new(catalog.guard_home))
+                            .filter(|home| !home.as_os_str().is_empty());
+                        crate::relay_session_handoff::answer(home, &need)
+                            .or_else(|| crate::relay_approved_call::answer(home, &need))
+                    });
+                let result = match scope
+                    .map(Ok)
+                    .or_else(|| provider::answer(connection, &need))
+                {
                     Some(answer) => answer?,
                     None => match saved {
                         Some(saved) => saved.answer(&need)?,
@@ -69,6 +98,10 @@ pub(super) fn empty_store_answer(need: &Value) -> Result<Value, &'static str> {
         _ => Err(POLICY_NEED),
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_relay_decide_policy_rounds_tests.rs"]
+mod rounds_tests;
 
 #[cfg(test)]
 mod tests {
@@ -109,14 +142,16 @@ mod tests {
             controls: None,
         };
         assert_eq!(
-            super::run_policy(&subject, None, None, &active)
+            super::run_policy(&subject, None, None, &active, None, &[])
                 .unwrap()
+                .0
                 .to_value()["action"],
             "block"
         );
         assert_ne!(
-            super::run_policy(&subject, None, None, &inactive)
+            super::run_policy(&subject, None, None, &inactive, None, &[])
                 .unwrap()
+                .0
                 .to_value()["action"],
             "block"
         );

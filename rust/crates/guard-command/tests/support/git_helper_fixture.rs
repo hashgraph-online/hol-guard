@@ -184,6 +184,31 @@ pub fn evaluate_for_guard_home(
     path: String,
     guard_home: Option<&str>,
 ) -> guard_contracts::PreToolResultV1 {
+    evaluate_stamped(
+        (harness, event),
+        payload,
+        (controls, deadline),
+        (home, cwd, shell_home_matches),
+        path,
+        guard_home,
+        |_| {},
+    )
+}
+
+/// As [`evaluate_for_guard_home`], with `adjust` changing the stamped
+/// execution environment before the hook reads it.
+pub fn evaluate_stamped(
+    (harness, event): (&str, &str),
+    payload: &serde_json::Value,
+    (controls, deadline): (
+        Option<&guard_command::native_command_controls::CompiledNativeCommandControls>,
+        Option<std::time::Instant>,
+    ),
+    (home, cwd, shell_home_matches): (Option<&str>, Option<&str>, bool),
+    path: String,
+    guard_home: Option<&str>,
+    adjust: impl FnOnce(&mut guard_contracts::GuardExecutionEnvironmentV1),
+) -> guard_contracts::PreToolResultV1 {
     use sha2::{Digest, Sha256};
     let mut environment = std::collections::BTreeMap::from([
         ("PATH", path.clone()),
@@ -194,7 +219,7 @@ pub fn evaluate_for_guard_home(
     if let Some(home) = shell_home {
         environment.insert("HOME", home.to_owned());
     }
-    let context = guard_contracts::GuardExecutionEnvironmentV1 {
+    let mut context = guard_contracts::GuardExecutionEnvironmentV1 {
         path,
         environment_names: environment.keys().map(|key| (*key).to_owned()).collect(),
         environment_digest: hex::encode(Sha256::digest(serde_json::to_vec(&environment).unwrap())),
@@ -205,6 +230,7 @@ pub fn evaluate_for_guard_home(
         git_config_no_system: true,
         ..Default::default()
     };
+    adjust(&mut context);
     guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
         harness,
         event,
@@ -218,15 +244,19 @@ pub fn evaluate_for_guard_home(
             cwd,
             cdpath_unset: false,
             rustup_override_absent: false,
+            go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },

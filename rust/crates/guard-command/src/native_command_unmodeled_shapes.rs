@@ -2,22 +2,8 @@
 //! owner: heredocs that only feed data, plain `awk` filters and lookups that
 //! print where a program is without running it.
 
+use super::stdin_python::heredoc_python;
 use super::SHELL_PREFIXES;
-
-/// Interpreters whose standard-input program is a heredoc this module reads.
-/// `-I` only takes away what Python would otherwise load: the `PYTHON*`
-/// environment, the user's site directory and the current directory on the
-/// import path.
-const HEREDOC_PYTHON: &[&str] = &[
-    "python",
-    "python3",
-    "python -",
-    "python3 -",
-    "python -I",
-    "python3 -I",
-    "python -I -",
-    "python3 -I -",
-];
 
 /// Text a Python program needs to reach the operating system, load code it
 /// computes, or inspect its own objects. A program with none of it and no
@@ -44,11 +30,23 @@ const PYTHON_UNBOUNDED: &[&str] = &[
     "type(",
 ];
 
-/// Whether `command`, the whole simple command a heredoc feeds, is Python
-/// reading its program from standard input. With no script operand Python
-/// reads it from standard input whether or not it is named as `-`.
-pub(crate) fn python_stdin(command: &str) -> bool {
-    HEREDOC_PYTHON.contains(&command)
+/// Whether Python reads the program as the bytes the heredoc spells. A
+/// coding declaration on either of the first two lines can re-decode the
+/// whole source into other text, and a non-ASCII character can stand for an
+/// ASCII name once Python normalizes identifiers, so either hides the words
+/// that name the programs it runs. Python ends a line at a carriage return as
+/// well as a newline, so both count when finding the first two lines.
+fn python_reads_as_spelled(body: &[&str]) -> bool {
+    let cookie = body
+        .iter()
+        .flat_map(|row| row.split('\r'))
+        .take(2)
+        .any(|line| {
+            line.trim_start_matches([' ', '\t', '\x0c'])
+                .starts_with('#')
+                && line.to_ascii_lowercase().contains("coding")
+        });
+    !cookie && body.iter().all(|row| row.is_ascii())
 }
 
 /// Whether a Python program reads only builtins, so it cannot start another
@@ -83,8 +81,9 @@ pub(crate) fn python_is_builtin_only(body: &[&str]) -> bool {
 
 /// Every heredoc in the text feeds data, and the text without them. A heredoc
 /// is data when its delimiter is quoted or its body expands nothing and it is
-/// closed. A `python` or `python3` that reads its program from one whose body
-/// uses only builtins is replaced by `true`, since it can own nothing.
+/// closed. A `python` or `python3` that reads its program from one Python
+/// reads as spelled is replaced by `true`: the program's words stay in the
+/// command text, which names the owners, so the launch adds none of its own.
 /// `None` for a heredoc that feeds anything but `cat` or such a program.
 /// The flag says whether text had any.
 pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
@@ -111,9 +110,15 @@ pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         let delimiter = after[..end].trim_matches(['\'', '"']);
         let mut rest = &after[end..];
         if quoted {
-            rest = rest.strip_prefix(['\'', '"'])?;
+            rest = rest.strip_prefix(after.chars().next()?)?;
         }
-        if delimiter.is_empty() || rest.contains("<<") {
+        // `<<'E'O` closes on `EO`, not `E`: a delimiter word that goes on
+        // past the part read here would end the body somewhere else.
+        let ends_word = rest
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || ";&|<>)".contains(c));
+        if delimiter.is_empty() || !ends_word || rest.contains("<<") {
             return None;
         }
         let mut body = Vec::new();
@@ -136,12 +141,18 @@ pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         }
         let (lead, command) = before.split_at(split);
         let command = command.trim();
-        let inert = HEREDOC_PYTHON.contains(&command) && python_is_builtin_only(&body);
+        // The program Python reads here is literal text that stays in the
+        // command, so its words name the owners the way an inline
+        // `python3 -c '…'` program's words do, and approving the command
+        // approves this exact program. Refusing every body with an `import`
+        // blocked ordinary edit scripts outright, with no approval left to
+        // give them, while the same program passed with `-c` was reviewed.
+        let read = heredoc_python(command) && python_reads_as_spelled(&body);
         // Any other program may do more than read its input.
-        if !inert && command.split_whitespace().next() != Some("cat") {
+        if !read && command.split_whitespace().next() != Some("cat") {
             return None;
         }
-        let command = if inert { "true" } else { command };
+        let command = if read { "true" } else { command };
         out.push(format!("{lead}{command}{rest}"));
     }
     Some((out.join("\n"), true))
@@ -234,6 +245,7 @@ pub(super) fn without_plain_awk(shell: &str) -> String {
         return shell.to_owned();
     };
     let mut out: Vec<String> = Vec::new();
+    let mut replaced = false;
     let mut at_command = true;
     let mut index = 0;
     while index < pieces.len() {
@@ -306,10 +318,17 @@ pub(super) fn without_plain_awk(shell: &str) -> String {
         });
         if plain {
             out.push("true".to_owned());
+            replaced = true;
         } else {
             out.extend(pieces[index..end].iter().map(|(word, _)| word.clone()));
         }
         index = end;
+    }
+    // Rejoining the pieces spaces out every operator, so `$(ls)` came back as
+    // `$ ( ls )` and later reads saw a bare `(` where the shell has only a
+    // substitution. A text with no plain awk to drop keeps its own spelling.
+    if !replaced {
+        return shell.to_owned();
     }
     out.join(" ")
 }

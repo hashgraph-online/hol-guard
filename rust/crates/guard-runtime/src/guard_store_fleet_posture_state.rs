@@ -1,5 +1,6 @@
 //! `fleet_posture_state`, `set_fleet_posture_reporting`,
-//! `request_full_fleet_inventory` and `commit_fleet_posture_sent`: the
+//! `request_full_fleet_inventory`, `commit_fleet_posture_sent`,
+//! `fleet_posture_hash_key` and `stored_fleet_posture_hash_key`: the
 //! `sync_state` rows that steer the fleet posture report.
 //!
 //! Port of the settings, full-inventory request and "last sent" bookkeeping
@@ -29,6 +30,12 @@ pub(crate) fn handles(method: &str) -> bool {
             | "set_fleet_posture_reporting"
             | "request_full_fleet_inventory"
             | "commit_fleet_posture_sent"
+            | "fleet_posture_cached_diagnostics"
+            | "record_fleet_posture_diagnostics"
+            | "fleet_posture_cached_runtimes"
+            | "record_fleet_posture_runtimes"
+            | "fleet_posture_hash_key"
+            | "stored_fleet_posture_hash_key"
     )
 }
 
@@ -42,6 +49,12 @@ pub(crate) fn dispatch(
         "set_fleet_posture_reporting" => set_reporting_method(connection, args),
         "request_full_fleet_inventory" => request_full_method(connection, args),
         "commit_fleet_posture_sent" => commit_sent_method(connection, args),
+        "fleet_posture_cached_diagnostics" => diagnostics::cached_method(connection, args),
+        "record_fleet_posture_diagnostics" => diagnostics::record_method(connection, args),
+        "fleet_posture_cached_runtimes" => runtimes::cached_method(connection, args),
+        "record_fleet_posture_runtimes" => runtimes::record_method(connection, args),
+        "fleet_posture_hash_key" => hash_key::method(connection, args),
+        "stored_fleet_posture_hash_key" => hash_key::stored_method(connection),
         _ => Err(StoreError::Invalid("native_guard_store_method_unknown")),
     }
 }
@@ -144,6 +157,15 @@ fn joined_items(next_state: &Map<String, Value>) -> StoreResult<Value> {
     }
     Ok(Value::Object(state))
 }
+
+#[path = "guard_store_fleet_posture_diagnostics.rs"]
+mod diagnostics;
+
+#[path = "guard_store_fleet_posture_runtimes.rs"]
+mod runtimes;
+
+#[path = "guard_store_fleet_posture_hash_key.rs"]
+mod hash_key;
 
 #[cfg(test)]
 #[path = "guard_store_fleet_posture_state_tests.rs"]

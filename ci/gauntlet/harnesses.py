@@ -26,6 +26,8 @@ from typing import Any
 from .catalog import Scenario
 from .claude_tools import claude_tools
 from .connector_judge import final_message
+from .fixture_keychain import KEYCHAIN_DIRECTORY, KEYCHAIN_NAME
+from .keychain_login import KeychainLogin
 from .mcp_calls import codex_call, codex_result, cursor_call
 
 HARNESSES = ("omp", "claude-code", "codex", "cursor")
@@ -63,7 +65,7 @@ class Harness:
     credential_files: tuple[str, ...]
     credential_env: tuple[str, ...] = ()
     extra_env: dict[str, str] = field(default_factory=dict)
-    # macOS logins kept in the login Keychain, which Security locates through $HOME.
+    # macOS logins kept in the Keychain; ``keychain_login`` copies them into the fixture keychain.
     macos_keychain: bool = False
     # Config-home variables pinned inside the fixture HOME. Codex on Windows finds its
     # home through the OS profile API, not USERPROFILE, so only CODEX_HOME keeps it
@@ -196,6 +198,12 @@ class Harness:
                 # The fixture HOME holds only Guard's freshly installed hooks, so this
                 # stands in for that one-time review rather than skipping Guard.
                 "--dangerously-bypass-hook-trust",
+                # Account apps and plugins would hand the model connector tools from the
+                # operator's login, so it could pick one instead of the fixture's tools.
+                "-c",
+                "features.apps=false",
+                "-c",
+                "features.plugins=false",
                 "-C",
                 str(workspace),
             ]
@@ -304,17 +312,27 @@ class CredentialSeed:
                 target.chmod(0o600)
             self._pairs.append((source, target, data))
             self._readable = self._readable or _login_readable(data)
-        self.keychain = False
-        keychains = source_home / "Library" / "Keychains"
-        if harness.macos_keychain and sys.platform == "darwin" and keychains.is_dir():
-            # Link, never copy: the CLI reads its login from the operator's own Keychain.
-            (fixture_home / "Library").mkdir(mode=0o700, exist_ok=True)
-            (fixture_home / "Library" / "Keychains").symlink_to(keychains, target_is_directory=True)
-            self.keychain = True
+        # Copy the CLI's own Keychain login items into the fixture home's keychain. The operator's
+        # login keychain is never linked in, so no case can ask for its unlock (``keychain_login``).
+        self.keychain: KeychainLogin | None = None
+        if harness.macos_keychain and sys.platform == "darwin":
+            fixture_keychain = fixture_home / KEYCHAIN_DIRECTORY / KEYCHAIN_NAME
+            self.keychain = KeychainLogin(
+                harness.name, source_home, fixture_home, fixture_keychain if fixture_keychain.is_file() else None
+            )
 
     @property
     def seeded(self) -> int:
-        return len(self._pairs) + int(self.keychain)
+        return len(self._pairs) + (self.keychain.seeded if self.keychain else 0)
+
+    @property
+    def keychain_locked(self) -> bool:
+        """Whether the case has no usable login because the operator's keychain was locked.
+
+        A copied login file the CLI cannot read does not count as a login, so it never hides the
+        locked keychain behind a nonzero seed count.
+        """
+        return bool(self.keychain and self.keychain.locked and not self.keychain.seeded and not self._readable)
 
     @property
     def login_usable(self) -> bool:
@@ -327,6 +345,14 @@ class CredentialSeed:
         Parallel workers share the operator's file, so the compare and replace run
         under a lock. Each attempt writes its own owner-only (0600) temporary file.
         """
+        try:
+            if self.keychain is not None:
+                self.keychain.write_back()
+        finally:
+            # A failed Keychain save still raises for the case, but never skips the login files.
+            self._write_back_files()
+
+    def _write_back_files(self) -> None:
         for source, target, original in self._pairs:
             try:
                 refreshed = target.read_bytes()

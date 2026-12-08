@@ -11,11 +11,15 @@ _EDGE = {
     "harness": "codex",
     "event_name": "PreToolUse",
     "payload_kind": "inline",
+    "requires_approval": False,
+    "recording_only_response": False,
     "result": {"decision": "allow", "minimum_action": "allow", "policy_action": "allow"},
     "receipt": {"request_id": "req-1", "decision_id": "a" * 64},
     "harness_response": {"policy_action": "allow"},
     "containment_route": "none",
 }
+
+_LIFECYCLE_EDGE = {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
 
 
 def test_native_hook_direct_decodes_an_answer(monkeypatch, tmp_path: Path) -> None:
@@ -42,6 +46,35 @@ def test_native_hook_direct_decodes_an_answer(monkeypatch, tmp_path: Path) -> No
     assert calls[0]["required_feature"] == "hook-direct-v1"
 
 
+def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypatch, tmp_path: Path) -> None:
+    calls: list[dict[str, object]] = []
+
+    def resident(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {"schema": "guard-hook-direct-result.v1", "outcome": "defer", "reason": "review_queue"}
+
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features={"hook-direct-v1"}),
+        ),
+    )
+    monkeypatch.setattr(direct, "_resident_request", resident)
+    direct.native_hook_direct(
+        harness="codex",
+        guard_home=tmp_path,
+        payload={"hook_event_name": "PreToolUse"},
+        workspace=None,
+        home_dir=None,
+        deadline=None,
+    )
+    request = calls[0]["request"]
+    assert isinstance(request, dict)
+    assert "deadline_at_unix_micros" not in request
+
+
 def test_native_hook_direct_preserves_defer(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         direct, "native_runtime_status", lambda **_kwargs: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64))
@@ -63,6 +96,29 @@ def test_native_hook_direct_preserves_defer(monkeypatch, tmp_path: Path) -> None
         home_dir=None,
         deadline=None,
     ) == {"outcome": "defer", "reason": "review_queue"}
+
+
+def test_native_hook_direct_decodes_lifecycle_answer(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        direct, "native_runtime_status", lambda **_kwargs: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64))
+    )
+    monkeypatch.setattr(
+        direct,
+        "_resident_request",
+        lambda **_kwargs: {"schema": "guard-hook-direct-result.v1", "outcome": "answer", "edge": _LIFECYCLE_EDGE},
+    )
+
+    assert (
+        direct.native_hook_direct(
+            harness="claude-code",
+            guard_home=tmp_path,
+            payload={"hook_event_name": "PermissionRequest"},
+            workspace=None,
+            home_dir=None,
+            deadline=None,
+        )
+        == _LIFECYCLE_EDGE
+    )
 
 
 def test_native_hook_direct_records_health_after_valid_answer(monkeypatch, tmp_path: Path) -> None:
@@ -125,6 +181,36 @@ def test_native_hook_direct_records_health_after_invalid_answer(monkeypatch, tmp
     assert recorded == ["failure"]
 
 
+def test_native_hook_direct_rejects_malformed_review_edge_with_harness_response(monkeypatch, tmp_path: Path) -> None:
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        direct, "native_runtime_status", lambda **_kwargs: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64))
+    )
+    monkeypatch.setattr(direct, "native_record_resident_failure", lambda *_args, **_kwargs: recorded.append("failure"))
+    monkeypatch.setattr(
+        direct,
+        "_resident_request",
+        lambda **_kwargs: {
+            "schema": "guard-hook-direct-result.v1",
+            "outcome": "answer",
+            "edge": {"schema": "guard-hook-edge-result.v2", "harness_response": {}},
+        },
+    )
+
+    assert (
+        direct.native_hook_direct(
+            harness="codex",
+            guard_home=tmp_path,
+            payload={"hook_event_name": "PreToolUse"},
+            workspace=None,
+            home_dir=None,
+            deadline=None,
+        )
+        is None
+    )
+    assert recorded == ["failure"]
+
+
 def test_resident_request_accepts_a_direct_union_without_a_status_field(monkeypatch, tmp_path: Path) -> None:
     runtime = tmp_path / "runtime"
     runtime.write_bytes(b"runtime")
@@ -149,7 +235,7 @@ def test_resident_request_accepts_a_direct_union_without_a_status_field(monkeypa
         timeout_seconds=1.0,
         required_feature="hook-direct-v1",
         record_success=False,
-        status=status,
+        status=status,  # pyright: ignore[reportArgumentType]
     )
 
     assert result == {"schema": "guard-hook-direct-result.v1", "outcome": "answer", "edge": _EDGE}

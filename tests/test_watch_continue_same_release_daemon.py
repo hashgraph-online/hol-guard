@@ -10,11 +10,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager_module
-from codex_plugin_scanner.guard.hook_review.hook_availability_policy import (
-    availability_harness_response,
-    cursor_fallback_permission,
-)
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_render import (
+    availability_harness_response,
+)
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.version import __version__
 
@@ -228,14 +227,6 @@ def test_availability_without_acknowledged_watch_denies_git_and_network(tmp_path
     assert gh_cmd["decision"] == "deny"
 
 
-def test_cursor_fallback_without_mode_authority_denies_shell() -> None:
-    allow, code = cursor_fallback_permission(
-        hook_event_name="beforeShellExecution",
-    )
-    assert code == 2
-    assert allow["permission"] == "deny"
-
-
 def test_watch_unavailable_pretool_records_command_activity(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -267,7 +258,10 @@ def test_watch_unavailable_pretool_records_command_activity(
         workspace=tmp_path / "workspace",
     )
     assert result["decision"] == "deny"
-    writer.submit_command_activity.assert_called_once()
-    recorded = writer.submit_command_activity.call_args.kwargs
-    assert recorded["event"] == "PreToolUse"
-    assert recorded["succeeded"] is False
+    writer.submit_hook_edge_evidence.assert_called_once()
+    recorded = writer.submit_hook_edge_evidence.call_args.kwargs["activity"]
+    assert isinstance(recorded, dict)
+    response = recorded.get("response")
+    assert isinstance(response, dict)
+    assert response["policy_action"] == "block"
+    assert recorded["settled"] is False

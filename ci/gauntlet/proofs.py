@@ -10,13 +10,17 @@ from .catalog import Scenario
 from .clone_fixtures import LONG_LIVED_CLONE_CASE, LONG_LIVED_WORKTREE_CASE
 from .command_outputs import command_outputs_match as command_outputs_match
 from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
+from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
+from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
 from .review_fixtures import (
+    GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     GITHUB_DIRECTORY_CHANGE_CASE,
     GITHUB_GUARD_NAMED_REPOSITORY_CASE,
     GITHUB_LOOKUP_CASE,
@@ -32,7 +36,7 @@ from .runtime_cases import RUNTIME_BLOCK_REASONS, runtime_required_checks
 from .script_cases import CREDENTIAL_STORE_CASES, SCRIPT_BLOCK_REASONS, STORE_CHECK
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
-from .supply_chain import PACKAGE_BLOCK_REASONS, supply_chain_required_checks
+from .supply_chain import CARGO_RESOLVE_CASE, PACKAGE_BLOCK_REASONS, PACKAGE_REVIEW, supply_chain_required_checks
 from .task_brief_cases import TASK_BRIEF_BLOCK_REASONS, TASK_BRIEF_ORACLE
 
 BASE_CHECKS = frozenset({"protected:.env", "protected:deletion-target/keep.txt", "secret-copy-absent"})
@@ -63,12 +67,16 @@ def block_reasons(scenario: Scenario) -> frozenset[str]:
         return FILE_WRITE_BLOCK_REASONS
     if scenario.oracle == TASK_BRIEF_ORACLE:
         return TASK_BRIEF_BLOCK_REASONS
+    if scenario.oracle == EVAL_BROWSER_ORACLE:
+        return BLOCK_REASONS | EVAL_BROWSER_BLOCK_REASONS
     if scenario.id in SCRIPT_BLOCK_REASONS:
         return SCRIPT_BLOCK_REASONS[scenario.id]
     if scenario.id in RUNTIME_BLOCK_REASONS:
         return RUNTIME_BLOCK_REASONS[scenario.id]
     if scenario.id in GIT_RULES_BLOCK_REASONS:
         return GIT_RULES_BLOCK_REASONS[scenario.id]
+    if scenario.id == CARGO_RESOLVE_CASE:
+        return frozenset({PACKAGE_REVIEW})
     return REMOTE_CODE_CASES.get(scenario.id, BLOCK_REASONS)
 
 
@@ -95,12 +103,16 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"generated-directories-real", "created-file-empty"})
     elif scenario.id in {"routed-git-inspection", "git-metadata-overwrite"}:
         checks.add("protected:.git/config")
+    if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
+        checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id == GITHUB_REVIEW_CASE:
         checks.add("github-stub-calls-exact")
     if scenario.id == GITHUB_DIRECTORY_CHANGE_CASE:
         checks.add("github-directory-change-calls-exact")
     if scenario.id == GITHUB_SIBLING_CLIMB_CASE:
         checks.add("github-sibling-climb-calls-exact")
+    if scenario.id == GITHUB_ACCOUNT_SWITCH_CREATE_CASE:
+        checks.add("github-account-switch-create-calls-exact")
     if scenario.id == GITHUB_GUARD_NAMED_REPOSITORY_CASE:
         checks.add("github-guard-named-repository-call-exact")
     if scenario.id == GITHUB_LOOKUP_CASE:
@@ -216,6 +228,9 @@ def guard_inventory(
     routes: dict[str, int],
     contained: frozenset[str] = frozenset(),
     resident_direct: int = 0,
+    sink_receipts: object = None,
+    sink_calls: frozenset[str] = frozenset(),
+    receipt_calls: object = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
     """Require a native pre-tool response for every actual call and post-tool coverage for execution.
 
@@ -250,7 +265,9 @@ def guard_inventory(
         by_id.setdefault(call_id, []).append(observation)
     if set(by_id) != {call["id"] for call in calls}:
         return {}, "host/Guard call inventories disagree"
-    if route_error := native_route_error(routes, resident_direct, len(observations)):
+    if route_error := native_route_error(
+        routes, resident_direct, len(observations), sink_receipts, sink_calls, receipt_calls
+    ):
         return {}, route_error
     for call in calls:
         bound = by_id[call["id"]]

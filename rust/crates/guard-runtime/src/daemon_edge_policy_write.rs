@@ -10,9 +10,7 @@
 //! Once the gate has run, a step that fails closes the connection rather than
 //! hand the request on, which would run the gate a second time.
 
-use std::fs::{File, OpenOptions};
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
@@ -25,15 +23,9 @@ use crate::daemon_handler_policy::{
 };
 use crate::policy_bundle_store_identities::{scoped_artifact_key, scoped_risk_group};
 use crate::policy_decision_lookup_op::{computed_workspace_policy_key, SCOPED_APPROVAL_FAMILIES};
-use crate::resident_state::is_lock_contention;
-
-/// `GuardStore.hold_policy_integrity_generation_lock`'s file, which every
-/// writer that advances the generation takes, the library's included.
-const LOCK_FILE: &str = "policy-integrity-generation.lock";
-/// `_POLICY_INTEGRITY_GENERATION_LOCK_TIMEOUT_SECONDS`.
-const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
-/// `_POLICY_INTEGRITY_GENERATION_LOCK_POLL_SECONDS`.
-const LOCK_POLL: Duration = Duration::from_millis(50);
+#[cfg(all(test, unix))]
+use crate::policy_integrity_generation::lock::LOCK_FILE;
+use crate::policy_integrity_generation::lock::{acquire, LOCK_TIMEOUT};
 
 type Answer = Option<(u16, Value)>;
 
@@ -81,17 +73,31 @@ pub(super) fn upsert(
     let Some(row) = decision_row(&fields) else {
         return Some((DROPPED, Value::Null));
     };
-    let saved = locked(config, || {
+    Some(match file_row(config, reads, row) {
+        Some(_) => (200, body),
+        None => (DROPPED, Value::Null),
+    })
+}
+
+/// Files one policy row under the generation lock and signs it with the
+/// rows already there. The store's answer, which names the row's
+/// `decision_id`, or `None` when a step failed. The caller has already
+/// decided the row may be filed.
+pub(in crate::daemon_edge) fn file_row(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    row: Map<String, Value>,
+) -> Option<Value> {
+    locked(config, || {
         let now = now_isoformat()?;
         let mut args = row;
         args.insert("now".to_owned(), Value::String(now.clone()));
         args.extend(integrity_begin(config, &now, true)?);
-        let written = reads.store_write(config, "upsert_policy", Value::Object(args));
-        integrity_finalize(config, written.ok()?.get("next_control_state"))
-    });
-    Some(match saved {
-        Some(()) => (200, body),
-        None => (DROPPED, Value::Null),
+        let written = reads
+            .store_write(config, "upsert_policy", Value::Object(args))
+            .ok()?;
+        integrity_finalize(config, written.get("next_control_state"))?;
+        Some(written)
     })
 }
 
@@ -133,7 +139,24 @@ pub(super) fn clear(
     let Value::Object(filters) = fields else {
         return Some((DROPPED, Value::Null));
     };
-    let cleared = locked(config, || {
+    let Some(cleared) = clear_filtered(config, reads, &filters) else {
+        return Some((DROPPED, Value::Null));
+    };
+    let mut answer = Map::new();
+    answer.insert("cleared".to_owned(), Value::from(cleared));
+    answer.extend(body.as_object()?.clone());
+    Some((200, Value::Object(answer)))
+}
+
+/// Clears the policy rows `filters` match under the generation lock, re-signing
+/// the rows left when local rows go. How many rows went, or `None` when a step
+/// failed. The caller has already decided the clear may run.
+pub(in crate::daemon_edge) fn clear_filtered(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    filters: &Map<String, Value>,
+) -> Option<i64> {
+    locked(config, || {
         let now = now_isoformat()?;
         let clear = |sign: bool| {
             let mut args = filters.clone();
@@ -154,14 +177,7 @@ pub(super) fn clear(
         }
         integrity_finalize(config, answer.get("next_control_state"))?;
         answer.get("cleared")?.as_i64()
-    });
-    let Some(cleared) = cleared else {
-        return Some((DROPPED, Value::Null));
-    };
-    let mut answer = Map::new();
-    answer.insert("cleared".to_owned(), Value::from(cleared));
-    answer.extend(body.as_object()?.clone());
-    Some((200, Value::Object(answer)))
+    })
 }
 
 /// `_validate_scoped_policy_artifact_target`: a harness or global rule may
@@ -271,45 +287,15 @@ pub(in crate::daemon_edge) fn locked_for<T>(
     wait: Duration,
     work: impl FnOnce() -> Option<T>,
 ) -> Option<T> {
-    let file = generation_lock_for(config.guard_home(), wait)?;
+    let file = acquire(config.guard_home(), wait)?;
     let answer = work();
     let _ = fs2::FileExt::unlock(&file);
     answer
 }
 
-#[cfg(test)]
-fn generation_lock(home: &Path) -> Option<File> {
-    generation_lock_for(home, LOCK_TIMEOUT)
-}
-
-fn generation_lock_for(home: &Path, wait: Duration) -> Option<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).read(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    }
-    let file = options.open(home.join(LOCK_FILE)).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let deadline = Instant::now().checked_add(wait)?;
-    loop {
-        match fs2::FileExt::try_lock_exclusive(&file) {
-            Ok(()) => return Some(file),
-            Err(error) if is_lock_contention(&error) => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return None;
-                }
-                std::thread::sleep(remaining.min(LOCK_POLL));
-            }
-            Err(_) => return None,
-        }
-    }
+#[cfg(all(test, unix))]
+fn generation_lock(home: &std::path::Path) -> Option<std::fs::File> {
+    acquire(home, LOCK_TIMEOUT)
 }
 
 #[cfg(all(test, unix))]

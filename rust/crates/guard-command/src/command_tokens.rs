@@ -3,6 +3,9 @@
 
 use crate::env_wrapper::parse_env_wrapper;
 
+#[path = "command_tokens_escaped_words.rs"]
+mod escaped_words;
+
 const SUDO_OPTIONS_WITH_VALUES: &[&str] =
     &["-C", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-u"];
 const SUDO_LONG_OPTIONS_WITH_VALUES: &[&str] = &[
@@ -122,17 +125,33 @@ pub(crate) fn escapes_shell_operator(rest: &[char]) -> bool {
     }
 }
 
-/// Whether the unquoted `\` at `backslash` in `chars` escapes the operator
-/// after it. Bash pairs a run of backslashes off from the left, so only the
-/// backslash that ends an odd-length run escapes anything: in `job \\&` the
-/// pair is one literal backslash and the `&` still backgrounds the command.
-pub(crate) fn backslash_escapes_operator(chars: &[char], backslash: usize) -> bool {
+/// Whether the unquoted `\` at `backslash` in `chars` is read as the escape it
+/// is to bash, rather than kept as a path separator. Bash pairs a run of
+/// backslashes off from the left, so only the backslash that ends an
+/// odd-length run escapes anything: in `job \\&` the pair is one literal
+/// backslash and the `&` still backgrounds the command.
+///
+/// Two characters are escaped wherever they appear: a quote. No reading of
+/// `\'` as a separator and a quote is safe, because the quote it opens is one
+/// Git Bash never opens. `echo \' ; rm -rf ~/notes ; echo \'` is three
+/// commands to the shell, and reading the quote swallowed the middle one into
+/// a single quiet `echo`.
+///
+/// Two word shapes are escapes as well, where `command_tokens_escaped_words.rs`
+/// shows that PowerShell and cmd run the same programs or none: a bracketed
+/// route folder such as `app/items/\[slug\]`, and a `find` group such as
+/// `\( -name '*.ts' -o -name '*.tsx' \)`.
+pub(crate) fn windows_backslash_escapes(chars: &[char], backslash: usize) -> bool {
     let run = chars[..backslash]
         .iter()
         .rev()
         .take_while(|value| **value == '\\')
         .count();
-    run % 2 == 0 && escapes_shell_operator(&chars[backslash + 1..])
+    let rest = &chars[backslash + 1..];
+    run % 2 == 0
+        && (matches!(rest.first(), Some('\'' | '"'))
+            || escapes_shell_operator(rest)
+            || escaped_words::escapes_word_character(chars, backslash))
 }
 
 /// `_windows_shell_tokens` (:36-92). Quoted POSIX escapes preserved; unquoted
@@ -144,8 +163,15 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
     let mut started = false;
     let mut quote = '\0';
     let mut escaped = false;
+    let mut literal_backslash = false;
     let chars: Vec<char> = command.chars().collect();
     let mut index = 0usize;
+    let inexact = || {
+        (
+            command.split_whitespace().map(str::to_owned).collect(),
+            false,
+        )
+    };
     while index < chars.len() {
         let current = chars[index];
         index += 1;
@@ -179,18 +205,36 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
             }
             continue;
         }
-        if current == '\'' {
+        if current == '$' && chars.get(index) == Some(&'$') {
+            token.extend(['$', '$']);
+            index += 1;
+            started = true;
+        } else if current == '$' && chars.get(index) == Some(&'\'') {
+            // `$'…'` is the word it spells, as the segment reader reads it,
+            // so `$'rm'` names `rm`. After a backslash kept literal Git Bash
+            // may read the quote another way, so the command is not read.
+            let word = (!literal_backslash)
+                .then(|| crate::parser_segments::ansi_c_word(&chars, index - 1))
+                .flatten();
+            let Some((literal, close)) = word else {
+                return inexact();
+            };
+            token.extend(literal.chars());
+            index = close + 1;
+            started = true;
+        } else if current == '\'' {
             quote = '\'';
             started = true;
         } else if current == '"' {
             quote = '"';
             started = true;
         } else if current == '\\' {
-            if backslash_escapes_operator(&chars, index - 1) {
+            if windows_backslash_escapes(&chars, index - 1) {
                 token.push(chars[index]);
                 index += 1;
             } else {
                 token.push('\\');
+                literal_backslash = true;
             }
             started = true;
         } else if " \t\r\n".contains(current) {
@@ -206,10 +250,7 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
     }
     if quote != '\0' || escaped {
         // Python raises ValueError; caller's split() fallback applies.
-        return (
-            command.split_whitespace().map(str::to_owned).collect(),
-            false,
-        );
+        return inexact();
     }
     if started {
         tokens.push(token.iter().collect());

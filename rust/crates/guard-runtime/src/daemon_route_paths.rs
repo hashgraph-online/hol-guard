@@ -272,6 +272,12 @@ pub(crate) fn requires_header_token(path: &str) -> bool {
     (n >= 3 && starts_with(&parts, &["v1", "hooks"]))
         // Sponsored extension discovery: authenticated daemon routes.
         || (n >= 4 && starts_with(&parts, &["v1", "discovery", "extensions"]))
+        // Provider integrations: the edge answers them, never a hosted origin.
+        || (n >= 3 && starts_with(&parts, &["v1", "integrations", "providers"]))
+        // Browser protection: the edge answers them, never a hosted origin.
+        || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
+        // Native Vault: local loopback only, never a hosted origin.
+        || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
         || (n == 3
             && starts_with(&parts, &["v1", "apps"])
             && HEADLESS_APP_ACTIONS.contains(&parts[2]))
@@ -282,7 +288,10 @@ pub(crate) fn requires_header_token(path: &str) -> bool {
             && matches!(parts[3], "items" | "status"))
         || (n == 4
             && starts_with(&parts, &["v1", "requests"])
-            && matches!(parts[3], "approve" | "block" | "resume" | "live-decision"))
+            && matches!(
+                parts[3],
+                "approve" | "block" | "resume" | "live-decision" | "runtime-upgrade"
+            ))
         || (n == 4
             && starts_with(&parts, &["v1", "harnesses"])
             && HARNESS_ACTIONS.contains(&parts[3]))
@@ -336,6 +345,12 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
     let n = parts.len();
     if (n == 3 && starts_with(&parts, &["v1", "apps"]) && HEADLESS_APP_ACTIONS.contains(&parts[2]))
         || (n >= 2 && starts_with(&parts, &["v1", "supply-chain"]))
+        // The local dashboard's provider integration screens.
+        || (n >= 3 && starts_with(&parts, &["v1", "integrations", "providers"]))
+        // The local Protection Center's browser screens.
+        || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
+        // The local Vault screen's native reference index and write-only import.
+        || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
     {
         return true;
     }
@@ -366,7 +381,7 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
                 || path == "/v1/plugins/updates/dismiss"
                 || (n == 4
                     && starts_with(&parts, &["v1", "requests"])
-                    && matches!(parts[3], "approve" | "block" | "resume"))
+                    && matches!(parts[3], "approve" | "block" | "resume" | "runtime-upgrade"))
                 || (n == 4
                     && starts_with(&parts, &["v1", "operations"])
                     && matches!(parts[3], "items" | "status"))
@@ -387,6 +402,28 @@ pub(crate) fn protection_repair_session_allowed(method: &str, path: &str) -> boo
         "POST" => matches!(
             path,
             "/v1/initialize" | "/v1/extension-controls/recover-authority"
+        ),
+        _ => false,
+    }
+}
+
+/// What a browser driver connect link's session may reach: the page shell's
+/// reads, the driver list and the connect routes.
+pub(crate) fn browser_connect_session_allowed(method: &str, path: &str) -> bool {
+    match method {
+        "GET" => matches!(
+            path,
+            "/v1/runtime"
+                | "/v1/settings"
+                | "/v1/update/status"
+                | "/v1/browser/drivers"
+                | "/v1/browser/drivers/connections"
+        ),
+        "POST" => matches!(
+            path,
+            "/v1/initialize"
+                | "/v1/browser/drivers/connect/preview"
+                | "/v1/browser/drivers/connect"
         ),
         _ => false,
     }

@@ -107,6 +107,13 @@ fn post_request(payload: Value) -> NativeHookRequestV1 {
 #[path = "policy_enforcement_observed_mcp_tests.rs"]
 mod observed_mcp;
 
+#[path = "policy_enforcement_browser_tests.rs"]
+mod browser_routine;
+#[path = "policy_enforcement_browser_evidence_tests.rs"]
+mod browser_routine_evidence;
+#[path = "policy_enforcement_browser_home_tests.rs"]
+mod browser_routine_home;
+
 #[path = "policy_enforcement_containment_floor_tests.rs"]
 mod containment_floor;
 
@@ -447,6 +454,8 @@ fn prompt_risk_classes_reject_non_prompt_duplicate_and_unordered_evidence() {
         "native_prompt_risk_classes_invalid"
     );
 }
+#[path = "policy_enforcement_dotenv_template_tests.rs"]
+mod dotenv_template_tests;
 #[path = "policy_enforcement_floor_cause_tests.rs"]
 mod floor_cause;
 #[path = "policy_enforcement_github_tests.rs"]

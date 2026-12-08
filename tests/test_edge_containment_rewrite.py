@@ -9,7 +9,6 @@ daemon answers an unmarked sink route in a workspace with the host outage.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +18,7 @@ import pytest
 from codex_plugin_scanner.guard import contained_sink_command, native_hook_direct_route
 from codex_plugin_scanner.guard.hook_review import hook_worker_native
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
+from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import ReviewDelivery
 from codex_plugin_scanner.guard.native_hook_edge import (
     _decode_edge,
     review_raw_hook_native,
@@ -67,6 +67,8 @@ def _edge(**fields: object) -> dict[str, object]:
         "harness": "claude-code",
         "event_name": "PreToolUse",
         "payload_kind": "inline",
+        "requires_approval": False,
+        "recording_only_response": False,
         "result": dict(_RESULT),
         "receipt": {"request_id": "req-1", "decision_id": "b" * 64},
         "harness_response": dict(_RECEIPT_RESPONSE),
@@ -216,17 +218,10 @@ def test_only_a_cursor_envelope_offers_the_runtime_sink(
 @pytest.fixture(autouse=True)
 def _no_saved_command_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     # The fixture daemon has no store; saved command blocks are tested elsewhere.
-    monkeypatch.setattr(hook_worker_native, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(
         hook_worker_native,
-        "native_hook_facts",
-        lambda *_a, **_k: SimpleNamespace(
-            event_name="PreToolUse",
-            command_only=True,
-            command="make build",
-            tool_name="Bash",
-            launch_target="make build",
-        ),
+        "native_allowed_exact_command_block_response",
+        lambda *_a, **_k: SimpleNamespace(response=None, facts_available=True, command_available=True),
     )
 
 
@@ -262,8 +257,7 @@ def _review(
     *,
     workspace: Path | None,
     harness: str = "claude-code",
-    capture_receipts: list[Mapping[str, object]] | None = None,
-    deferred_receipts: list[Mapping[str, object]] | None = None,
+    delivery: ReviewDelivery | None = None,
     defer_accepted_recording: bool = False,
     claim_saved_approval: bool = True,
 ) -> tuple[dict[str, object], bool]:
@@ -278,8 +272,7 @@ def _review(
         deadline=None,
         policy_snapshot={"mode": "enforce"},
         recording_only=False,
-        capture_receipts=capture_receipts,
-        deferred_receipts=deferred_receipts,
+        delivery=delivery,
         defer_accepted_recording=defer_accepted_recording,
         claim_saved_approval=claim_saved_approval,
     )
@@ -337,21 +330,19 @@ def test_a_direct_receipt_reaches_capture_and_deferred_callers(tmp_path: Path, m
     edge["harness"] = "codex"
     fixture = _SinkRouteFixture(edge=edge)
     monkeypatch.setattr(native_hook_direct_route, "native_hook_direct", lambda **_kwargs: edge)
-    capture: list[Mapping[str, object]] = []
-    deferred: list[Mapping[str, object]] = []
+    delivery = ReviewDelivery()
 
     _review(
         fixture,
         tmp_path,
         workspace=tmp_path,
         harness="codex",
-        capture_receipts=capture,
-        deferred_receipts=deferred,
+        delivery=delivery,
         defer_accepted_recording=True,
     )
 
-    assert capture == [edge["receipt"]]
-    assert deferred == [edge["receipt"]]
+    assert delivery.capture
+    assert delivery.receipt == edge["receipt"]
 
 
 def test_a_direct_resident_defer_keeps_the_daemon_edge_fallback(
@@ -397,28 +388,3 @@ def test_without_a_workspace_an_unmarked_sink_route_keeps_the_receipt(tmp_path: 
     answer, native = _review(_SinkRouteFixture(edge=_edge()), tmp_path, workspace=None)
     assert native is True
     assert answer == _RECEIPT_RESPONSE
-
-
-@pytest.mark.parametrize(
-    "routed",
-    (
-        # An allow that changes a field other than the command line.
-        {
-            **_ROUTED_RESPONSE,
-            "hookSpecificOutput": {
-                **_ROUTED_RESPONSE["hookSpecificOutput"],  # type: ignore[dict-item]
-                "updatedInput": {"command": "guard execute-contained-test", "run_in_background": True},
-            },
-        },
-        # An allow that is not the routed reason.
-        {**_ROUTED_RESPONSE, "reason_code": "native_allow"},
-        # The receipt, marked routed.
-        _RECEIPT_RESPONSE,
-    ),
-)
-def test_an_edge_routed_allow_off_the_routed_shape_is_the_outage(tmp_path: Path, routed: dict[str, object]) -> None:
-    fixture = _SinkRouteFixture(edge=_edge(harness_response=dict(routed), containment_rewrite="routed"))
-    answer, native = _review(fixture, tmp_path, workspace=tmp_path)
-    assert native is False
-    assert answer.get("reason_code") == "native_containment_rewrite_invalid"
-    assert answer.get("policy_action") != "allow"

@@ -63,6 +63,22 @@ Rust raw envelope
 | Native command, policy, rules, runtime, scanner | Rust semantic | Complete supported hook authority |
 | Native hook core and secure filesystem | Rust I/O | Complete decision-critical I/O |
 
+### Scoped extension-control reads (temporary exception)
+
+The native store owns the extension-control snapshot, head, recovery and
+committed reads (`extension_control_snapshot_layers`,
+`extension_control_snapshot_head`, `extension_control_recovery_transition`,
+`extension_control_transition_committed`). One caller still runs the same SQL
+in Python: an operation that already holds the store's shared connection
+scope, which today is the MCP tool-call decision. Its resident budget allows
+one store call, so a second round trip for these reads would exceed it.
+
+`native_extension_control_snapshot.py` and `native_extension_control_head.py`
+keep those scoped copies. They answer exactly as the native reads do: a cell
+of the wrong type reads as null and a missing table has no head and no
+transitions. Tests cover both paths. The copies go away once the MCP decision
+fetches this state inside its existing native round trip.
+
 ## NHD-061–070 decision-critical I/O contract
 
 The `decision_critical_io` section of the v2 JSON contract makes this boundary
@@ -207,14 +223,19 @@ already holds, and shape-checks the answer; with no resident there is no
 recommendation and no Python evaluation.
 
 Always allow on a review held only because an allowed script changed moves the
-script's allow to the new version (`local_clis/local_cli_reallow.py`). This stays
-in Python for now because it runs inside approval resolution
-(`apply_approval_resolution`), which has no Rust equivalent yet. It reads the
-stored hint and the listed custom extension, then writes through the existing
-grant writer with the revision read first, so a newer block makes the write
-fail. The hook side's idea of a changed script (`allowed_earlier_version`,
+script's allow to the new version. The resident operation
+(`rust/crates/guard-runtime/src/local_cli_reallow_op.rs`) reads the stored
+connector hint and observation, checks that the grant is an allow for an
+earlier identity, preserves the command choices, and advances the local
+authority revision in one transaction. The same transaction records the local
+continuity removal tombstone, active-item override state, and audit event, so
+cloud continuity cannot replace the operator's command choices. Its sibling phase rechecks that
+revision and returns only pending approvals carrying the same connector hint.
+Python (`local_clis/local_cli_reallow.py`) presents the resident result and
+keeps the approval-gate and continuation path around the sibling rows. The
+hook side's idea of a changed script (`allowed_earlier_version`,
 `rust/crates/guard-runtime/src/connector_setup.rs`) remains the one that names
-the card. When approval resolution moves to Rust, this check moves with it.
+the card.
 
 What a local Extension control draft may change is the resident's too. Three
 `extension_control` queries (`mutation_bounds`, `mutation_validate` and
@@ -659,6 +680,15 @@ Current material gaps include:
   (`artifact_reuse_step`) answers a plan of effects (claim, revalidate,
   settled). The CLI executor that ran this plan, and its package fallback
   floor, are gone: the CLI hook answers through the daemon review path.
+- Rust owns the ordered disposition of a paused native PreToolUse review through
+  `hook_review_pause`. The typed plan preserves custom blocks, policy-binding
+  failure, exact-command blocks, saved decisions, custom responses, reuse and
+  deadline peeks, containment receipts, package settlements, and queueing in
+  that order. Rust also owns the selected stateful handoff through
+  `hook_review_pause_effect`, including the GuardStore transaction, approval
+  claim or settle, queue response, and outbox finalization. Python transports
+  the bound plan and shapes the request and response, with an unavailable plan
+  remaining fail closed.
 - The CLI hook answers Claude Code's permission dialog through the daemon
   review path, as the bridge does. No Python caller asks the resident's
   `claude_permission_verdict` or `hook_route` any more.
@@ -743,3 +773,10 @@ insertion, retries, restarts, busy/locked/corrupt storage, writer crashes, and
 queue saturation cannot alter the returned action or wait on the deadline.
 `decision_id` provides deterministic deduplication; aggregate degraded metrics
 make evidence loss visible without creating a fallback authority.
+### Offline secret-provider manifest authoring
+
+`extensions generate --secret-provider` is an offline contribution-authoring path. Python owns argument
+parsing, synthetic manifest construction, create-only file output and terminal rendering because this path
+does not make runtime decisions, read credentials, contact a provider or handle secret values. The native
+runtime owns conformance validation once a manifest is submitted. A provider cannot gain runtime authority by
+changing the generated authoring code or its output metadata.

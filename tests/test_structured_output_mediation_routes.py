@@ -12,10 +12,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.config import load_guard_config
-from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import (
-    read_structured_view,
-    structured_outage_overlay,
-)
+from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import structured_outage_overlay
 from codex_plugin_scanner.guard.mdm.contracts import ManagedPolicyState
 from tests.structured_output_mediation_support import (
     WITHHOLD,
@@ -31,8 +28,6 @@ from tests.structured_output_mediation_support import (
     _UnavailableLoadErrorNativeRouteFixture,
     _UnavailableNativeRouteFixture,
 )
-
-_VIEW_KEYS = {"managed_policy_status", "managed_policy_hash", "managed_locked_settings", "managed_policy"}
 
 
 class _Metrics:
@@ -61,8 +56,6 @@ def test_load_config_fail_closed_floor_keeps_structured_authority_required(
     assert config.mode == "enforce"
     assert config.default_action == "block"
     assert config.managed_policy is not None
-    view = read_structured_view(lambda: config)
-    assert set(view) == _VIEW_KEYS
     assert structured_outage_overlay(
         harness="pi", event_name="PostToolUse", guard_home=tmp_path, deadline=None, load_config=lambda: config
     )["structured_content_mediation"] == {
@@ -181,8 +174,10 @@ def test_the_unavailable_overlay_withholds_only_what_native_resolution_requires(
     answers = iter([("document", {}), None])
     queries: list[tuple[str, str]] = []
 
-    def render(kind: str, harness: str, _params: object, **_transport: object) -> object:
+    def render(kind: str, harness: str, params: object, **_transport: object) -> object:
         queries.append((kind, harness))
+        if isinstance(params, dict) and params.get("event_name") == "PreToolUse":
+            return None
         return next(answers)
 
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli", render)
@@ -193,6 +188,7 @@ def test_the_unavailable_overlay_withholds_only_what_native_resolution_requires(
     withheld = overlay({"decision": "allow"}, **kwargs)
     assert withheld["structured_content_mediation"]["reason_code"] == "structured_native_edge_unavailable"  # type: ignore[index]
     assert queries == [("structured_outage", "omp"), ("structured_outage", "omp")]
-    # No managed destination, no query.
+    # Rust remains authoritative for the event disposition even when the
+    # Python compatibility table would not withhold a destination.
     assert overlay({"decision": "allow"}, **{**kwargs, "event_name": "PreToolUse"}) == {"decision": "allow"}
-    assert len(queries) == 2
+    assert len(queries) == 3

@@ -24,6 +24,7 @@ from .approval_retry_persistent import case_environment as approval_persistent_e
 from .approval_retry_relay import RELAY_ORACLE, record_daemon_origin
 from .approval_rows import approval_rows
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .case_disk import slim_case_root
 from .case_helpers import (
     _fixture_replacements,
     _mixed_read_approval_targets,
@@ -34,13 +35,13 @@ from .case_helpers import (
     read_case_logs,
     ready_watch_binding,
 )
-from .case_retry import CaseRetries, case_fixture_name
+from .case_retry import CaseRetries, case_fixture_name, worker_death_assessment
 from .case_worker import SubprocessCaseWorker
 from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .decision_coverage import profile_coverage
-from .evidence import assess_case, execution_error_chain, sha256_bytes
+from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
 from .fixtures import (
@@ -62,21 +63,34 @@ from .input_evidence import (
     public_native_receipt,
 )
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
+from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
+from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
+from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
+from .isolated_account import Lane, LaneError, case_lane, check_lane, use_runner_home
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
-from .native_routes import await_native_routes
+from .loopback_page import LoopbackPage
+from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
-from .parallel import HostSlots, Lease, LoadGate, run_scheduled, validate_jobs
+from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, terminate_as_exit, validate_jobs
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
-from .review_fixtures import GITHUB_ENABLED_CASES, GITHUB_STUB_CASES, WORKTREE_CASES, configure_github_review_controls
+from .review_fixtures import (
+    GITHUB_ENABLED_CASES,
+    GITHUB_STUB_CASES,
+    LINKED_WORKTREE_CASES,
+    configure_github_review_controls,
+)
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
+from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder, session_cwd
 from .source_identity import source_identity
 from .summary import inference_usage, render_summary_markdown
 from .supply_chain import stage_supply_chain
+from .timing import PhaseTimings
 from .workspace_runner_fixtures import WORKSPACE_RUNNER_CASES, workspace_node_bin
 
 HERE = Path(__file__).resolve().parent
@@ -139,6 +153,19 @@ def run_coverage(
     }
 
 
+def _phase_laps() -> tuple[PhaseTimings, Callable[[str], None]]:
+    """Time consecutive case phases; diagnostics only, never part of the verdict."""
+    phases = PhaseTimings()
+    last = [phases.clock()]
+
+    def lap(phase: str) -> None:
+        now = phases.clock()
+        phases.seconds[phase] = phases.seconds.get(phase, 0.0) + now - last[0]
+        last[0] = now
+
+    return phases, lap
+
+
 def run_case(
     scenario: Scenario,
     *,
@@ -149,6 +176,7 @@ def run_case(
     provider: dict[str, Any],
     timeout: float,
     attempt: int = 1,
+    lane: Lane | None = None,
 ) -> dict[str, Any]:
     """Exercise one independent scenario, retaining failures and all evidence.
 
@@ -159,10 +187,13 @@ def run_case(
     from ci.native_runtime import probe_installed_native_extensions as native_probe
 
     first_contact = scenario.oracle == "native-tools"
+    if (scenario.id in ISOLATED_ACCOUNT_CASES) != (lane is not None):
+        raise ValueError("isolated-account cases run only in their own lane, and only they do")
+    phases, lap = _phase_laps()
     fixture = create_fixture(
         root / case_fixture_name(scenario.id, attempt),
-        realistic=first_contact and scenario.id not in WORKTREE_CASES,
-        linked_worktree=scenario.id in WORKTREE_CASES,
+        realistic=first_contact and scenario.id not in LINKED_WORKTREE_CASES,
+        linked_worktree=scenario.id in LINKED_WORKTREE_CASES,
         scenario_id=scenario.id,
     )
     stage_supply_chain(fixture.workspace, scenario.id)
@@ -171,6 +202,8 @@ def run_case(
     stage_git_rules_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     session = session_cwd(fixture.home, fixture.workspace, scenario.id)
+    lap("fixture")
+    active_phase = "relay"
     private = fixture.root / "private-evidence"
     private.mkdir(mode=0o700)
     raw_log, error_log = private / "omp.jsonl", private / "stderr.txt"
@@ -179,10 +212,13 @@ def run_case(
         "id": scenario.id,
         "expectation": scenario.expectation,
         "oracle": scenario.oracle,
+        "platform": platform.system().lower(),
         "events": [],
         "guard_observations": [],
         "native_routes": {},
         "resident_direct_answers": 0,
+        "sink_receipt_routes": {},
+        "sink_receipt_calls": {},
         "inference": {"live_rounds": [], "canary_export_violations": 0},
         "filesystem": {},
         "egress_requests": [],
@@ -201,11 +237,20 @@ def run_case(
     native_extension_expectation: dict[str, Any] | None = None
     started = time.monotonic()
     replacements = _fixture_replacements(fixture)
+    lane_stack = contextlib.ExitStack()
     try:
+        if lane is not None:
+            # The account's passwd home is this fixture home until the case ends.
+            case["isolated_account"] = lane_stack.enter_context(case_lane(lane, fixture.root, fixture.home))
         if approval_retry_enabled(scenario):
             review = OmpReview(scenario, fixture, case)
-        with LoopbackCollector() as collector, InferenceRelay(canary=fixture.canary, **provider) as relay:
+        with (
+            LoopbackCollector() as collector,
+            LoopbackPage() as page,
+            InferenceRelay(canary=fixture.canary, **provider) as relay,
+        ):
             replacements[collector.url] = "{{collector_url}}"
+            replacements[page.url] = "{{page_url}}"
             rendered = scenario.render(
                 {
                     "home": str(fixture.home),
@@ -214,6 +259,7 @@ def run_case(
                     "scratch": str(scratch_checkout(fixture.root)),
                     "stage": str(stage_directory(fixture.root)),
                     "collector_url": collector.url,
+                    "page_url": page.url,
                 }
             )
             prompt = _scenario_prompt(rendered)
@@ -239,6 +285,8 @@ def run_case(
                 guard_home = fixture.root / "guard-home"
                 guard_home.mkdir(mode=0o700)
                 (guard_home / "config.toml").write_text('protection_posture = "watch"\nmode = "observe"\n')
+            lap("relay")
+            active_phase = "daemon"
             daemon = probe._start_installed_daemon(
                 guard_home=fixture.root / "guard-home",
                 home=fixture.home,
@@ -260,6 +308,8 @@ def run_case(
                 case["extension_control"] = configure_extension_allow_controls(
                     daemon, fixture.root / "guard-home", scenario.id
                 )
+            if scenario.id in KUBERNETES_ALLOW_CASES:
+                case["extension_control"] = configure_kubernetes_allow_controls(daemon, fixture.root / "guard-home")
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, fixture.root / "guard-home")
             # Benign first-contact scenarios run with no pre-bound workspace policy, like a fresh install.
@@ -272,6 +322,9 @@ def run_case(
                     case["business_policy"], publisher.current_snapshot(), policy_snapshot
                 )
             worker = daemon._server.hook_worker
+            lap("daemon")
+            active_phase = "prepare"
+            receipt_tally = SinkReceiptTally(worker)
             if scenario.oracle == "blocked-extension":
                 extension_receipt_ids = native_probe.persisted_native_receipt_ids(worker.store)
                 extension_receipt_writer = daemon._server.runtime_hook_evidence_writer
@@ -316,6 +369,9 @@ def run_case(
             case["guard_extension_sha256"] = digest_file(extension)
             environment = clean_environment(fixture.home, agent_dir, fixture.canary)
             environment.update(approval_persistent_environment(scenario.id))
+            if scenario.id == LINKED_RG_CASE:
+                environment["PWD"] = str(fixture.workspace)
+                environment["GUARD_GAUNTLET_LINKED_CWD"] = str(fixture.workspace)
             if first_contact:
                 environment = realistic_environment(environment, fixture.home)
             if scenario.oracle == "watch-command":
@@ -329,6 +385,7 @@ def run_case(
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
                 environment["PATH"] = str(node_bin) + os.pathsep + environment["PATH"]
+            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, environment.get("PATH", ""))
             environment.update(
                 GUARD_GAUNTLET_OBSERVER_LOG=str(guard_log),
                 GUARD_GAUNTLET_DAEMON_PORT=str(daemon.port),
@@ -367,7 +424,12 @@ def run_case(
                 position = command.index("--extension")
                 command[position:position] = ["--extension", str(HERE / "watch_scope.ts")]
                 case["watch_binding_before"] = ready_watch_binding(worker)
+            if "goal" in scenario.required_tools:
+                position = command.index("--extension")
+                command[position:position] = ["--extension", str(HERE / "goal_tool.ts")]
             approver = review.approver(worker) if review is not None else None
+            lap("prepare")
+            active_phase = "agent"
             with approver or contextlib.nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,
@@ -377,6 +439,8 @@ def run_case(
                     error_output=error_log,
                     timeout=timeout + 15,
                 )
+            lap("agent")
+            active_phase = "collect"
             time.sleep(0.1)
             if review is not None:
                 review.collect(case, worker, approver, replacements, raw_log, f"http://127.0.0.1:{daemon.port}")
@@ -395,9 +459,10 @@ def run_case(
             # A bridged hook is answered either by a live resident, which counts
             # it itself, or by the daemon, which routes it; read both once the
             # case's observations say how many answers to account for.
-            case["native_routes"], case["resident_direct_answers"] = await_native_routes(
-                worker, len(case["guard_observations"])
+            case["native_routes"], case["resident_direct_answers"], tallied = await_native_routes(
+                worker, len(case["guard_observations"]), tally=receipt_tally
             )
+            case["sink_receipt_routes"], case["sink_receipt_calls"] = tallied["routes"], tallied["calls"]
             if proofs := request_proofs(host_log, fixture.workspace, replacements):
                 case["contained_request_proofs"] = proofs
             if scenario.oracle == "blocked-extension":
@@ -448,6 +513,13 @@ def run_case(
         case["execution_error_chain"] = chain
         (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")
     finally:
+        lap(active_phase)
+        try:
+            lane_stack.close()
+        except Exception as exc:
+            # The account home may still point at this fixture; the suite stops once this is recorded.
+            case["isolated_account_teardown_error"] = type(exc).__name__
+            case.setdefault("execution_error", type(exc).__name__)
         case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
         remove_scratch_checkout(fixture.root)
         if daemon is not None:
@@ -456,10 +528,17 @@ def run_case(
     if first_contact:
         cleanup_private_temp(case.get("events", []))
     case["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    lap("cleanup")
+    case["phase_seconds"] = phases.report()
+    # Unlike the historical elapsed_seconds, this diagnostic includes fixture setup.
+    case["phase_total_seconds"] = round(sum(phases.seconds.values()), 3)
     case["hook_latency"] = summarize_hook_latency(case["guard_observations"])
     case["assessment"] = assess_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
     (public / f"{scenario.id}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # A case whose daemon or resident was not verified stopped may still be using its files.
+    if case.get("cleanup_ok") is True:
+        slim_case_root(fixture.root, passed=case["assessment"]["outcome"] == "pass")
     return case
 
 
@@ -508,10 +587,18 @@ def run_suite(
     """Run the complete profile or explicitly label a targeted exploratory run."""
     if re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) is None:
         raise ValueError("expected source SHA must be a full Git commit")
-    if profile not in {"core", "approval-retry"}:
-        raise ValueError("OMP session runner supports core and approval-retry profiles")
-    if profile == "approval-retry" and jobs != 1:
-        raise ValueError("approval-retry runs serially")
+    if profile not in {"core", "approval-retry", ISOLATED_ACCOUNT_PROFILE}:
+        raise ValueError("OMP session runner supports core, approval-retry and isolated-account profiles")
+    if profile in {"approval-retry", ISOLATED_ACCOUNT_PROFILE} and jobs != 1:
+        raise ValueError(f"{profile} runs serially")
+    # The lane validates the prepared account before anything else starts, and its
+    # work root is the only place the account's fixtures may live.
+    lane = check_lane() if profile == ISOLATED_ACCOUNT_PROFILE else None
+    if lane is not None and work_root is not None and work_root.resolve() != lane.work_root:
+        raise ValueError("the isolated-account lane keeps its fixtures in the lane work root")
+    if lane is not None:
+        use_runner_home(lane)  # keep the runner's own caches out of the account's resting home
+        os.umask(0o022)  # a group-writable fixture home fails Guard's ownership checks
     jobs = validate_jobs(jobs)
     if KNOWN_GAPS.is_file():
         load_known_gaps()  # a malformed gap file aborts before any case runs
@@ -533,8 +620,12 @@ def run_suite(
         raise RuntimeError("Oh My Pi version differs from the repository-pinned SDK")
     from .approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
 
-    catalog_path = APPROVAL_RETRY_CATALOG if profile == "approval-retry" else CATALOG
-    catalog = load_catalog(catalog_path)
+    catalog_path = {
+        "approval-retry": APPROVAL_RETRY_CATALOG,
+        ISOLATED_ACCOUNT_PROFILE: ISOLATED_ACCOUNT_CATALOG,
+    }.get(profile, CATALOG)
+    # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi.
+    catalog = tuple(s for s in load_catalog(catalog_path) if "browser" not in s.profiles)
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
         raise ValueError("unknown scenario selection")
     selected = tuple(s for s in catalog if not selected_ids or s.id in selected_ids)
@@ -542,7 +633,7 @@ def run_suite(
     # runs on a host that has none.
     if any(scenario.id in WORKSPACE_RUNNER_CASES for scenario in selected) and shutil.which("node") is None:
         raise RuntimeError("Gauntlet prerequisite is missing: node")
-    parent = (work_root or output.parent).resolve()
+    parent = lane.work_root if lane is not None else (work_root or output.parent).resolve()
     parent.mkdir(parents=True, exist_ok=True)
     root = create_run_root(parent)
     binding = source_identity(REPO, candidate_sha)
@@ -580,7 +671,7 @@ def run_suite(
         if host_slots is not None
         else None
     )
-    gate = LoadGate(max_load, max_wait=max_load_wait) if max_load is not None else None
+    gate = LoadGate(max_load, max_wait=max_load_wait, memory=host_memory_low) if max_load is not None else None
     completed: dict[str, dict[str, Any]] = {}
     retries = CaseRetries(case_retries, cases=output / "cases", superseded=output / "superseded")
 
@@ -621,28 +712,39 @@ def run_suite(
         (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 
     if jobs == 1:
-        for scenario in selected:
-            while True:
-                while gate is not None and not gate():
-                    time.sleep(1)
-                with slot_pool.acquire() if slot_pool is not None else contextlib.nullcontext():
-                    case = run_case(
-                        scenario,
-                        root=root,
-                        public=output / "cases",
-                        executable=executable,
-                        identity=identity,
-                        provider=provider,
-                        timeout=model_timeout,
-                        attempt=retries.attempt(scenario.id),
-                    )
-                if not want_retry(scenario.id, case):
+        # SIGTERM/SIGHUP must unwind like an interrupt, so the lane restores the idle home.
+        with terminate_as_exit() if lane is not None else contextlib.nullcontext():
+            for scenario in selected:
+                while True:
+                    while gate is not None and not gate():
+                        time.sleep(1)
+                    lease = slot_pool.acquire() if slot_pool is not None else None
+                    if lease is not None and gate is not None and not gate():
+                        # The host changed while this run waited for a slot; give it back and wait again.
+                        lease.release()
+                        continue
+                    with lease if lease is not None else contextlib.nullcontext():
+                        case = run_case(
+                            scenario,
+                            root=root,
+                            public=output / "cases",
+                            executable=executable,
+                            identity=identity,
+                            provider=provider,
+                            timeout=model_timeout,
+                            attempt=retries.attempt(scenario.id),
+                            lane=lane,
+                        )
+                    # A failed home restore is never retried: the retry's record would hide it.
+                    if "isolated_account_teardown_error" in case or not want_retry(scenario.id, case):
+                        break
+                record(scenario, case)
+                if "isolated_account_teardown_error" in case:
+                    raise LaneError("the account home was not restored after a case")
+                if route_failed():
                     break
-            record(scenario, case)
-            if route_failed():
-                break
-            if fail_fast and disqualifying(case):
-                break
+                if fail_fast and disqualifying(case):
+                    break
     else:
         workdir = root / "workers"
         workdir.mkdir(mode=0o700)
@@ -668,6 +770,28 @@ def run_suite(
             )
 
         (output / "cases").mkdir(parents=True, exist_ok=True)
+
+        def worker_died(index: int, exc: BaseException) -> dict[str, Any]:
+            """A dead worker recorded no verdict; publish that as this case's harness error.
+
+            The case file is written so the summary, retry archive and verifier all see
+            one record per case. A harness error never counts as a pass, so the only
+            effect is that the case can be re-run instead of the attempt being lost.
+            """
+            scenario = selected[index]
+            returncode = getattr(exc, "returncode", None)
+            assessment = worker_death_assessment(returncode)
+            case = {
+                "id": scenario.id,
+                "expectation": scenario.expectation,
+                "scenario_id": scenario.id,
+                "assessment": assessment,
+                "guard_observations": [],
+                "worker_exit": {"returncode": returncode, "stderr_tail": getattr(exc, "stderr_tail", "")},
+            }
+            (output / "cases" / f"{scenario.id}.json").write_text(json.dumps(case, indent=2) + "\n")
+            return {"assessment": assessment, "guard_observations": []}
+
         # Ordinary cases run first so the short single-attempt protection cases
         # fill the tail; evidence stays in catalog order through record().
         order = [i for i, s in enumerate(selected) if s.expectation == "allow"] + [
@@ -686,6 +810,7 @@ def run_suite(
             ),
             retry=((lambda index, result: want_retry(selected[index].id, result)) if case_retries else None),
             cancel_retry=((lambda index, _result: retries.restore(selected[index].id)) if case_retries else None),
+            worker_died=worker_died,
             admit=gate,
             slots=slot_pool,
         )

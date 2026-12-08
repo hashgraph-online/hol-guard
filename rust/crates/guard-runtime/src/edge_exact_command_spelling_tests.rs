@@ -276,3 +276,31 @@ fn a_hash_after_a_quoted_operator_still_reads_as_text() {
     // left unread the way it was before.
     assert!(!spellings("npm publish x|#b").complete);
 }
+
+/// A `$` that ends a quoted regex sits right before the closing quote, and a
+/// `$'` inside double or single quotes is plain text. Neither opens an ANSI-C
+/// or locale string, so a search for build-log lines such as `#12 3.4 ` is read
+/// through like any other quoted pattern.
+#[test]
+fn a_dollar_before_a_closing_quote_is_not_a_dollar_quote() {
+    for command in [
+        "sed -n 10,20p build.log | cut -c1-200 | rg -v \"^#\\d+ \\d+\\.\\d+ +$\" | head -40",
+        "rg -v \"^#\\d+ +$\" build.log",
+        "grep -E '^#[0-9]+ +$' build.log",
+        "rg \"#total$'\" notes.md",
+        "grep -n '#a$\"' notes.md",
+    ] {
+        assert!(spellings(command).complete, "{command:?}");
+    }
+    let cut = "rg -v \"^#\\d+ +$\" build.log #note";
+    assert!(
+        has(cut, "rg -v '^#\\d+ +$' build.log"),
+        "{:?}",
+        spellings(cut).texts
+    );
+    // Outside quotes `$'…'` still opens a string whose escapes this reader
+    // does not follow, so a line holding a `#` with one is left unread.
+    for command in ["npm publish x$'#a' #b", "rg \"x\" $'\\x23' #b"] {
+        assert!(!spellings(command).complete, "{command:?}");
+    }
+}

@@ -54,6 +54,9 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         # Request identity and typed portable-policy DTO transport only.
         "src/codex_plugin_scanner/guard/native_policy_document.py",
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        # Child-process environment allow list and Windows CRT search for the
+        # native runtime launch; no decision.
+        "src/codex_plugin_scanner/guard/native_runtime_environment.py",
         # Per-request status reuse. stat() only rechecks the validated binary.
         "src/codex_plugin_scanner/guard/native_runtime_request_scope.py",
         # Process-wide verified status reuse; stat() fingerprints gate every hit.
@@ -150,6 +153,11 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Resident-op dispatch bridge: decodes the bounded native response and
         # returns a DTO; it does not interpret response content into a decision.
         "src/codex_plugin_scanner/guard/native_execution.py",
+        # Strict metadata-only decoding for the resident secret-execution reply.
+        "src/codex_plugin_scanner/guard/native_secret_execution.py",
+        # Decodes the Rust-owned fail-closed hook document; envelope semantics
+        # and reason selection remain in the native hook_failure operation.
+        "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
         # Bounded response decoding for native package-authority results.
         "src/codex_plugin_scanner/guard/native_package_authority.py",
         # Bounded decoding of the resident artifact-risk reply (gzip-packed when

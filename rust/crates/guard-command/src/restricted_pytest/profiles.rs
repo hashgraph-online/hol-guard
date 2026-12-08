@@ -40,6 +40,9 @@ mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
 #[cfg(test)]
+#[path = "workspace_profile_ipc_tests.rs"]
+mod workspace_profile_ipc_tests;
+#[cfg(test)]
 #[path = "workspace_profile_loopback_tests.rs"]
 mod workspace_profile_loopback_tests;
 #[cfg(test)]
@@ -267,6 +270,7 @@ fn compose_macos_profile(
         ),
         "(allow signal (target self) (target children))".to_owned(),
         "(allow sysctl-read)".to_owned(),
+        workspace_profile::PYTHON_SEMAPHORES.to_owned(),
         "(allow file-read-data (literal \"/\"))".to_owned(),
         format!(
             "(allow file-read-metadata {})",

@@ -129,7 +129,8 @@ fn recursive_listing_and_globs_stay_inside_clean_trees() {
         "ls /etc/*",
         "ls ~/*",
         "ls nothing/*",
-        "ls src/{a,b}",
+        // A brace names exact words, so it keeps the review of the worst one.
+        "ls {src,bad/.env}",
         // An unmatched bracket operand is read literally only when no class
         // could match a dotfile and recursion could not fall back to the cwd.
         "ls -R app/items/[slug]",
@@ -387,14 +388,12 @@ fn read_compound_with_null_redirects_and_tail_is_a_read() {
     write(home, ".ssh/id_rsa");
     write(home, "other/readme.md");
     let other = format!("{}/other", fixture.home);
+    let command = "ls ~/Library/Application\\ Support/Example\\ App/logs 2>/dev/null | tail -3";
+    assert!(allowed_in(&fixture, &other, command), "{command}");
+    // A `which` prefix may print caller-defined functions or aliases.
     for command in [
         "which example-tool other-tool 2>/dev/null; ls ~/Library/\"Application Support\"/\"Example App\"/logs 2>/dev/null | tail -3",
         "which example-tool 2>/dev/null; ls \"~/Library/Application Support/Example App/logs\" 2>/dev/null | tail -3",
-        "ls ~/Library/Application\\ Support/Example\\ App/logs 2>/dev/null | tail -3",
-    ] {
-        assert!(allowed_in(&fixture, &other, command), "{command}");
-    }
-    for command in [
         "which example-tool 2>/dev/null; ls ~/.ssh 2>/dev/null",
         "which example-tool; ls ~/Library/Application\\ Support/Example\\ App/logs > out.txt",
         "which example-tool; ls ~/Library | sh",
@@ -472,6 +471,11 @@ fn rg_glob_operands_are_proven_by_their_expansion() {
         "rg -n alpha app/**/page.tsx",
         "ls app/*/page.tsx",
         "ls app/**/page.tsx",
+        // Below a folder that is not there the glob matches nothing: `rg`
+        // gets the literal word, which names no file, or under `nullglob` no
+        // root and walks the working directory, which `rg -n main` proves.
+        "rg -n main",
+        "rg -n main nothing/**/*.ts",
     ] {
         assert!(allowed_in(&fixture, ws, command), "{command}");
     }
@@ -480,8 +484,7 @@ fn rg_glob_operands_are_proven_by_their_expansion() {
         "rg -n plan docs/**/*.md",
         "rg -n key keys/**",
         "rg -n key **/*.pem",
-        // No expansion, an escape, or a pattern the shell may read differently.
-        "rg -n main nothing/**/*.ts",
+        // An escape, or a pattern the shell may read differently.
         "rg -n main ../**/*.ts",
         "rg -n main src/**/*.t#",
         "rg --hidden -n main src/**/*.ts",

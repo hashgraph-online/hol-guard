@@ -11,6 +11,7 @@ guard-runtime-policy-enforcement	../guard-runtime/src/policy_enforcement.rs
 guard-runtime-policy-enforcement-admission	../guard-runtime/src/policy_enforcement_admission.rs
 guard-runtime-policy-enforcement-facts	../guard-runtime/src/policy_enforcement_facts.rs
 guard-runtime-policy-enforcement-facts-tools	../guard-runtime/src/policy_enforcement_facts_tools.rs
+guard-runtime-policy-enforcement-facts-search	../guard-runtime/src/policy_enforcement_facts_search.rs
 guard-runtime-policy-enforcement-policy	../guard-runtime/src/policy_enforcement_policy.rs
 guard-policy-snapshot	../guard-policy-snapshot/src/lib.rs
 guard-policy-snapshot-canonical	../guard-policy-snapshot/src/policy_snapshot_canonical.rs

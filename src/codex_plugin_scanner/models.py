@@ -84,6 +84,8 @@ class PackageSummary:
     manifest_path: str | None = None
     name: str | None = None
     version: str | None = None
+    components: tuple[str, ...] = ()
+    declared_capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +127,7 @@ class ScanResult:
     trust_report: TrustReport | None = None
     ecosystems: tuple[str, ...] = ()
     packages: tuple[PackageSummary, ...] = ()
+    declared_capabilities: tuple[str, ...] = ()
 
 
 def get_grade(score: int) -> str:

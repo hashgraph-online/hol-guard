@@ -59,6 +59,8 @@ use super::opencode_launch;
 use super::opencode_plugin_render;
 use super::pi_detect;
 use super::pi_extension_render;
+use super::qoder_detect;
+use super::qoder_hook_config;
 use super::runner_authority_signature as signature;
 use super::zcode_detect;
 use super::zcode_hook_surface;
@@ -270,11 +272,14 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "local_mcp_probe" => crate::local_mcp_probe::dispatch(args),
         "local_identity" => crate::local_identity::dispatch(args),
         "hook_approval_wait" => crate::hook_approval_wait::dispatch(args),
+        "approval_browser_surface" => crate::approval_browser_surface::dispatch(args),
         "grok_detect" => grok_detect::detect(args),
         "grok_legacy_settings" => grok_legacy_settings::dispatch(args),
         "grok_user_config" => grok_user_config_op::dispatch(args),
         "kimi_detect" => kimi_detect::detect(args),
         "kimi_hook_config" => kimi_hook_config::dispatch(args),
+        "qoder_detect" => qoder_detect::detect(args),
+        "qoder_hook_config" => qoder_hook_config::dispatch(args),
         "muse_detect" => muse_detect::detect(args),
         "openclaw_detect" => openclaw_detect::detect(args),
         "cursor_detect" => cursor_detect::detect(args),
@@ -325,6 +330,13 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         "context_usage" => crate::context_usage_meter::dispatch(&request.args, &request.guard_home),
         // The Codex config switches take the Codex install lock as that home's owner.
         "codex_config" => crate::codex_config_switch::dispatch(&request.args, &request.guard_home),
+        // The detector debug trace is written under that home.
+        "detector_debug_trace" => {
+            detector::trace::detector_debug_trace(&request.args, &request.guard_home)
+        }
+        "codex_live_hook_target" => {
+            crate::codex_request_resume_live::dispatch_target(&request.args, &request.guard_home)
+        }
         _ => dispatch(&request.kind, &request.args),
     }
 }

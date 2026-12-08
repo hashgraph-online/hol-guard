@@ -17,7 +17,7 @@ pub(crate) const EMBEDDED_ARGUMENT_KEYS: [&str; 12] = [
 ];
 
 /// Every key whose value may name a file the tool reads or writes.
-pub(super) const PATH_KEYS: [&str; 11] = [
+pub(super) const PATH_KEYS: [&str; 13] = [
     "path",
     "paths",
     "file",
@@ -25,6 +25,8 @@ pub(super) const PATH_KEYS: [&str; 11] = [
     "file_path",
     "filePath",
     "file_paths",
+    "notebook_path",
+    "notebookPath",
     "target_file",
     "targetFile",
     "target_directory",

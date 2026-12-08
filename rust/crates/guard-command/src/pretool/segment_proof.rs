@@ -9,18 +9,19 @@ mod fresh_checkout;
 
 use fresh_checkout::{fresh_checkout, listing_of_fresh_checkouts, reads_outside_fresh_checkouts};
 
-pub(crate) use super::stderr_merge::without_stderr_merge;
+pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge};
 
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
-pub(in crate::pretool) use cwd::verified_leading_cd_target;
+pub(in crate::pretool) use cwd::{verified_cd_step_target, verified_leading_cd_target};
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]
 mod jq_filter_text;
 pub(super) use cwd::{
     after_read_prefix, cwd_read_executable, exact_safe_absolute_cd_chain, exact_safe_cwd_compound,
-    git_read_cwd_compound_context, verified_cwd_compound_context, verified_cwd_list_context,
+    git_read_cwd_compound_context, sequenced_list_cwd_context, verified_cwd_compound_context,
+    verified_cwd_list_context,
 };
 
 /// The leading `cd <dir>` of a list whose separators leave the steps after it
@@ -112,15 +113,19 @@ fn segment_proofs(
         home_dir: context.home_dir,
         cdpath_unset: context.cdpath_unset,
         rustup_override_absent: context.rustup_override_absent,
+        go_toolchain_inert: context.go_toolchain_inert,
         cargo_config_inert: context.cargo_config_inert,
+        cargo_compiler_inert: context.cargo_compiler_inert,
         npm_config_inert: context.npm_config_inert,
         pip_config_inert: context.pip_config_inert,
         python_environment_inert: context.python_environment_inert,
+        perl_environment_inert: context.perl_environment_inert,
         shell_home_matches: context.shell_home_matches,
         ripgrep_config_absent: context.ripgrep_config_absent,
         gem_config_absent: context.gem_config_absent,
         http_config_absent: context.http_config_absent,
         openssl_config_absent: context.openssl_config_absent,
+        ffreport_absent: context.ffreport_absent,
         psql_environment: context.psql_environment,
         creates_nothing: super::search::command_creates_nothing(model),
         cwd: if unproven_cd_transition {
@@ -134,9 +139,12 @@ fn segment_proofs(
         .iter()
         .enumerate()
         .map(|(index, segment)| {
-            // `$((PATH=10))` assigns as it expands, which a later step sees.
-            let assigns = index + 1 < model.segments.len()
-                && super::shell_arithmetic::arithmetic_assigns(&segment.text);
+            // `$((PATH=10))` assigns while the shell expands this step's own
+            // words, before it looks the program up, so the assignment decides
+            // what this step runs as well as what the steps after it run.
+            // `defaults read $((PATH=1))` runs `1/defaults`, not the macOS
+            // program. Screen it on every step, the last one included.
+            let assigns = super::shell_arithmetic::arithmetic_assigns(&segment.text);
             (index == 0 && cwd.is_some())
                 || (!assigns
                     && exact_safe_segment_with_context(model, segment, false, proof_context))
@@ -183,7 +191,6 @@ fn segment_proofs(
                     | "whence"
                     | "whoami"
                     | "uname"
-                    | "date"
                     | "sleep"
                     | "uptime"
                     | "pgrep"
@@ -192,13 +199,17 @@ fn segment_proofs(
                     | "pg_isready"
                     | "psql"
             ) || segment.arguments.is_empty()
-                || stdin_filter;
+                || stdin_filter
+                // `date -r FILE` prints a file's modification time, so that
+                // form takes the path context a file read takes.
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             // Context-free public wrappers cannot prove that a file operand or
             // implicit cwd is not a sensitive target. Keep extension consent
             // from upgrading those lexical-only proofs; callers with verified
             // home/cwd context retain the bounded path proof below.
             let requires_path_context = !path_free
                 && (super::digest_reads::digest_program(basename)
+                    || super::media_reads::media_program(basename)
                     || basename == "openssl"
                     || matches!(
                         basename,
@@ -229,8 +240,10 @@ fn segment_proofs(
                         | "diff"
                         | "cmp"
                         | "file"
+                        | "date"
                         | "npm"
                         | "jq"
+                        | "yq"
                         | "pkill"
                         // A filter given a file operand opens that file, so
                         // its coverage takes the same session proof `cat`
@@ -256,6 +269,10 @@ fn segment_proofs(
                         | "pr"
                         | "shuf"
                         | "iconv"
+                        // A property-list question names the document it reads,
+                        // so its coverage takes the same session proof `cat`
+                        // takes.
+                        | "plutil"
                 ))
                 // A file operand prints a source line on a syntax error, so it
                 // gets the same session proof as `cat`.
@@ -319,10 +336,10 @@ fn segment_proofs(
                         | "printf"
                         | "whoami"
                         | "uname"
-                        | "date"
                         | "sleep"
                         | "uptime"
-                );
+                )
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
                 && (!unproven_cd_transition || cwd_independent)
                 && (ls_has_explicit_target || (alone && path_context_verified()))
@@ -393,6 +410,7 @@ pub(super) fn stdin_filter_segment(segment: &crate::CommandSegmentV1) -> bool {
                     &super::listing_reads::literal_words(&segment.text),
                 ))
             || (basename == "sed" && safe_reads::safe_sed_stdin_arguments(&segment.arguments))
+            || (basename == "awk" && super::awk_reads::safe_awk_stdin_segment(segment))
             || super::stdin_filters::safe_arguments(basename, &segment.arguments))
 }
 
@@ -416,6 +434,35 @@ pub(super) fn exact_safe_segment_with_context(
 ) -> bool {
     let stripped = without_stderr_merge(segment);
     let segment = stripped.as_ref().unwrap_or(segment);
+    // Every reader learns which of its words the shell hands over as typed.
+    // A route file such as `"app/(group)/items/[slug]/page.tsx"` names one
+    // file when quoted, but the expansion matchers refuse the parentheses,
+    // so without this `sed`, `wc`, `stat` and the other readers sent the
+    // same path `cat` reads to review.
+    let segment_words;
+    let context = if context.literal_words.is_empty() {
+        segment_words = super::listing_reads::literal_words(&segment.text);
+        super::PathContext {
+            literal_words: &segment_words,
+            ..context
+        }
+    } else {
+        context
+    };
+    // A native Windows program reads `\[slug\]` as separators, not escapes.
+    if cfg!(windows)
+        && !super::windows_escaped_paths::escapes_hold(&segment.text, context.cwd, || {
+            no_peer_creates(model, segment)
+        })
+    {
+        return false;
+    }
+    // cmd empties an existing file that a numbered `>` comparison names.
+    if cfg!(windows)
+        && !crate::shell_conditional_windows::numbered_targets_absent(&segment.text, context.cwd)
+    {
+        return false;
+    }
     let Some(executable) = segment.executable.as_deref() else {
         // A list item such as `OUT=build/report.json` runs no program: it binds
         // shell variables and returns, so there is nothing to attribute and
@@ -435,10 +482,19 @@ pub(super) fn exact_safe_segment_with_context(
                 context,
             );
     };
+    // `last -n $((PATH=1))` assigns while its words expand, before the shell
+    // looks the program up, so the step could run a `1/last` never read.
+    if super::shell_arithmetic::arithmetic_assigns(&segment.text) {
+        return false;
+    }
     let basename = executable_basename(executable);
-    let jq_filter = (basename == "jq")
-        .then(|| safe_reads::jq_filter_position(&segment.arguments, segment.pipeline_index > 0))
-        .flatten();
+    // `jq` and `yq` both take an expression that selects fields inside the
+    // document they read, so the words in it are not names on this machine.
+    let filter_expression = match basename {
+        "jq" => safe_reads::jq_filter_position(&segment.arguments, segment.pipeline_index > 0),
+        "yq" => super::yaml_query_reads::expression_position(&segment.arguments),
+        _ => None,
+    };
     // The same proof the admission arm runs below, so a search segment that
     // arm refuses cannot shed its sensitive-text screen here.
     let inert_search = match basename {
@@ -465,7 +521,9 @@ pub(super) fn exact_safe_segment_with_context(
     let sensitive_text = secret_namespace
         .map(|index| github_metadata_text::without_namespace(segment, index))
         .or_else(|| super::kubectl_reads::without_templates(segment, &output_templates))
-        .or_else(|| jq_filter.and_then(|index| jq_filter_text::without_jq_filter(segment, index)));
+        .or_else(|| {
+            filter_expression.and_then(|index| jq_filter_text::without_jq_filter(segment, index))
+        });
     if (!inert_search
         && !super::source_file_read_segment(segment)
         && super::git_search_text::segment_sensitive(model, segment, sensitive_text, context.cwd))
@@ -475,11 +533,21 @@ pub(super) fn exact_safe_segment_with_context(
                 .iter()
                 .enumerate()
                 .any(|(index, argument)| {
-                    Some(index) != jq_filter
+                    Some(index) != filter_expression
                         && Some(index) != secret_namespace
                         && !output_templates.contains(&index)
                         && !search_text.contains(&index)
                         && sensitive_path_argument(argument)
+                        && !committed_key_named_page(model, argument, context.cwd)
+                        // `git log -1 feat/token-refresh` names a branch, not
+                        // a file, the same reading the text screen above
+                        // already gives that word.
+                        && !super::ref_name_words::segment_ref_word(
+                            model,
+                            segment,
+                            argument,
+                            context.cwd,
+                        )
                 }))
         || !(segment.environment_names.is_empty()
             || super::inert_environment::inert_prefix(segment)
@@ -493,10 +561,37 @@ pub(super) fn exact_safe_segment_with_context(
     {
         return false;
     }
-    if super::version_probes::safe_version_probe(basename, &segment.arguments)
+    if (super::host_facts::safe_host_fact(basename, &segment.arguments)
+        // `expr` prints its operands, in the result or in the error naming
+        // the next one, and a `seq` separator is printed between the bounds,
+        // so an unquoted glob in either reaches the terminal the way `echo`'s
+        // does and is screened by the same listing proof.
+        && (!matches!(basename, "expr" | "seq")
+            || super::glob_words::printed_globs_listable(model, segment, context)))
+        || super::version_probes::safe_version_probe(basename, &segment.arguments)
+        || (basename == "npx"
+            && super::version_probes::npx_version_probe(&segment.arguments)
+            && context.npm_config_inert)
+        || super::network_facts::safe_network_fact(basename, &segment.arguments)
+        || super::status_facts::safe_status_fact(basename, &segment.arguments)
+        || super::shell_limits::safe_shell_limit(basename, &segment.arguments)
         || super::help_probes::safe_help_probe(basename, &segment.arguments, context)
         || super::liveness_probes::safe_liveness_probe(basename, &segment.arguments)
+        // The profile check reads the disk, so it holds only while no other
+        // step of the line can create or link the directory first.
+        || (super::headless_browser_reads::safe_headless_browser_page_read(
+            basename,
+            &segment.arguments,
+            context,
+        ) && super::headless_browser_reads::no_peer_creates_page(model, segment))
+        || super::property_list_reads::safe_property_list_read(
+            basename,
+            &segment.arguments,
+            context,
+        )
+        || super::preference_reads::safe_preference_read(basename, &segment.arguments)
         || super::manager_usage::safe_manager_segment(basename, model, segment, context)
+        || super::shell_syntax_check::safe_segment(segment, context)
     {
         return true;
     }
@@ -507,7 +602,7 @@ pub(super) fn exact_safe_segment_with_context(
                 && super::directory_targets::drive_targets_quoted(segment)
         }
         // `printf -v NAME` and `%n` assign a shell variable rather than print.
-        "pwd" | "true" | "echo" | "printf" | "which" | "whoami" | "uname" => {
+        "pwd" | "true" | "echo" | "printf" | "whoami" | "uname" => {
             !super::printf_words::printf_sets_variable(segment)
                 && !super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
                 && super::glob_words::printed_globs_listable(model, segment, context)
@@ -515,17 +610,32 @@ pub(super) fn exact_safe_segment_with_context(
         "exit" => super::shell_flow::safe_exit_arguments(&segment.arguments),
         "break" | "continue" => super::shell_flow::safe_loop_control_arguments(&segment.arguments),
         "unset" | "set" => super::inert_environment::safe_shell_setting(basename, segment),
-        // `whence` is zsh's spelling of `which`: it reports where a name
-        // resolves and runs nothing. Its proven flags are `-a`, `-p` and `-v`,
-        // none of which prints a function body. zsh's `where` is `whence -ca`,
-        // and the csh-style output prints the body of a matching function, so
-        // it stays under review next to `whence -f` and `type NAME`.
-        "type" | "command" | "whence" => {
+        // zsh's builtin `which` can print a function or alias definition.
+        // Unqualified `whence` and its `-a` / `-v` forms can do likewise;
+        // only explicit `whence -p` with bounded names proves a path lookup.
+        // Neither is eligible for the generic harmless-command fast path.
+        "type" | "command" | "whence" | "which" => {
             super::lookup_reads::safe_path_lookup(basename, &segment.arguments)
+        }
+        // `go version` and a read-only `go env` print and exit, but which
+        // toolchain prints them is decided first; `go_toolchain` reads that
+        // choice.
+        "go" => {
+            // A peer step may create go.mod/go.work after the filesystem
+            // proof and before Go selects a toolchain from PATH.
+            // The inherited settings are judged in the context; one written
+            // in front of the command (`APPDATA=<dir> go env ...`) moves the
+            // stored file or the toolchain for this run alone.
+            no_peer_creates(model, segment)
+                && !segment
+                    .environment_names
+                    .iter()
+                    .any(|name| super::go_toolchain::go_toolchain_selector(name))
+                && super::go_toolchain::safe_go_probe(&segment.arguments, context)
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
         "rustc" => super::rust_toolchain::safe_version_probe(&segment.arguments, context),
-        "date" => safe_reads::safe_date_arguments(&segment.arguments),
+        "date" => safe_reads::safe_date_arguments(&segment.arguments, context),
         "sleep" => safe_reads::safe_sleep_arguments(&segment.arguments),
         "uptime" => segment.arguments.is_empty(),
         "printenv" => super::safe_scalar::safe_printenv_arguments(&segment.arguments),
@@ -572,7 +682,12 @@ pub(super) fn exact_safe_segment_with_context(
                     && safe_reads::safe_file_predicate_arguments(predicate, &segment.text, context)
             }),
         "find" => {
-            super::find_reads::safe_find_listing_arguments(&segment.arguments, context)
+            let words = super::listing_reads::literal_words(&segment.text);
+            let quoted = super::PathContext {
+                literal_words: &words,
+                ..context
+            };
+            super::find_reads::safe_find_listing_arguments(&segment.arguments, quoted)
                 || super::fanout_reads::safe_find_exec(model, segment, context)
         }
         "xargs" => {
@@ -581,7 +696,15 @@ pub(super) fn exact_safe_segment_with_context(
                 || super::fanout_reads::safe_git_xargs(model, segment, context)
         }
         // Operand-free `cat` after a pipe only copies the proven producer's output.
+        // A quoted or escaped route file such as `'app/[[...slug]]/page.tsx'`
+        // is read by its literal name, so the read screens learn which
+        // operands the shell leaves unglobbed.
         "cat" => {
+            let words = super::listing_reads::literal_words(&segment.text);
+            let context = super::PathContext {
+                literal_words: &words,
+                ..context
+            };
             (segment.pipeline_index > 0 && safe_reads::safe_cat_stdin_arguments(&segment.arguments))
                 || safe_reads::safe_plain_file_arguments(&segment.arguments, context)
         }
@@ -627,6 +750,8 @@ pub(super) fn exact_safe_segment_with_context(
                 || (matches!(basename, "mkdir" | "touch")
                     && super::chain_temporary::creation_chain(model))
                 || (basename == "mkdir" && super::chain_temporary::mkdir_chain(model))
+                || (basename == "mkdir"
+                    && super::headless_browser_peers::dump_beside_directory_makes(model))
                 || (matches!(basename, "mkdir" | "touch" | "rm")
                     && super::chain_temporary::removal_chain(model, context))
                 || (basename == "ln" && super::symlink_writes::link_chain(model, context)))
@@ -645,9 +770,21 @@ pub(super) fn exact_safe_segment_with_context(
         "head" | "tail" => safe_reads::safe_head_tail_arguments(
             &segment.arguments,
             segment.pipeline_index > 0,
-            context,
+            super::PathContext {
+                literal_words: &super::listing_reads::literal_words(&segment.text),
+                ..context
+            },
+            basename == "tail",
         ),
         "git" => {
+            // A git step this screen admits writes no file of its own, so a
+            // name missing beside the session stays missing while it reads
+            // when no other step can create an entry either.
+            let context = super::PathContext {
+                creates_nothing: context.creates_nothing
+                    || super::ref_name_words::no_other_step_creates(model, segment),
+                ..context
+            };
             safe_git_arguments(&segment.arguments, allow_git_helper_context, context)
                 && super::directory_targets::drive_targets_quoted(segment)
                 && super::directory_targets::home_targets_unquoted(segment)
@@ -675,12 +812,13 @@ pub(super) fn exact_safe_segment_with_context(
         "gem" => super::gem_reads::safe_gem_segment(model, segment, context),
         "pg_ctl" => super::postgres_reads::safe_pg_ctl_arguments(&segment.arguments),
         "psql" => super::postgres_reads::safe_psql_arguments(&segment.arguments, context),
+        "sqlite3" => super::sqlite_reads::safe_sqlite3_arguments(&segment.arguments, context),
         "npm" => {
-            super::npm_reads::read_only_neighbors(model, "npm")
+            super::npm_reads::read_only_neighbors(model, "npm", context)
                 && super::npm_reads::safe_npm_read(&segment.arguments, context)
         }
         "pnpm" => {
-            super::npm_reads::read_only_neighbors(model, "pnpm")
+            super::npm_reads::read_only_neighbors(model, "pnpm", context)
                 && super::pnpm_reads::safe_pnpm_read(&segment.arguments, context)
         }
         "pip" | "pip3" => super::pip_reads::safe_pip_segment(model, segment, context),
@@ -705,6 +843,19 @@ pub(super) fn exact_safe_segment_with_context(
                     || (segment.pipeline_index == 0
                         && safe_reads::safe_jq_file_arguments(&segment.arguments, context)))
         }
+        "yq" => {
+            jq_dollars_literal(segment)
+                && ((segment.pipeline_index > 0
+                    && super::yaml_query_reads::safe_yaml_query_piped_arguments(
+                        &segment.arguments,
+                        context,
+                    ))
+                    || (segment.pipeline_index == 0
+                        && super::yaml_query_reads::safe_yaml_query_file_arguments(
+                            &segment.arguments,
+                            context,
+                        )))
+        }
         "wc" => safe_reads::safe_word_count_arguments(
             &segment.arguments,
             segment.pipeline_index > 0,
@@ -725,6 +876,16 @@ pub(super) fn exact_safe_segment_with_context(
                     context,
                 )
         }
+        // An unquoted Windows drive path loses its backslashes to the shell,
+        // and a quoted `~/` stays literal while the read screen expands it,
+        // so either way the file a media tool opens is not the one the proof
+        // screened.
+        name if super::media_reads::media_program(name) => {
+            segment.pipeline_index == 0
+                && super::directory_targets::drive_targets_quoted(segment)
+                && super::directory_targets::home_targets_unquoted(segment)
+                && super::media_reads::safe_media_arguments(name, &segment.arguments, context)
+        }
         name if super::digest_reads::digest_program(name) => {
             super::digest_reads::safe_digest_arguments(
                 &segment.arguments,
@@ -738,10 +899,7 @@ pub(super) fn exact_safe_segment_with_context(
         // the operands as files would claim a read that never happens and
         // would leave the ordinary `numfmt --to=iec 1048576` under review.
         "numfmt" => super::stdin_filters::safe_number_arguments(&segment.arguments),
-        "sort" | "uniq" | "cut" | "tr" | "paste" | "join" | "column" | "nl" | "tac" | "rev"
-        | "fold" | "expand" | "unexpand" | "fmt" | "comm" | "strings" | "hexdump" | "xxd"
-        | "pr" | "shuf" | "iconv" | "ul" | "tsort" | "zcat" | "gzcat" | "bzcat" | "xzcat"
-        | "lzcat" | "zstdcat" => {
+        name if super::stdin_filters::text_filter_program(name) => {
             (segment.pipeline_index > 0
                 && super::stdin_filters::safe_arguments(basename, &segment.arguments))
                 || super::stdin_filters::safe_file_arguments(basename, &segment.arguments, context)
@@ -766,16 +924,21 @@ pub(super) fn exact_safe_segment_with_context(
             safe_reads::safe_sed_arguments(&segment.arguments, segment.pipeline_index > 0, context)
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
+        "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
         // A proof admits a file writer only as the whole command.
         "rustfmt" => {
             model.segments.len() == 1
                 && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
         }
-        "awk" => super::awk_reads::safe_awk_arguments(
-            &segment.arguments,
-            segment.pipeline_index > 0,
-            context,
-        ),
+        // A piped stage's words must reach awk as written: an unquoted `$` in
+        // an assignment operand can split into a file operand awk then reads.
+        "awk" => {
+            super::awk_reads::safe_awk_arguments(
+                &segment.arguments,
+                segment.pipeline_index > 0,
+                context,
+            ) && (segment.pipeline_index == 0 || super::awk_reads::words_literal(segment))
+        }
         "python" | "python3" | "node" | "nodejs" => {
             super::safe_scalar::version_probe_arguments(basename, &segment.arguments)
                 || super::python_filter::inline_program(basename, model, segment, context)
@@ -789,3 +952,23 @@ pub(super) fn exact_safe_segment_with_context(
         _ => false,
     }
 }
+
+/// Whether `argument` names a page the repository commits whose only
+/// sensitive trait is a key word in its name, such as
+/// `docs/private-key-jwt-client-auth.md`. The path screen matches the name
+/// alone; the index and secret scan a tracked document passes are the proof
+/// that the file is the page its name describes, the same proof a structured
+/// read of it is held to. A relative path in a command that changes directory
+/// may name another file, so only an absolute one is proven there. A key
+/// file, a page in a credential store, and a page holding a key keep the
+/// screen.
+fn committed_key_named_page(model: &CanonicalCommandV1, argument: &str, cwd: Option<&str>) -> bool {
+    !argument.starts_with('-')
+        && (!super::search_scope_tracked::names::moves_directory(model)
+            || std::path::Path::new(argument).is_absolute())
+        && super::search_scope_tracked::names::resolves_to_tracked_key_named_document(argument, cwd)
+}
+
+#[cfg(test)]
+#[path = "segment_proof_route_words_tests.rs"]
+mod route_words_tests;

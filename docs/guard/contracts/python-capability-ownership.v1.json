@@ -22,6 +22,7 @@
   "src/codex_plugin_scanner/guard/evidence_drains/hook_*.py",
   "src/codex_plugin_scanner/guard/daemon/runtime_hook_*.py",
   "src/codex_plugin_scanner/guard/native_hook_edge.py",
+  "src/codex_plugin_scanner/guard/native_hook_review_input.py",
   "src/codex_plugin_scanner/guard/native_route_receipt.py",
   "src/codex_plugin_scanner/guard/native_resident_client.py",
   "src/codex_plugin_scanner/guard/native_runtime*.py",
@@ -44,9 +45,11 @@
     "src/codex_plugin_scanner/guard/evidence_drains/hook_*.py",
     "src/codex_plugin_scanner/guard/daemon/runtime_hook_*.py",
     "src/codex_plugin_scanner/guard/native_hook_edge.py",
+    "src/codex_plugin_scanner/guard/native_hook_review_input.py",
     "src/codex_plugin_scanner/guard/native_route_receipt.py",
     "src/codex_plugin_scanner/guard/native_resident_client.py",
     "src/codex_plugin_scanner/guard/native_runtime.py",
+    "src/codex_plugin_scanner/guard/native_runtime_environment.py",
     "src/codex_plugin_scanner/guard/native_runtime_request_scope.py",
     "src/codex_plugin_scanner/guard/native_runtime_process_cache.py",
     "src/codex_plugin_scanner/guard/native_runtime_status_share.py",
@@ -79,6 +82,42 @@
  "retirement_ledger": "docs/guard/contracts/runtime-retirement-ledger.v1.json",
  "retired_modules": [
   {
+   "path": "src/codex_plugin_scanner/guard/codex_live_hook_target.py",
+   "module": "codex_plugin_scanner.guard.codex_live_hook_target",
+   "source_sha256": "6fa7d213d7d312277c0160d4de86f27a31e391fb876635c743c64248d3a7c064",
+   "forbidden_symbols": [
+    "codex_live_hook_process_is_unavailable",
+    "codex_live_hook_wait_deadline"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/codex_request_resume_live.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/cli/commands_support_hook_state.py",
+   "module": "codex_plugin_scanner.guard.cli.commands_support_hook_state",
+   "source_sha256": "007c10e80fe70a1b1af6a8fa438f88ae73b6769d0c1f0be4f3118c0fbdcd055b",
+   "forbidden_symbols": [
+    "_remove_claude_pending_permission"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/hook_authority_state_op/flows.rs",
+    "rust/crates/guard-runtime/src/hook_authority_state_op/question_settle.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/cli/commands_support_permission_store.py",
+   "module": "codex_plugin_scanner.guard.cli.commands_support_permission_store",
+   "source_sha256": "d10e84b377ad2a6456daf5eceb2f02835d0a8df652ef58bcbb3c63b7789a7580",
+   "forbidden_symbols": [
+    "_write_claude_native_permission_plan"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/claude_question_save_command.rs",
+    "rust/crates/guard-runtime/src/hook_authority_state_op/local_question.rs"
+   ]
+  },
+  {
    "path": "src/codex_plugin_scanner/guard/muse_hook_render.py",
    "module": "codex_plugin_scanner.guard.muse_hook_render",
    "source_sha256": "97c15b98a3177a20b81b9c342ced9c2625d4947db2017f102ace0187d2bd6ed8",
@@ -88,6 +127,19 @@
    "native_replacements": [
     "rust/crates/guard-runtime/src/bounded_hook_bridge_muse.rs",
     "rust/crates/guard-runtime/src/hook_cli_emit.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/hook_deadline.py",
+   "module": "codex_plugin_scanner.guard.hook_deadline",
+   "source_sha256": "fa98460e2747e26faa1566a34c1a73a17e19d703c2c209845c5b9c78abdb8462",
+   "forbidden_symbols": [
+    "RuntimeHookDeadline",
+    "remaining_hint_from_payload"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/daemon_edge_hook_admission.rs",
+    "rust/crates/guard-runtime/src/hook_payload_facts_op.rs"
    ]
   },
   {
@@ -2274,6 +2326,18 @@
  ],
  "retired_bodies": [
   {
+   "path": "src/codex_plugin_scanner/guard/hook_removal_sweep.py",
+   "source_sha256": "f7578a2ffa36564a9de0d8fdcd54953b063bb880ea8097ba0ab3dfb1e74e2741",
+   "forbidden_symbols": [
+    "_candidate_request",
+    "_EXTRA_HOOK_FILES",
+    "_WORKSPACE_EXTRA_FILES"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/hook_removal_sweep.rs"
+   ]
+  },
+  {
    "path": "src/codex_plugin_scanner/guard/approvals.py",
    "source_sha256": "5346be52329d926839cab70b1cb34838b0dde666e3acecf3346b66a6fdbbfa7d",
    "forbidden_symbols": [
@@ -2297,12 +2361,22 @@
    "path": "src/codex_plugin_scanner/guard/routes/hook_calls.py",
    "source_sha256": "c68fcecf9a6076fb56de4fcca2a757cde193dbd06c65c2c91290a97619805b8b",
    "forbidden_symbols": [
-    "hook_claude_question_save",
     "hook_integrity_finalize_locked"
    ],
    "native_replacements": [
     "rust/crates/guard-runtime/src/daemon_edge_hook_lifecycle.rs",
     "rust/crates/guard-runtime/src/hook_authority_state_op/question_settle.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
+   "source_sha256": "c9844d45bd472b0f79f581be5657953b451fc0797e6d5ae4de61f6a47abb15bf",
+   "forbidden_symbols": [
+    "_MAX_PAGES_PER_WAKE",
+    "_drain_pages"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/hook_direct_evidence_drain.rs"
    ]
   },
   {

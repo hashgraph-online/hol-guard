@@ -9,18 +9,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import config as guard_config
 from codex_plugin_scanner.guard import native_package_review_plan as package_review
-from codex_plugin_scanner.guard import native_payload_facts
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
-_URL = "http://127.0.0.1:4781/requests/abc"
+_CENTER = "http://guard.example.test"
+_URL = f"{_CENTER}/requests/abc"
 _SETUP = {
     "name": "lanectl",
     "is_local": True,
@@ -43,38 +41,6 @@ def _payload(tmp_path: Path, **extra: object) -> dict[str, object]:
     return {"tool_name": "Bash", "tool_input": {"command": "lanectl status"}, "cwd": str(tmp_path), **extra}
 
 
-@pytest.fixture(autouse=True)
-def _resident_payload_facts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        review,
-        "native_hook_facts",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            command="lanectl status",
-            launch_target="lanectl status",
-            tool_name="Bash",
-            tool_input={"command": "lanectl status"},
-        ),
-    )
-    monkeypatch.setattr(
-        review,
-        "native_connector_lookup",
-        lambda payload, _guard_home, *, reason_code, workspace, home_dir, deadline=None: (
-            {
-                "command": "lanectl status",
-                "cwd": str(workspace),
-                "home_dir": None if home_dir is None else str(home_dir),
-                "user_home": str(Path.home()),
-                "env": {"PATH": "/daemon/bin"},
-            }
-            if reason_code in {
-                "native_command_review_required",
-                "native_workspace_containment_executable_outside_roots",
-            }
-            else None
-        ),
-    )
-
-
 def _pause(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -90,39 +56,63 @@ def _pause(
     queued: list[dict[str, object]] = []
     silent: dict[str, object] = {}
 
-    def silent_block(_harness: str, inputs: dict[str, Any], **_kwargs: object) -> dict[str, object]:
-        # The resident composes the block from these facts; its text is tested in
-        # `hook_decision_review_response_tests.rs`.
-        silent.update(inputs, verdict=inputs["result"])
-        return {"reason": inputs["setup_reason"] or inputs["result"]["reason"]}
-
     def queue(*_args: object, **kwargs: object) -> dict[str, object] | None:
         queued.append(kwargs)
         if queue_fails:
+            silent.update(queued=False, request_id=None, approval_url=None, setup_reason=None, connector_is_local=False)
             return None
         row: dict[str, object] = {"request_id": "abc", "approval_url": _URL}
         if setup is not None:
             row["connector_setup"] = dict(setup)
-        return row if rendered is None else {**row, "hook_response": dict(rendered)}
+        setup_reason = setup.get("setup_reason") if setup is not None else None
+        silent.update(
+            queued=True,
+            request_id="abc",
+            approval_url=_URL,
+            ask=ask,
+            home_dir=str(tmp_path / "home"),
+            setup_reason=setup_reason,
+            connector_is_local=setup is not None and setup.get("is_local") is True,
+            retry_reuses_approval=binding is not None,
+            exact_action_allowable=token is not None,
+            verdict=_native_review(),
+        )
+        response = (
+            dict(rendered)
+            if rendered is not None
+            else {
+                "reason": setup_reason or _native_review()["reason"],
+                "approval_center_url": _CENTER,
+            }
+        )
+        response.setdefault("approval_center_url", _CENTER)
+        if ask:
+            response.setdefault("approval_url", _URL)
+        if not ask:
+            response.setdefault("prompted", False)
+        if ask:
+            response["prompted"] = True
+        return {**row, "hook_response": response}
 
     for name, value in {
         "review_evidence_parts": lambda _evidence: (True, binding, token, None),
         "native_saved_decision_response": lambda *_a, **_k: None,
         "native_exact_command_block_response": lambda *_a, **_k: None,
         "native_review_settle": lambda *_a, **_k: None,
+        # These tests exercise the Python queue/render adapter. The resident
+        # disposition plan is covered by its own transport tests, so keep the
+        # connector fixtures independent of a compiled runtime in a temp home.
+        "native_hook_review_pause": lambda _inputs, **_k: "queue",
         "native_package_review_response": lambda *_a, **_k: package_review.PackageReviewOutcome(None),
-        "native_review_approval_center_url": lambda _store: "http://127.0.0.1:4781",
+        "native_review_approval_center_url": lambda _store: _CENTER,
         "queue_native_pre_tool_review": queue,
         # Rendering is native; the harness shape is tested with the renderers.
         "render_pre_tool": lambda _harness, verdict, **_k: dict(verdict),
         "render_pre_tool_review": lambda _harness, verdict, *, approval, **_k: {
             "reason": f"{verdict['reason']} {approval['approval_url']}"
         },
-        "render_silent_review_block": silent_block,
     }.items():
         monkeypatch.setattr(review, name, value)
-    mode = SimpleNamespace(blocked_request_mode="ask" if ask else "safe-alternative")
-    monkeypatch.setattr(guard_config, "load_guard_config", lambda *_a, **_k: mode)
 
     response = review.pause_native_pre_tool_for_approval(
         object(),
@@ -133,6 +123,17 @@ def _pause(
         workspace=tmp_path,
         guard_home=tmp_path / "guard",
         home_dir=tmp_path / "home",
+        review_evidence={
+            "payload_facts": {
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "lanectl status",
+                "artifact_id": "codex:native-pretool:Bash",
+                "connector_candidate": True,
+                "receipt_only": False,
+                "package_review_reason": None,
+            }
+        },
     )
     return json.dumps(response), queued, silent
 
@@ -143,17 +144,12 @@ def test_default_mode_waits_for_the_users_approval_with_the_link(
     text, queued, silent = _pause(tmp_path, monkeypatch, ask=False, setup=_SETUP)
 
     assert "HOL Guard has not been set up for `lanectl` (local CLI) on this device." in text
-    assert "Allow once or Always allow" in text
+    assert "waiting for the user's approval" in text
     assert SAFE_ALTERNATIVE_GUIDANCE not in text
     # A local CLI's setup review is an ordinary approvable one, so the resident links it.
     assert (silent["queued"], silent["request_id"], silent["approval_url"]) == (True, "abc", _URL)
     assert (silent["ask"], silent["connector_is_local"], silent["retry_reuses_approval"]) == (False, True, True)
-    lookup: Any = queued[0]["connector_lookup"]
-    assert (lookup["command"], lookup["cwd"], lookup["home_dir"]) == (
-        "lanectl status",
-        str(tmp_path),
-        str(tmp_path / "home"),
-    )
+    assert queued[0]["connector_candidate"] is True
 
 
 def test_a_setup_review_that_could_not_be_queued_never_says_it_is_waiting(
@@ -174,8 +170,8 @@ def test_ask_mode_shows_the_setup_text_the_queue_call_answered(tmp_path: Path, m
 
     assert "has not been set up for `lanectl`" in text
     assert _URL in text
-    assert not silent
-    assert queued[0]["connector_lookup"] is not None
+    assert silent["ask"] is True
+    assert queued[0]["connector_candidate"] is True
 
 
 def test_an_answer_without_setup_text_keeps_the_review_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,7 +201,7 @@ def test_a_local_tool_setup_text_is_an_approval_wait_and_an_mcp_one_is_not() -> 
     mcp_ask = connector_setup_reason("echo-mcp", "mcp", ask=True)
 
     assert local.startswith("HOL Guard has not been set up for `lanectl` (package script) on this device.")
-    assert "Allow once or Always allow" in local
+    assert "waiting for the user's approval" in local
     assert SAFE_ALTERNATIVE_GUIDANCE not in local
     assert mcp.endswith(SAFE_ALTERNATIVE_GUIDANCE)
     assert "approve" not in mcp.lower()
@@ -213,76 +209,20 @@ def test_a_local_tool_setup_text_is_an_approval_wait_and_an_mcp_one_is_not() -> 
     assert SAFE_ALTERNATIVE_GUIDANCE not in mcp_ask
 
 
-def test_connector_facts_bridge_rejects_malformed_resident_reply(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        native_payload_facts,
-        "_resident_request",
-        lambda **_kwargs: {
-            "schema": "guard-hook-connector-facts-result.v1",
-            "result": {"connector_lookup": {"command": "lanectl status"}},
-        },
-    )
-    assert (
-        native_payload_facts.native_connector_lookup(
-            _payload(tmp_path),
-            tmp_path / "guard",
-            reason_code="native_command_review_required",
-            workspace=tmp_path,
-            home_dir=None,
-        )
-        is None
-    )
-
-
-def test_connector_facts_bridge_skips_risk_reviews_without_resident_round_trip(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    called = False
-
-    def request(**_kwargs: object) -> None:
-        nonlocal called
-        called = True
-        return None
-
-    monkeypatch.setattr(native_payload_facts, "_resident_request", request)
-    assert (
-        native_payload_facts.native_connector_lookup(
-            _payload(tmp_path),
-            tmp_path / "guard",
-            reason_code="native_network_review",
-            workspace=tmp_path,
-            home_dir=None,
-        )
-        is None
-    )
-    assert called is False
-    assert (
-        native_payload_facts.native_connector_lookup(
-            _payload(tmp_path),
-            tmp_path / "guard",
-            reason_code="native_command_review_required",
-            workspace=tmp_path,
-            home_dir=None,
-        )
-        is None
-    )
-    assert called is True
-
-
 def test_the_queue_call_renders_the_silent_block_with_its_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     text, queued, silent = _pause(
         tmp_path, monkeypatch, ask=False, setup=_SETUP, rendered={"reason": "rendered with the row"}
     )
 
-    assert json.loads(text) == {"reason": "rendered with the row"}
+    assert json.loads(text) == {
+        "reason": "rendered with the row",
+        "approval_center_url": _CENTER,
+        "prompted": False,
+    }
     # The block's facts ride the queue call; no second render is asked for.
-    assert not silent
+    assert silent["ask"] is False
     respond: Any = queued[0]["respond"]
-    block = respond["silent_review_block"]
-    # The resident derives the binding and setup facts itself.
-    assert block == {"ask": False, "home_dir": str(tmp_path / "home")}
+    assert respond == {"native_review": {}}
 
 
 def test_the_queue_call_renders_the_paused_review_with_its_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,5 +233,5 @@ def test_the_queue_call_renders_the_paused_review_with_its_row(tmp_path: Path, m
     response = json.loads(text)
     assert response["reason"] == "rendered with the row"
     assert response["prompted"] is True
-    assert response["approval_center_url"] == "http://127.0.0.1:4781"
-    assert queued[0]["respond"] == {"paused_review": {}}
+    assert response["approval_center_url"] == _CENTER
+    assert queued[0]["respond"] == {"native_review": {}}

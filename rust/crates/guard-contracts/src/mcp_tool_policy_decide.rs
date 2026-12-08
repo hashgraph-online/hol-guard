@@ -86,6 +86,11 @@ pub struct McpToolPolicySubjectV1 {
     pub arguments: McpToolArgumentsV1,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extension: Option<McpExtensionInputV1>,
+    /// The relay's random id for the agent session, sent on browser calls only. The provider floor
+    /// counts provider-caused reviews per session with it (BP-T127). It names nothing the call
+    /// does, so no hash or approval binds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_session: Option<String>,
 }
 
 /// An effect the resident asked for and the result Python observed.

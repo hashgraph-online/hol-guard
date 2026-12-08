@@ -70,6 +70,13 @@ def _params(args: Mapping[str, Any]) -> dict[str, list[str]]:
     return parse_qs(query) if isinstance(query, str) else {}
 
 
+def _runtime_harness(params: Mapping[str, list[str]], default: str) -> str:
+    values = params.get("runtime-harness", [])
+    if values and isinstance(values[-1], str) and values[-1].strip():
+        return values[-1].strip()
+    return default
+
+
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Builds the resident's hook worker before the first hook needs it."""
 
@@ -127,10 +134,11 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
 
 
 def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The hook worker's answer, or the fail-safe reason when it raised."""
+    """The hook worker's answer, or the resident-rendered outage response."""
 
     from contextlib import nullcontext
 
+    from ..hook_review.hook_worker_unavailable import unavailable_event_response
     from ..sqlite_tuning import sqlite_operation_deadline
 
     server = _server(store, args)
@@ -138,20 +146,36 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     home_dir = _text(args.get("home_dir_effective"))
     guard_home = _text(args.get("guard_home_effective"))
     workspace = _text(args.get("workspace"))
+    params = _params(args)
+    default_harness = _text(args.get("harness")) or ""
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
                 payload=_payload(args),
-                params=_params(args),
-                default_harness=_text(args.get("harness")) or "",
+                params=params,
+                default_harness=default_harness,
                 home_dir=Path(home_dir) if home_dir else server.home_dir,
                 guard_home=Path(guard_home) if guard_home else store.guard_home,
                 workspace=Path(workspace) if workspace else None,
                 deadline=deadline,
             )
         except Exception as error:
-            # Fail safe: deny; there is no Python semantic fallback.
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)
+            try:
+                unavailable = unavailable_event_response(
+                    server.hook_worker,
+                    payload=_payload(args),
+                    harness=_runtime_harness(params, default_harness),
+                    guard_home=Path(guard_home) if guard_home else store.guard_home,
+                    workspace=Path(workspace) if workspace else None,
+                    deadline=deadline,
+                )
+            except Exception:
+                unavailable = None
+            if isinstance(unavailable, dict):
+                return {"answer": unavailable}
+            # The resident renderer is unavailable too. Keep the daemon's
+            # existing fixed refusal as the last fail-closed response.
             return {
                 "fail_safe": {
                     "reason": "HOL Guard could not complete local hook review safely.",
@@ -230,6 +254,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
         )
     server = _server(store, args)
+    reviewed_payload: dict[str, object] | None = None
+    reviewed_response: dict[str, object] | None = None
+    reviewed_workspace: Path | None = None
 
     def review(
         hook_payload: dict[str, object],
@@ -237,7 +264,8 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         claimed_hash: str | None,
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
-        return server.hook_worker.review_http_payload(
+        nonlocal reviewed_payload, reviewed_response, reviewed_workspace
+        result = server.hook_worker.review_http_payload(
             payload=dict(hook_payload),
             params={},
             default_harness="codex",
@@ -249,6 +277,10 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             claimed_saved_allow_hash=claimed_hash,
             claimed_approval_request_id=claimed_request_id,
         )
+        reviewed_payload = dict(hook_payload)
+        reviewed_workspace = workspace
+        reviewed_response = dict(result) if isinstance(result, Mapping) else None
+        return result
 
     fresh_allow_authorized = revalidate_codex_live_allow(
         request,
@@ -266,6 +298,24 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         now=datetime.now(timezone.utc).isoformat(),
         fresh_allow_authorized=fresh_allow_authorized,
     )
+    if (
+        result.get("completed") is True
+        and result.get("action") == "allow"
+        and reviewed_payload is not None
+        and reviewed_response is not None
+    ):
+        from ..native_hook_review_binding import admit_accepted_call
+
+        admit_accepted_call(
+            store,
+            harness="codex",
+            payload=reviewed_payload,
+            response=reviewed_response,
+            relay_launch={
+                "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
+                "home_dir": None if server.home_dir is None else str(server.home_dir),
+            },
+        )
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 
 

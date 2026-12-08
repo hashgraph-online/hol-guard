@@ -121,10 +121,6 @@
         "surface": "package_shims_protect_launch"
       },
       {
-        "module": "codex_plugin_scanner.guard.proxy.runtime_mcp",
-        "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
         "module": "codex_plugin_scanner.guard.proxy.stdio",
         "surface": "mcp_proxy_surface_tool_calls"
       },
@@ -233,6 +229,7 @@
         "path": [
           "src/codex_plugin_scanner/guard/runtime/command_queue*.py",
           "src/codex_plugin_scanner/guard/runtime/command_capability.py",
+          "src/codex_plugin_scanner/guard/runtime/command_capability_keys.py",
           "src/codex_plugin_scanner/guard/runtime/command_executors.py",
           "src/codex_plugin_scanner/guard/cloud_control/command_queue_worker.py"
         ]
@@ -245,7 +242,10 @@
           "src/codex_plugin_scanner/guard/extension_builder/*",
           "src/codex_plugin_scanner/guard/cli/extension_builder_commands.py",
           "src/codex_plugin_scanner/guard/cli/extension_builder_cloud.py",
+          "src/codex_plugin_scanner/guard/cli/extension_builder_browser.py",
           "src/codex_plugin_scanner/guard/cli/cloud_pack_explain_command.py",
+          "src/codex_plugin_scanner/guard/cli/browser_command.py",
+          "src/codex_plugin_scanner/guard/cli/integrations_command.py",
           "src/codex_plugin_scanner/guard/cli/extension_catalog_reads.py",
           "src/codex_plugin_scanner/guard/runtime/custom_extension_continuity*.py",
           "src/codex_plugin_scanner/guard/cli/extension_controls_commands.py",
@@ -347,7 +347,8 @@
           "src/codex_plugin_scanner/guard/cli/approval_commands.py",
           "src/codex_plugin_scanner/guard/cli/inventory_list_commands.py",
           "src/codex_plugin_scanner/guard/cli/runtime_forward.py",
-          "src/codex_plugin_scanner/guard/cli/codebase_commands.py"
+          "src/codex_plugin_scanner/guard/cli/codebase_commands.py",
+          "src/codex_plugin_scanner/guard/cli/secrets_command.py"
         ]
       },
       {
@@ -497,6 +498,7 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
           "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
@@ -573,6 +575,10 @@
         "reason": "Reviewed: module is a decision, parser/scanner, transport, process-dispatch or containment component invoked by a runtime route."
       },
       {
+        "path": "src/codex_plugin_scanner/guard/blocked_request_mode.py",
+        "reason": "Reviewed shared deny-presentation adapter: native hook decisions own the verdict and reason code, while this module only carries bounded approval hints and safe-alternative text for legacy Python callers. It is retained in runtime scope until those callers are retired."
+      },
+      {
         "path": [
           "src/codex_plugin_scanner/guard/cli/commands.py",
           "src/codex_plugin_scanner/guard/cli/commands_lifecycle_gate.py",
@@ -581,7 +587,6 @@
           "src/codex_plugin_scanner/guard/cli/commands_support_claude_approval.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_codex_git_config.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_connect.py",
-          "src/codex_plugin_scanner/guard/cli/commands_support_permission_store.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_prompts.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_artifacts.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_policy.py",
@@ -613,14 +618,12 @@
         "reason": "Reviewed: codex hook registration, runtime trust and self-binding modules: runtime_trust is used by frozen_codex_runtime.trusted_hook_launch. codex_hook_self_binding asks the native runtime whether an existing Codex handler belongs to this installation, which registration consults before it will replace or refuse one (the native runtime also writes the refusal that decision produces); both are reached from the same adapter and stay in scope with it."
       },
       {
-        "path": [
-          "src/codex_plugin_scanner/guard/hook_review/policy_authority_client.py"
-        ],
-        "reason": "Reviewed: daemon client and peer modules: client/response_bounds are the hook-to-daemon transport; runtime_peer/live_identity authenticate the live daemon; policy_authority_client is called from local_supply_chain."
-      },
-      {
         "path": "src/codex_plugin_scanner/guard/store_policy_decision.py",
         "reason": "Reviewed: reads a saved policy record by id and adds its integrity and source metadata for Guard's policy presentation."
+      },
+      {
+        "path": "src/codex_plugin_scanner/guard/store_policy_integrity_handoff.py",
+        "reason": "Reviewed: prepares the protected generation and persists Rust-validated control state in the host secret store. The native Claude writer imports it on the hook path, so its Python lines stay in runtime scope."
       },
       {
         "path": [
@@ -727,9 +730,15 @@
       },
       {
         "path": [
+          "src/codex_plugin_scanner/guard/policy_bundle_trusted_keys.py"
+        ],
+        "reason": "Reviewed: policy bundle trusted keys. synced_policy.py validates the cached signed policy bundle through it when a runtime decision builds the synced policy payload, so it is runtime policy-bundle verification and stays counted."
+      },
+      {
+        "path": [
           "src/codex_plugin_scanner/guard/synced_policy.py"
         ],
-        "reason": "Reviewed: synced policy payload. commands_support_runtime_resolution.py builds the synced policy payload from it while resolving a runtime decision, so it is runtime policy resolution and stays counted. approvals.py used to pull it in eagerly; it is now reached only through that lazy runtime path."
+        "reason": "Reviewed: synced policy payload. The supply-chain posture and package policy resolution build the synced policy payload from it while resolving a runtime decision, so it is runtime policy resolution and stays counted. approvals.py used to pull it in eagerly; it is now reached only through that lazy runtime path."
       },
       {
         "path": [
@@ -752,6 +761,10 @@
       {
         "path": "src/codex_plugin_scanner/guard/protection_coverage.py",
         "reason": "Reviewed and retained in runtime scope: cli/render.py imports it at module load so the status and doctor panels report whether the configured protection posture is actually in effect. It reads the harness rows the adapters already produced and decides what the panel says; no admission, authority or enforcement decision reads it."
+      },
+      {
+        "path": "src/codex_plugin_scanner/guard/cli/older_release_modules.py",
+        "reason": "Reviewed and retained in runtime scope: cli/render.py imports it first at module load. When the process loaded an older release than the one on disk (a pre-3.60 CLI printing the result of its own update), it drops that release's plain modules from sys.modules so the renderer's imports load the installed files. It manages the Python interpreter's own module cache, so it has no Rust counterpart; it makes no admission, authority or enforcement decision."
       },
       {
         "path": [

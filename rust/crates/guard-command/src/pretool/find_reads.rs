@@ -49,6 +49,10 @@ pub(super) fn safe_find_listing_arguments(
                     || super::search::agent_root_listing(root, context, true)
                     || super::search::metadata_directory_walk(root, context)
                     || super::listing_reads::absent_listing_operand(root, context)
+                    // `find` opens a route root such as `app/items/[slug]` by
+                    // name once the shell leaves the class unexpanded.
+                    || (root.contains('[')
+                        && super::search::safe_unmatched_glob_operand(root, context, true))
                     || (entries_only(expression)
                         && super::read_paths::home_hidden_directory(
                             root,
@@ -78,6 +82,28 @@ pub(super) fn safe_find_listing_arguments(
                             ))))
         })
         && safe_expression(expression, &|reference| reference_file(reference, context))
+}
+
+/// Whether this `find` expression writes nothing, wherever its roots are.
+///
+/// It may hold only the matching, depth and print predicates
+/// [`safe_find_listing_arguments`] takes, never an action (`-exec*`, `-ok*`,
+/// `-delete`, `-fprint*`, `-fls`). This asks nothing about the roots, which
+/// `find` only walks, and a `-newer` reference is read for its time alone.
+/// The caller screens redirects and shell expansion
+/// (`write_free_steps::writes_nothing`).
+pub(super) fn expression_writes_nothing(arguments: &[String]) -> bool {
+    let arguments = arguments
+        .strip_prefix(&["-P".to_owned()])
+        .unwrap_or(arguments);
+    let roots_end = arguments
+        .iter()
+        .position(|argument| argument.starts_with('-') || matches!(argument.as_str(), "!" | "("))
+        .unwrap_or(arguments.len());
+    let (roots, expression) = arguments.split_at(roots_end);
+    !roots.is_empty()
+        && roots.len() <= MAX_FIND_ROOTS
+        && safe_expression(expression, &|reference| !reference.starts_with('-'))
 }
 
 /// Whether `find -newer FILE` may compare against `FILE`. The test reads
@@ -380,7 +406,7 @@ fn safe_expression(expression: &[String], reference: &dyn Fn(&str) -> bool) -> b
                 depth = next;
             }
             "!" | "-not" | "-a" | "-and" | "-o" | "-or" | "-print" | "-print0" | "-prune"
-            | "-empty" => {}
+            | "-empty" | "-quit" => {}
             // Age and size tests compare each entry's own metadata with a
             // number written in the command, so they only narrow which names
             // are printed. `-newer FILE` reads another path's modification
@@ -479,10 +505,14 @@ fn newer_time_test(token: &str) -> Option<bool> {
 }
 
 /// A date `find` parses itself, such as `2026-11-18 17:11` or `1 hour ago`.
+/// A leading `-` is allowed only before a digit, as in the relative date
+/// `-60 minutes`; `-delete` or `-exec` in that place stays refused.
 fn written_date(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && !value.starts_with('-')
+        && value
+            .strip_prefix('-')
+            .is_none_or(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
         && value
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || " -:/+.,T".contains(c))

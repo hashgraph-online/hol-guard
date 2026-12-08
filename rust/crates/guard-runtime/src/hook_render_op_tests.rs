@@ -7,6 +7,9 @@ mod availability;
 #[path = "hook_render_review_reuse_tests.rs"]
 mod review_reuse;
 
+#[path = "hook_render_exact_command_tests.rs"]
+mod exact_command;
+
 fn request(kind: &str) -> HookRenderRequestV1 {
     HookRenderRequestV1 {
         schema: guard_contracts::HOOK_RENDER_REQUEST_SCHEMA.to_owned(),
@@ -56,6 +59,58 @@ fn recording_only_response_continues() {
         result.payload.expect("payload")["response"]["policy_action"],
         "warn"
     );
+}
+
+#[test]
+fn unavailable_event_uses_reason_overrides_from_the_daemon() {
+    let mut req = request("unavailable_event");
+    req.cli = Some(json!({
+        "payload": {"hook_event_name": "PreToolUse"},
+        "record_post_tool_activity": false,
+        "reason_code": "native_policy_update_pending",
+        "reason": "Policy update is still being applied.",
+    }));
+    let result = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    let response = &result.payload.expect("payload")["response"]["response"];
+    assert_eq!(response["reason_code"], "native_policy_update_pending");
+    assert_eq!(
+        response["hookSpecificOutput"]["permissionDecisionReason"],
+        "Policy update is still being applied."
+    );
+}
+
+#[test]
+fn structured_outage_without_python_view_stays_fail_closed() {
+    let mut req = request("structured_outage");
+    req.harness = "pi".to_owned();
+    req.cli = Some(json!({"event_name": "PostToolUse"}));
+    let result = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    let response = &result.payload.expect("payload")["response"];
+    assert_eq!(
+        response["structured_content_mediation"]["action"],
+        "withhold"
+    );
+    assert_eq!(
+        response["structured_content_mediation"]["reason_code"],
+        "structured_native_edge_unavailable"
+    );
+}
+
+#[test]
+fn accepted_allow_response_marks_reuse_in_the_native_renderer() {
+    let mut req = request("accepted_allow");
+    req.harness = "pi".to_owned();
+    req.verdict = Some(json!({
+        "decision": "allow",
+        "minimum_action": "allow",
+        "policy_action": "allow",
+        "reason_code": "saved_approval",
+    }));
+    let result = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    assert_eq!(result.status, "ok");
+    let response = &result.payload.expect("payload")["response"];
+    assert_eq!(response["decision"], "allow");
+    assert_eq!(response["approval_reuse_status"], "accepted");
 }
 
 #[test]
@@ -434,7 +489,7 @@ fn a_large_daemon_reply_still_fits_the_bridge_budget() {
     // valid large reply would turn an allow the daemon already reached into a
     // fail-closed refusal of a permitted call, so the kinds carry a budget of
     // their own.
-    for kind in ["hermes_bridge", "muse_bridge"] {
+    for kind in ["hermes_bridge", "muse_bridge", "unavailable_event"] {
         let mut req = request(kind);
         req.harness = kind.trim_end_matches("_bridge").to_owned();
         req.cli = Some(json!({

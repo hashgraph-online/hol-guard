@@ -5,8 +5,6 @@
 [![HOL Guard Downloads](https://img.shields.io/pypi/dm/hol-guard?logo=pypi&logoColor=white)](https://pypi.org/project/hol-guard/)
 [![Plugin Scanner Downloads](https://img.shields.io/pypi/dm/plugin-scanner?logo=pypi&logoColor=white)](https://pypi.org/project/plugin-scanner/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](#install-hol-guard)
-[![CI](https://img.shields.io/github/actions/workflow/status/hashgraph-online/hol-guard/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/hashgraph-online/hol-guard/actions/workflows/ci.yml)
-[![Publish](https://img.shields.io/github/actions/workflow/status/hashgraph-online/hol-guard/publish.yml?branch=main&label=Publish&logo=githubactions&logoColor=white)](https://github.com/hashgraph-online/hol-guard/actions/workflows/publish.yml)
 [![Container Image](https://img.shields.io/badge/ghcr-hol--guard-2496ED?logo=docker&logoColor=white)](https://github.com/hashgraph-online/hol-guard/pkgs/container/hol-guard)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/hashgraph-online/hol-guard/badge)](https://scorecard.dev/viewer/?uri=github.com/hashgraph-online/hol-guard)
 <a href="https://vercel.com/oss"><img src="https://vercel.com/oss/program-badge.svg" alt="Vercel OSS Program" height="20"></a>
@@ -38,7 +36,7 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 <a href="https://www.firecrawl.dev/referral?rid=SLPLSKAU"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/451f3fee55db9fe86c42f545606a25af8ae8b66f/assets/firecrawl-sponsor-bronze.png" alt="Firecrawl" width="160" height="48" /></a>
 </p>
 
-<p align="center"><sub>Thank you to our sponsors for supporting HOL Guard. Some sponsor links are referral links.<br>Sponsorship does not change Guard's security decisions or coverage.</sub></p>
+<p align="center"><sub>Thank you to our sponsors for supporting HOL Guard. Some sponsor links are referral links.<br>Sponsorship never changes a Guard decision or its coverage. A sponsored listing in Guard never enables or connects anything,<br>and an integration you connect adds evidence under the same rules for every provider, sponsored or not.</sub></p>
 <p align="center">
 <a href="https://hol.org/advertise"><img src="https://img.shields.io/badge/Become_a_sponsor-hol.org%2Fadvertise-1e3970?style=flat" alt="Become a sponsor" height="22"></a>
 </p>
@@ -80,6 +78,7 @@ For manual setup, see the [installation guide](docs/guard/get-started.md). Annot
 | **Package installs** | Evaluates supported package-manager operations against supply-chain intelligence before installation. |
 | **Plugins, skills, and agent configuration** | Inventories local artifacts and reviews new or changed tools before launch. |
 | **MCP servers and tools** | Inspects server configuration and reviews tool calls through supported hooks and managed proxies. |
+| **Browser actions** | Reviews browser MCP tool calls by action, site, and browser profile. A routine task costs at most one card per site; cookies, scripts, file transfers, and password or payment fields are reviewed every time. Optional site-reputation providers can only make Guard more careful. Browser calls that reach a harness hook without the browser relay are reviewed as ordinary MCP tool calls. |
 | **Prompts and tool results** | Screens supported events for prompt injection and sensitive content. |
 | **Approvals and evidence** | Routes decisions to native prompts or the approval center, and records local receipts for review. |
 
@@ -87,7 +86,7 @@ Guard connects through native agent hooks, managed MCP proxies, and launch integ
 
 ## Supported AI Agents
 
-Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
+Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
 
 For example, to set up Codex explicitly:
 
@@ -170,6 +169,8 @@ plugin-scanner verify .
 The scanner detects Codex, Claude Code, DeepSeek Harness, Gemini CLI, Kimi Code, and OpenCode package formats. Use `plugin-scanner --list-ecosystems` to list them or `--ecosystem` to select one. At a Codex marketplace root, it discovers local plugin entries automatically.
 
 Checks cover manifests, secrets, MCP transport and command configuration, approval defaults, skills, dependency lockfiles, and GitHub Actions permissions. Optional Cisco integrations add skill and MCP analysis. Reports support text, JSON, Markdown, and SARIF.
+
+When the scanner detects a runtime-bearing surface such as a skill, command, hook, or MCP server, text, Markdown, JSON, and GitHub Action summaries include a report-only **Guard coverage context** section. It links the detected surface to the checked-in Guard harness claims and explains that static scanning does not prove a local Guard install or a live enforcement result. The section is omitted when no mapped runtime surface is present, and it does not make a network request. See the [coverage context contract](docs/guard/scanner-coverage-bridge.md) for the JSON shape and boundary.
 
 ```bash
 plugin-scanner scan . --format sarif --output plugin-scanner.sarif
@@ -381,7 +382,7 @@ Yes. Local protection, CLI commands, approvals, and receipts work without signin
 
 ### Which AI agents does HOL Guard support?
 
-Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
+Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
 
 ### What is the difference between HOL Guard and Plugin Scanner?
 
@@ -404,6 +405,8 @@ For enrollment or stale native authority errors, see [extension-control recovery
 | [Get started](docs/guard/get-started.md) | Installation, manual setup, package protection, and common commands. |
 | [Agent support](docs/guard/harness-support.md) | Integration coverage and approval behavior. |
 | [Architecture](docs/guard/architecture.md) | Runtime components and decision flow. |
+| [Browser protection](docs/guard/browser-protection.md) | Browser reviews, site grants, the Browser area, and how to report a prompt. |
+| [Provider integrations](docs/guard/provider-integrations.md) | Site-reputation providers: settings, signals, effect levels, and failure modes. |
 | [Policy specification](spec/guard-policy/v1alpha1/README.md) | GuardPolicy document format. |
 | [Policy recipes](docs/guard/policy-recipes.md) | Configuration examples for common workflows. |
 | [Extensions](docs/guard/extensions/README.md) | Built-in command rules and contribution guidance. |

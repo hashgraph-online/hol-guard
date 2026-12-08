@@ -13,7 +13,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import native_guard_store, native_store_policy, store_policy
-from codex_plugin_scanner.guard.hook_review.hook_native_review_binding import native_review_settle
+from codex_plugin_scanner.guard.native_hook_review_binding import (
+    native_review_settle,
+    native_review_settle_claimed_payload,
+)
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -90,6 +93,42 @@ def test_settle_spends_an_approve_once_only_when_asked(tmp_path: Path) -> None:
     assert _effects(store) == 1
 
 
+def test_a_peek_keeps_the_approve_once_for_the_next_retry(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    _resolved_allow(store, str(tmp_path))
+    kwargs = {
+        "harness": "claude-code",
+        "artifact_id": _ARTIFACT,
+        "tool_name": "Bash",
+        "launch_target": "cat .env",
+        "workspace": tmp_path,
+        "identity": _IDENTITY,
+    }
+
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) == "pending"
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) == "pending"
+    assert _effects(store) == 0
+    assert native_review_settle(store, **kwargs, spend=True) == "allowed"
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) is None
+    assert _effects(store) == 1
+
+
+def test_a_peek_still_reports_keep_blocked(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    _resolved_allow(store, str(tmp_path), action="block")
+    kwargs = {
+        "harness": "claude-code",
+        "artifact_id": _ARTIFACT,
+        "tool_name": "Bash",
+        "launch_target": "cat .env",
+        "workspace": tmp_path,
+        "identity": _IDENTITY,
+    }
+
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) == "blocked"
+    assert _effects(store) == 0
+
+
 def _claimed(
     store: GuardStore,
     tmp_path: Path,
@@ -142,7 +181,11 @@ def test_claimed_allow_denies_when_the_resident_gives_no_answer(
     calls: list[str] = []
 
     def unavailable(method: str, _args: object) -> object:
-        calls.append(method)
+        if method == "hook_review_pause_effect" and isinstance(_args, dict):
+            effect_args = _args
+            calls.append(str(effect_args.get("method")) if isinstance(effect_args, dict) else method)
+        else:
+            calls.append(method)
         raise native_guard_store.NativeGuardStoreUnavailable("native_guard_store_unavailable")
 
     monkeypatch.setattr(store, "_native_store_call", unavailable)
@@ -166,7 +209,11 @@ def test_claimed_allow_provisions_the_resident_verifier_before_settling(
     monkeypatch.setattr(store, "_provision_resident_verifier", lambda given=None: steps.append(given))
 
     def settle(method: str, _args: object) -> object:
-        steps.append(method)
+        if method == "hook_review_pause_effect" and isinstance(_args, dict):
+            effect_args = _args
+            steps.append(effect_args.get("method") if isinstance(effect_args, dict) else method)
+        else:
+            steps.append(method)
         return "allowed"
 
     monkeypatch.setattr(store, "_native_store_call", settle)
@@ -188,7 +235,16 @@ def test_a_mismatched_verifier_leaves_the_block_check_and_the_spend(
     sent: list[dict[str, object]] = []
 
     def settle(method: str, args: dict[str, object]) -> object:
-        sent.append({"method": method, **args})
+        observed_method = method
+        observed_args = args
+        if method == "hook_review_pause_effect":
+            effect_args = args
+            if isinstance(effect_args, dict):
+                observed_method = str(effect_args.get("method"))
+                nested_args = effect_args.get("args")
+                if isinstance(nested_args, dict):
+                    observed_args = nested_args
+        sent.append({"method": observed_method, **observed_args})
         return "blocked"
 
     monkeypatch.setattr(store, "_provision_resident_verifier", mismatched)
@@ -220,11 +276,16 @@ def test_a_resident_without_the_combined_settle_is_not_asked_step_by_step(
     store = GuardStore(tmp_path / "guard-home")
     monkeypatch.setattr(store, "_policy_integrity_secret_material", lambda create=False: (b"k" * 32, "key-id"))
     monkeypatch.setattr(store, "_provision_resident_verifier", lambda _key=None: None)
-    calls: list[str] = []
+    calls: list[tuple[str, str | None]] = []
 
     def unknown(method: str, _args: dict[str, object]) -> object:
-        calls.append(method)
-        raise native_guard_store.NativeGuardStoreUnavailable("native_guard_store_method_unknown")
+        if method == "hook_review_pause_effect":
+            calls.append((method, str(_args.get("method"))))
+        else:
+            calls.append((method, None))
+        error = native_guard_store.NativeGuardStoreUnavailable("native_guard_store_method_unknown")
+        error.reason = "native_guard_store_method_unknown"
+        raise error
 
     monkeypatch.setattr(store, "_native_store_call", unknown)
 
@@ -242,7 +303,10 @@ def test_a_resident_without_the_combined_settle_is_not_asked_step_by_step(
         claimed_saved_allow_hash=_IDENTITY,
     )
     assert settled is None
-    assert calls == ["settle_claimed_native_review"]
+    assert calls == [
+        ("hook_review_pause_effect", "settle_claimed_native_review"),
+        ("settle_claimed_native_review", None),
+    ]
 
 
 def _record_once(store: GuardStore, tmp_path: Path, *, request_id: str = "r1") -> None:
@@ -335,3 +399,42 @@ def test_claim_denies_when_the_resident_gives_no_answer(tmp_path: Path, monkeypa
     monkeypatch.setattr(native_store_policy, "_resident_request", lambda **_kwargs: None)
 
     assert store.claim_approval_reuse_decision(decision, consume_local_once=True) is False
+
+
+def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path) -> None:
+    sent: dict[str, object] = {}
+
+    class Store:
+        def settle_claimed_native_review_payload(self, **kwargs: object) -> str:
+            sent.update(kwargs)
+            return "allowed"
+
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo demo"},
+        "tool_response": "x" * (5 * 1024 * 1024),
+    }
+    assert (
+        native_review_settle_claimed_payload(
+            Store(),
+            harness="codex",
+            payload=payload,
+            workspace=tmp_path,
+            identity=_IDENTITY,
+            claimed_saved_allow_hash=_IDENTITY,
+            claimed_approval_request_id="request-1",
+            spend=True,
+            spend_before_ms=123,
+        )
+        == "allowed"
+    )
+    assert sent["payload"] == {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo demo"},
+        "_guard_hook_harness": "codex",
+    }
+    assert "artifact_id" not in sent
+    assert "launch_target" not in sent
+    assert sent["spend_before_ms"] == 123

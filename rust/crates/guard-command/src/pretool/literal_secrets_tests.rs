@@ -406,3 +406,61 @@ fn a_metric_name_carrying_a_window_is_not_a_secret() {
         assert!(holds_literal_secret(&text), "{text}");
     }
 }
+
+/// A Git signing key named by its OpenPGP key ID or fingerprint is a public
+/// identifier. The same hex value under any other name, or a longer value under
+/// the Git name, keeps the screen.
+#[test]
+fn a_git_signing_key_id_is_not_a_secret() {
+    for text in [
+        "git -c user.signingkey=5D2E8B41C06F7A93 commit -S -m x",
+        "git -c user.signingKey=5d2e8b41c06f7a93 commit -m x",
+        "git -c user.signingkey=0x5D2E8B41C06F7A93! commit -m x",
+        "git -c user.signingkey=4F3A9B2C1D0E8F7A6B5C4D3E2F1A0B9C8D7E6F5A commit -m x",
+    ] {
+        assert!(!holds_literal_secret(text), "{text}");
+    }
+    for text in [
+        "const signingKey = '5D2E8B41C06F7A934F3A9B2C1D0E8F7A';",
+        "git -c user.signingkey=5D2E8B41C06F7A934F3A9B2C1D0E8F7A6B5C4D3E2F1A0B9C8D7E commit -m x",
+        "git -c user.signingkey=Xq7vR2mK9pL4wT8nB3cZ6hJ1 commit -m x",
+    ] {
+        assert!(holds_literal_secret(text), "{text}");
+    }
+}
+
+/// Git names the key that signs a commit by the address on it as readily as
+/// by its key ID, and the author address sits under a name with `AUTH` in it.
+/// A GitHub no-reply address starts with the account number, which read as a
+/// generated value. An address under any other name, or one whose part before
+/// `@` is itself generated, keeps the screen.
+#[test]
+fn a_signing_or_author_address_is_not_a_secret() {
+    for text in [
+        "git -c user.signingkey=4815162+dev@users.noreply.github.com commit -S -m x",
+        "git -c user.signingKey=4815162+dev@users.noreply.github.com commit -m x",
+        "git -c user.name=dev -c user.email=4815162+dev@users.noreply.github.com -c user.signingkey=4815162+dev@users.noreply.github.com commit -m x",
+        "git -c user.signingkey='4815162+dev@users.noreply.github.com' commit -m x",
+        "git config --global user.signingkey=4815162+dev@users.noreply.github.com",
+        "git -c user.signingkey=8812345@example.com tag -s v1 -m x",
+        "GIT_AUTHOR_EMAIL=4815162+dev@users.noreply.github.com git commit -m x",
+        "export GIT_AUTHOR_EMAIL=\"4815162+dev@users.noreply.github.com\"",
+    ] {
+        assert!(!holds_literal_secret(text), "{text}");
+    }
+    let generated = joined(&["Xq7vR2", "mK9pL4", "wT8nB3", "cZ6hJ1"]);
+    // A digit run in the domain makes the whole address read as a sequence,
+    // so each part is judged on its own.
+    let hex_local = joined(&["7f3a9b2c", "4d6e8f01"]);
+    for text in [
+        format!("git -c user.signingkey={hex_local}@01234567.example.com commit -m x"),
+        format!("git -c user.signingkey={generated}@example.com commit -m x"),
+        format!("git -c user.signingkey=dev@{generated}.example.com commit -m x"),
+        format!("GIT_AUTHOR_EMAIL=dev@mail.{generated}.io git commit -m x"),
+        format!("GIT_AUTHOR_EMAIL={generated} git commit -m x"),
+        format!("git -c user.signingkey={generated} commit -m x"),
+        "API_KEY=4815162+dev@users.noreply.github.com npm publish".to_string(),
+    ] {
+        assert!(holds_literal_secret(&text), "{text}");
+    }
+}

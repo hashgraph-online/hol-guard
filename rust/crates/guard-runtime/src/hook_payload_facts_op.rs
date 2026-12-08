@@ -1,5 +1,6 @@
-//! Hook payload facts normalized by the resident.
+//! Hook payload facts normalized by the native runtime.
 
+use guard_contracts::GuardHookReviewPayloadFactsV1;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -7,6 +8,10 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_PAYLOAD_FACTS_FEATURE: &str = "hook-payload-facts-v1";
+pub(crate) const CLI_ADMISSION_FEATURE: &str = "native-hook-cli-admission-v1";
+pub(crate) const CLI_ADMISSION_COMMAND: &str = "hook-cli-admission";
+pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-v1";
+pub(crate) const CLI_AVAILABILITY_COMMAND: &str = "hook-availability";
 const REQUEST_SCHEMA: &str = "guard-hook-payload-facts-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-payload-facts-result.v1";
 const COMMAND_ONLY_KEYS: [&str; 14] = [
@@ -32,6 +37,103 @@ pub(crate) struct HookPayloadFactsRequestV1 {
     pub(crate) schema: String,
     pub(crate) request_id: String,
     pub(crate) payload: Value,
+}
+
+const HINT_SECONDS: &str = "guard_remaining_seconds";
+const HINT_MILLISECONDS: &str = "guard_remaining_ms";
+const MIN_HOOK_BUDGET_SECONDS: f64 = 0.1;
+const HOOK_TRANSPORT_RESERVE_SECONDS: f64 = 0.25;
+const MAX_CLI_HOOK_BUDGET_SECONDS: f64 = 10.0;
+
+pub(crate) fn remaining_hint(payload: &Map<String, Value>, allow_negative: bool) -> Option<f64> {
+    [(HINT_SECONDS, 1.0), (HINT_MILLISECONDS, 1000.0)]
+        .into_iter()
+        .find_map(|(key, scale)| {
+            payload
+                .get(key)
+                .and_then(Value::as_f64)
+                .filter(|value| value.is_finite() && (allow_negative || *value >= 0.0))
+                .map(|value| value / scale)
+        })
+}
+
+pub(crate) fn take_remaining_hint(payload: &mut Map<String, Value>) -> (Option<f64>, bool) {
+    let hint = remaining_hint(payload, true);
+    let has_seconds = payload.remove(HINT_SECONDS).is_some();
+    let has_milliseconds = payload.remove(HINT_MILLISECONDS).is_some();
+    (hint, !has_seconds && !has_milliseconds)
+}
+
+pub(crate) fn hook_budget_seconds(value: f64, maximum: f64) -> f64 {
+    (value.clamp(MIN_HOOK_BUDGET_SECONDS, maximum) - HOOK_TRANSPORT_RESERVE_SECONDS)
+        .max(MIN_HOOK_BUDGET_SECONDS)
+}
+
+pub(crate) fn cli_admission(input: &[u8]) -> Result<Value, String> {
+    const MAX_INPUT_BYTES: usize = 64 * 1024;
+    if input.len() > MAX_INPUT_BYTES {
+        return Err("hook_cli_admission_request_too_large".to_owned());
+    }
+    let payload: Map<String, Value> = serde_json::from_slice(input)
+        .map_err(|_| "hook_cli_admission_request_invalid".to_owned())?;
+    let maximum = MAX_CLI_HOOK_BUDGET_SECONDS;
+    let budget = hook_budget_seconds(remaining_hint(&payload, false).unwrap_or(maximum), maximum);
+    Ok(json!({"event_name": runtime_event(&payload), "budget_seconds": budget}))
+}
+
+pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
+    const MAX_INPUT_BYTES: usize = 64 * 1024;
+    if input.len() > MAX_INPUT_BYTES {
+        return Err("hook_availability_request_too_large".to_owned());
+    }
+    let payload: Map<String, Value> = serde_json::from_slice(input)
+        .map_err(|_| "hook_availability_request_invalid".to_owned())?;
+    Ok(availability_response(&payload))
+}
+
+pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
+    let worker_event_name = runtime_event(payload);
+    let event_name = if worker_event_name == "copilotPermissionRequest" {
+        "PermissionRequest"
+    } else {
+        &worker_event_name
+    };
+    let compact: String = event_name
+        .to_lowercase()
+        .chars()
+        .filter(|character| *character != '_' && *character != '-')
+        .collect();
+    let pauses = if matches!(compact.as_str(), "userpromptsubmit" | "userpromptsubmitted") {
+        true
+    } else if matches!(
+        compact.as_str(),
+        "sessionstart"
+            | "sessionend"
+            | "subagentstart"
+            | "subagentstop"
+            | "subagentend"
+            | "stop"
+            | "notification"
+            | "taskstart"
+            | "taskerror"
+            | "sessionshutdown"
+            | "permissiondenied"
+            | "postcompaction"
+    ) {
+        false
+    } else {
+        !matches!(compact.as_str(), "posttooluse" | "posttool") && !compact.starts_with("after")
+    };
+    let permission_request = matches!(
+        compact.as_str(),
+        "permissionrequest" | "permissionrequestv2" | "copilotpermissionrequest"
+    );
+    json!({
+        "event_name": event_name,
+        "worker_event_name": worker_event_name,
+        "pauses": pauses,
+        "permission_request": permission_request,
+    })
 }
 
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
@@ -142,6 +244,41 @@ fn launch_target(
     format!("tool:{tool_name}")
 }
 
+pub(crate) fn receipt_only(payload: &Map<String, Value>) -> bool {
+    payload.get("guard_containment_receipt_only") == Some(&Value::Bool(true))
+}
+
+/// Edge reviews and claimed retries use the same artifact and launch identity.
+pub(crate) fn review_facts(
+    payload: &Map<String, Value>,
+    harness: &str,
+    result: Option<&Map<String, Value>>,
+) -> GuardHookReviewPayloadFactsV1 {
+    let input = tool_input(payload);
+    let command = command(payload, input.as_ref());
+    let tool_name = tool_name(payload);
+    let launch_target = launch_target(input.as_ref(), command.as_deref(), &tool_name);
+    let reason_code = result
+        .and_then(|result| result.get("reason_code"))
+        .and_then(Value::as_str);
+    let package_review_reason = reason_code
+        .filter(|_| {
+            result.is_some_and(crate::package_review_plan_op::settles)
+                && crate::package_review_plan_op::planned_shape(payload, reason_code).is_some()
+        })
+        .map(str::to_owned);
+    GuardHookReviewPayloadFactsV1 {
+        artifact_id: format!("{harness}:native-pretool:{tool_name}"),
+        connector_candidate: command.is_some()
+            && crate::connector_setup::is_non_recognition(reason_code),
+        is_command: command.is_some(),
+        receipt_only: receipt_only(payload),
+        package_review_reason,
+        tool_name,
+        launch_target,
+    }
+}
+
 pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, String> {
     if request.schema != REQUEST_SCHEMA
         || request.request_id.is_empty()
@@ -153,6 +290,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
         .payload
         .as_object()
         .ok_or_else(|| "hook_payload_facts_payload_invalid".to_owned())?;
+    let harness = payload.get("_guard_hook_harness").and_then(Value::as_str);
     let input = tool_input(payload);
     let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);
@@ -170,6 +308,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
             "command": command,
             "tool_name": tool_name.clone(),
             "launch_target": launch_target(input.as_ref(), command.as_deref(), &tool_name),
+            "artifact_id": harness.map(|harness| format!("{harness}:native-pretool:{tool_name}")),
         },
     });
     let encoded = serde_json::to_vec(&response)

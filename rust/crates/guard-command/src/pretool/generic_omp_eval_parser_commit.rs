@@ -132,10 +132,7 @@ impl Parser {
         let selection = |value: &Value| object_keys(value, &["units", "grep", "silent"]);
         let valid = match (method.as_str(), args.as_slice()) {
             ("take" | "drop", []) => true,
-            ("take" | "drop", [path]) => strings(path),
-            ("take" | "drop", [path, options]) => {
-                (strings(path) || path.is_null()) && selection(options)
-            }
+            ("take" | "drop", [path, rest @ ..]) => selection_args(path, rest, selection),
             ("only", [globs]) => strings(globs),
             ("only", [globs, options]) => strings(globs) && silent(options),
             ("show", []) => true,
@@ -151,6 +148,59 @@ impl Parser {
             _ => false,
         };
         valid.then_some(())
+    }
+
+    /// `for (const NAME of [PATH, ...]) await DRAFT.take(NAME);`, braced or
+    /// not, and the same with `drop`: one `take` or `drop` per listed path,
+    /// written as a loop. The list holds only non-empty string literals and
+    /// the body is that one awaited call with the loop name as its only
+    /// argument, so the loop selects exactly the listed paths, as the
+    /// unrolled calls would. The draft's repository is already recorded.
+    pub(super) fn draft_path_loop(&mut self) -> Option<()> {
+        self.eat_ident("for")?;
+        self.eat('(')?;
+        if !matches!(self.ident()?.as_str(), "const" | "let") {
+            return None;
+        }
+        let name = self.binding_name()?;
+        if self.declared.contains(&name) || self.drafts.contains(&name) {
+            return None;
+        }
+        self.eat_ident("of")?;
+        let Value::Array(paths) = self.literal(0)? else {
+            return None;
+        };
+        if paths.is_empty()
+            || !paths
+                .iter()
+                .all(|path| path.as_str().is_some_and(|path| !path.is_empty()))
+        {
+            return None;
+        }
+        self.eat(')')?;
+        let braced = self.at('{');
+        if braced {
+            self.pos += 1;
+        }
+        self.eat_ident("await")?;
+        let draft = self.ident()?;
+        if !self.drafts.contains(&draft) {
+            return None;
+        }
+        self.eat('.')?;
+        if !matches!(self.ident()?.as_str(), "take" | "drop") {
+            return None;
+        }
+        self.eat('(')?;
+        self.eat_ident(&name)?;
+        self.eat(')')?;
+        if braced {
+            if self.at(';') {
+                self.pos += 1;
+            }
+            self.eat('}')?;
+        }
+        Some(())
     }
 
     /// `draft.id`, `draft.details` and `draft.text` are plain fields the
@@ -208,7 +258,8 @@ impl Parser {
         Some(args)
     }
 
-    fn literal(&mut self, depth: usize) -> Option<Value> {
+    /// One literal value; the `todo` call reads its argument the same way.
+    pub(super) fn literal(&mut self, depth: usize) -> Option<Value> {
         if depth > MAX_DEPTH {
             return None;
         }
@@ -277,6 +328,31 @@ fn names_sensitive(value: &Value) -> bool {
     match value {
         Value::String(path) => crate::pretool::sensitive_read_path_argument(path),
         Value::Array(items) => items.iter().any(names_sensitive),
+        _ => false,
+    }
+}
+
+/// `take(path, ...units, options?)` and the same for `drop`. The prelude
+/// reads every positional after the path as a unit id of that one path, not
+/// as another path, and a trailing object as the options. A `null` path is
+/// taken only beside options, as before.
+fn selection_args(path: &Value, rest: &[Value], selection: impl Fn(&Value) -> bool) -> bool {
+    let (ids, options) = match rest.split_last() {
+        Some((last @ Value::Object(_), ids)) => (ids, Some(last)),
+        _ => (rest, None),
+    };
+    (strings(path) || (path.is_null() && options.is_some()))
+        && ids.iter().all(unit_ids)
+        && options.is_none_or(selection)
+}
+
+/// A unit id, or an array of them: the prelude flattens and stringifies these.
+fn unit_ids(value: &Value) -> bool {
+    match value {
+        Value::String(_) | Value::Number(_) => true,
+        Value::Array(items) => items
+            .iter()
+            .all(|item| item.is_string() || item.is_number()),
         _ => false,
     }
 }

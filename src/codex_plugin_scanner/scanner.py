@@ -6,7 +6,8 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .checks.best_practices import run_best_practice_checks
+from .capabilities import extract_declared_capabilities, limit_capabilities
+from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks
 from .checks.code_quality import run_code_quality_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
@@ -37,6 +38,12 @@ from .models import (
 from .repo_detect import LocalPluginTarget, discover_scan_targets
 from .scanner_support import (
     build_integration_results as _build_integration_results,
+)
+from .scanner_support import (
+    build_mcp_integration_results as _build_mcp_integration_results,
+)
+from .scanner_support import (
+    build_skill_integration_results as _build_skill_integration_results,
 )
 from .scanner_support import (
     scan_generic_target as _scan_generic_target,
@@ -114,7 +121,32 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         manifest_path=str(package.manifest_path) if package.manifest_path is not None else None,
         name=package.name,
         version=package.version,
+        components=tuple(sorted(name for name, values in package.components.items() if values)),
+        declared_capabilities=extract_declared_capabilities((package,)),
     )
+
+
+def _summarize_codex_plugin(plugin_dir: Path) -> PackageSummary:
+    package = _build_adapter_map()[Ecosystem.CODEX].parse(
+        PackageCandidate(
+            ecosystem=Ecosystem.CODEX,
+            package_kind="single-plugin",
+            root_path=plugin_dir,
+            manifest_path=plugin_dir / ".codex-plugin" / "plugin.json",
+        )
+    )
+    return _summarize_package(package)
+
+
+def _declared_codex_child_capabilities(plugin_dir: Path) -> tuple[str, ...]:
+    """Project host-owned MCP and skill declarations without adding scan targets."""
+    adapters = _build_adapter_map()
+    child_packages = [
+        adapters[ecosystem].parse(candidate)
+        for ecosystem in (Ecosystem.MCP, Ecosystem.SKILL)
+        for candidate in adapters[ecosystem].detect(plugin_dir)
+    ]
+    return extract_declared_capabilities(child_packages)
 
 
 def _rebase_finding(finding: Finding, plugin_dir: Path, repo_root: Path) -> Finding:
@@ -173,6 +205,10 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
 
 
 def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
+    package_summary = _summarize_codex_plugin(plugin_dir)
+    declared_capabilities = limit_capabilities(
+        (*package_summary.declared_capabilities, *_declared_codex_child_capabilities(plugin_dir))
+    )
     skill_security_context = resolve_skill_security_context(plugin_dir, options)
     mcp_security_context = resolve_mcp_security_context(plugin_dir, options)
     categories: list[CategoryResult] = [
@@ -206,16 +242,8 @@ def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
         scope="plugin",
         trust_report=trust_report,
         ecosystems=("codex",),
-        packages=(
-            PackageSummary(
-                ecosystem="codex",
-                package_kind="single-plugin",
-                root_path=str(plugin_dir),
-                manifest_path=str(plugin_dir / ".codex-plugin" / "plugin.json"),
-                name=None,
-                version=None,
-            ),
-        ),
+        packages=(package_summary,),
+        declared_capabilities=declared_capabilities,
     )
 
 
@@ -272,6 +300,9 @@ def _scan_repository(repo_root: Path, options: ScanOptions) -> ScanResult:
         trust_report=trust_report,
         ecosystems=ecosystems,
         packages=packages,
+        declared_capabilities=limit_capabilities(
+            capability for plugin in plugin_results for capability in plugin.declared_capabilities
+        ),
     )
 
 
@@ -513,6 +544,62 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             categories.append(CategoryResult(name=f"{prefix}Kimi Plugin", checks=kimi_checks))
             processed_packages.append(package)
 
+        if package.ecosystem in {Ecosystem.MCP, Ecosystem.SKILL}:
+            skill_context = resolve_skill_security_context(package_root, options)
+            mcp_context = resolve_mcp_security_context(
+                package_root,
+                options,
+                config_path=package.manifest_path if package.ecosystem is Ecosystem.MCP else None,
+            )
+            security_checks = _maybe_rebase_checks(
+                run_security_checks(
+                    package_root,
+                    instruction_files=_declared_instruction_files(package_root, package),
+                    mcp_config_path=package.manifest_path if package.ecosystem is Ecosystem.MCP else None,
+                )
+                + run_mcp_security_checks(package_root, options, mcp_context),
+                package_root,
+                scan_root_resolved,
+                needs_rebase,
+            )
+            skill_checks = _maybe_rebase_checks(
+                run_skill_security_checks(package_root, options, skill_context),
+                package_root,
+                scan_root_resolved,
+                needs_rebase,
+            )
+            operational_checks = _maybe_rebase_checks(
+                run_operational_security_checks(package_root), package_root, scan_root_resolved, needs_rebase
+            )
+            quality_checks = _maybe_rebase_checks(
+                run_code_quality_checks(package_root), package_root, scan_root_resolved, needs_rebase
+            )
+            if package.ecosystem is Ecosystem.SKILL:
+                skill_checks = (
+                    _maybe_rebase_checks(
+                        (check_skill_frontmatter(package_root),),
+                        package_root,
+                        scan_root_resolved,
+                        needs_rebase,
+                    )
+                    + skill_checks
+                )
+            label = "MCP Server" if package.ecosystem is Ecosystem.MCP else "Agent Skill"
+            categories.extend(
+                (
+                    CategoryResult(name=f"{prefix}{label}", checks=()),
+                    CategoryResult(name=f"{prefix}Security", checks=security_checks),
+                    CategoryResult(name=f"{prefix}Skill Security", checks=skill_checks),
+                    CategoryResult(name=f"{prefix}Operational Security", checks=operational_checks),
+                    CategoryResult(name=f"{prefix}Code Quality", checks=quality_checks),
+                )
+            )
+            processed_packages.append(package)
+            if package.ecosystem is Ecosystem.MCP:
+                integrations.extend(_build_mcp_integration_results(mcp_context, f"mcp:{package_root.name}"))
+            else:
+                integrations.extend(_build_skill_integration_results(skill_context, f"skill:{package_root.name}"))
+
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
     score = _score_categories(tuple(categories))
     trust_report = build_repository_trust_report(tuple(codex_trust_reports)) if codex_trust_reports else None
@@ -540,6 +627,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         trust_report=trust_report,
         ecosystems=tuple(sorted({package.ecosystem.value for package in reported_packages})),
         packages=tuple(_summarize_package(package) for package in reported_packages),
+        declared_capabilities=limit_capabilities(
+            (
+                *extract_declared_capabilities(reported_packages),
+                *(capability for plugin in plugin_results for capability in plugin.declared_capabilities),
+            )
+        ),
     )
 
 

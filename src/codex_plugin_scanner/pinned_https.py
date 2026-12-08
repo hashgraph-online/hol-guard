@@ -8,6 +8,16 @@ import ssl
 import threading
 import time
 import urllib.parse
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedHTTPSResponse:
+    status: int
+    headers: tuple[tuple[str, str], ...]
+    body: bytes
+    body_truncated: bool
+    body_complete: bool = True
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -66,7 +76,23 @@ def probe_pinned_https(
     *,
     timeout_seconds: float,
 ) -> int:
-    """Issue one GET without redirects or a second hostname resolution."""
+    """Issue one bounded GET without redirects or a second hostname resolution."""
+    return probe_pinned_https_response(
+        parsed,
+        addresses,
+        timeout_seconds=timeout_seconds,
+        max_body_bytes=0,
+    ).status
+
+
+def probe_pinned_https_response(
+    parsed: urllib.parse.ParseResult,
+    addresses: tuple[str, ...],
+    *,
+    timeout_seconds: float,
+    max_body_bytes: int = 32 * 1024,
+) -> PinnedHTTPSResponse:
+    """Issue one bounded GET and return redaction-ready response metadata."""
     hostname = parsed.hostname
     if hostname is None or not addresses:
         raise ValueError("validated HTTPS hostname and address are required")
@@ -82,7 +108,30 @@ def probe_pinned_https(
             if connection.sock is not None:
                 connection.sock.settimeout(_remaining_seconds(deadline))
             response = connection.getresponse()
-            return response.status
+            declared_length = response.length
+            if max_body_bytes > 0:
+                body_parts: list[bytes] = []
+                body_length = 0
+                while body_length < max_body_bytes + 1:
+                    if connection.sock is not None:
+                        connection.sock.settimeout(_remaining_seconds(deadline))
+                    part = response.read(1)
+                    if not part:
+                        break
+                    body_parts.append(part)
+                    body_length += len(part)
+                body = b"".join(body_parts)
+            else:
+                body = b""
+            body_truncated = len(body) > max_body_bytes if max_body_bytes > 0 else False
+            body_complete = body_truncated is False and (declared_length is None or len(body) >= declared_length)
+            return PinnedHTTPSResponse(
+                status=response.status,
+                headers=tuple((str(name).lower(), str(value).strip()) for name, value in response.getheaders()),
+                body=body[:max_body_bytes],
+                body_truncated=body_truncated,
+                body_complete=body_complete,
+            )
         except (OSError, ssl.SSLError) as error:
             last_error = error
         finally:

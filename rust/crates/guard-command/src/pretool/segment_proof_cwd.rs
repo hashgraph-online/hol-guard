@@ -1,7 +1,7 @@
 //! The verified directory of a `cd <dir> && ...` list, which the steps after
 //! the `cd` are proven against.
 
-use super::super::{directory_targets, executable_basename, safe_reads, PathContext};
+use super::super::{directory_targets, executable_basename, PathContext};
 use super::exact_safe_segment_with_context;
 use crate::CanonicalCommandV1;
 
@@ -21,7 +21,20 @@ pub(in crate::pretool) fn verified_cwd_list_context(
     context: PathContext<'_>,
     sequence_after_cd: bool,
 ) -> Option<String> {
-    cwd_list_context(model, context, sequence_after_cd, false)
+    cwd_list_context(model, context, sequence_after_cd, false, false)
+}
+
+/// Like [`verified_cwd_list_context`], but a `;` between later steps counts
+/// too. Only a caller that runs the issued text with the resolved directory
+/// as the sandbox's own may pass it: a step after a `;` runs there whatever
+/// the `cd` did, so it cannot fall back to the session's directory as it
+/// would in the user's shell, and that caller reads every path the step
+/// names against the sandbox root as well as the `cd` target.
+pub(in crate::pretool) fn sequenced_list_cwd_context(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<String> {
+    cwd_list_context(model, context, true, false, true)
 }
 
 /// Like [`verified_cwd_compound_context`], but also admits a `cd` that climbs
@@ -31,7 +44,7 @@ fn verified_read_cwd_compound_context(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<String> {
-    cwd_list_context(model, context, false, true)
+    cwd_list_context(model, context, false, true, false)
 }
 
 /// The directory the Git reads of a `cd <dir> && ...` list run in, for the
@@ -59,6 +72,7 @@ fn cwd_list_context(
     context: PathContext<'_>,
     sequence_after_cd: bool,
     climb: bool,
+    sequence_between_steps: bool,
 ) -> Option<String> {
     let first = model.segments.first()?;
     if model.segments.len() < 2
@@ -76,18 +90,26 @@ fn cwd_list_context(
     let [target] = first.arguments.as_slice() else {
         return None;
     };
-    let cwd = safe_reads::verified_cwd_target(target, context).or_else(|| {
-        climb
-            .then(|| directory_targets::verified_climb_target(target, context))
-            .flatten()
-    })?;
-    // A trailing `; echo "<label>$?"` reports the status the steps before it
-    // left. It runs whatever the `cd` did, but an `echo` of a label is all it
-    // runs, so it joins no work to the directory the command started in.
-    let status_tail = model
-        .segments
-        .last()
-        .is_some_and(|segment| super::super::contained_wrapper::status_echo(model, segment));
+    let cwd =
+        directory_targets::quoted_brackets::verified_segment_cwd_target(first, target, context)
+            .or_else(|| {
+                climb
+                    .then(|| {
+                        directory_targets::verified_climb_target(target, context).or_else(|| {
+                            directory_targets::notes::verified_note_directory_target(
+                                target, context,
+                            )
+                        })
+                    })
+                    .flatten()
+            })?;
+    // A trailing report says how the run went: `; echo "<label>$?"`,
+    // `; echo <label>`, `&& echo <label>`, `|| echo <label>`, or the two-armed
+    // `&& echo <label> || echo <label>`. Each runs whatever the `cd` did, but
+    // an `echo` of a label is all it runs, so it joins no work to the
+    // directory the command started in and its separator is read as proved.
+    let reported =
+        super::super::contained_wrapper::trailing_report_steps(model, &model.segments, 1);
     for (index, pair) in model.segments.windows(2).enumerate() {
         // Parser spans count Unicode characters, not UTF-8 byte offsets.
         let length = pair[1].span.start.checked_sub(pair[0].span.end)?;
@@ -100,8 +122,12 @@ fn cwd_list_context(
         let separator = separator.trim();
         let allowed = if index == 0 {
             separator == "&&" || (sequence_after_cd && separator == ";")
+        } else if index + 1 + reported >= model.segments.len() {
+            // The step after this separator is part of the trailing report,
+            // whose own shape was already read above.
+            matches!(separator, ";" | "&&" | "||")
         } else if separator == ";" {
-            status_tail && index + 2 == model.segments.len()
+            sequence_between_steps
         } else {
             matches!(separator, "&&" | "|")
         };
@@ -134,7 +160,16 @@ pub(in crate::pretool) fn verified_leading_cd_target(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<String> {
-    let first = model.segments.first()?;
+    verified_cd_step_target(model.segments.first()?, context)
+}
+
+/// The directory a `cd <dir>` step names, judged on the step alone: one
+/// target, no assignment beside it, at the head of its pipeline, and a
+/// directory the read screens accept.
+pub(in crate::pretool) fn verified_cd_step_target(
+    first: &crate::CommandSegmentV1,
+    context: PathContext<'_>,
+) -> Option<String> {
     if first.executable.as_deref() != Some("cd")
         || !first.environment_names.is_empty()
         || first.pipeline_index != 0
@@ -148,8 +183,9 @@ pub(in crate::pretool) fn verified_leading_cd_target(
     let [target] = first.arguments.as_slice() else {
         return None;
     };
-    safe_reads::verified_cwd_target(target, context)
+    directory_targets::quoted_brackets::verified_segment_cwd_target(first, target, context)
         .or_else(|| directory_targets::verified_climb_target(target, context))
+        .or_else(|| directory_targets::notes::verified_note_directory_target(target, context))
 }
 
 /// `cd <dir> && <reads>`, then more of the same, with a read outside a group
@@ -234,7 +270,7 @@ fn take_cd_chunk(
     if *index > 0 && !std::path::Path::new(target).is_absolute() {
         return None;
     }
-    let cwd = safe_reads::verified_cwd_target(target, context)?;
+    let cwd = directory_targets::quoted_brackets::verified_segment_cwd_target(cd, target, context)?;
     let proved = PathContext {
         cwd: Some(&cwd),
         ..context
@@ -344,7 +380,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
     let writes = model.segments.len() == 2
         && matches!(
             model.segments[1].executable.as_deref(),
-            Some("cp" | "mkdir" | "touch" | "mv" | "ln" | "rm")
+            Some("cp" | "mkdir" | "touch" | "mv" | "ln" | "rm" | "rustfmt")
         );
     let cwd = if writes {
         verified_cwd_compound_context(model, context)
@@ -355,11 +391,16 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
         return false;
     };
     if writes {
-        // `rm` and `ln` delete or publish a path. Re-anchoring them is safe
-        // only inside the original workspace or a linked worktree of it.
-        // `cd ~` and `cd /tmp` must not become the new write boundary.
-        if matches!(model.segments[1].executable.as_deref(), Some("ln" | "rm"))
-            && !mutation_directory_stays_in_workspace(&cwd, context)
+        // `rm` and `ln` delete or publish a path, and `rustfmt` rewrites
+        // source in place. Re-anchoring them is safe only inside the original
+        // workspace or a linked worktree of it. `cd ~` and `cd /tmp` must not
+        // become the new write boundary. rustfmt's own proof then reads the
+        // toolchain files above the new directory, which is where rustup
+        // looks for them.
+        if matches!(
+            model.segments[1].executable.as_deref(),
+            Some("ln" | "rm" | "rustfmt")
+        ) && !mutation_directory_stays_in_workspace(&cwd, context)
         {
             return false;
         }
@@ -377,15 +418,19 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
                 home_dir: context.home_dir,
                 cdpath_unset: context.cdpath_unset,
                 rustup_override_absent: context.rustup_override_absent,
+                go_toolchain_inert: context.go_toolchain_inert,
                 cargo_config_inert: context.cargo_config_inert,
+                cargo_compiler_inert: context.cargo_compiler_inert,
                 npm_config_inert: context.npm_config_inert,
                 pip_config_inert: context.pip_config_inert,
                 python_environment_inert: context.python_environment_inert,
+                perl_environment_inert: context.perl_environment_inert,
                 shell_home_matches: context.shell_home_matches,
                 ripgrep_config_absent: context.ripgrep_config_absent,
                 gem_config_absent: context.gem_config_absent,
                 http_config_absent: context.http_config_absent,
                 openssl_config_absent: context.openssl_config_absent,
+                ffreport_absent: context.ffreport_absent,
                 psql_environment: context.psql_environment,
                 cwd: Some(&cwd),
                 creates_nothing: false,
@@ -404,15 +449,19 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
                     home_dir: context.home_dir,
                     cdpath_unset: context.cdpath_unset,
                     rustup_override_absent: context.rustup_override_absent,
+                    go_toolchain_inert: context.go_toolchain_inert,
                     cargo_config_inert: context.cargo_config_inert,
+                    cargo_compiler_inert: context.cargo_compiler_inert,
                     npm_config_inert: context.npm_config_inert,
                     pip_config_inert: context.pip_config_inert,
                     python_environment_inert: context.python_environment_inert,
+                    perl_environment_inert: context.perl_environment_inert,
                     shell_home_matches: context.shell_home_matches,
                     ripgrep_config_absent: context.ripgrep_config_absent,
                     gem_config_absent: context.gem_config_absent,
                     http_config_absent: context.http_config_absent,
                     openssl_config_absent: context.openssl_config_absent,
+                    ffreport_absent: context.ffreport_absent,
                     psql_environment: context.psql_environment,
                     cwd: Some(&cwd),
                     creates_nothing: context.creates_nothing,
@@ -477,7 +526,7 @@ fn cwd_effectful_executable(executable: Option<&str>) -> bool {
     )
 }
 
-/// Executables a verified `cd` compound may run after the directory change.
+/// Executables a verified `cd` compound may run beside the directory change.
 ///
 /// Membership narrows; it never admits. Every caller pairs this with the
 /// segment proof for the same program, so a name here still has to prove its
@@ -485,9 +534,16 @@ fn cwd_effectful_executable(executable: Option<&str>) -> bool {
 /// name is missing here is refused for the name alone, so the spellings that
 /// read the way `grep` and `rg` do belong beside them.
 pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool {
-    if executable
-        .is_some_and(|name| super::super::digest_reads::digest_program(name) || name == "openssl")
-    {
+    if executable.is_some_and(|name| {
+        super::super::digest_reads::digest_program(name)
+            || super::super::media_reads::media_program(name)
+            || name == "openssl"
+            // The text filters carry their own argument proof, which opens a
+            // file operand only through the same read screen `cat` takes, so
+            // the set is named once beside that proof rather than repeated
+            // here where it drifted out of step with it.
+            || super::super::stdin_filters::text_filter_program(name)
+    }) {
         return true;
     }
     matches!(
@@ -514,6 +570,10 @@ pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool 
                 | "base64"
                 | "base32"
                 | "stat"
+                // `file` names the type of the files it is given. Its
+                // argument proof refuses `-C`, `-m` and `-f` and opens each
+                // operand only through the read screen `cat` takes.
+                | "file"
                 | "test"
                 | "["
                 | "find"
@@ -533,10 +593,13 @@ pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool 
                 | "dirname"
                 | "basename"
                 | "sed"
-                | "sort"
-                | "uniq"
-                | "cut"
-                | "tr"
+                // `awk` reads a program, not a file to write: its screen
+                // refuses `system`, `getline`, the environment arrays and
+                // every pipe or redirect the program could spell.
+                | "awk"
+                // `numfmt` rewrites the numbers it is handed and opens no
+                // file at all.
+                | "numfmt"
                 | "du"
                 | "df"
                 | "diff"
@@ -612,7 +675,7 @@ pub(in crate::pretool) fn after_read_prefix(
     Some(rest)
 }
 
-/// `ln` and `rm` may follow `cd` only when the new directory is the original
+/// `ln`, `rm` and `rustfmt` may follow `cd` only when the new directory is the original
 /// workspace, a directory inside it, or a linked worktree of the same
 /// repository. A session whose directory is the home, or a directory that
 /// contains the home, has no workspace boundary. `cd ~` and `cd /tmp` must
@@ -624,7 +687,18 @@ fn mutation_directory_stays_in_workspace(cwd: &str, context: PathContext<'_>) ->
     else {
         return false;
     };
+    // Both sides in the same canonical spelling: on Windows the canonical
+    // workspace carries the `\\?\` prefix the `cd` target as written lacks,
+    // so a literal comparison would never find the target inside it.
     let target = std::path::Path::new(cwd);
+    let Some(target) = target
+        .is_absolute()
+        .then(|| std::fs::canonicalize(target).ok())
+        .flatten()
+    else {
+        return false;
+    };
+    let target = target.as_path();
     let home = context
         .home_dir
         .and_then(|home| std::fs::canonicalize(home).ok());
@@ -637,3 +711,11 @@ fn mutation_directory_stays_in_workspace(cwd: &str, context: PathContext<'_>) ->
     target.starts_with(&original)
         || super::super::worktree_writes::same_repository_worktree(&original, target)
 }
+
+#[cfg(test)]
+#[path = "segment_proof_cwd_filter_tests.rs"]
+mod filter_tests;
+
+#[cfg(test)]
+#[path = "segment_proof_cwd_rustfmt_tests.rs"]
+mod rustfmt_tests;

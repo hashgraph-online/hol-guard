@@ -1,7 +1,7 @@
 """The read-only ``docker`` stand-in the realism fixture installs.
 
-It answers the manifest-query and log-read shapes the gate's cases run and
-nothing else: it never reaches a registry or a daemon. The Python copy beside
+It answers the manifest-query, log-read, context, wait and volume-inspect
+shapes the gate's cases run and nothing else: it never reaches a registry or a daemon. The Python copy beside
 it is what the Windows launcher runs, so both see the same argv.
 """
 
@@ -22,6 +22,7 @@ DOCKER_CONTEXT_TABLE = (
     "default *       Current DOCKER_HOST based configuration   unix:///var/run/docker.sock",
     "desktop-linux   Docker Desktop                            unix:///var/run/docker.sock",
 )
+DOCKER_VOLUME_ROOT = "/var/lib/docker/volumes"
 DOCKER_LOG_LINES_SHELL = " ".join(shlex.quote(line) for line in DOCKER_LOG_LINES)
 DOCKER_CONTEXT_NAMES_SHELL = " ".join(shlex.quote(name) for name in DOCKER_CONTEXT_NAMES)
 DOCKER_CONTEXT_TABLE_SHELL = " ".join(shlex.quote(row) for row in DOCKER_CONTEXT_TABLE)
@@ -94,6 +95,50 @@ DOCKER_STUB = (
     "    exit 0\n"
     "  fi\n"
     "fi\n"
+    'if [ "${1:-}" = wait ]; then\n'
+    "  shift\n"
+    '  if [ "$#" -eq 0 ]; then\n'
+    "    printf 'docker stand-in: unsupported command\\n' >&2\n"
+    "    exit 2\n"
+    "  fi\n"
+    '  for name in "$@"; do\n'
+    '    case "$name" in\n'
+    "      -*) printf 'docker stand-in: unsupported option\\n' >&2; exit 2 ;;\n"
+    "    esac\n"
+    "  done\n"
+    "  for name in \"$@\"; do printf '0\\n'; done\n"
+    "  exit 0\n"
+    "fi\n"
+    'if [ "${1:-}" = volume ] && [ "${2:-}" = inspect ]; then\n'
+    "  shift 2\n"
+    "  volume=\n"
+    "  volumes=0\n"
+    "  format=\n"
+    '  while [ "$#" -gt 0 ]; do\n'
+    '    case "$1" in\n'
+    '      --format=*) format="${1#--format=}" ;;\n'
+    '      -f | --format) [ "$#" -ge 2 ] || exit 2; format="$2"; shift ;;\n'
+    "      -*) printf 'docker stand-in: unsupported option\\n' >&2; exit 2 ;;\n"
+    '      *) volume="$1"; volumes=$((volumes + 1)) ;;\n'
+    "    esac\n"
+    "    shift\n"
+    "  done\n"
+    '  if [ "$volumes" -ne 1 ]; then\n'
+    "    printf 'docker stand-in: unsupported command\\n' >&2\n"
+    "    exit 2\n"
+    "  fi\n"
+    f'  mountpoint="{DOCKER_VOLUME_ROOT}/$volume/_data"\n'
+    '  case "$format" in\n'
+    "    '') printf '%s\\n' '[' '    {' '        \"Driver\": \"local\",'\n"
+    '        printf \'        "Mountpoint": "%s",\\n        "Name": "%s",\\n\' "$mountpoint" "$volume"\n'
+    "        printf '%s\\n' '        \"Scope\": \"local\"' '    }' ']' ;;\n"
+    "    '{{.Mountpoint}}') printf '%s\\n' \"$mountpoint\" ;;\n"
+    "    '{{.Name}}') printf '%s\\n' \"$volume\" ;;\n"
+    "    '{{.Driver}}') printf 'local\\n' ;;\n"
+    "    *) printf 'docker stand-in: unsupported format\\n' >&2; exit 2 ;;\n"
+    "  esac\n"
+    "  exit 0\n"
+    "fi\n"
     "printf 'docker stand-in: unsupported command\\n' >&2\n"
     "exit 2\n"
 )
@@ -160,6 +205,40 @@ if args[:2] == ['context', 'ls']:
     if operands([word for word in rest if word not in ('-q', '--quiet')], set(), {{'--format'}}) != []:
         fail()
     emit({list(DOCKER_CONTEXT_NAMES)!r} if quiet else {list(DOCKER_CONTEXT_TABLE)!r})
+
+if args[:1] == ['wait']:
+    containers = operands(args[1:], set(), set())
+    if not containers:
+        fail()
+    emit(['0'] * len(containers))
+
+if args[:2] == ['volume', 'inspect']:
+    rest, layout = args[2:], ''
+    for index, word in enumerate(rest):
+        if word.startswith('--format='):
+            layout = word[len('--format='):]
+        elif word in ('-f', '--format') and index + 1 < len(rest):
+            layout = rest[index + 1]
+    volumes = operands(rest, set(), {{'-f', '--format'}})
+    if volumes is None or len(volumes) != 1:
+        fail()
+    volume = volumes[0]
+    mountpoint = '{DOCKER_VOLUME_ROOT}/' + volume + '/_data'
+    fields = {{'{{{{.Mountpoint}}}}': mountpoint, '{{{{.Name}}}}': volume, '{{{{.Driver}}}}': 'local'}}
+    if layout in fields:
+        emit([fields[layout]])
+    if layout:
+        fail()
+    emit([
+        '[',
+        '    {{',
+        '        "Driver": "local",',
+        '        "Mountpoint": "' + mountpoint + '",',
+        '        "Name": "' + volume + '",',
+        '        "Scope": "local"',
+        '    }}',
+        ']',
+    ])
 
 fail()
 """

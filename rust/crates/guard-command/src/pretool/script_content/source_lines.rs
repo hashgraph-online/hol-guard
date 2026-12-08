@@ -11,6 +11,16 @@ use super::Language;
 /// strings, f-string fields or line continuations), retain the full Python
 /// line and split semicolons conservatively, erring toward review.
 pub(super) fn code_lines(language: Language, source: &str) -> String {
+    code_line_views(language, source).join("\n")
+}
+
+/// The views of `source` that `code_lines` puts one after the other, each a
+/// whole program of its own: the physical lines without comments and, when a
+/// Python line ends in a backslash, the source with those lines joined. A
+/// screen that reads statement structure, such as where a docstring starts,
+/// reads each view apart: read together, the joined copy's module docstring
+/// follows the physical copy's last statement and no longer starts the file.
+pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
     let marker = match language {
         Language::Python => "#",
         Language::Node => "//",
@@ -52,6 +62,20 @@ pub(super) fn code_lines(language: Language, source: &str) -> String {
             // Continued strings, triple quotes and f-strings make quote state
             // across physical lines uncertain. Split every semicolon in this
             // case, even if it looks quoted, rather than hide a later import.
+            // A line that starts with `#` and holds no triple quote is never
+            // code: it is a comment, or text inside a triple-quoted string.
+            // Splitting it would turn the rest of a licence line such as
+            // `SERVICES; LOSS OF USE ... )` into code whose stray bracket
+            // hides later docstrings. A triple quote on the line can close a
+            // string and start code, so that line still splits.
+            Language::Python
+                if opaque_python
+                    && trimmed.starts_with('#')
+                    && !line.contains("\"\"\"")
+                    && !line.contains("'''") =>
+            {
+                code.push_str(line);
+            }
             Language::Python if opaque_python => {
                 code.push_str(&line[..end].replace(';', "\n"));
             }
@@ -68,10 +92,9 @@ pub(super) fn code_lines(language: Language, source: &str) -> String {
         // Keep comments and split all semicolons in the extra scan so no
         // apparent quote boundary can hide a sensitive operation.
         let joined = normalized.replace("\\\n", "");
-        code.push('\n');
-        code.push_str(&joined.replace(';', "\n"));
+        return vec![code, joined.replace(';', "\n")];
     }
-    code
+    vec![code]
 }
 
 /// Find a Python comment boundary only when it is outside an ordinary
@@ -147,6 +170,17 @@ mod normalization_tests {
         let source = concat!("marker = \"a\\\n", "b\"; import socket # \"\n");
         let code = code_lines(Language::Python, source);
         assert!(python_network(&code), "normalized source: {code:?}");
+    }
+
+    #[test]
+    fn python_hash_line_that_closes_a_string_still_splits() {
+        for source in [
+            "x = \"\"\"\n# a\"\"\"; import socket\n",
+            "x = '''\n# a'''; import socket\n",
+        ] {
+            let code = code_lines(Language::Python, source);
+            assert!(python_network(&code), "normalized source: {code:?}");
+        }
     }
 
     #[test]

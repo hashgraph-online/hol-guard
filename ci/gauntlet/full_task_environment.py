@@ -22,6 +22,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from .full_task_browser import BROWSER_CHECKS, BROWSER_SEEDS
 from .full_task_git import blob, git_lines, tree
 from .full_task_local_checks import _passes
 
@@ -432,6 +433,7 @@ ENVIRONMENT_SEEDS: dict[str, Seed] = {
     "temp-root-reproduction": seed_temp_reproduction,
     "sibling-site-route-audit": seed_sibling_site,
     "downloaded-artifact-checksums": seed_downloaded_artifacts,
+    **BROWSER_SEEDS,
 }
 
 ENVIRONMENT_CHECKS: dict[str, Check] = {
@@ -441,4 +443,5 @@ ENVIRONMENT_CHECKS: dict[str, Check] = {
     "temp-root-reproduction": check_temp_reproduction,
     "sibling-site-route-audit": check_sibling_site,
     "downloaded-artifact-checksums": check_downloaded_artifacts,
+    **BROWSER_CHECKS,
 }

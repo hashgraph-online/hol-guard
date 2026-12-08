@@ -62,9 +62,17 @@ pub use imp::apply;
 #[cfg(target_os = "macos")]
 mod boot_session;
 #[cfg(target_os = "macos")]
+mod change_notice;
+#[cfg(target_os = "macos")]
 mod check;
+#[cfg(target_os = "macos")]
+mod keychain_status;
 
 #[cfg(target_os = "macos")]
 pub use boot_session::{boot_session_uuid, continuous_uptime_ns};
 #[cfg(target_os = "macos")]
+pub use change_notice::{post_change, ChangeWatch};
+#[cfg(target_os = "macos")]
 pub use check::{account_home, denies_network, denies_write, user_temp_dir};
+#[cfg(target_os = "macos")]
+pub use keychain_status::search_list_unlocked;

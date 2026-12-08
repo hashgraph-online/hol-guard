@@ -1831,6 +1831,98 @@
           "source_reference": "src/codex_plugin_scanner/guard/setup_contracts.py:paseo.event_surfaces"
         }
       ]
+    },
+    {
+      "harness": "qoder",
+      "install_aliases": [
+        "qoder",
+        "qoder-cli",
+        "qodercli"
+      ],
+      "config_paths": [
+        "~/.qoder/settings.json",
+        ".qoder/settings.json",
+        ".qoder/settings.local.json"
+      ],
+      "event_surfaces": [
+        "shell",
+        "prompt",
+        "mcp_tool",
+        "file_read",
+        "file_write",
+        "tool_result"
+      ],
+      "native_approval": false,
+      "browser_fallback": true,
+      "resume_support": true,
+      "known_blind_spots": "Guard manages Qoder hooks in the user and project settings files; hooks contributed by other sources run beside Guard's and are inventoried but not rewritten. Qoder treats any hook exit other than 0 or 2 as a non-blocking error and continues, so a crashed or timed-out hook process fails open. Inline edits applied without a tool call, and background shell output after a call returns, are not visible to Guard.",
+      "smoke_command": "hol-guard install qoder --dry-run",
+      "docs_path": "docs/guard/qoder.md",
+      "icon_label": "Qoder",
+      "capability_events": [
+        {
+          "event": "PreToolUse",
+          "transport": "native_hook",
+          "mode": "blocking",
+          "surface": "foreground",
+          "failure_behavior": "fail_closed",
+          "claim": {
+            "state": "configured"
+          },
+          "declared_actions": [
+            "observe",
+            "block",
+            "approval"
+          ],
+          "error_behavior": "The catch-all pre-tool hook returns permissionDecision:deny in its JSON envelope on exit 0 when Guard blocks or reviews a tool call; an unavailable Guard authority fails closed the same way.",
+          "mandatory_compatibility": "Qoder must invoke the managed PreToolUse hook and honor permissionDecision:deny before running the tool.",
+          "known_blind_spots": [
+            "A source declaration does not prove that a live Qoder session honored a deny response.",
+            "Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error."
+          ],
+          "source_reference": "rust/crates/guard-command/src/hook_responses/mod.rs:pre_tool"
+        },
+        {
+          "event": "UserPromptSubmit",
+          "transport": "native_hook",
+          "mode": "blocking",
+          "surface": "foreground",
+          "failure_behavior": "fail_closed",
+          "claim": {
+            "state": "configured"
+          },
+          "declared_actions": [
+            "observe",
+            "block"
+          ],
+          "error_behavior": "Guard returns decision:deny for protected prompts and unavailable prompt review; Qoder rejects the prompt on that envelope at exit 0.",
+          "mandatory_compatibility": "Qoder must honor UserPromptSubmit decision:deny before delivering a user-typed prompt.",
+          "known_blind_spots": [
+            "Prompt screening does not prove downstream model or host request rewriting.",
+            "Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error."
+          ],
+          "source_reference": "rust/crates/guard-command/src/hook_responses/mod.rs:prompt"
+        },
+        {
+          "event": "PostToolUse",
+          "transport": "native_hook",
+          "mode": "observe",
+          "surface": "foreground",
+          "failure_behavior": "observe_only",
+          "claim": {
+            "state": "observe_only"
+          },
+          "declared_actions": [
+            "observe"
+          ],
+          "error_behavior": "The native post-tool hook records an event after execution and injects context; it cannot block or replace the completed result.",
+          "mandatory_compatibility": "Qoder must invoke the managed PostToolUse hook after the tool event.",
+          "known_blind_spots": [
+            "Post-tool observation does not block or replace model-visible output."
+          ],
+          "source_reference": "rust/crates/guard-command/src/hook_responses/mod.rs:post_tool"
+        }
+      ]
     }
   ]
 }

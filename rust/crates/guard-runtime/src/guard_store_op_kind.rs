@@ -10,6 +10,29 @@ pub(crate) enum Kind {
     Write,
 }
 
+/// Reads that commit, or take the write lock, on a connection of their own,
+/// or that checkpoint the store; a rolled-back transaction cannot contain them.
+pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
+    "settle_claimed_native_allow",
+    "settle_claimed_native_review",
+    "finish_claimed_native_review",
+    "codex_live_allow_authority",
+    "complete_codex_live_decision",
+    "record_codex_live_completion",
+    "run_storage_housekeeping",
+];
+
+/// Whether a call can run inside a transaction that is always rolled back
+/// and still give the answer the resident would: every snapshot, and every
+/// read whose writes all go through the store connection.
+pub(crate) fn answerable_in_isolation(method: &str) -> bool {
+    match method_kind(method) {
+        Some(Kind::Snapshot) => true,
+        Some(Kind::Read) => !SELF_COMMITTING_READS.contains(&method),
+        _ => false,
+    }
+}
+
 pub(crate) fn method_kind(method: &str) -> Option<Kind> {
     Some(match method {
         "review_event_outbox_status"
@@ -25,6 +48,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "get_guard_session"
         | "list_guard_sessions"
         | "list_events_after"
+        | "list_events"
         | "get_managed_install"
         | "get_managed_install_revision"
         | "list_managed_installs"
@@ -38,6 +62,20 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "native_workspace_review_replay_scan"
         | "workspace_review_enrollment_due"
         | "fleet_posture_state"
+        | "fleet_posture_cached_diagnostics"
+        | "fleet_posture_cached_runtimes"
+        | "stored_fleet_posture_hash_key"
+        | "cloud_review_settings_state"
+        | "worker_refresh_status"
+        | "repair_self_check_status"
+        | "aibom_sync_schedule"
+        | "aibom_sync_summary"
+        | "aibom_guard_events_backoff_active"
+        | "aibom_user_inventory_recency"
+        | "aibom_inventory_context"
+        | "workspace_assessment_delivery"
+        | "cached_policy_bundle"
+        | "has_exact_cloud_review_receipt"
         | "count_guard_events_v1"
         | "get_request_resume"
         | "get_latest_request_resume"
@@ -61,12 +99,30 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "run_storage_housekeeping"
         | "count_receipts"
         | "artifact_latest_diff"
+        | "catalog_recorded_writer_version"
+        | "cloud_workspace_id"
         | "oauth_sources_list"
         | "hook_approval_center_origin"
+        | "workspace_assessment_watched_roots"
+        | "is_manual_workspace_assessment_admission"
+        | "workspace_assessment_worktree_root"
+        | "list_workspace_fix_proposals"
+        | "get_workspace_fix_proposal"
+        | "list_workspace_fix_proposals_to_verify"
+        | "list_workspace_assessment_worktrees"
+        | "list_workspace_assessment_runs"
+        | "latest_workspace_assessment_run"
+        | "list_latest_assessed_workspace_runs"
+        | "workspace_assessment_feed_digest"
+        | "get_runtime_state"
         | "read_local_cli_grant"
         | "read_local_cli_command_catalog"
         | "read_local_cli_command_states"
         | "list_local_cli_items"
+        | "read_local_cli_revision"
+        | "read_local_cli_surface"
+        | "has_local_cli_block_rules"
+        | "read_local_cli_capabilities"
         | "list_cached_advisories"
         | "policy_source_contexts"
         | "matching_native_review_block"
@@ -76,7 +132,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "settle_claimed_native_allow" => Kind::Read,
         // The same, followed by an approve-once spend that takes the write
         // lock itself once the claim has committed.
-        "settle_claimed_native_review" => Kind::Read,
+        "settle_claimed_native_review" | "finish_claimed_native_review" => Kind::Read,
         // Its exact Cloud read takes its own snapshot and its lookup opens its
         // own connection, so no transaction is held around them.
         "codex_live_allow_authority" => Kind::Read,
@@ -89,6 +145,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "command_activity_analytics"
         | "get_command_activity_persistence_health"
         | "list_table_names"
+        | "count_command_activities"
         | "list_command_activity_invalidations"
         | "command_activity_diagnostics"
         | "list_evidence"
@@ -102,27 +159,66 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "read_local_mcp_skills"
         | "workflow_capability_plan"
         | "get_approval_request"
+        | "get_raw_approval_request_snapshot"
         | "list_approval_requests"
         | "list_approval_request_page"
         | "count_approval_requests"
         | "get_next_pending_request"
         | "get_approval_extension_allow_hint"
         | "pending_connector_group_rows"
+        | "read_command_pack_activation"
+        | "extension_control_schema_state"
+        | "extension_control_snapshot_layers"
+        | "list_command_pack_pending_records"
+        | "command_pack_legacy_evidence_rows"
+        | "command_pack_legacy_history_page"
+        | "extension_control_snapshot_head"
+        | "extension_control_recovery_transition"
+        | "extension_control_transition_committed"
         | "connector_setup_advice"
         | "approval_desktop_notified_at"
         | "oldest_approval_request_created_at"
         | "cached_supply_chain_bundle"
-        | "hook_managed_install_admission" => Kind::Snapshot,
+        | "get_cached_supply_chain_bundle"
+        | "newest_supply_chain_bundle_workspace"
+        | "hook_managed_install_admission"
+        // Only a digest, or the shape, of the stored sign-in record leaves
+        // the store.
+        | "oauth_sign_in_stamp"
+        | "oauth_sign_in_presence"
+        // The bundle and every row it is judged against, as one view.
+        | "policy_bundle_trust_rows"
+        // The Guard Cloud status rows, read as one view.
+        | "cloud_status_rows"
+        // Several named rows a caller combines, read as one view.
+        | "sync_payload_snapshot"
+        // Every named command queue lane, read as one view.
+        | "command_queue_lane_rows"
+        // Two rows read as one consent pair.
+        | "exact_cloud_review_state" => Kind::Snapshot,
+        // The authority revision and the two continuity rows a commit is
+        // checked against, as one view.
+        "custom_extension_continuity_rows" => Kind::Snapshot,
+        // The memory policy version and rule registry a signed memory
+        // bundle is checked and planned against, as one view.
+        "review_policy_memory_rows" => Kind::Snapshot,
         // Admission evidence only: a deferred read that never finalizes the
         // outbox, so it cannot wait on the write lock.
         "read_legacy_codex_probe_receipt" => Kind::Snapshot,
+        // The hook table and then the prompt table, read from one view.
+        "get_native_decision_receipt" => Kind::Snapshot,
         // One consistent view of the request and the allow issued for it.
         "peek_waited_exact_cloud_package_allow" => Kind::Snapshot,
         "consume_waited_exact_cloud_package_allow" => Kind::Write,
         "workflow_capability_commit" => Kind::Write,
+        // The native schema chain (BP-T040): every step in one write
+        // transaction, so a failed check leaves the store as it was.
+        "ensure_native_schema" => Kind::Write,
         "consume_native_review_approval"
         | "settle_native_review_reuse"
-        | "record_native_admitted_call"
+        | "spend_native_review_live_resume"
+        | crate::native_admitted_call::RECORD_METHOD
+        | crate::native_admitted_call::REVIEW_METHOD
         | "resolve_matching_approval_requests"
         | "resolve_approval_request"
         | "resolve_one_request_only"
@@ -140,6 +236,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "add_silent_native_review_approval_request"
         | "add_claude_native_review_approval_request"
         | "add_claude_approval_request"
+        | crate::hook_review_pause_effect_op::METHOD
         | "refresh_review_event_outbox_binding_for_identity"
         | "refresh_review_event_outbox_binding"
         | "reassign_quarantined_review_events"
@@ -189,6 +286,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "set_receipt_action_envelope"
         | "update_receipt_policy_decision"
         | "update_receipt_approval_context"
+        | "amend_receipt_authority_evidence"
         | "list_receipts_for_command_detail_backfill"
         | "receipt_summary_between"
         | "receipt_analytics"
@@ -199,31 +297,70 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "clear_read_state"
         | "set_device_label"
         | "set_sync_payload"
+        | "write_credential_sync_payload"
+        | "insert_sync_payload_if_absent"
+        | "delete_sync_payload"
+        | "delete_sync_payloads"
         | "record_command_queue_lease_limit"
         | "transition_command_queue_state"
         | "transition_cloud_review_sync_state"
+        | "record_cloud_review_recovery"
+        | "queue_approval_attention"
+        | "take_approval_attention"
+        | "request_worker_refresh"
+        | "take_worker_refresh_request"
+        | "record_worker_refresh_status"
+        | "record_aibom_sync_summary"
+        | "record_aibom_guard_events_unavailable"
+        | "record_aibom_user_inventory"
+        | "record_aibom_inventory_context"
+        | "record_review_verification_keyring"
+        | "record_aibom_inventory_daemon"
+        | "record_repair_self_check"
+        | "commit_workspace_assessment_sent"
+        | "settle_workspace_fix_proposals"
+        | "store_prepared_workspace_fix_proposals"
+        | "set_workspace_fix_proposal_state"
+        | "record_policy_bundle_failure_ack"
+        | "replace_exact_cloud_review_state"
         | "transition_native_workspace_review_replay_marker"
         | "record_native_workspace_review_replay_scan"
         | "record_workspace_review_enrollment"
         | "set_fleet_posture_reporting"
         | "request_full_fleet_inventory"
         | "commit_fleet_posture_sent"
+        | "record_fleet_posture_diagnostics"
+        | "record_fleet_posture_runtimes"
+        | "fleet_posture_hash_key"
         | "rotate_installation_id"
         | "add_event"
         | "set_managed_install"
         | "bump_managed_install_revision"
         | "add_guard_event_v1"
+        | "cache_supply_chain_bundle"
         | "list_guard_events_v1"
         | "mark_guard_events_v1_uploaded"
         | "maintain_storage"
         | "managed_keyring_reconcile"
         | "upsert_runtime_state"
+        | "set_workspace_assessment_paused"
+        | "enqueue_workspace_assessment"
+        | "claim_workspace_assessment"
+        | "finish_workspace_assessment"
+        | "renew_workspace_assessment_lease"
+        | "cancel_workspace_assessment"
+        | "record_workspace_assessment_observation"
+        | "observe_workspace_assessment"
+        | "admit_workspace_assessment"
+        | "end_unregistered_workspace_assessment_admissions"
+        | "clear_runtime_state"
         | "record_local_cli_observation"
         | "replace_local_cli_commands"
         | "apply_custom_extension_continuity"
         | "upsert_local_cli_grant"
         | "merge_local_cli_commands"
         | "forget_local_cli_observation"
+        | "note_local_cli_capability_cause"
         | "record_connector_setup_context"
         | "local_cli_replay_allowed"
         | "prune_inactive_local_cli_observations"
@@ -237,6 +374,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "decline_mcp_policy_request"
         | "fail_mcp_policy_request" => Kind::Write,
         "list_pending_mcp_policy_requests" | "policy_rows_fingerprint" => Kind::Snapshot,
+        "policy_row_presence" | "extension_control_authority_head" => Kind::Snapshot,
         "find_local_mcp_observation" => Kind::Read,
         "ensure_local_mcp_observation"
         | "reconcile_remote_mcp_declarations"

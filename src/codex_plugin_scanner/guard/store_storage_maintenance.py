@@ -18,12 +18,15 @@ from .storage_retention import prune_quarantined_store_snapshots, prune_stale_up
 
 STORAGE_MAINTENANCE_MIGRATION_VERSION: Final = 20
 STORAGE_QUERY_INDEX_MIGRATION_VERSION: Final = 21
+STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION: Final = 35
+STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION: Final = 36
 DEFAULT_STORAGE_MAINTENANCE_BATCH_SIZE: Final = 500
 DEFAULT_RECEIPT_DETAIL_LIMIT: Final = 250_000
 DEFAULT_GUARD_EVENT_LIMIT: Final = 250_000
 DEFAULT_UPLOADED_CLOUD_EVENT_LIMIT: Final = 10_000
 UPLOADED_CLOUD_EVENT_RETAIN_DAYS: Final = 7
 STORAGE_MAINTENANCE_BUSY_TIMEOUT_MS: Final = 25
+STORAGE_HOUSEKEEPING_BUSY_TIMEOUT_SECONDS: Final = 0.05
 _MAX_BATCH_SIZE: Final = 10_000
 
 
@@ -36,6 +39,100 @@ class StorageMaintenanceResult:
     guard_events_deleted: int
     cloud_events_deleted: int
     pages_reclaimed: int
+
+
+_HOT_PATH_INDEX_STATEMENTS: Final[tuple[str, ...]] = (
+    (
+        "create index if not exists idx_policy_decisions_artifact_harness "
+        "on policy_decisions (harness, artifact_id) where scope = 'artifact'"
+    ),
+    "create index if not exists idx_policy_decisions_source on policy_decisions (source)",
+    (
+        "create index if not exists idx_guard_review_outbox_request_sequences_binding "
+        "on guard_review_outbox_request_sequences ("
+        "oauth_source, oauth_subject_hash, workspace_id, machine_id, "
+        "machine_installation_id, local_request_id)"
+    ),
+)
+
+_RETIRED_REDUNDANT_INDEXES: Final[tuple[str, ...]] = (
+    "idx_guard_review_outbox_request",
+    "idx_receipts_harness_artifact",
+    "idx_evidence_request",
+    "idx_evidence_identity",
+    "idx_evidence_category_severity",
+)
+
+
+_OUTBOX_APPROVAL_INDEX_STATEMENTS: Final[tuple[str, ...]] = (
+    (
+        "create index if not exists idx_guard_review_outbox_unacked_ready "
+        "on guard_review_outbox_events ("
+        "oauth_source, oauth_subject_hash, workspace_id, machine_id, machine_installation_id, "
+        "stream_sequence, next_attempt_at, occurred_at, attempt_count, last_error, "
+        "binding_status, acknowledged_at) "
+        "where binding_status = 'ready' and acknowledged_at is null"
+    ),
+    (
+        "create index if not exists idx_guard_review_outbox_ready_sequence "
+        "on guard_review_outbox_events ("
+        "oauth_source, oauth_subject_hash, workspace_id, machine_id, machine_installation_id, "
+        "stream_sequence) "
+        "where binding_status = 'ready'"
+    ),
+    (
+        "create index if not exists idx_guard_review_outbox_quarantined_diag "
+        "on guard_review_outbox_events ("
+        "binding_status, quarantine_reason, oauth_source, workspace_id, stream_sequence) "
+        "where binding_status = 'quarantined'"
+    ),
+    "create index if not exists idx_approval_created on approval_requests (created_at desc)",
+    "create index if not exists idx_approval_last_seen on approval_requests (last_seen_at desc, request_id desc)",
+)
+
+
+def _refresh_planner_stats(connection: sqlite3.Connection) -> None:
+    try:
+        connection.execute("pragma analysis_limit = 400")
+        connection.execute("pragma optimize(0x10002)")
+    except sqlite3.OperationalError:
+        with suppress(sqlite3.OperationalError):
+            connection.execute("pragma optimize")
+    finally:
+        with suppress(sqlite3.OperationalError):
+            connection.execute("pragma analysis_limit = 0")
+
+
+def apply_hot_path_index_migration(connection: sqlite3.Connection) -> None:
+    """Create missing hot-path indexes, drop redundant ones, and refresh planner stats."""
+    for statement in _HOT_PATH_INDEX_STATEMENTS:
+        connection.execute(statement)
+    for retired_index in _RETIRED_REDUNDANT_INDEXES:
+        connection.execute(f"drop index if exists {retired_index}")
+    _refresh_planner_stats(connection)
+
+
+def apply_outbox_approval_index_migration(connection: sqlite3.Connection) -> None:
+    """Create covering partial outbox indexes and unfiltered approval sort indexes."""
+    for statement in _OUTBOX_APPROVAL_INDEX_STATEMENTS:
+        connection.execute(statement)
+    _refresh_planner_stats(connection)
+
+
+def ensure_index_migrations(
+    connection: sqlite3.Connection,
+    *,
+    is_applied: Any,
+    record_version: Any,
+) -> None:
+    """Apply pending hot-path and outbox/approval index migrations idempotently."""
+    for version, apply in (
+        (STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION, apply_hot_path_index_migration),
+        (STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION, apply_outbox_approval_index_migration),
+    ):
+        if not is_applied(connection, version=version):
+            apply(connection)
+            record_version(connection, version=version)
 
 
 def storage_maintenance_schema_statements() -> tuple[str, ...]:
@@ -102,7 +199,11 @@ class StoreStorageMaintenanceMixin:
         if result.completed:
             # Maintenance never delays or fails an enforcement request.
             with suppress(sqlite3.Error, TimeoutError):
-                self._native_store_call("run_storage_housekeeping", {}, busy_timeout_seconds=0.001)
+                self._native_store_call(
+                    "run_storage_housekeeping",
+                    {},
+                    busy_timeout_seconds=STORAGE_HOUSEKEEPING_BUSY_TIMEOUT_SECONDS,
+                )
             # File-level sweeps (not SQL): keep quarantined store snapshots
             # and stale updater staging from accumulating for the whole life
             # of the install.
@@ -167,10 +268,16 @@ __all__ = [
     "DEFAULT_RECEIPT_DETAIL_LIMIT",
     "DEFAULT_STORAGE_MAINTENANCE_BATCH_SIZE",
     "DEFAULT_UPLOADED_CLOUD_EVENT_LIMIT",
+    "STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION",
+    "STORAGE_HOUSEKEEPING_BUSY_TIMEOUT_SECONDS",
     "STORAGE_MAINTENANCE_BUSY_TIMEOUT_MS",
     "STORAGE_MAINTENANCE_MIGRATION_VERSION",
+    "STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION",
     "STORAGE_QUERY_INDEX_MIGRATION_VERSION",
     "StorageMaintenanceResult",
     "StoreStorageMaintenanceMixin",
+    "apply_hot_path_index_migration",
+    "apply_outbox_approval_index_migration",
+    "ensure_index_migrations",
     "storage_maintenance_schema_statements",
 ]

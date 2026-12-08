@@ -33,6 +33,8 @@ const AGENT_PROGRAMS: &[&str] = &[
     r#"const d = await commit.draft(); print(await d.commit("Fix punctuation in slugs", ["Normalize punctuation."]));"#,
     "const d=await commit.draft(); return await d.take(['index.html','style.css','game.js']);",
     "const d = await commit.draft(); await d.take('docs/environment.md'); await d.commit('Document local development environment', ['Add verified details.']);",
+    // Agents take a listed set of paths one at a time.
+    "const d = await commit.draft(); for (const p of ['src/schema.js', 'test/schema.test.js']) await d.take(p); return await d.commit('Add user schema');",
     "const d = await commit.draft(); await d.drop('notes.md'); print(await d.diff()); return await d.commit('Add report', {body: 'One line.', fixes: [12], noVerify: true});",
     r#"const d = await commit.draft(); return await d.commit({body:"Fix sum to include first value\n\nStart iteration at index 0."});"#,
     r#"const d = await commit.draft(); return await d.commit({subject: "docs: document the environment", body: ["- Add Node and npm details."]});"#,
@@ -42,6 +44,10 @@ const AGENT_PROGRAMS: &[&str] = &[
     "const d = await commit.draft(); return d.details;",
     r#"const d = await commit.draft(); await d.take("scripts/check.sh"); return await d.commit("Add release check script", "Mirror the release checklist steps.");"#,
     "const d = await commit.draft(); return { keys: Object.keys(d), proto: Object.getOwnPropertyNames(Object.getPrototypeOf(d)) };",
+    // `take(path, ...units)`: a bare call with more strings after the path,
+    // which the prelude reads as unit ids of that path.
+    "const d = await commit.draft();\nd.take('package.json', 'src/user.js', 'src/user.test.js');\nawait d.commit(\"Add zod dependency and implement validateUser\", [\n  \"- Add zod as a dependency\",\n  \"- Implement validateUser\"\n]);",
+    "const d = await commit.draft(); await d.take('src/user.js', 'a1', ['b2', 3], {silent: true}); await d.drop('notes.md', 'c4'); return await d.commit('Add user validation');",
 ];
 
 /// With no hook, filter, fsmonitor or signing program configured, the draft
@@ -100,13 +106,23 @@ fn a_commit_program_outside_the_grammar_stays_reviewed() {
     let session = session("omp-eval-commit-refused");
     for code in [
         "const d = await commit.draft(); return await d.commit('x', {amend: true});",
+        // Unit ids are literals, the options keep their keys, and a commit
+        // after a multi-unit selection keeps its own review.
+        "const d = await commit.draft(); d.take('a.js', x); return await d.commit('x');",
+        "const d = await commit.draft(); d.take('a.js', 'u1', {hooks: false}); return await d.commit('x');",
+        "const d = await commit.draft(); d.take('a.js', {units: ['u1']}, 'u2'); return await d.commit('x');",
+        "const d = await commit.draft(); d.take(null, 'u1'); return await d.commit('x');",
+        "const d = await commit.draft(); d.take('a.js', 'u1', 'u2'); return await d.commit('x', {amend: true});",
         // `show(path)` prints that path's hunks, the read `git diff HEAD --
         // <path>` performs and Guard reviews when the path names a secret.
         "const d = await commit.draft(); return await d.show('.env');",
         "const d = await commit.draft(); return await d.show('config/.env.local');",
         "const d = await commit.draft(); return await d.show('deploy/id_rsa', {silent: true});",
         "const d = await commit.draft(); return await d.show(['notes.md', '.env']);",
-        "const d = await commit.draft(); for (const p of ['a']) await d.take(p); return await d.commit('x');",
+        // A path loop is a selection only when its body is one take or drop.
+        "const d = await commit.draft(); for (const p of ['a']) await d.commit(p);",
+        "const d = await commit.draft(); for (const p of ['.env']) await d.show(p);",
+        "const d = await commit.draft(); for (const p of [x]) await d.take(p); return await d.commit('x');",
         "const d = await import('xd://eval/commit'); print(d)",
         "const m = 'x'; const d = await commit.draft(); return await d.commit(m);",
         "const d = await commit.draft({ cwd: '/' }); return await d.commit('x');",
@@ -194,9 +210,29 @@ fn reading_the_commit_prelude_docs_is_allowed() {
     for code in [
         "return await read('xd://eval/commit');",
         "await read('xd://eval/commit');",
+        // Oh My Pi 19 serves the same docs under `help://`.
+        "return await read(\"help://eval/commit\");",
+        "print(await read('help://eval'));",
     ] {
         let result = eval(&session, code);
         assert_eq!(result.minimum_action, "allow", "{code}");
+    }
+}
+
+/// A `help://` read that is not one of the host's doc pages keeps its
+/// review: a path below the topic, a parent step, a hidden name, or another
+/// selector than the one the prelude adds.
+#[test]
+fn help_reads_outside_the_doc_grammar_stay_reviewed() {
+    let session = session("omp-eval-help-escape");
+    for code in [
+        "return await read('help://eval/../../.ssh/id_rsa');",
+        "return await read('help://eval/commit/more');",
+        "return await read('help://.hidden');",
+        "return await read('help://~/notes');",
+    ] {
+        let result = eval(&session, code);
+        assert_ne!(result.minimum_action, "allow", "{code}");
     }
 }
 

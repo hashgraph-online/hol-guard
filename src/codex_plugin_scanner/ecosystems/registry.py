@@ -8,7 +8,9 @@ from .codex import CodexAdapter
 from .deepseek_harness import DeepSeekHarnessAdapter
 from .gemini import GeminiAdapter
 from .kimi import KimiAdapter
+from .mcp import MCPAdapter
 from .opencode import OpenCodeAdapter
+from .skill import SkillAdapter
 from .types import Ecosystem
 
 
@@ -22,6 +24,8 @@ def get_default_adapters() -> tuple[EcosystemAdapter, ...]:
         GeminiAdapter(),
         KimiAdapter(),
         OpenCodeAdapter(),
+        MCPAdapter(),
+        SkillAdapter(),
     )
 
 

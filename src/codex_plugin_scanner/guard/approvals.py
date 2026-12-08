@@ -30,6 +30,7 @@ from .approval_scope_support import (
     resolve_request_workspace_scope,
     scope_payload_for_request,
 )
+from .browser_site_deny import parse_browser_site_deny_selection, record_browser_site_deny
 from .cli.connect_flow import (
     connect_retry_refresh_race_from_state,
     connect_retry_required_from_state,
@@ -80,6 +81,7 @@ from .runtime.protection_health_runtime import build_runtime_protection_health
 from .store import (
     GuardStore,
 )
+from .store_cloud_status_rows import CloudStatusRows
 from .synced_policy import synced_policy_bundle_validation
 from .temporary_mcp_approvals import (
     TemporaryMcpGrantSelection,
@@ -454,7 +456,16 @@ def apply_approval_resolution(
         raise ValueError("incomplete_temporary_mcp_approval")
     if mcp_grant_target is not None and local_tool_grant_target is not None:
         raise ValueError("mixed_temporary_grant_modes")
-    if mcp_grant_target is not None:
+    site_deny_selection = parse_browser_site_deny_selection(
+        request,
+        target=mcp_grant_target,
+        duration=mcp_grant_duration,
+        action=action,
+        scope=scope,
+        now=resolved_at,
+        guard_home=store.guard_home,
+    )
+    if mcp_grant_target is not None and site_deny_selection is None:
         if action != "allow" or scope != "artifact":
             raise ValueError("temporary_mcp_approval_requires_artifact_allow")
         temporary_mcp_selection = parse_temporary_mcp_grant_selection(
@@ -616,6 +627,16 @@ def apply_approval_resolution(
             row=local_once_row,
             created_at=resolved_at,
         )
+    site_deny_result: dict[str, object] | None = None
+    if site_deny_selection is not None:
+        site_deny_result = record_browser_site_deny(
+            store,
+            harness=str(request["harness"]),
+            selection=site_deny_selection,
+            reason=reason,
+            resolved_at=resolved_at,
+            approval_gate_grant=resolved_gate_grant,
+        )
 
     temporary_mcp_result: dict[str, object] | None = None
     temporary_mcp_resolved_ids: list[str] = []
@@ -720,6 +741,8 @@ def apply_approval_resolution(
             result["scope_warning"] = selection.warning
         if changed_cli is not None:
             result["changed_cli"] = changed_cli
+        if site_deny_result is not None:
+            result["browser_site_deny"] = site_deny_result
         if temporary_mcp_selection is not None:
             result["temporary_mcp_grant"] = _temporary_mcp_grant_result(temporary_mcp_selection)
             if temporary_mcp_resolved_ids:
@@ -770,6 +793,8 @@ def apply_approval_resolution(
         updated["local_tool_grant"] = _local_tool_grant_result(local_tool_selection)
     if changed_cli is not None:
         updated["changed_cli"] = changed_cli
+    if site_deny_result is not None:
+        updated["browser_site_deny"] = site_deny_result
     return updated
 
 
@@ -1412,13 +1437,14 @@ def _build_runtime_cloud_context(
     connect_retry_required = connect_retry_required_from_state(latest_connect_state)
     connect_retry_refresh_race = connect_retry_refresh_race_from_state(latest_connect_state)
     sync_url = cloud_profile["sync_url"] if cloud_profile is not None else None
-    sync_summary = store.get_sync_payload("sync_summary") or {}
-    alert_preferences = store.get_sync_payload("alert_preferences") or {}
+    status_rows = store.cloud_status_rows()
+    sync_summary = status_rows.sync_summary
+    alert_preferences = status_rows.alert_preferences
     policy_bundle, cached_policy_bundle_error = synced_policy_bundle_validation(store)
     policy_bundle = policy_bundle or {}
     policy_defaults = policy_bundle.get("policyDefaults")
     remote_policy = policy_defaults if isinstance(policy_defaults, dict) else {}
-    policy_bundle_last_error = _sync_payload_dict(store, "policy_bundle_last_error")
+    policy_bundle_last_error = status_rows.policy_bundle_last_error
     remote_payload_active = any((sync_summary, remote_policy, alert_preferences))
     cloud_state = resolve_guard_cloud_state(
         sync_configured=cloud_profile is not None,
@@ -1430,6 +1456,7 @@ def _build_runtime_cloud_context(
     cloud_status = _runtime_cloud_status(
         store,
         latest_connect_state,
+        status_rows,
         cloud_state=cloud_state,
         sync_configured=cloud_profile is not None,
         oauth_repair_required=oauth_repair_required,
@@ -1483,6 +1510,7 @@ def _build_runtime_cloud_context(
 def _runtime_cloud_status(
     store: GuardStore,
     latest_connect_state: dict[str, object] | None,
+    status_rows: CloudStatusRows,
     *,
     cloud_state: str,
     sync_configured: bool,
@@ -1501,7 +1529,7 @@ def _runtime_cloud_status(
     from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 
     pending_events = store.count_guard_events_v1(uploaded=False)
-    event_summary = _sync_payload_dict(store, "guard_events_v1_summary")
+    event_summary = status_rows.guard_events_v1_summary
     proof = _connect_state_proof(latest_connect_state.get("proof") if latest_connect_state is not None else None)
     reply: object = None
     try:
@@ -1519,8 +1547,8 @@ def _runtime_cloud_status(
                 "event_summary": {key: event_summary[key] for key in _EVENT_SUMMARY_FIELDS if key in event_summary},
                 "synced_at": [
                     event_summary.get("synced_at"),
-                    _sync_payload_dict(store, "sync_summary").get("synced_at"),
-                    _sync_payload_dict(store, "runtime_session_summary").get("synced_at"),
+                    status_rows.sync_summary.get("synced_at"),
+                    status_rows.runtime_session_summary.get("synced_at"),
                 ],
                 "policy_ack": policy_ack,
                 "sync_url": sync_url,

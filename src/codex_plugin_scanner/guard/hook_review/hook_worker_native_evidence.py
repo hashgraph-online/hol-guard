@@ -3,17 +3,71 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..native_hook_availability import standalone_unavailable_event
+from ..native_hook_render import (
+    native_render_recording_only_pre_tool,
+    native_unavailable_event_response,
+)
 from ..native_resident_client import native_resident_client_failure_code
 from ..native_resident_revival import native_unavailable_reason
 from ..resident_evidence_dispatch import run_resident_evidence
-from .hook_availability_policy import availability_harness_response
-from .hook_fail_closed import render_recording_only_pre_tool
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
+
+
+@dataclass
+class ReviewDelivery:
+    """Evidence from this call's edge, held until its final binding check."""
+
+    reviewed_harness: str | None = None
+    receipt: Mapping[str, object] | None = None
+    capture: bool = False
+    receipt_recorded: bool = False
+    activity_recorded: bool = False
+
+
+def final_pre_tool_handoff_supported(host: _HookWorkerNativeHost) -> bool:
+    writer = getattr(host, "activity_writer", None)
+    return getattr(type(writer), "supports_final_pre_tool_activity", False) is True
+
+
+def _handoff(
+    host: _HookWorkerNativeHost,
+    *,
+    receipt: Mapping[str, object] | None,
+    receipt_recorded: bool,
+    activity: dict[str, object] | None,
+    activity_recorded: bool = False,
+) -> None:
+    writer = host.activity_writer
+    receipt_owed = receipt is not None and not receipt_recorded
+    activity_owed = activity is not None and not activity_recorded
+    if writer is None or not (receipt_owed or activity_owed):
+        return
+
+    edge_submit = getattr(writer, "submit_hook_edge_evidence", None)
+    if not callable(edge_submit):
+        return
+
+    run_resident_evidence(
+        host,
+        lambda: edge_submit(
+            receipt=receipt,
+            receipt_recorded=receipt_recorded,
+            activity=activity,
+            activity_recorded=activity_recorded,
+        ),
+    )
+
+
+def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, object] | None, *, recorded: bool) -> None:
+    if receipt is not None:
+        _handoff(host, receipt=receipt, receipt_recorded=recorded, activity=None)
 
 
 def _record_native_pre_activity(
@@ -24,34 +78,21 @@ def _record_native_pre_activity(
     receipt: Mapping[str, object] | None = None,
     *,
     recorded: bool = False,
+    receipt_recorded: bool = False,
+    settled: bool = True,
 ) -> dict[str, object]:
-    from ..runtime_transition_hook_probe import OBSERVATION_FIELD, transition_hook_observation
-
-    # Bind diagnostics to this call's accepted receipt, never the worker's
-    # shared last-receipt slot (other HTTP requests may run concurrently).
-    observation = transition_hook_observation(payload, receipt)
-    if observation is not None:
-        response = {**response, OBSERVATION_FIELD: observation}
-    submit = getattr(host.activity_writer, "submit_command_activity", None)
-    # An edge that queued this activity behind its receipt says so.
-    if callable(submit) and not recorded:
-        receipt_id = receipt.get("decision_id") if receipt is not None else None
-        # The hook has its verdict; the activity row records it. The writer
-        # lives in the resident, so submitting here would spend a round trip
-        # in front of the response rather than behind it.
-        run_resident_evidence(
-            host,
-            lambda: submit(
-                harness=harness,
-                event="PreToolUse",
-                payload=payload,
-                succeeded=True,
-                policy_action=response.get("policy_action"),
-                receipt_id=receipt_id,
-                prompted=response.get("prompted") is True,
-                approval_reuse_status=response.get("approval_reuse_status", "not-applicable"),
-            ),
-        )
+    _handoff(
+        host,
+        receipt=receipt,
+        receipt_recorded=receipt_recorded,
+        activity_recorded=recorded,
+        activity={
+            "harness": harness,
+            "payload": payload,
+            "response": response,
+            "settled": settled,
+        },
+    )
     return response
 
 
@@ -68,42 +109,65 @@ def _record_unavailable_native(
     reason: str | None = None,
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
-    response = availability_harness_response(
-        harness=harness,
-        event_name=event_name,
-        reason_code=reason_code,
-        reason=reason
-        or native_unavailable_reason(
-            failure_code,
-            "HOL Guard could not complete the native hook decision safely.",
-        ),
-        prompt_reason=reason or native_unavailable_reason(failure_code, "") or None,
-    )
-    if watch_continue and event_name == "PreToolUse":
+    submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
+    default_reason = "HOL Guard could not check this action right now. Retry the same action once."
+    resolved_reason = reason or native_unavailable_reason(failure_code, default_reason)
+    prompt_reason = resolved_reason if resolved_reason != default_reason else None
+    try:
+        native = native_unavailable_event_response(
+            payload,
+            harness,
+            guard_home=guard_home,
+            deadline=deadline,
+            record_post_tool_activity=False,
+            record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
+            reason_code=reason_code,
+            reason=resolved_reason,
+            prompt_reason=prompt_reason,
+            watch_continue=watch_continue and event_name == "PreToolUse",
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        native = None
+    native_response = native.get("response") if isinstance(native, dict) else None
+    if native_response is None:
+        try:
+            native = standalone_unavailable_event(
+                payload,
+                harness,
+                deadline=deadline,
+                reason_code=reason_code,
+                reason=resolved_reason,
+                prompt_reason=prompt_reason,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            native = None
+        native_response = native.get("response") if isinstance(native, dict) else None
+    if not isinstance(native_response, Mapping):
+        raise RuntimeError("native_hook_unavailable_event_render_failed")
+    response = dict(native_response)
+    rust_watch_continue = native.get("watch_continue") is True if isinstance(native, dict) else False
+    if watch_continue and event_name == "PreToolUse" and not rust_watch_continue:
         # Only a superseded Watch snapshot (resident reachable) keeps recording,
         # through the resident-rendered continue; any render failure keeps the
         # fixed deny above. Real outages never take this path.
-        response = render_recording_only_pre_tool(
-            harness,
-            reason_code=reason_code,
-            reason="Watch recorded this action without stopping it.",
-            guard_home=guard_home,
-            deadline=deadline,
-            fallback=response,
+        response = (
+            native_render_recording_only_pre_tool(
+                harness,
+                reason_code=reason_code,
+                reason="Watch recorded this action without stopping it.",
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+            or response
         )
     host.metrics.record_route("native_fail_safe")
     if event_name == "PreToolUse":
-        writer = host.activity_writer
-        submit = getattr(writer, "submit_command_activity", None)
-        if callable(submit):
-            run_resident_evidence(
-                host,
-                lambda: submit(
-                    harness=harness,
-                    event=event_name,
-                    payload=payload,
-                    succeeded=str(response.get("policy_action") or "") != "block",
-                    policy_action=response.get("policy_action"),
-                ),
-            )
+        _record_native_pre_activity(
+            host,
+            harness,
+            payload,
+            response,
+            settled=False,
+            recorded=isinstance(native, dict) and native.get("activity_recorded") is True,
+        )
     return response

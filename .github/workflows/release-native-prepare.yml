@@ -40,12 +40,13 @@ on:
 permissions:
   contents: read
   actions: read
-# Main pushes prepare exact-source binaries as well as compiler objects.
-# A newer main push replaces a superseded warm run, while publish calls keep
-# their own workflow group and validate the requested source and version.
+# Main pushes prepare exact-source binaries as well as compiler objects. Warm
+# runs queue instead of being canceled by the next push, because a canceled
+# compile cannot seed the compiler cache and forces the next publish to rebuild
+# every native target from zero.
 concurrency:
   group: ${{ github.event_name == 'push' && format('release-native-prepare-{0}', github.ref) || format('release-native-prepare-call-{0}-{1}', github.run_id, inputs.target || 'all') }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: false
 jobs:
   compile:
     name: Compile release (${{ matrix.target }})
@@ -75,6 +76,9 @@ jobs:
       # time while keeping the runtime optimized enough for release checks.
       # Dependencies keep the release profile either way.
       ALPHA_WORKSPACE_OPT_LEVEL: ${{ inputs.fast_codegen == true && '1' || '' }}
+      # Keep the binary identity bound to the exact stable compiler profile.
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.fast_codegen == true && 'false' || 'thin' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       RUST_TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.rustflags }}
       CROSS_COMPILED: ${{ matrix.cross == true }}
@@ -129,6 +133,9 @@ jobs:
       - name: Identify exact release binaries
         id: native-identity
         if: env.UNSHIPPED_TARGET != 'true'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ inputs.fast_codegen == true && 'false' || 'thin' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         shell: bash
         run: |
           identity="$(python -m scripts.release.native_cache_key)"
@@ -188,7 +195,7 @@ jobs:
           cache-bin: false
           # Fast-profile dependencies have their own cache key. Authorized main
           # alphas may populate it. A pull request alpha sets allow_cache_write false.
-          save-if: ${{ inputs.allow_cache_write && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'push' || inputs.allow_cache_write) && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main' }}
       - name: Install content-addressed compiler cache
         if: env.UNSHIPPED_TARGET != 'true' && steps.native-cache.outputs.cache-hit != 'true' && steps.native-artifact.outputs.accepted != 'true'
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
@@ -205,7 +212,7 @@ jobs:
           SCCACHE_GHA_VERSION: ${{ inputs.fast_codegen == true && 'release-native-fast-v1' || 'release-native-v1' }}
           # Only trusted main pushes and authorized main alpha dispatches may write.
           # Pull request alphas stay read-only even though the dispatch ref is main.
-          SCCACHE_GHA_RW_MODE: ${{ (inputs.allow_cache_write && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ ((github.event_name == 'push' || inputs.allow_cache_write) && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
           SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         run: |
           set -euo pipefail
@@ -213,15 +220,22 @@ jobs:
           # prereleases (GitHub release assets, never PyPI); refuse any other version.
           [[ "$FAST_CODEGEN" != "true" ]] || [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+a[1-9][0-9]*$ ]]
           [[ "$FAST_CODEGEN" != "true" ]] || export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          # Stable production builds use thin LTO with parallel codegen. This keeps
+          # release optimization and symbol stripping while avoiding the serial
+          # whole-program pass that dominates cold hosted-runner builds.
+          if [[ "$FAST_CODEGEN" != "true" ]]; then
+            export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          fi
           cargo_config=()
           if [[ "$FAST_CODEGEN" == "true" && -n "$ALPHA_WORKSPACE_OPT_LEVEL" ]]; then
             python scripts/release/workspace_opt_profile.py --opt-level "$ALPHA_WORKSPACE_OPT_LEVEL" --output "$RUNNER_TEMP/alpha-workspace-profile.toml"
             cargo_config=(--config "$RUNNER_TEMP/alpha-workspace-profile.toml")
           fi
+          agent_network_feature="$(python scripts/verify_agent_network_release.py --cargo-feature --version "$HOL_GUARD_PACKAGE_VERSION" --build-sha "$HOL_GUARD_BUILD_SHA")"
           # One invocation keeps nix feature unification identical for both binaries,
           # so shared workspace crates compile once. The generator only writes files
           # that no build script reads, so it can verify the finished compiler.
-          cargo build --manifest-path rust/Cargo.toml --locked --release --target "$RUST_TARGET" -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source ${cargo_config[@]+"${cargo_config[@]}"}
+          cargo build --manifest-path rust/Cargo.toml --locked --release --target "$RUST_TARGET" -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source ${agent_network_feature:+"$agent_network_feature"} ${cargo_config[@]+"${cargo_config[@]}"}
           if [[ "$CROSS_COMPILED" != "true" ]]; then
             python scripts/build_native_command_program.py --compiler "$SOURCE_COMPILER"
             "$RUNTIME" self-test --json
@@ -232,7 +246,7 @@ jobs:
         if: >-
           env.UNSHIPPED_TARGET != 'true' &&
           steps.native-cache.outputs.cache-hit != 'true' &&
-          inputs.allow_cache_write &&
+          (github.event_name == 'push' || inputs.allow_cache_write) &&
           (github.event_name == 'push' || inputs.fast_codegen == true) &&
           github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

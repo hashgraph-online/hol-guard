@@ -60,14 +60,17 @@ from .store_command_activity_maintenance_schema import ensure_command_activity_m
 from .store_command_activity_schema import ensure_command_activity_schema
 from .store_command_shadow_schema import ensure_command_shadow_schema
 from .store_extension_control_authority_schema import ensure_extension_control_authority_schema
-from .store_local_cli_schema import ensure_local_cli_schema
+from .store_local_cli_schema import ensure_local_cli_schema, local_cli_schema_is_current
 from .store_receipt_rollup_schema import request_receipt_rollup_rebuild
 from .store_resume import ensure_resume_schema
 from .store_review_event_outbox_schema import ensure_review_event_outbox_schema
 from .store_secret_policy_integrity import _POLICY_INTEGRITY_LOOKUP_UNSET
 from .store_storage_maintenance import (
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
     STORAGE_MAINTENANCE_MIGRATION_VERSION,
+    STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION,
     STORAGE_QUERY_INDEX_MIGRATION_VERSION,
+    ensure_index_migrations,
     storage_maintenance_schema_statements,
 )
 from .store_watch_only_approval_schema import WATCH_ONLY_APPROVAL_MIGRATION_VERSION, ensure_watch_only_approval_schema
@@ -205,6 +208,8 @@ _REQUIRED_SCHEMA_MIGRATION_VERSIONS = (  # Keep retired-index databases on the p
     BASH_INVOCATION_MIGRATION_VERSION,
     WORKSPACE_ASSESSMENT_MIGRATION_VERSION,
     WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION,
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
+    STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION,
 )
 
 
@@ -1273,6 +1278,11 @@ class StoreConnectionSchemaMixin:
                 connection,
                 version=STORAGE_QUERY_INDEX_MIGRATION_VERSION,
             )
+            ensure_index_migrations(
+                connection,
+                is_applied=self._schema_version_applied,
+                record_version=self._record_schema_version,
+            )
             if not self._schema_version_applied(connection, version=2):
                 self._record_schema_version(connection, version=2)
             # Preserve the legacy wait-timeout recovery without reopening cards
@@ -1352,6 +1362,7 @@ class StoreConnectionSchemaMixin:
                         and storage_row is not None
                         and "oauth_source" in approval_columns
                         and required_approval_columns <= approval_columns
+                        and local_cli_schema_is_current(connection)
                     )
                 finally:
                     connection.close()
@@ -1534,9 +1545,10 @@ class StoreConnectionSchemaMixin:
         )
 
     def list_table_names(self) -> list[str]:
-        with self._connect() as connection:
-            rows = connection.execute("select name from sqlite_master where type = 'table'").fetchall()
-        return sorted(str(row["name"]) for row in rows)
+        names = self._native_store_call("list_table_names", {})
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise RuntimeError("native list_table_names returned no answer")
+        return sorted(cast("list[str]", names))
 
 
 forget_in_child(StoreConnectionSchemaMixin._schema_initialization_states)

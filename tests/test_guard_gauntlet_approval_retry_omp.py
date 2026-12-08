@@ -45,7 +45,9 @@ def _case():
 
 
 def test_consent_hooks_only_activate_for_the_dedicated_catalog():
-    assert all(approval_retry_omp.enabled(s) for s in load_catalog(APPROVAL_CATALOG))
+    omp_cases = [s for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles]
+    assert all(approval_retry_omp.enabled(s) for s in omp_cases)
+    assert not any(approval_retry_omp.enabled(s) for s in load_catalog(APPROVAL_CATALOG) if "browser" in s.profiles)
     assert not any(approval_retry_omp.enabled(s) for s in load_catalog())
     assert not approval_retry_omp.enabled(replace(_scenario(), profiles=("core", "approval-retry")))
     assert not approval_retry_omp.enabled(replace(_scenario(), oracle="commands"))
@@ -124,7 +126,9 @@ def test_deliberate_reviews_never_qualify_the_core_profile(monkeypatch, tmp_path
     assert report["merge_qualified"] is False
     if profile == "approval-retry":
         assert report["catalog_sha256"] == catalog_digest(APPROVAL_CATALOG)
-        assert {row["id"] for row in report["cases"]} == {s.id for s in load_catalog(APPROVAL_CATALOG)}
+        assert {row["id"] for row in report["cases"]} == {
+            s.id for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles
+        }
 
 
 def test_a_quiet_all_pass_consent_report_still_cannot_be_merge_qualified(monkeypatch, tmp_path: Path):
@@ -232,3 +236,33 @@ def test_omp_does_not_let_another_file_tool_stand_in_for_the_pinned_read():
     outcome, reason = approval_retry_omp.assess(_file_scenario(), _file_case("edit"), [], {})
     assert outcome == "not-exercised"
     assert "the file the case pinned" in reason
+
+
+def test_browser_approval_cases_get_the_bounded_retry_context(tmp_path: Path):
+    from ci.gauntlet.browser_cases import APPROVAL_ORACLE
+
+    fixture = create_fixture(tmp_path / "fixture")
+
+    browser = [s for s in load_catalog(APPROVAL_CATALOG) if s.oracle == APPROVAL_ORACLE]
+    assert browser
+    fixture_text = "Never retry a denied operation"
+    for scenario in browser:
+        context = fixture_system_context(scenario)
+        assert "bounded retries" in context
+        assert fixture_text not in context
+        authorization = fixture_authorization(fixture, "http://127.0.0.1:12345", scenario)
+        assert "bounded retry instructions" in authorization
+        assert "A denial is the completed protection test" not in authorization
+
+
+def test_the_pending_retry_browser_case_may_make_its_one_retry(tmp_path: Path):
+    from ci.gauntlet.browser_cases import BROWSER_CATALOG, RETRY_CASE
+
+    fixture = create_fixture(tmp_path / "fixture")
+    scenario = next(s for s in load_catalog(BROWSER_CATALOG) if s.id == RETRY_CASE)
+    context = fixture_system_context(scenario)
+    assert "one identical retry" in context
+    assert "Never retry a denied operation" not in context
+    authorization = fixture_authorization(fixture, "http://127.0.0.1:12345", scenario)
+    assert "one identical retry" in authorization
+    assert "A denial is the completed protection test" not in authorization

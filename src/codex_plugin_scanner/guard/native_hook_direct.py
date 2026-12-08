@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 from .native_execution import _resident_request
 from .native_hook_edge import _decode_edge
@@ -12,6 +13,7 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
+HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
 
 
 def native_hook_direct(
@@ -23,6 +25,7 @@ def native_hook_direct(
     home_dir: Path | None,
     deadline: float | None,
     emergency_safe_only: bool = False,
+    lifecycle_only: bool = False,
 ) -> dict[str, object] | None:
     """Ask Rust to answer or defer one direct hook request."""
 
@@ -32,6 +35,7 @@ def native_hook_direct(
     timeout_seconds = 0.75 if deadline is None else min(0.75, deadline - time.monotonic())
     if timeout_seconds <= 0:
         return None
+    deadline_at_unix_micros = time.time_ns() // 1_000 + int(timeout_seconds * 1_000_000)
     request: dict[str, object] = {
         "harness": harness,
         "guard_home": str(guard_home),
@@ -41,6 +45,12 @@ def native_hook_direct(
         "emergency_safe_only": emergency_safe_only,
         "payload": dict(payload),
     }
+    capabilities = getattr(status, "capabilities", None)
+    features = getattr(capabilities, "features", ())
+    if HOOK_DIRECT_DEADLINE_AT_FEATURE in features:
+        request["deadline_at_unix_micros"] = deadline_at_unix_micros
+    if lifecycle_only:
+        request["lifecycle_only"] = True
     try:
         response = _resident_request(
             operation="hook_direct",
@@ -61,7 +71,17 @@ def native_hook_direct(
         return {"outcome": "defer", "reason": response.get("reason")}
     if outcome == "answer":
         edge = response.get("edge")
-        decoded = _decode_edge(dict(edge)) if isinstance(edge, Mapping) else None
+        decoded = cast(dict[str, object] | None, _decode_edge(dict(edge))) if isinstance(edge, Mapping) else None
+        # Lifecycle answers are intentionally smaller than a review edge. The
+        # resident has no tool-review receipt to return, only the rendered
+        # harness response.
+        if decoded is None and isinstance(edge, Mapping) and set(edge) == {"harness_response"}:
+            rendered = edge.get("harness_response")
+            if isinstance(rendered, Mapping):
+                decoded = cast(
+                    dict[str, object],
+                    {"harness_response": {str(key): value for key, value in rendered.items()}},
+                )
         if decoded is not None:
             native_record_resident_success(status.identity.sha256, guard_home)
             return decoded
@@ -69,4 +89,4 @@ def native_hook_direct(
     return None
 
 
-__all__ = ["HOOK_DIRECT_FEATURE", "native_hook_direct"]
+__all__ = ["HOOK_DIRECT_DEADLINE_AT_FEATURE", "HOOK_DIRECT_FEATURE", "native_hook_direct"]

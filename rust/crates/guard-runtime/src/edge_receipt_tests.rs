@@ -193,6 +193,20 @@ fn a_post_tool_edge_that_asks_queues_its_activity_behind_the_receipt() {
 }
 
 #[test]
+fn a_post_tool_edge_can_queue_activity_without_a_receipt_request() {
+    let home = store_home("edge-activity-only");
+    start_writer(&home);
+    let (mut envelope, edge) = post_tool_answered(&home, true);
+    envelope.record_receipt = false;
+    let answer = encoded(&envelope, true, edge);
+    assert!(answer.get("receipt_recorded").is_none());
+    assert_eq!(answer["activity_recorded"], json!(true));
+    assert_eq!(receipts_accepted(&home), json!(0));
+    assert_eq!(activities_accepted(&home), json!(2));
+    writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+}
+
+#[test]
 fn a_post_tool_activity_the_writer_refuses_is_left_to_the_daemon() {
     let home = store_home("edge-activity-refused");
     start_writer(&home);

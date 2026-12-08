@@ -9,7 +9,8 @@
 
 use super::GenericSignals;
 use crate::pretool::search_scope_tracked::names::{
-    self, command_words, moves_directory, resolves_to_tracked, without_tracked_words,
+    self, command_words, moves_directory, resolves_to_tracked, resolves_to_tracked_dotenv_template,
+    without_tracked_words,
 };
 use crate::pretool::secret_aliases::decision_names_secret_alias;
 use crate::pretool::{sensitive_command, sensitive_command_input, PathContext, PreToolDecisionV1};
@@ -44,7 +45,14 @@ impl GenericSignals {
             .path_values
             .iter()
             .filter(|value| sensitive_command(value))
-            .all(|value| resolves_to_tracked(value, cwd));
+            // A repository commits `.env.example` beside the source it
+            // documents. Its name holds a bare `.env`, so the location screen
+            // reads it as the local dotenv file; the index and the secret
+            // scan a tracked document already passes are what prove it is the
+            // template its name claims.
+            .all(|value| {
+                resolves_to_tracked(value, cwd) || resolves_to_tracked_dotenv_template(value, cwd)
+            });
         let Some(command) = self.command.as_deref() else {
             return paths_proven;
         };
@@ -57,7 +65,20 @@ impl GenericSignals {
         paths_proven && {
             let moves = moves_directory(model);
             let refs = crate::pretool::ref_name_words::ref_names(model, cwd, moves);
-            without_tracked_words(command, command_words(model), cwd, moves, &refs)
+            // A chain of plain readers may name a committed `.env.example`;
+            // the same template proof the path values pass clears its word.
+            let templates = crate::shell_template_reads::chain_reads_only(
+                command,
+                cwd.map(std::path::Path::new),
+                None,
+            );
+            let listing = crate::pretool::search_scope_tracked::listing::listing_only(model);
+            let words: Vec<&String> = command_words(model).collect();
+            let command = crate::pretool::source_file_words::without_source_file_names(
+                command.to_owned(),
+                &words,
+            );
+            without_tracked_words(&command, words, cwd, moves, &refs, templates, listing)
                 .is_some_and(|rest| !sensitive_command_input(&rest))
         }
     }
@@ -105,11 +126,21 @@ fn edit_names_secret(map: &serde_json::Map<String, Value>) -> bool {
 }
 
 /// Whether a whole-file body would fail the proof the file on disk is held
-/// to once written: a `Secret` kind, or an escape outside decoded JSON.
+/// to once written: a `Secret` kind, plainly or through an escape, or a
+/// credential that only its decoded YAML or TOML escapes spell, read under
+/// the destination's name as the written file would be.
 fn writes_unproven_body(map: &serde_json::Map<String, Value>) -> bool {
+    let name = WRITE_PATH_KEYS
+        .iter()
+        .find_map(|key| map.get(*key).and_then(Value::as_str))
+        .unwrap_or_default();
     ["content", "contents"].iter().any(|key| {
-        map.get(*key)
-            .and_then(Value::as_str)
-            .is_some_and(names::secret_object)
+        map.get(*key).and_then(Value::as_str).is_some_and(|text| {
+            names::secret_object(text)
+                || crate::pretool::search_scope_tracked::verdicts::escaped_credential(text, name)
+        })
     })
 }
+
+/// The destination keys of the whole-file writes hosts send.
+const WRITE_PATH_KEYS: [&str; 4] = ["file_path", "filePath", "path", "target_file"];

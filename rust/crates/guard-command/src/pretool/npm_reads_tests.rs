@@ -341,3 +341,29 @@ fn ping_only_asks_whether_the_registry_answers() {
         assert!(!ping_arguments(&arguments(text)), "{text}");
     }
 }
+
+/// npm on Windows keeps a user's global prefix in `%APPDATA%\npm` and
+/// nvm-windows keeps one prefix per version in `%APPDATA%\nvm`. A registry
+/// line in either moves where `npm ls` fetches from, so it keeps the review.
+#[test]
+fn windows_user_prefixes_are_read_for_their_global_configuration() {
+    let root = std::env::temp_dir().join(format!("guard-npm-windows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let bare = root.join("bare");
+    std::fs::create_dir_all(&bare).unwrap();
+    for prefix in ["AppData/Roaming/npm", "AppData/Roaming/nvm/v22.1.0"] {
+        let home = root.join(prefix.replace('/', "-"));
+        std::fs::create_dir_all(home.join(prefix).join("etc")).unwrap();
+        std::fs::write(
+            home.join(prefix).join("etc/npmrc"),
+            "registry=https://registry.example.test/\n",
+        )
+        .unwrap();
+        // A host with a live system npmrc is not inert either way; only a
+        // home that would otherwise pass can show the new prefix is read.
+        if global_configuration_inert(&bare) {
+            assert!(!global_configuration_inert(&home), "{prefix}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

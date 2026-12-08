@@ -7,14 +7,15 @@
 //! verdict.
 
 use crate::daemon_route_paths::{
-    hosted_dashboard_api_path, protection_repair_session_allowed, segments, session_path,
-    supply_chain_claim_action,
+    browser_connect_session_allowed, hosted_dashboard_api_path, protection_repair_session_allowed,
+    segments, session_path, supply_chain_claim_action,
 };
 use guard_contracts::{DaemonRoutePayloadV1, DaemonSessionClaimsV1, DaemonSessionPayloadV1};
 
 const HOSTED_ORIGINS: &[&str] = &["https://hol.org", "https://www.hol.org"];
 const LOCAL_SURFACES: &[&str] = &["approval-center", "dashboard", "cloud-dashboard"];
 const PROTECTION_REPAIR_SURFACE: &str = "protection-repair";
+const BROWSER_CONNECT_SURFACE: &str = "browser-connect";
 const APPROVAL_CENTER_SURFACE: &str = "approval-center";
 /// Writes a request-bound session may make besides deciding its own request:
 /// the dashboard marks what the user has seen while the page is open.
@@ -113,6 +114,12 @@ fn decide(request: &SessionRequest<'_>) -> (bool, Option<String>) {
             None,
         );
     }
+    if surface == Some(BROWSER_CONNECT_SURFACE) {
+        let allowed = browser_connect_session_allowed(request.method, request.path)
+            && (!browser_connect_write(request.method, request.path)
+                || connect_target_matches(claims, request.payload));
+        return (allowed, None);
+    }
     if surface == Some(APPROVAL_CENTER_SURFACE) {
         if let Some(bound) = claims.request_id.as_deref() {
             return (
@@ -143,6 +150,28 @@ fn decide(request: &SessionRequest<'_>) -> (bool, Option<String>) {
     (false, None)
 }
 
+fn browser_connect_write(method: &str, path: &str) -> bool {
+    method == "POST"
+        && matches!(
+            path,
+            "/v1/browser/drivers/connect/preview" | "/v1/browser/drivers/connect"
+        )
+}
+
+/// A connect link's session previews and connects only the driver and AI
+/// tool its link named. A session without both claims connects nothing.
+fn connect_target_matches(
+    claims: &DaemonSessionClaimsV1,
+    payload: Option<&DaemonSessionPayloadV1>,
+) -> bool {
+    let (Some(driver), Some(harness), Some(payload)) =
+        (claims.driver.as_deref(), claims.harness.as_deref(), payload)
+    else {
+        return false;
+    };
+    payload.driver.as_deref() == Some(driver) && payload.harness.as_deref() == Some(harness)
+}
+
 /// What a session opened from an agent-handed approval link may do.
 ///
 /// That link is relayed through the agent's transcript, so the session it
@@ -153,6 +182,14 @@ fn decide(request: &SessionRequest<'_>) -> (bool, Option<String>) {
 fn bound_request_allowed(method: &str, path: &str, bound: &str) -> bool {
     // An agent-relayed review link cannot enumerate the person's other agents.
     if path == "/v1/swarm" || path.starts_with("/v1/swarm/") {
+        return false;
+    }
+    // Nor can it read or change the person's provider integrations.
+    if path == "/v1/integrations/providers" || path.starts_with("/v1/integrations/providers/") {
+        return false;
+    }
+    // Nor can it enumerate or modify the person's Vault secret references.
+    if path == "/v1/vault" || path.starts_with("/v1/vault/") {
         return false;
     }
     if !session_path(method, path) {

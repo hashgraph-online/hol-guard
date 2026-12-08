@@ -52,6 +52,7 @@ fn action(home: &Path, command: &str) -> String {
             home_dir: home.to_str(),
             cwd: cwd.to_str(),
             python_environment_inert: true,
+            perl_environment_inert: true,
             ..PathContext::default()
         },
         Some(&environment),

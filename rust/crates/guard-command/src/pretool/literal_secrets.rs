@@ -18,6 +18,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+#[path = "literal_secret_address.rs"]
+mod address;
 #[path = "literal_secret_bare.rs"]
 mod bare;
 #[path = "literal_secret_code.rs"]
@@ -30,6 +32,8 @@ mod oauth;
 mod pairs;
 #[path = "literal_secret_strong.rs"]
 mod strong;
+#[path = "literal_secret_tail.rs"]
+mod tail;
 #[path = "literal_secret_value.rs"]
 mod value;
 
@@ -116,6 +120,52 @@ fn url_password(found: &regex::Captures<'_>) -> bool {
             || (URL_LETTERS.is_match(secret) && pair_score(&secret.replace('_', "")) < -4.3)
             || digit_and_letter
             || secret.chars().count() >= 8)
+}
+
+/// Whether `value` is an OpenPGP key ID/fingerprint (8, 16 or 40 hex digits
+/// with optional `0x` and `!`) or a plain email UID (`local@domain.tld`).
+/// An address whose local part or a domain label looks generated is not a
+/// UID: it may be a key written in the shape of one.
+pub(super) fn is_git_signing_key_value(value: &str) -> bool {
+    let id = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+        .unwrap_or(value);
+    let id = id.strip_suffix('!').unwrap_or(id);
+    (matches!(id.len(), 8 | 16 | 40) && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        || (is_plain_email_uid(value) && address::identity_address("user.signingkey", value))
+}
+
+fn is_plain_email_uid(value: &str) -> bool {
+    let Some((local, domain)) = (3..=254)
+        .contains(&value.len())
+        .then(|| value.split_once('@'))
+        .flatten()
+    else {
+        return false;
+    };
+    !local.is_empty()
+        && !local.starts_with(['-', '.'])
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && label.as_bytes()[0].is_ascii_alphanumeric()
+                && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
+        })
+}
+
+/// Only `user.signingkey` accepts a keyring ID or email UID; bare `signingKey`
+/// keeps its literal-secret screen.
+fn git_signing_key_id(name: &str, value: &str) -> bool {
+    name.eq_ignore_ascii_case("user.signingkey") && is_git_signing_key_value(value)
 }
 
 /// Whether `text` holds a credential that looks real.
@@ -226,11 +276,17 @@ fn holds_spelled_secret(text: &str) -> bool {
         let value = found.name("v").or_else(|| found.name("b"));
         !text[whole.end()..].starts_with('(')
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
-            && value.is_some_and(|value| looks_random(value.as_str()))
+            && value.is_some_and(|value| {
+                (looks_random(value.as_str())
+                    || address::generated_address(&found["k"], value.as_str()))
+                    && !git_signing_key_id(&found["k"], value.as_str())
+                    && !address::identity_address(&found["k"], value.as_str())
+            })
     }) || strong::holds_proven_secret(text)
         || oauth::holds_oauth_credential(text)
         || bare::holds_bare_secret(text)
         || code::holds_code_secret(text)
+        || tail::holds_tail_secret(text)
 }
 
 /// The rows a patch adds: a Codex `apply_patch` body in `command`, or an Oh

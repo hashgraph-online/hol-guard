@@ -138,12 +138,12 @@ fn the_bundled_registry_loads_and_answers_every_op() {
     let registry = bundled().expect("the bundled contracts are valid");
     let all = dispatch(&json!({"op": "contracts"})).expect("contracts");
     let contracts = all["contracts"].as_array().expect("a list");
-    assert_eq!(contracts.len(), 18);
+    assert_eq!(contracts.len(), 19);
     let names = dispatch(&json!({"op": "harnesses"})).expect("harnesses");
-    assert_eq!(names["harnesses"].as_array().map(Vec::len), Some(18));
+    assert_eq!(names["harnesses"].as_array().map(Vec::len), Some(19));
     let one = dispatch(&json!({"op": "contract", "harness": "claude-code"})).expect("contract");
     assert_eq!(one["contract"]["harness"], "claude-code");
-    assert_eq!(registry.harnesses().len(), 18);
+    assert_eq!(registry.harnesses().len(), 19);
     let missing = dispatch(&json!({"op": "contract", "harness": "nonesuch"})).expect("contract");
     assert_eq!(missing["contract"], Value::Null);
 }

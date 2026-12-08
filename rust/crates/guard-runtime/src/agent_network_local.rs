@@ -1,0 +1,201 @@
+use base64::Engine;
+use guard_contracts::{
+    AgentNetworkCiphertextEnvelopeV1, AgentNetworkContextPackageV1,
+    AGENT_NETWORK_ENVELOPE_SCHEMA_V1,
+};
+use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+use std::sync::Mutex;
+#[cfg(feature = "agent_network_mls")]
+use zeroize::Zeroize;
+use zeroize::Zeroizing;
+
+const SECRET_ID: &str = "agent_network/local_state_v1";
+const SCHEMA: &str = "guard-agent-network-local-state/v1";
+const MAX_NETWORKS: usize = 64;
+const MAX_PENDING_ENVELOPES: usize = 1000;
+const MAX_CONTEXT_PROPOSALS: usize = 1000;
+const MAX_REPLAY_RECORDS: usize = 4096;
+const MAX_HOOK_EFFECTS: usize = 4096;
+const MAX_AUDIT_RECORDS: usize = 4096;
+
+pub(crate) static NETWORK_STATE_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct State {
+    schema_version: String,
+    device_key_id: String,
+    device_secret: String,
+    networks: Vec<Network>,
+    pending: Vec<AgentNetworkCiphertextEnvelopeV1>,
+    #[serde(default)]
+    context_proposals: Vec<ContextProposal>,
+    #[serde(default)]
+    replay: Vec<ReplayRecord>,
+    #[serde(default)]
+    epochs: Vec<NetworkEpoch>,
+    #[serde(default)]
+    hook_effects: Vec<HookEffectReceipt>,
+    #[serde(default)]
+    work: Vec<WorkRecord>,
+    #[serde(default)]
+    agents: Vec<AgentRecord>,
+    #[serde(default)]
+    audit: Vec<AuditRecord>,
+    #[serde(default)]
+    recovery: RecoveryState,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mls_member_snapshot: Option<String>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+impl Drop for State {
+    fn drop(&mut self) {
+        self.mls_member_snapshot.zeroize();
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextProposal {
+    package: AgentNetworkContextPackageV1,
+    state: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Network {
+    network_id: String,
+    display_name: String,
+    created_at: String,
+    #[serde(default)]
+    owner_public_key: Option<String>,
+    #[serde(default)]
+    owner_fingerprint_sha256: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mls_snapshot: Option<String>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+impl Drop for Network {
+    fn drop(&mut self) {
+        self.mls_snapshot.zeroize();
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplayRecord {
+    network_id: String,
+    message_id: String,
+    idempotency_key: String,
+    epoch: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetworkEpoch {
+    network_id: String,
+    epoch: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HookEffectReceipt {
+    effect_digest: String,
+    state: String,
+    created_at: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkRecord {
+    request: guard_contracts::AgentNetworkWorkRequestV1,
+    state: String,
+    approval_digest: Option<String>,
+    handoff_digest: Option<String>,
+    result_digest: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentRecord {
+    agent_id: String,
+    network_id: String,
+    display_name: String,
+    provider: String,
+    fingerprint_sha256: String,
+    capability_digest: String,
+    #[serde(default)]
+    public_key: Option<String>,
+    state: String,
+    registered_at: String,
+    last_seen_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditRecord {
+    event_id: String,
+    action: String,
+    target_digest: String,
+    outcome: String,
+    at: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecoveryState {
+    required: bool,
+    reason_code: Option<String>,
+    acknowledged_at: Option<String>,
+}
+
+mod agents;
+mod core;
+mod delivery;
+#[cfg(feature = "agent_network_mls")]
+mod mls_lifecycle;
+
+pub(crate) use agents::{
+    context_action, list_agents, list_audit, recovery, register_agent, review_agent,
+};
+pub(crate) use core::{capability, create, join, status};
+pub(crate) use delivery::{
+    admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
+    propose_context, work_action, work_request,
+};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use mls_lifecycle::{
+    add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
+};
+
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn add_member(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn apply_commit(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn encrypt(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn decrypt_message(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+
+#[cfg(test)]
+mod tests;

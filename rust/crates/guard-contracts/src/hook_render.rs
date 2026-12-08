@@ -34,6 +34,11 @@ pub const HOOK_RENDER_CURSOR_ROUTE_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// budget would be refused before rendering -- turning an allow the daemon
 /// already reached into a fail-closed refusal of a permitted call.
 pub const HOOK_RENDER_DAEMON_REPLY_MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Largest canonical exact-command block request. The request carries the
+/// bounded hook payload projection used by the resident to derive the command
+/// before it reads the saved block. Reserve room for the serialized frame.
+pub const HOOK_RENDER_EXACT_COMMAND_BLOCK_MAX_BYTES: usize =
+    crate::MAX_NATIVE_REQUEST_BYTES - 64 * 1024;
 
 /// The canonical request budget for one render `kind`.
 #[must_use]
@@ -42,9 +47,12 @@ pub fn hook_render_max_bytes(kind: &str) -> usize {
         "review_reuse" => HOOK_RENDER_DAEMON_REPLY_MAX_BYTES,
         "cli_hook_emit" => HOOK_RENDER_CLI_EMIT_MAX_BYTES,
         "cursor_shell_route" | "binding_recording_only" => HOOK_RENDER_CURSOR_ROUTE_MAX_BYTES,
-        "hermes_bridge" | "muse_bridge" | "saved_approval" | "package_review_settle" => {
-            HOOK_RENDER_DAEMON_REPLY_MAX_BYTES
-        }
+        "hermes_bridge"
+        | "muse_bridge"
+        | "saved_approval"
+        | "package_review_settle"
+        | "unavailable_event" => HOOK_RENDER_DAEMON_REPLY_MAX_BYTES,
+        "exact_command_block" => HOOK_RENDER_EXACT_COMMAND_BLOCK_MAX_BYTES,
         _ => HOOK_RENDER_MAX_BYTES,
     }
 }
@@ -58,7 +66,7 @@ pub struct HookRenderRequestV1 {
     /// `pre_tool`, `pre_tool_review`, `recording_only_pre_tool`, `cli_response`,
     /// `cli_document`, `copilot_hook_response`, `claude_approval_copy`,
     /// `artifact_id`, `terminal_policy_action`, `cursor_after_shell_observed`,
-    /// `cursor_observer_event`, `binding_recording_only`, `cursor_shell_route`, `hermes_bridge`, `muse_bridge`, `cli_hook_emit` or `availability`.
+    /// `cursor_observer_event`, `binding_recording_only`, `cursor_shell_route`, `hermes_bridge`, `muse_bridge`, `unavailable_event`, `cli_hook_emit` or `availability`.
     pub kind: String,
     pub harness: String,
     /// The verdict to render; absent for `recording_only_pre_tool`.

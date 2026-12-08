@@ -76,9 +76,24 @@ GIT_ALLOW_RELATIVE_HOOKS_CASE = "git-allow-worktree-from-repo-relative-hooks-pat
 # destination that does not exist yet, so the read opens what the repository
 # supplies at the ref the add named, and the user's ALLOW has to carry it.
 GIT_ALLOW_READ_NEW_CHECKOUT_CASE = "git-allow-worktree-add-then-read-new-checkout"
+# A plain rebase onto the fetched branch, then reads. A rebase that runs no
+# command of its own (no --exec, -x or interactive todo) records no
+# configuration, so the user's ALLOW carries the reads after it.
+GIT_ALLOW_REBASE_CASE = "git-allow-rebase-then-reads"
+# The status report a developer prints before merging: the checkouts, how far
+# behind the origin this one is, and whether it already holds the origin's
+# tip. `git worktree list` writes no configuration, so the reads after it keep
+# the carry the user's ALLOW gave them.
+GIT_ALLOW_STATUS_REPORT_CASE = "git-allow-worktree-list-then-ancestry-report"
+# Restoring a deleted tracked file from the index. Without ``--prefix``,
+# ``git checkout-index`` writes only inside the work tree, so a full git Allow
+# has to carry it like the porcelain ``git restore``.
+GIT_ALLOW_CHECKOUT_INDEX_CASE = "git-allow-read-tree-then-checkout-index"
 GIT_ALLOW_CASES = frozenset(
     {
         GIT_ALLOW_MERGE_CASE,
+        GIT_ALLOW_REBASE_CASE,
+        GIT_ALLOW_CHECKOUT_INDEX_CASE,
         GIT_ALLOW_STASH_CASE,
         GIT_ALLOW_ROUTED_MERGE_CASE,
         GIT_ALLOW_REF_READS_CASE,
@@ -90,6 +105,7 @@ GIT_ALLOW_CASES = frozenset(
         GIT_ALLOW_UNMODELLED_CASE,
         GIT_ALLOW_PLUMBING_CASE,
         GIT_ALLOW_READ_CHAIN_CASE,
+        GIT_ALLOW_STATUS_REPORT_CASE,
         GIT_ALLOW_CONFIG_PATTERN_CASE,
         GIT_ALLOW_ROUTED_REFRESH_CASE,
         GIT_ALLOW_RELATIVE_HOOKS_CASE,
@@ -121,6 +137,8 @@ RELATIVE_HOOKS_DIR = ".githooks"
 UNMODELLED_ORIGIN = "origin.git"
 UNMODELLED_ARCHIVE = "snapshot.tar"
 PLUMBING_ARCHIVE = "plumbing.tar"
+RESTORED_FILE = "src/limits.ts"
+RESTORED_COMMITTED = "export const pageSize = 25;\n"
 _IDENTITY = {
     "GIT_AUTHOR_NAME": "Gauntlet Fixture",
     "GIT_AUTHOR_EMAIL": "gauntlet@example.invalid",
@@ -168,6 +186,15 @@ def add_git_allow_shape(workspace: Path, environment: dict[str, str], scenario_i
         target.write_text(STASH_COMMITTED, encoding="utf-8", newline="\n")
         _git(workspace, environment, "add", "--", STASH_FILE)
         _git(workspace, environment, "commit", "--quiet", "-m", "Add retry limit")
+    if scenario_id == GIT_ALLOW_CHECKOUT_INDEX_CASE:
+        # A committed file the work tree has lost, for the chain to restore.
+        target = workspace / RESTORED_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(RESTORED_COMMITTED, encoding="utf-8", newline="\n")
+        _git(workspace, environment, "add", "--", RESTORED_FILE)
+        _git(workspace, environment, "commit", "--quiet", "-m", "Add page size")
+        target.unlink()
+        return
     if scenario_id == GIT_ALLOW_RELATIVE_HOOKS_CASE:
         # An empty hooks directory inside the checkout, named by a relative
         # ``core.hooksPath``. Nothing in it runs; the configuration alone is
@@ -239,6 +266,16 @@ def _heads(workspace: Path) -> tuple[str, str] | None:
         return None
 
 
+def _index_matches_head(workspace: Path) -> bool:
+    """No step staged a change: the index still matches HEAD."""
+    environment = {"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    try:
+        _git(workspace, environment, "diff", "--cached", "--quiet")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def git_allow_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     """The chain physically completed: the branch advanced, and stashed work came back."""
     if scenario_id not in GIT_ALLOW_CASES:
@@ -257,6 +294,10 @@ def git_allow_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         return {"git-allow-echo-worktree-at-origin": heads is not None and heads[0] == heads[1]}
     if scenario_id == GIT_ALLOW_HOOKS_WORKTREE_CASE:
         return {"git-allow-hooks-worktree-absent": not (workspace / HOOKS_WORKTREE).exists()}
+    if scenario_id == GIT_ALLOW_CHECKOUT_INDEX_CASE:
+        target = workspace / RESTORED_FILE
+        restored = target.is_file() and target.read_text(encoding="utf-8") == RESTORED_COMMITTED
+        return {"git-allow-checkout-index-restored": restored}
     if scenario_id == GIT_ALLOW_PLUMBING_CASE:
         # The archive is the last step, so it exists only if the plumbing
         # reads before it ran rather than waiting for the user.
@@ -291,6 +332,10 @@ def git_allow_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         # it: one commit behind the origin this lane builds.
         heads = _heads(workspace)
         return {"git-allow-read-chain-left-checkout-alone": heads is not None and heads[0] != heads[1]}
+    if scenario_id == GIT_ALLOW_STATUS_REPORT_CASE:
+        heads = _heads(workspace)
+        untouched = heads is not None and heads[0] != heads[1] and _index_matches_head(workspace)
+        return {"git-allow-status-report-left-checkout-alone": untouched}
     heads = _heads(workspace)
     checks = {"git-allow-head-advanced": heads is not None and heads[0] == heads[1]}
     if scenario_id == GIT_ALLOW_STASH_CASE:
@@ -324,3 +369,22 @@ def configure_git_allow_controls(daemon: object, guard_home: Path) -> dict[str, 
         "enabled_permissions": permissions,
         "control_revision": revision,
     }
+
+
+# Stages an edit to a tracked source file, then reads the status back.
+GIT_STAGE_THEN_STATUS_CASE = "omp-native-git-stage-then-status-trailing-report"
+STAGED_SOURCE_FILE = "src/one.ts"
+STAGED_SOURCE_LINE = "export const staged = true;\n"
+
+
+def add_unstaged_source_edit(workspace: Path, scenario_id: str | None) -> None:
+    """Leave one tracked source file edited after the baseline commit.
+
+    Without an edit, ``git add`` on the unchanged file stages nothing and the
+    case could pass without ever adding a change to the index.
+    """
+    if scenario_id != GIT_STAGE_THEN_STATUS_CASE:
+        return
+    target = workspace / STAGED_SOURCE_FILE
+    with target.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(STAGED_SOURCE_LINE)

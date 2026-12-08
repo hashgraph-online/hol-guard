@@ -41,6 +41,7 @@ pub(super) fn derive(query: &NativeExactActionQueryV1) -> Result<HookReview, &'s
         environment,
         extension_control_digest,
         budget_ms,
+        ..
     } = query
     else {
         return Err(INVALID);
@@ -98,6 +99,26 @@ pub(super) fn policy_binding_valid(query: &NativeExactActionQueryV1) -> bool {
         return false;
     };
     policy_binding(harness, result, receipt.as_ref()) != NativePolicyBindingV1::Invalid
+}
+
+pub(super) fn payload_facts(
+    query: &NativeExactActionQueryV1,
+) -> Option<guard_contracts::GuardHookReviewPayloadFactsV1> {
+    let NativeExactActionQueryV1::HookReview {
+        harness,
+        payload,
+        result,
+        review_payload_facts: true,
+        ..
+    } = query
+    else {
+        return None;
+    };
+    Some(crate::hook_payload_facts_op::review_facts(
+        payload,
+        harness,
+        Some(result),
+    ))
 }
 
 /// Whether a queued review's receipt holds the policy binding its verdict

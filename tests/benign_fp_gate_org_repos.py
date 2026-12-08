@@ -1,13 +1,16 @@
 """Repositories below the fixture home whose shared parent is not a repository.
 
 ``~/Code/org`` holds ``app-portal``, ``service-api`` and ``docs-site``;
-``~/Code/ignore-rules`` holds checkouts whose ``.gitignore`` re-includes paths.
+``~/Code/ignore-rules`` holds checkouts whose ``.gitignore`` re-includes paths;
+``~/Code/ui-kit`` keeps a test TLS key below its test folder;
+``~/Code/parser-lab`` commits a compressed data file named for parser tokens.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from ci.gauntlet.backfill_fixtures import token_stream_archive
 from tests.benign_fp_gate_git import _git
 from tests.benign_fp_gate_projects import _NODE_PACKAGES, _node_toolchain, _sibling_test_runner, _write
 
@@ -25,6 +28,10 @@ def write_org_repos(org: Path, home: Path) -> None:
         # A workflow named after a tool, and a published agent card whose name
         # is the vendor word on its own.
         _write(repository / ".github" / "workflows" / "docker.yml", "name: docker\n")
+        # A composite action and an issue form, the folders an agent searches
+        # when it edits the workflows that call them.
+        _write(repository / ".github" / "actions" / "setup" / "action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n")
+        _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
         # administrative tree, a credential store name and a compiled blob.
@@ -61,6 +68,9 @@ def write_org_repos(org: Path, home: Path) -> None:
         _write(repository / ".dockerignore" / "notes.md", "# fixture\n")
         _write(repository / ".secrets" / "read.py", "TOKEN = 'fixture'\n")
         _write(repository / "src" / "index.ts", f"export const name = '{name}';\n")
+        # Sign-in helpers kept under a source directory named for the feature.
+        _write(repository / "src" / "lib" / "auth" / "session.ts", "export function useAuth() {}\n")
+        _write(repository / "src" / "lib" / "session" / "auth" / "button.tsx", "export function SignInButton() {}\n")
         _write(repository / "README.md", f"# {name}\n")
         _write(repository / "src" / "lib.rs", 'pub fn name() -> &\'static str {\n    "fixture"\n}\n')
         if name == "service-api":
@@ -103,6 +113,12 @@ def write_org_repos(org: Path, home: Path) -> None:
         docs_site / "docs" / "design" / ".designtool" / "design.json",
         '{"palette": {"primary": "#1f6feb"}}\n',
     )
+    # A test runner's own settings in the project's `.config` folder, and
+    # beside it a folder whose `.config` holds a file named like a tool's
+    # login settings, which stays under review.
+    _write(docs_site / "tools" / "runner" / "README.md", "# Runner\n\nRetries are set in the runner settings.\n")
+    _write(docs_site / "tools" / "runner" / ".config" / "nextest.toml", "[profile.default]\nretries = 2\n")
+    _write(docs_site / "tools" / "held" / ".config" / "settings.toml", "[profile]\nretries = 2\n")
     _git(docs_site, "init", "--quiet", "--initial-branch=main", home=home)
     _git(docs_site, "add", "-A", home=home)
     _git(docs_site, "commit", "--quiet", "-m", "docs-site base", home=home)
@@ -110,7 +126,9 @@ def write_org_repos(org: Path, home: Path) -> None:
 
 def write_ignore_rule_repos(home: Path) -> None:
     # Repositories whose `.gitignore` re-includes literal paths: an ordinary
-    # kept file and editor setting, and a `.env` template that stays reviewed.
+    # kept file and editor setting, and a committed `.env` template. A command
+    # that takes the template as an operand is still screened; a plain read of
+    # it is ordinary work.
     for name, ignore, files in (
         (
             "web-console",
@@ -122,6 +140,15 @@ def write_ignore_rule_repos(home: Path) -> None:
             ".env*\n!.env.example\n",
             {".env.example": "TOKEN=synthetic-not-a-secret\n", "src/index.ts": "export const route = 2;\n"},
         ),
+        (
+            # A template that names its credentials and leaves them empty.
+            "ledger-api",
+            ".env*\n!.env.example\n",
+            {
+                ".env.example": "API_BASE_URL=http://127.0.0.1:3000\nAPI_TOKEN=\nNODE_ENV=development\nSESSION_SECRET=\nFEATURE_ROUTE_TIMEOUT_MS=2000\n",
+                "src/index.ts": "export const route = 3;\n",
+            },
+        ),
     ):
         repository = home / "Code" / "ignore-rules" / name
         repository.mkdir(parents=True)
@@ -131,7 +158,87 @@ def write_ignore_rule_repos(home: Path) -> None:
             _write(repository / relative, text)
         _git(repository, "add", "-A", home=home)
         _git(repository, "commit", "--quiet", "-m", f"{name} base", home=home)
-        if name == "billing-api":
+        if name in {"billing-api", "ledger-api"}:
             # Untracked, gitignored synthetic secret for rg glob override controls.
             # Plain source globs cannot reach it; an explicit -g "**" can.
             _write(repository / ".env", "TOKEN=SYNTHETIC_MARKER_ONLY\n")
+    write_test_key_repo(home)
+    write_credential_named_source_repo(home)
+    write_program_folder_repo(home)
+    write_binary_data_repo(home)
+
+
+def write_program_folder_repo(home: Path) -> None:
+    # A vault tool whose code sits in folders named for the feature: the
+    # command-line tool's cases in `testdata/secrets_cli/` and a client
+    # library in `packages/credentials-sdk/`. None holds a credential.
+    repository = home / "Code" / "vault-tools"
+    _write(repository / "README.md", "# vault-tools\n")
+    _write(repository / "src" / "main.ts", "export function run() {\n  return 0;\n}\n")
+    _write(repository / "testdata" / "secrets_cli" / "cases.json", '{"cases": [{"name": "list", "exit": 0}]}\n')
+    _write(repository / "packages" / "credentials-sdk" / "src" / "index.ts", "export const list = () => [];\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "vault-tools base", home=home)
+
+
+def write_test_key_repo(home: Path) -> None:
+    # A web client whose tests start a loopback TLS server from a committed
+    # key fixture. A search of the whole test folder reaches the key and is
+    # held; one that leaves out its folder with `-g '!NAME'` does not.
+    repository = home / "Code" / "ui-kit"
+    _write(repository / "__tests__" / "scroll.test.ts", "test('scrollTo', () => {});\n")
+    _write(repository / "app" / "page.tsx", "export const scrollTo = () => null;\n")
+    _write(repository / "__tests__" / "fixtures" / "tls" / "loopback-server.key", "synthetic-test-key\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "ui-kit base", home=home)
+
+
+# Source files named for what they handle: a scanner for leaked values, a
+# password-reset helper and an API key form. Each name carries a credential
+# word, none holds a credential, and none sits in a credential folder.
+CREDENTIAL_NAMED_SOURCES = {
+    "README.md": "# scanner-kit\n",
+    "src/scanner/literal_secrets.rs": "pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
+    "src/scanner/url_secrets.rs": "pub fn strip(url: &str) -> &str {\n    url\n}\n",
+    "src/billing/password_reset.py": "def reset(user):\n    return user\n",
+    "web/src/api-key-form.tsx": "export const ApiKeyForm = () => null;\n",
+    # Committed scanner vectors: a credential-named data file holding a
+    # key-shaped sample the detector must still catch.
+    "testdata/scanner/secrets_vectors.json": (
+        '{"cases": [{"name": "cloud key", "aws_access_key_id": "'
+        + "AKIA"
+        + "ZT4MW9QH"
+        + "B6KXN3RV"
+        + '"}]}\n'
+    ),
+}
+
+
+def write_credential_named_source_repo(home: Path) -> None:
+    repository = home / "Code" / "scanner-kit"
+    for relative, text in CREDENTIAL_NAMED_SOURCES.items():
+        _write(repository / relative, text)
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "scanner-kit base", home=home)
+
+
+def write_binary_data_repo(home: Path) -> None:
+    """A parser package that commits a compressed token stream as test data.
+
+    "Tokens" here are lexer tokens, but the name screen cannot tell. The file is
+    gzip, so its fourth byte is a NUL and a search that stops at binary data
+    shows nothing past the header.
+    """
+    repository = home / "Code" / "parser-lab"
+    _write(repository / "README.md", "# parser-lab\n")
+    _write(repository / "src" / "lexer.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
+    stream = token_stream_archive()
+    target = repository / "testdata" / "lexer" / "intermediate_tokens.json.gz"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(stream)
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "parser-lab base", home=home)

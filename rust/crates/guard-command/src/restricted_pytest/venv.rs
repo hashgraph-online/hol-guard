@@ -105,7 +105,7 @@ fn configured_home(root: &Path) -> Option<PathBuf> {
     if !metadata.is_file() || metadata.len() > PYVENV_CFG_MAX_BYTES {
         return None;
     }
-    let text = fs::read_to_string(&config).ok()?;
+    let text = crate::pretool::regular_file::read_regular_to_string(&config).ok()?;
     let mut homes = text.lines().filter_map(|line| {
         let (key, value) = line.split_once('=')?;
         (key.trim() == "home").then(|| value.trim().to_owned())
