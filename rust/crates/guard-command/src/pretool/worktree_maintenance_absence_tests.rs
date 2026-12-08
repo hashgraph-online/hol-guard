@@ -126,3 +126,41 @@ fn a_relative_backlink_is_a_registry_this_route_cannot_read() {
     ));
     assert!(registered_worktrees(&repository).is_none());
 }
+
+#[test]
+fn prune_prediction_includes_backlinks_removed_by_an_earlier_step() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temp.path()).unwrap();
+    let repo = registry_with(&root, &["nested", "live"]);
+    let registry = repo.join(".git/worktrees");
+    let outer = root.join("outer");
+    let nested = outer.join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(root.join("live")).unwrap();
+    fs::write(nested.join(".git"), "").unwrap();
+    fs::write(root.join("live/.git"), "").unwrap();
+    fs::write(registry.join("nested/gitdir"), format!("{}\n", nested.join(".git").display())).unwrap();
+    assert_eq!(
+        super::chain::prunable_entries(&registry, &[outer]),
+        Some(vec![registry.join("nested")])
+    );
+    fs::write(registry.join("nested/gitdir"), format!("{}\n", root.join("live/.git").display())).unwrap();
+    assert!(super::chain::prunable_entries(&registry, &[]).is_none());
+}
+
+#[test]
+fn attribute_survival_uses_exact_filename_and_read_routes() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temp.path()).unwrap();
+    let removed = root.join("removed");
+    fs::create_dir(&removed).unwrap();
+    let attributes = removed.join("attributes ");
+    fs::write(&attributes, "").unwrap();
+    assert!(!super::chain::attributes_file_survives(
+        attributes.to_str(), &root, &[removed]
+    ));
+    for flag in ["--no-pager", "-P"] {
+        assert!(super::chain::safe_read_route(&[flag.to_owned(), "-C".to_owned(), "repo".to_owned()]));
+    }
+    assert!(!super::chain::safe_read_route(&["-c".to_owned(), "core.fsmonitor=true".to_owned()]));
+}

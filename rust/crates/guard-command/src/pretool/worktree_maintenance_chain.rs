@@ -156,7 +156,7 @@ fn cleanup_paths(
             };
             let registry = common.join("worktrees");
             match registry.symlink_metadata() {
-                Ok(metadata) if metadata.is_dir() => prunable_entries(&registry),
+                Ok(metadata) if metadata.is_dir() => prunable_entries(&registry, removed),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
                 _ => None,
             }
@@ -189,36 +189,38 @@ fn cleanup_paths(
     }
 }
 
-/// The registry entries `git worktree prune` may delete: anything that is not
-/// a directory, and any entry whose `gitdir` file is missing, unreadable or
-/// names a path that no longer exists, unless the entry is locked.
-fn prunable_entries(registry: &Path) -> Option<Vec<PathBuf>> {
+/// A registration is potentially prunable unless its backlink survives all
+/// earlier removals. Duplicate destinations also make the outcome uncertain.
+pub(super) fn prunable_entries(registry: &Path, removed: &[PathBuf]) -> Option<Vec<PathBuf>> {
     const MAX_ENTRIES: usize = 256;
     let registry = std::fs::canonicalize(registry).ok()?;
+    let mut destinations = std::collections::BTreeSet::new();
     let mut prunable = Vec::new();
     for (count, entry) in std::fs::read_dir(&registry).ok()?.enumerate() {
         if count >= MAX_ENTRIES {
             return None;
         }
         let path = entry.ok()?.path();
-        let is_directory = path.symlink_metadata().ok()?.is_dir();
-        if !is_directory || !registration_is_live(&path) {
+        if !path.symlink_metadata().ok()?.is_dir() {
+            prunable.push(path);
+            continue;
+        }
+        let marker = super::super::worktree_writes::bounded_git_metadata(&path.join("gitdir"))
+            .map(|text| path.join(text.trim_end_matches(['\r', '\n'])));
+        if let Some(marker) = marker.filter(|marker| {
+            path_survives(marker, removed)
+                && marker.symlink_metadata().is_ok_and(|metadata| metadata.is_file())
+        }) {
+            if !destinations.insert(std::fs::canonicalize(marker).ok()?) {
+                return None;
+            }
+        } else {
+            // Even a lock is not used as proof of survival for an unreadable
+            // or disappearing backlink.
             prunable.push(path);
         }
     }
     Some(prunable)
-}
-
-fn registration_is_live(entry: &Path) -> bool {
-    if entry.join("locked").symlink_metadata().is_ok() {
-        return true;
-    }
-    let Some(text) = super::super::worktree_writes::bounded_git_metadata(&entry.join("gitdir"))
-    else {
-        return false;
-    };
-    let text = text.trim();
-    !text.is_empty() && entry.join(text).symlink_metadata().is_ok()
 }
 
 /// A cleanup must not take a configuration source or its route away from a
@@ -265,6 +267,7 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
         return false;
     };
     let mut records = config.split_terminator('\0');
+    let mut attribute_sensitive = false;
     while let Some(origin) = records.next() {
         let (Some(path), Some(record)) = (origin.strip_prefix("file:"), records.next()) else {
             return false;
@@ -278,10 +281,9 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
         {
             return false;
         }
-        // A filter is configured here but bound to paths by an attribute
-        // source, and cleanup only removes sources. The checkout's own tree
-        // and Git directory survive (checked above), so only a global
-        // attributes file under a removed path could change what applies.
+        attribute_sensitive |= key.starts_with("filter.") || key.starts_with("diff.");
+        // A configured attributes filename must survive exactly as Git
+        // decodes it, including any trailing whitespace.
         if key == "core.attributesfile"
             && !attributes_file_survives(
                 record.split_once('\n').map(|(_, value)| value),
@@ -292,25 +294,56 @@ fn sources_survive(probe: &Probe, removed: &[PathBuf]) -> bool {
             return false;
         }
     }
+    // Implicit attributes files can override a filter or diff driver even
+    // when no core.attributesFile value was configured. Use the same paths
+    // Git reports to the read proof; older Git that cannot identify them
+    // leaves an attribute-sensitive cleanup reviewed.
+    if attribute_sensitive {
+        if ![Path::new(git_dir).join("info/attributes"), Path::new(common).join("info/attributes")]
+            .iter().all(|path| optional_path_survives(path, removed))
+            || !optional_path_survives(&probe.default_global_attributes_path(), removed)
+        {
+            return false;
+        }
+        for variable in ["GIT_ATTR_GLOBAL", "GIT_ATTR_SYSTEM"] {
+            let Some(bytes) = probe.output(&["--no-pager", "var", variable]) else {
+                return false;
+            };
+            let Ok(value) = std::str::from_utf8(&bytes) else {
+                return false;
+            };
+            let Some(value) = value.strip_suffix('\n') else { return false; };
+            let value = value.strip_suffix('\r').unwrap_or(value);
+            if value.contains(['\0', '\r', '\n'])
+                || (!value.is_empty() && !optional_path_survives(Path::new(value), removed))
+            {
+                return false;
+            }
+        }
+    }
     true
 }
 
 /// An attributes file that does not exist today cannot be taken away, and one
 /// that does must sit outside every removed path.
-fn attributes_file_survives(value: Option<&str>, home: &Path, removed: &[PathBuf]) -> bool {
-    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+pub(super) fn attributes_file_survives(value: Option<&str>, home: &Path, removed: &[PathBuf]) -> bool {
+    let Some(value) = value.filter(|value| !value.is_empty()) else {
         return false;
     };
     let path = match value.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None => PathBuf::from(value),
     };
+    optional_path_survives(&path, removed)
+}
+
+fn optional_path_survives(path: &Path, removed: &[PathBuf]) -> bool {
     if !path.is_absolute() {
         return false;
     }
     match path.symlink_metadata() {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-        _ => path_survives(&path, removed),
+        _ => path_survives(path, removed),
     }
 }
 
@@ -331,6 +364,18 @@ fn path_survives(path: &Path, removed: &[PathBuf]) -> bool {
 /// the session's repository.
 fn unlinks(segment: &CommandSegmentV1, context: super::super::PathContext<'_>) -> bool {
     plain_step(segment) && super::super::directory_targets::sibling::link_removal(segment, context)
+}
+
+pub(super) fn safe_read_route(leading: &[String]) -> bool {
+    let mut words = leading.iter().map(String::as_str);
+    while let Some(flag) = words.next() {
+        match flag {
+            "-C" if words.next().is_some() => {}
+            "--no-pager" | "-P" => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// A read the segment proofs accept on its own; a Git read must also be
@@ -361,10 +406,7 @@ fn reads(
                 return false;
             };
             let leading = &segment.arguments[..segment.arguments.len() - remaining.len()];
-            if !leading
-                .chunks(2)
-                .all(|pair| matches!(pair, [flag, _] if flag == "-C"))
-            {
+            if !safe_read_route(leading) {
                 return false;
             }
             let Some(probe) = Probe::new(
