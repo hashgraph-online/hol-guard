@@ -89,6 +89,14 @@ pub(super) fn project_roots(root: &Path) -> Option<Vec<(String, String)>> {
 /// redirect the install, including npm's hidden lock in node_modules.
 pub(super) fn public_registry_project_sources(directories: &BTreeSet<PathBuf>) -> bool {
     directories.iter().all(|root| {
+        // npm can import resolutions from a Yarn lock even without an npm
+        // lockfile. Until its format is independently proved, its presence
+        // (or an inability to establish absence) keeps the native review.
+        if !std::fs::symlink_metadata(root.join("yarn.lock"))
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return false;
+        }
         let manifest_ok = match optional_project_object(&root.join("package.json")) {
             Some(None) => true,
             Some(Some(manifest)) => {

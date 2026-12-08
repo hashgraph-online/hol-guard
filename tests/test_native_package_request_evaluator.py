@@ -203,6 +203,21 @@ class TestEvaluatorRule:
         assert not any(p.get("popularRegistryPackage") for p in evaluation.packages)
         assert evaluation.review_settlement[0] != "allow"
 
+    def test_popularity_keeps_review_for_unproved_yarn_resolutions(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self._project(tmp_path, {"dependencies": {"zod": "3.23.8"}})
+        workspace = tmp_path / "workspace"
+        (workspace / "yarn.lock").write_text(
+            '# yarn lockfile v1\n\nzod@3.23.8:\n'
+            '  version "3.23.8"\n'
+            '  resolved "https://example.invalid/zod-3.23.8.tgz"\n',
+            encoding="utf-8",
+        )
+        evaluation = self._evaluate(tmp_path, monkeypatch, "npm install zod", "11.9.0", popular=True)
+        assert not any(p.get("popularRegistryPackage") for p in evaluation.packages)
+        assert evaluation.review_settlement[0] != "allow"
+
     @pytest.mark.parametrize("lockname", ["package-lock.json", "npm-shrinkwrap.json", "node_modules/.package-lock.json"])
     @pytest.mark.parametrize("public", [True, False])
     def test_popularity_checks_locked_source(
