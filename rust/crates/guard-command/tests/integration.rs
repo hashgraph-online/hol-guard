@@ -326,6 +326,7 @@ pub mod pretool_omp_eval_contained_bash;
 pub mod pretool_omp_eval_content;
 pub mod pretool_omp_eval_read_helpers;
 pub mod pretool_omp_eval_sh;
+pub mod pretool_omp_eval_todo;
 pub mod pretool_omp_fp_proofs;
 pub mod pretool_omp_glob_selector;
 pub mod pretool_omp_grep_glob_paths;

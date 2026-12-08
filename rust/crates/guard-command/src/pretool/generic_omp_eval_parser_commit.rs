@@ -261,7 +261,8 @@ impl Parser {
         Some(args)
     }
 
-    fn literal(&mut self, depth: usize) -> Option<Value> {
+    /// One literal value; the `todo` call reads its argument the same way.
+    pub(super) fn literal(&mut self, depth: usize) -> Option<Value> {
         if depth > MAX_DEPTH {
             return None;
         }

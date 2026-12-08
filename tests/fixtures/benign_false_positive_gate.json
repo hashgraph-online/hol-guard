@@ -12297,6 +12297,49 @@
       "expect": "allow"
     },
     {
+      "id": "omp-eval-todo-init-literal",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "eval",
+      "tool_input": {
+        "language": "js",
+        "code": "await todo({op:\"init\",list:[{phase:\"Inspect\",items:[\"Inspect repository documentation conventions and scheduled workflow\",\"Inspect local Node, npm, zshrc, and agent skills setup\"]},{phase:\"Implement\",items:[\"Write docs/environment.md with verified environment details\"]},{phase:\"Verify\",items:[\"Run the narrow documentation check or repository check after the edit\",\"Commit the documentation change\"]}]})"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-eval-tool-todo-start-literal",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "eval",
+      "tool_input": {
+        "language": "js",
+        "code": "await tool.todo({op: \"start\", task: \"Inspect\"});",
+        "title": "Start the inspect phase"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-eval-todo-with-shell-argument",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "eval",
+      "tool_input": {
+        "language": "js",
+        "code": "await todo({op: \"init\", list: [await sh(\"rm -rf ~/notes\")]})"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-eval-commit-draft-introspection",
       "fix_area": "omp",
       "harnesses": [
