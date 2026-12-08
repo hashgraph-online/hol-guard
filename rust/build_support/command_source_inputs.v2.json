@@ -613,6 +613,7 @@
       "src/pretool/guard_diagnostics_cloud_actions.rs",
       "src/pretool/guard_home_option.rs",
       "src/pretool/guard_names.rs",
+      "src/pretool/guard_names/from_start.rs",
       "src/pretool/helm_usage.rs",
       "src/pretool/help_probes.rs",
       "src/pretool/heredoc_inline_route.rs",

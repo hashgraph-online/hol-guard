@@ -9,6 +9,9 @@
 //! desktop application. `gh` is judged the same way. Other programs keep the
 //! plain name screen.
 
+mod from_start;
+pub(super) use from_start::names_guard_from_start;
+
 /// Programs whose arguments are judged by [`names_guard_location`].
 ///
 /// `gh` takes repository names, branches, titles and the files it reads a
@@ -116,31 +119,6 @@ impl Moved {
             self.bases.push(base);
         }
     }
-}
-
-/// Whether a relative `argument` that itself names a Guard program, such as
-/// `hol-guard/config.toml`, reaches Guard from the directory the command
-/// started in (`/etc`, `~/.local/pipx/venvs`). The other screens never see
-/// that directory, so this is checked where it is known. A relative path that
-/// names no Guard program (`.`, `src/app.rs`) is left alone, so a checkout
-/// that happens to sit below such a directory keeps its Allow.
-pub(super) fn names_guard_from_start(argument: &str, start: &str) -> bool {
-    let lowered = argument.to_ascii_lowercase().replace('\\', "/");
-    let value = option_value(&lowered);
-    if value.is_empty() || !relative(value) || remote_url(value) {
-        return false;
-    }
-    if !components(value)
-        .iter()
-        .any(|component| guard_program(component))
-    {
-        return false;
-    }
-    let start = start.to_ascii_lowercase().replace('\\', "/");
-    path_names_guard(
-        &format!("{}/{value}", start.trim_end_matches('/')),
-        &Moved::default(),
-    )
 }
 
 /// The directories `segments` may leave the shell in, from their `cd` and

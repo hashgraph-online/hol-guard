@@ -264,3 +264,46 @@ fn a_relative_argument_that_reaches_guard_from_the_starting_directory_waits() {
         assert_ne!(result.decision, "allow", "{command}");
     }
 }
+
+#[test]
+fn a_remote_repository_selector_is_not_resolved_from_the_starting_directory() {
+    let (root, _cleanup) = checkout("selector-from-start");
+    let controls = every_permission_allowed();
+    for command in [
+        "gh pr merge 12 --repo opt/hol-guard --squash",
+        "gh pr view 12 -R opt/hol-guard",
+        "gh api repos/opt/hol-guard/pulls/12",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            root.to_str(),
+        );
+        assert_eq!(result.decision, "allow", "{command}: {:?}", result.reason);
+    }
+}
+
+#[test]
+fn a_relative_guard_argument_waits_when_the_starting_directory_is_unknown() {
+    let (root, _cleanup) = checkout("no-start");
+    let controls = every_permission_allowed();
+    for command in [
+        "gh gist create hol-guard/pyvenv.cfg",
+        "gh pr create --repo example-org/app-portal --title t --body-file hol-guard/notes.md",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            None,
+        );
+        assert_ne!(result.decision, "allow", "{command}");
+    }
+}
