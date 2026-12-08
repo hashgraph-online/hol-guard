@@ -28,15 +28,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::bounded_hook_bridge_render::{
-    daemon_response_to_native, emergency_safe_output, event_name, event_pauses_when_unavailable,
-    Rendered, FAILURE_REASON,
+    daemon_response_to_native, event_name, Rendered, FAILURE_REASON,
 };
 use crate::claude_hook_bridge_http::remaining;
 use crate::codex_hook_bridge_direct_resident::DirectMiss;
 use crate::hook_bridge_daemon_start::{await_daemon, start_daemon, Attempt, TRANSPORT_FAILURE};
-use crate::hook_env_stamp::{
-    current_environment, stamp_hook_input_text, with_remaining_hint, Stamp,
-};
+use crate::hook_env_stamp::{current_environment, stamp_hook_input_text, Stamp};
 use crate::pyjson::{self, PyVal, SurrogateMapped};
 
 #[cfg(unix)]
@@ -50,10 +47,16 @@ pub(crate) use input::read_hook_input;
 mod daemon;
 #[path = "bounded_hook_bridge_devin.rs"]
 mod devin;
+#[path = "bounded_hook_bridge_hint.rs"]
+mod hint;
+#[path = "bounded_hook_bridge_pause.rs"]
+mod pause;
 use daemon::post_hook;
 pub(crate) use daemon::{
     daemon_target, post_hook_reply_missed, transport_deadline, DaemonTarget, PostFailure,
 };
+use hint::hinted_data;
+use pause::paused_route;
 #[path = "bounded_hook_bridge_muse.rs"]
 pub(crate) mod muse;
 #[path = "bounded_hook_bridge_output.rs"]
@@ -271,7 +274,6 @@ pub(crate) fn route_hook_from(
     } else {
         DAEMON_BUDGET
     };
-    let hinted = hinted_data(&config.harness, &prepared.data, budget);
     let miss = match direct_route(config, &prepared, deadline, budget) {
         Ok(route) => return route,
         Err(miss) => miss,
@@ -289,6 +291,9 @@ pub(crate) fn route_hook_from(
             let Some(transport) = transport_deadline(deadline, left, budget) else {
                 return prepared.failed();
             };
+            // The hint names this post's own wait, so the daemon admits the
+            // review for exactly as long as the bridge will wait for it.
+            let hinted = hinted_data(&config.harness, &prepared.data, transport);
             match post_hook(&target, &config.harness, &hinted, transport, Some(miss)) {
                 Some(answer) => {
                     let rendered =
@@ -299,30 +304,7 @@ pub(crate) fn route_hook_from(
             }
         }
     };
-    restarted_route(
-        config,
-        prepared,
-        &hinted,
-        deadline,
-        budget,
-        failed.as_ref(),
-        miss,
-    )
-}
-
-/// The hook text a daemon post carries. Qoder's host timeout grows with the
-/// configured approval wait and is never below 30 s, so a hook that may carry
-/// an approval request waits far longer than the shorter-waiting routes do. The
-/// daemon therefore admits its review for as long as this bridge will wait for
-/// it. Without the hint the daemon holds a qoder tool hook to the 3 s window
-/// those routes get, which is under the scheduler's own service estimate and
-/// refuses the review before it starts. Every other harness keeps the payload
-/// it sent.
-fn hinted_data(harness: &str, data: &str, budget: Duration) -> String {
-    if harness != "qoder" {
-        return data.to_owned();
-    }
-    with_remaining_hint(data, budget.as_millis()).unwrap_or_else(|_| data.to_owned())
+    restarted_route(config, prepared, deadline, budget, failed.as_ref(), miss)
 }
 
 #[cfg(not(unix))]
@@ -342,7 +324,6 @@ fn successor_route(
 fn restarted_route(
     config: &BridgeConfig,
     prepared: Prepared,
-    hinted: &str,
     deadline: Instant,
     budget: Duration,
     failed: Option<&DaemonTarget>,
@@ -369,85 +350,16 @@ fn restarted_route(
     });
     let answer = started.and_then(|target| {
         let transport = transport_deadline(deadline, remaining(deadline), budget)?;
-        post_hook(&target, &config.harness, hinted, transport, Some(miss))
+        // The restarted post waits its own time, which the daemon start and
+        // the wait for it already spent part of: it hints that time.
+        let hinted = hinted_data(&config.harness, &prepared.data, transport);
+        post_hook(&target, &config.harness, &hinted, transport, Some(miss))
     });
     let Some(answer) = answer else {
         return paused_route(config, &prepared, deadline, budget);
     };
     let rendered = prepared.render(&config.harness, &answer, &config.guard_home, deadline);
     answered_route(rendered, &prepared, deadline)
-}
-
-/// The route for a hook no daemon answered: the pause, unless a live
-/// resident continues the call under the ratified emergency-safe profile.
-///
-/// The pause is the right default, and it stays the default: the resident is
-/// asked only here, once the daemon has failed and the bridge is about to
-/// write the fail-closed payload, and only about a hook that payload would
-/// pause. The resident holds the proofs the profile requires and continues
-/// nothing outside it, so anything else comes back a defer and the hook
-/// pauses as it did before this ask existed.
-fn paused_route(
-    config: &BridgeConfig,
-    prepared: &Prepared,
-    deadline: Instant,
-    budget: Duration,
-) -> Route {
-    emergency_safe_route(config, prepared, deadline, budget).unwrap_or_else(|| prepared.failed())
-}
-
-/// The continue a live resident answered under the emergency-safe profile,
-/// or `None` to pause the hook.
-///
-/// The resident answers the finished harness payload, so it is written as it
-/// stands. Half the time left bounds the ask, which leaves the pause its own
-/// room: a resident that does not answer in that time costs the hook nothing
-/// but the wait.
-fn emergency_safe_route(
-    config: &BridgeConfig,
-    prepared: &Prepared,
-    deadline: Instant,
-    budget: Duration,
-) -> Option<Route> {
-    if !event_pauses_when_unavailable(&prepared.event_name) {
-        return None;
-    }
-    let rpc_deadline = deadline.min(Instant::now() + (remaining(deadline) / 2).min(budget));
-    let answer = crate::codex_hook_bridge_direct::bounded_emergency_safe_answer(
-        &config.harness,
-        &config.guard_home,
-        &prepared.event_name,
-        &prepared.data,
-        rpc_deadline,
-    )
-    .ok()?;
-    emergency_safe_response(prepared, &answer, deadline)
-}
-
-/// The route for what the resident continued with, or `None` to pause.
-///
-/// A resident that answered something other than a mapping, or a lone
-/// surrogate this bridge cannot write back as Python does, is read as no
-/// answer at all. So is one that answered after the deadline: the hook is
-/// out of time either way, and the pause is what the caller writes.
-fn emergency_safe_response(prepared: &Prepared, answer: &str, deadline: Instant) -> Option<Route> {
-    let parsed = pyjson::parse_mapping_lone_surrogates(answer).ok()?;
-    let PyVal::Dict(response) = &parsed.value else {
-        return None;
-    };
-    let unmap = prepared.mapped || parsed.mapped;
-    if unmap && (prepared.collision || parsed.collision) {
-        return None;
-    }
-    if Instant::now() >= deadline {
-        return None;
-    }
-    let rendered = emergency_safe_output(response, unmap);
-    Some(Route::Respond {
-        stdout: rendered.stdout,
-        stderr: rendered.stderr,
-        exit_code: rendered.exit_code,
-    })
 }
 
 /// The route for an answer the daemon or its resident gave. An answer the

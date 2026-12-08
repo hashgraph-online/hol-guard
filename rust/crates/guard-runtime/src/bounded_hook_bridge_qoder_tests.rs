@@ -50,15 +50,23 @@ fn soon() -> Instant {
 #[test]
 fn a_qoder_daemon_post_carries_the_budget_its_bridge_waits() {
     let data = std::str::from_utf8(PRE_TOOL).unwrap();
-    let hinted = hinted_data("qoder", data, DAEMON_BUDGET);
+    // A post made late in the hook's life waits less than the bridge's whole
+    // daemon budget, and may only hint what it will actually wait: the daemon
+    // admits the review for as long as the hint says, and an answer that
+    // arrives after the post gave up would be discarded.
+    let transport = Instant::now() + Duration::from_millis(1_500);
+    let hinted = hinted_data("qoder", data, transport);
     let parsed: Value = serde_json::from_str(&hinted).unwrap();
-    assert_eq!(
-        parsed["guard_remaining_ms"],
-        json!(DAEMON_BUDGET.as_millis() as u64)
+    let hinted_ms = parsed["guard_remaining_ms"].as_u64().unwrap();
+    assert!(hinted_ms <= 1_500, "hint {hinted_ms} promises more than this post waits");
+    assert!(hinted_ms > 0, "a post with time left hints it");
+    assert!(
+        hinted_ms < DAEMON_BUDGET.as_millis() as u64,
+        "the whole budget is more than this post waits"
     );
     assert_eq!(parsed["hook_event_name"], json!("PreToolUse"));
     // Every other harness sends the payload it read.
-    assert_eq!(hinted_data("codex", data, DAEMON_BUDGET), data);
+    assert_eq!(hinted_data("codex", data, transport), data);
 }
 
 /// The store and shared storage gate a daemon home holds, seeded with the
