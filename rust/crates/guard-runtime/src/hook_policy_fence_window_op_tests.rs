@@ -114,20 +114,6 @@ fn resident_review_decision_keeps_control_failures_blocking_without_enforce_mode
 }
 
 #[test]
-fn resident_review_binding_requires_an_unchanged_unleased_token() {
-    let mut call = request("/synthetic/review-binding", "review_bind");
-    call.fenced = Some(false);
-    call.binding_before = Some(json!([1, "committed", "digest-a"]));
-    call.binding_after = Some(json!([1, "committed", "digest-a"]));
-    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
-    assert_eq!(response["result"]["binding"], json!({"bound": true}));
-
-    call.binding_after = Some(json!([2, "committed", "digest-b"]));
-    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
-    assert_eq!(response["result"]["binding"], json!({"bound": false}));
-}
-
-#[test]
 fn native_wait_plan_registers_one_attempt_lease_for_the_window() {
     let home = "/synthetic/fence-plan-lease";
     let enter = request(home, "enter");

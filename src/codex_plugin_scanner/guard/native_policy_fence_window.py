@@ -95,6 +95,7 @@ def native_review_retry_decision(
     request_id: str,
     failure_code: str,
     event_name: str,
+    elapsed_ms: int,
     remaining_ms: int,
     refreshed_once: bool,
     publisher_enabled: bool,
@@ -112,6 +113,7 @@ def native_review_retry_decision(
         deadline=deadline,
         failure_code=failure_code,
         event_name=event_name,
+        elapsed_ms=elapsed_ms,
         remaining_ms=remaining_ms,
         refreshed_once=refreshed_once,
         publisher_enabled=publisher_enabled,
@@ -123,47 +125,6 @@ def native_review_retry_decision(
         return None
     decision = result.get("decision")
     return decision if isinstance(decision, dict) else {"decision": "unavailable"}
-
-
-def native_review_binding_decision(
-    *,
-    guard_home: Path,
-    fenced: bool | None,
-    binding_before: tuple[object, ...] | None,
-    binding_after: tuple[object, ...] | None,
-    deadline: float | None,
-) -> bool | None:
-    """Ask the resident whether an unleased review kept its binding."""
-
-    def wire(token: tuple[object, ...] | None) -> list[object] | None:
-        if token is None:
-            return None
-        encoded: list[object] = []
-        for value in token:
-            if isinstance(value, bytes):
-                encoded.append({"hex": value.hex()})
-            elif value is None or isinstance(value, (bool, int, float, str)):
-                encoded.append(value)
-            else:
-                return None
-        return encoded
-
-    request_id = f"review-binding-{uuid.uuid4().hex}"
-    result = _fence_request(
-        guard_home,
-        action="review_bind",
-        request_id=request_id,
-        deadline=deadline,
-        fenced=fenced,
-        binding_before=wire(binding_before),
-        binding_after=wire(binding_after),
-    )
-    if result is None:
-        return None
-    binding = result.get("binding")
-    if not isinstance(binding, dict) or type(binding.get("bound")) is not bool:
-        return False
-    return bool(binding["bound"])
 
 
 @final
@@ -183,15 +144,29 @@ class PolicySourceFenceWait:
             self._guard_home, action=action, request_id=self._request_id, deadline=self._deadline, **fields
         )
 
-    def pause(self) -> bool:
+    def start(self) -> None:
         if self._started is None:
             self._started = time.monotonic()
             _ = self._call("enter")
-        now = time.monotonic()
+
+    def abort(self) -> None:
+        self._exhausted = True
+
+    @property
+    def elapsed_ms(self) -> int:
+        if self._started is None:
+            return 0
+        return math.ceil((time.monotonic() - self._started) * 1000)
+
+    def pause(self, *, poll: Mapping[str, object] | None = None, plan_started: float | None = None) -> bool:
+        self.start()
+        now = time.monotonic() if plan_started is None else plan_started
         remaining_ms = _remaining_ms(self._deadline, now)
-        result = self._call("wait", elapsed_ms=math.ceil((now - self._started) * 1000), remaining_ms=remaining_ms)
-        poll = result.get("poll") if result is not None else None
-        if isinstance(poll, dict):
+        if poll is None:
+            result = self._call("wait", elapsed_ms=self.elapsed_ms, remaining_ms=remaining_ms)
+            poll_result = result.get("poll") if result is not None else None
+            poll = poll_result if isinstance(poll_result, Mapping) else None
+        if isinstance(poll, Mapping):
             plan = cast(dict[str, object], poll)
             delay_ms = plan.get("sleep_ms")
             retry_ms = plan.get("retry_by_ms")

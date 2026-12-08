@@ -205,52 +205,6 @@ fn plan_wait(elapsed_ms: u64, remaining_ms: u64) -> Option<PollPlan> {
     })
 }
 
-fn review_retry_decision(request: &HookPolicyFenceWindowRequestV1) -> Option<Value> {
-    let failure = request.failure_code.as_deref()?;
-    let event = request.event_name.as_deref();
-    let pre_admission = matches!(event, Some("PreToolUse" | "UserPromptSubmit"));
-    if failure == POLICY_SOURCE_FENCE_ERROR && pre_admission {
-        let poll = plan_wait(
-            request.elapsed_ms.unwrap_or(MAX_WAIT_MS),
-            request.remaining_ms.unwrap_or(0),
-        );
-        return Some(json!({
-            "decision": "wait",
-            "poll": poll,
-        }));
-    }
-    let refreshable = matches!(
-        failure,
-        SNAPSHOT_NOT_CURRENT_ERROR | CONTROL_BINDING_REFRESH_ERROR | CONTROL_MUTATION_REFRESH_ERROR
-    );
-    let can_refresh = refreshable
-        && !request.refreshed_once
-        && request.publisher_enabled
-        && request.snapshot_present
-        && request.remaining_ms.unwrap_or(0) > 0
-        && pre_admission
-        && (failure == SNAPSHOT_NOT_CURRENT_ERROR || request.snapshot_enforcing);
-    if can_refresh {
-        return Some(json!({
-            "decision": "refresh",
-            "generation": request.generation,
-        }));
-    }
-    Some(json!({"decision": "unavailable"}))
-}
-
-fn review_binding_decision(request: &HookPolicyFenceWindowRequestV1) -> Value {
-    let bound = match request.fenced {
-        Some(true) => true,
-        Some(false) | None => {
-            request.binding_before.is_some()
-                && request.binding_after.is_some()
-                && request.binding_before == request.binding_after
-        }
-    };
-    json!({"bound": bound})
-}
-
 fn register_attempt(request: &HookPolicyFenceWindowRequestV1, budget_ms: u64) {
     let (Some(windows), Ok(now)) = (WINDOWS.get(), now_micros()) else {
         return;
@@ -311,33 +265,10 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
         }));
     }
     if request.action == "review_decide" {
-        let decision = review_retry_decision(request)
-            .ok_or_else(|| "hook_policy_fence_window_review_payload_invalid".to_owned())?;
-        if decision["decision"] == "wait" {
-            if let Some(poll) = decision.get("poll").and_then(Value::as_object) {
-                if let Some(attempt_budget_ms) =
-                    poll.get("attempt_budget_ms").and_then(Value::as_u64)
-                {
-                    register_attempt(request, attempt_budget_ms);
-                }
-            }
-        }
-        return encode_response(&json!({
-            "schema": RESULT_SCHEMA,
-            "result": {
-                "request_id": request.request_id,
-                "decision": decision,
-            },
-        }));
+        return review::evaluate(request);
     }
     if request.action == "review_bind" {
-        return encode_response(&json!({
-            "schema": RESULT_SCHEMA,
-            "result": {
-                "request_id": request.request_id,
-                "binding": review_binding_decision(request),
-            },
-        }));
+        return review::evaluate_binding(request);
     }
     if request.action == "review_enter" {
         let eligible = request.bound
@@ -534,6 +465,9 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
 
 #[path = "hook_policy_fence_window_persistence.rs"]
 mod persistence;
+
+#[path = "hook_policy_fence_window_review.rs"]
+mod review;
 
 #[cfg(test)]
 #[path = "hook_policy_fence_window_op_tests.rs"]

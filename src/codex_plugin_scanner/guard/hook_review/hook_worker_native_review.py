@@ -16,7 +16,6 @@ from ..native_policy_fence_window import (
     POLICY_UPDATE_PENDING_REASON_CODE,
     PolicySourceFenceBusyError,
     PolicySourceFenceWait,
-    native_review_binding_decision,
     native_review_fence,
     native_review_retry_decision,
     published_binding_token,
@@ -81,7 +80,12 @@ def superseded_post_tool_snapshot(
         return None
     generation = policy_snapshot.get("generation")
     try:
-        request_refresh(generation if isinstance(generation, int) and not isinstance(generation, bool) else None)
+        if time.monotonic() >= deadline:
+            return None
+        request_refresh(
+            generation if isinstance(generation, int) and not isinstance(generation, bool) else None,
+            deadline=deadline,
+        )
         refreshed = worker._native_policy_snapshot(workspace, deadline=deadline)
     except (OSError, TimeoutError, NativePolicySnapshotError):
         return None
@@ -110,6 +114,7 @@ def review_native_edge(
     snapshot = policy_snapshot
     refreshed_once = False
     fence_wait = PolicySourceFenceWait(deadline, guard_home=guard_home)
+    snapshot_holder: list[Mapping[str, object] | None] = [snapshot]
     try:
         while True:
             try:
@@ -128,20 +133,21 @@ def review_native_edge(
                     claimed_saved_allow_hash=claimed_saved_allow_hash,
                     claimed_approval_request_id=claimed_approval_request_id,
                     policy_snapshot=snapshot,
+                    snapshot_holder=snapshot_holder,
                 )
             except PolicySourceFenceBusyError:
                 # The fence refused admission before any evaluation, so the same
                 # request is retried as-is once it clears, within the deadline.
-                remaining_ms = (
-                    0
-                    if deadline is None
-                    else max(0, int((deadline - time.monotonic()) * 1000))
-                )
+                snapshot = snapshot_holder[0]
+                fence_wait.start()
+                plan_started = time.monotonic()
+                remaining_ms = 0 if deadline is None else max(0, int((deadline - plan_started) * 1000))
                 decision = native_review_retry_decision(
                     guard_home=guard_home,
                     request_id=fence_wait.request_id,
                     failure_code=POLICY_SOURCE_FENCE_ERROR,
                     event_name=event_name,
+                    elapsed_ms=fence_wait.elapsed_ms,
                     remaining_ms=remaining_ms,
                     refreshed_once=False,
                     publisher_enabled=False,
@@ -153,8 +159,18 @@ def review_native_edge(
                 # A resident predating the review-decision action still has the
                 # existing wait operation. Keep that compatibility adapter
                 # fail-closed when the new decision cannot be read.
-                if (decision is None or decision.get("decision") == "wait") and fence_wait.pause():
+                poll_value = decision.get("poll") if decision is not None else None
+                poll = poll_value if isinstance(poll_value, Mapping) else None
+                if decision is None and fence_wait.pause():
                     continue
+                if (
+                    decision is not None
+                    and decision.get("decision") == "wait"
+                    and poll is not None
+                    and fence_wait.pause(poll=poll, plan_started=plan_started)
+                ):
+                    continue
+                fence_wait.abort()
                 response = _record_unavailable_native(
                     worker,
                     payload,
@@ -170,16 +186,14 @@ def review_native_edge(
                 # The native engine rejected admission; no tool or approval result
                 # was accepted. Release the mutation lease before waiting for the
                 # publisher. Never reset the caller deadline or retry a deny verdict.
-                remaining_ms = (
-                    0
-                    if deadline is None
-                    else max(0, int((deadline - time.monotonic()) * 1000))
-                )
+                remaining_ms = 0 if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
+                snapshot = snapshot_holder[0]
                 decision = native_review_retry_decision(
                     guard_home=guard_home,
                     request_id=fence_wait.request_id,
                     failure_code=error.code,
                     event_name=event_name,
+                    elapsed_ms=fence_wait.elapsed_ms,
                     remaining_ms=remaining_ms,
                     refreshed_once=refreshed_once,
                     publisher_enabled=getattr(worker, "_publish_native_policy", False) is True,
@@ -201,8 +215,8 @@ def review_native_edge(
                 if can_refresh and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
-                    if callable(request_refresh):
-                        request_refresh(error.generation)
+                    if callable(request_refresh) and time.monotonic() < deadline:
+                        request_refresh(error.generation, deadline=deadline)
                         snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
                         refreshed = snapshot is not None and (
                             error.code == SNAPSHOT_NOT_CURRENT_ERROR or snapshot.get("mode") == "enforce"
@@ -245,6 +259,7 @@ def _review_native_edge_once(
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
+    snapshot_holder: list[Mapping[str, object] | None] | None = None,
 ) -> dict[str, object]:
     from .hook_worker_native import _record_unavailable_native
 
@@ -253,6 +268,8 @@ def _review_native_edge_once(
     # resident generation, digest and all installed floors.
     if policy_snapshot is None:
         policy_snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
+    if snapshot_holder is not None:
+        snapshot_holder[0] = policy_snapshot
     # Native evaluation and Python delivery use the same acknowledged
     # posture. A local Watch edit cannot weaken an enforcing snapshot
     # before its replacement is accepted. A missing binding takes the
@@ -305,23 +322,12 @@ def _review_native_edge_once(
             # already out of time.
         if fenced is None:
             current_binding = (
-                None
-                if unleased_binding is None
-                else published_binding_token(worker.policy_snapshot_publisher)
+                None if unleased_binding is None else published_binding_token(worker.policy_snapshot_publisher)
             )
-            binding_unchanged = native_review_binding_decision(
-                guard_home=guard_home,
-                fenced=fenced,
-                binding_before=unleased_binding,
-                binding_after=current_binding,
-                deadline=deadline,
-            )
-            # Compatibility with a resident that predates the binding action
-            # retains the old local equality check. A missing token remains a
-            # fail-closed answer in either path.
-            if binding_unchanged is None:
-                binding_unchanged = unleased_binding is not None and current_binding == unleased_binding
-            if not binding_unchanged:
+            # Keep the final binding check local. A resident round trip that
+            # compares two historical tokens would widen the race window
+            # without observing a publication that commits during that call.
+            if unleased_binding is None or current_binding != unleased_binding:
                 # Reached without the lease, and a control mutation published
                 # across it. Honouring this response could allow a command, or
                 # claim a saved approval, against the policy being replaced.
