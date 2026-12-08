@@ -58,7 +58,10 @@ fn a_qoder_daemon_post_carries_the_budget_its_bridge_waits() {
     let hinted = hinted_data("qoder", data, transport);
     let parsed: Value = serde_json::from_str(&hinted).unwrap();
     let hinted_ms = parsed["guard_remaining_ms"].as_u64().unwrap();
-    assert!(hinted_ms <= 1_500, "hint {hinted_ms} promises more than this post waits");
+    assert!(
+        hinted_ms <= 1_500,
+        "hint {hinted_ms} promises more than this post waits"
+    );
     assert!(hinted_ms > 0, "a post with time left hints it");
     assert!(
         hinted_ms < DAEMON_BUDGET.as_millis() as u64,
