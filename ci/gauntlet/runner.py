@@ -102,6 +102,8 @@ REPO = HERE.parents[1]
 # continuing past one spends the rest of the catalog on an attempt that can
 # neither pass nor be run again.
 PRODUCT_FAILURES = frozenset({"false-positive", "false-negative", "task-incomplete"})
+# Cases whose listed command runs the host's own `node`, with no fixture runtime.
+HOST_NODE_CASES = frozenset({"omp-native-node-help-usage-probe"})
 
 
 def disqualifying(result: dict[str, Any]) -> bool:
@@ -629,9 +631,10 @@ def run_suite(
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
         raise ValueError("unknown scenario selection")
     selected = tuple(s for s in catalog if not selected_ids or s.id in selected_ids)
-    # Only the workspace runner cases need Node, so a selection without them
-    # runs on a host that has none.
-    if any(scenario.id in WORKSPACE_RUNNER_CASES for scenario in selected) and shutil.which("node") is None:
+    # Only the workspace runner cases and the cases that call the host's own
+    # Node need it, so a selection without them runs on a host that has none.
+    needs_node = WORKSPACE_RUNNER_CASES | HOST_NODE_CASES
+    if any(scenario.id in needs_node for scenario in selected) and shutil.which("node") is None:
         raise RuntimeError("Gauntlet prerequisite is missing: node")
     parent = lane.work_root if lane is not None else (work_root or output.parent).resolve()
     parent.mkdir(parents=True, exist_ok=True)
