@@ -80,6 +80,12 @@ fn a_search_names_the_identifiers_of_its_pattern() {
     assert_eq!(searched_names("Bash", &recursive), ["urlize"]);
     let extended = json!({"command": "grep -E 'urlize|Cycler' src"});
     assert_eq!(searched_names("Bash", &extended), ["urlize", "Cycler"]);
+    let fixed = json!({"command": r"grep -F '\urlize' src"});
+    assert_eq!(searched_names("Bash", &fixed), ["urlize"]);
+    let replaced = json!({"command": "rg -r NEW urlize src"});
+    assert_eq!(searched_names("Bash", &replaced), ["urlize"]);
+    let encoded = json!({"command": "rg -E latin1 urlize src"});
+    assert_eq!(searched_names("Bash", &encoded), ["urlize"]);
     let shell = json!({"command": "cd src && grep -rn \"def urlize\" pkg | head -5"});
     assert_eq!(searched_names("Bash", &shell), ["urlize"]);
     let rg = json!({"command": "rg -n -e 'import_string' --type py src"});

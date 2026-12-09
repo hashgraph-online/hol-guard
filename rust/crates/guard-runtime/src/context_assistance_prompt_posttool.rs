@@ -40,6 +40,10 @@ const NOISE: [&str; 21] = [
 /// Search programs whose first operand is a pattern.
 const SEARCHERS: [&str; 5] = ["grep", "rg", "egrep", "ag", "ack"];
 
+/// Short options only ripgrep reads with a value: `-r` (replace) and `-E`
+/// (encoding). grep reads them as flags (recursive, extended regex).
+const RG_VALUED: [&str; 2] = ["-r", "-E"];
+
 /// Search options written apart from the value they take, as in
 /// `rg --type py NAME` or `grep --include '*.py' NAME`, so the value is not
 /// read as the pattern.
@@ -198,17 +202,24 @@ fn segment_names(words: &[String]) -> Vec<String> {
         _ if SEARCHERS.contains(&program) => args,
         _ => return Vec::new(),
     };
+    let rg = program == "rg";
     let mut patterns = Vec::new();
+    let mut fixed = false;
     let mut at = 0;
     while at < args.len() {
         let word = &args[at];
+        if word == "--fixed-strings"
+            || (word.starts_with('-') && !word.starts_with("--") && word.contains('F'))
+        {
+            fixed = true;
+        }
         if word == "-e" || word == "--regexp" {
             patterns.extend(args.get(at + 1).cloned());
             at += 2;
             continue;
         }
         if word.starts_with('-') {
-            at += if VALUED.contains(&word.as_str()) {
+            at += if VALUED.contains(&word.as_str()) || (rg && RG_VALUED.contains(&word.as_str())) {
                 2
             } else {
                 1
@@ -222,7 +233,13 @@ fn segment_names(words: &[String]) -> Vec<String> {
     }
     patterns
         .iter()
-        .flat_map(|pattern| identifiers(pattern))
+        .flat_map(|pattern| {
+            if fixed {
+                words_in(pattern)
+            } else {
+                identifiers(pattern)
+            }
+        })
         .collect()
 }
 
@@ -272,9 +289,14 @@ fn shell_segments(text: &str) -> Vec<Vec<String>> {
 /// The names a pattern spells, with regex escapes such as `\b` or `\w`
 /// dropped first so `\burlize\b` names `urlize`.
 fn identifiers(pattern: &str) -> Vec<String> {
-    let plain = ESCAPE.replace_all(pattern, " ");
+    words_in(&ESCAPE.replace_all(pattern, " "))
+}
+
+/// The names `text` spells as written, for a fixed-string pattern (`-F`)
+/// whose backslashes are literal characters, not escapes.
+fn words_in(text: &str) -> Vec<String> {
     IDENT
-        .find_iter(&plain)
+        .find_iter(text)
         .map(|found| found.as_str().to_owned())
         .collect()
 }
