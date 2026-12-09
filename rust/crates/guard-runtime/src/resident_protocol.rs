@@ -146,8 +146,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     if cfg!(windows) {
         features.push("authenticated-loopback-resident-v1".into());
     }
-    // The MCP stdio session child runs in a process group on unix and in a
-    // kill-on-close JobObject on Windows.
+    // MCP stdio uses Unix process groups and Windows kill-on-close JobObjects.
     if cfg!(any(unix, windows)) {
         features.push(crate::restricted_backend::FEATURE.into());
         features.push(guard_contracts::MCP_STDIO_SESSION_FEATURE.into());
