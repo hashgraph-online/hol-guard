@@ -82,8 +82,10 @@ fn sentences(text: &str) -> impl Iterator<Item = &str> {
 }
 
 fn sentence_asks_for_browser(sentence: &str) -> bool {
+    // `-` and `_` join a compound into one word, so `browser-note` or
+    // `browser_connect` (names of things) do not count as "browser".
     let words: Vec<&str> = sentence
-        .split(|c: char| !c.is_ascii_alphanumeric())
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .filter(|word| !word.is_empty())
         .collect();
     words

@@ -42,6 +42,8 @@ fn browser_work_is_recognised() {
          Add a test for it.",
         "Match the browser's URL parsing; the unit test covers it",
         "Update the openssl pin and the browsers field in package.json",
+        "check the browser-note unit test result, then open a PR for it",
+        "run the browser_connect tests and open the log",
     ] {
         assert!(!asks_for_browser(prompt), "{prompt}");
     }
