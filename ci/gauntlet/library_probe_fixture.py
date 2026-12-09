@@ -93,7 +93,27 @@ LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(
     _LARGE_LIBRARY_RECIPE.format(n=n) for n in range(90)
 )
 
+# A template-engine style utility module: it quotes URLs with
+# `urllib.parse` and loads objects by dotted name with `__import__`. The
+# dynamic lookup counted the parse-only import as a network client, so
+# inline source calling one of its helpers waited for review instead of
+# running in a sandbox that withholds the network anyway.
+URL_HELPERS_CASE = "omp-native-shell-python-inline-imports-a-url-quoting-lib-that-loads-by-name"
+URL_HELPERS_PATH = "urlkit/__init__.py"
+URL_HELPERS_MODULE = (
+    '"""Text and URL helpers."""\n\n'
+    "from urllib.parse import quote_from_bytes\n\n\n"
+    "def import_string(import_name):\n"
+    '    """Import an object given its dotted name."""\n'
+    "    module, obj = import_name.rsplit('.', 1)\n"
+    "    return getattr(__import__(module, None, None, [obj]), obj)\n\n\n"
+    "def urlize(text):\n"
+    '    """Quote ``text`` for use in a URL path."""\n'
+    "    return quote_from_bytes(text.encode('utf-8'), safe='@/')\n"
+)
+
 LIBRARY_PROBE_MODULES = {
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
+    URL_HELPERS_CASE: (URL_HELPERS_PATH, URL_HELPERS_MODULE),
 }
