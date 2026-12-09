@@ -137,28 +137,60 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
+    let Some(request_id) = bounded_ascii(body.get("request_id"), 128) else {
+        return (400, json!({"error":"request_id_required"}));
+    };
+    let Some(member_index) = body.get("member_index").and_then(Value::as_u64) else {
+        return (400, json!({"error":"member_index_required"}));
+    };
+    let Ok(member_index) = u32::try_from(member_index) else {
+        return (400, json!({"error":"member_index_invalid"}));
+    };
     let mut state = load(home);
+    let Some(network_index) = state
+        .networks
+        .iter_mut()
+        .position(|network| network.network_id == network_id)
+    else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    if let Some(receipt) = state.networks[network_index].mls_removal_receipt.as_ref() {
+        if receipt.request_id != request_id {
+            return (409, json!({"error":"network_mls_removal_in_flight"}));
+        }
+        return (
+            201,
+            json!({"network_id":network_id,"commit":receipt.commit,"state":"member_removed","deduplicated":true,"plaintext":false}),
+        );
+    }
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
     };
-    let Ok(commit) = group.remove_first_other_member() else {
+    let Ok(commit) = group.remove_member_at(member_index) else {
         return (409, json!({"error":"network_mls_membership_change_failed"}));
     };
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
-    if let Some(network) = network_mut(&mut state, &network_id) {
-        network.mls_snapshot = Some(encode(&snapshot));
-    } else {
-        return (404, json!({"error":"network_not_found"}));
-    }
+    let network = &mut state.networks[network_index];
+    network.mls_snapshot = Some(encode(&snapshot));
+    network.mls_removal_receipt = Some(MlsRemovalReceipt {
+        request_id,
+        member_index,
+        commit: encode(&commit),
+    });
+    let commit = network
+        .mls_removal_receipt
+        .as_ref()
+        .map(|receipt| receipt.commit.clone())
+        .expect("removal receipt stored");
     if save(home, &state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
     }
     (
         201,
-        json!({"network_id":network_id,"commit":encode(&commit),"state":"member_removed","plaintext":false}),
+        json!({"network_id":network_id,"commit":commit,"state":"member_removed","deduplicated":false,"plaintext":false}),
     )
 }
 

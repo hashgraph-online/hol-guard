@@ -16,6 +16,9 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     if !guard_contracts::envelope_lifetime_valid(&envelope, std::time::SystemTime::now()) {
         return (400, json!({"error":"message_expired_or_invalid_lifetime"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if !state
         .networks
@@ -151,6 +154,9 @@ pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
     if package.validate().is_err() {
         return (400, json!({"error":"validation_failed"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if state
         .context_proposals
@@ -206,6 +212,9 @@ pub(crate) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
     };
     let effect_digest = effect_digest(&effect);
     if response.decision == "allow" {
+        let _state_lock = NETWORK_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut state = load(home);
         if !state
             .hook_effects
@@ -252,6 +261,9 @@ pub(crate) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str)
         "receive" => "received",
         _ => return (404, json!({"error":"not_found"})),
     };
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if let Err(error) = transition_hook_effect(&mut state, effect_digest, next_state) {
         return error;
@@ -298,6 +310,9 @@ pub(crate) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
     if request.validate().is_err() {
         return (400, json!({"error":"validation_failed"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if let Some(existing) = state
         .work
@@ -373,6 +388,9 @@ pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
     if work_id.is_empty() || work_id.len() > 256 || !work_id.is_ascii() {
         return (400, json!({"error":"validation_failed"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     let Some(index) = state
         .work

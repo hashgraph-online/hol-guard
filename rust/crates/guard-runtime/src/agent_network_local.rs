@@ -79,6 +79,9 @@ struct Network {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mls_snapshot: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mls_removal_receipt: Option<MlsRemovalReceipt>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -86,6 +89,15 @@ impl Drop for Network {
     fn drop(&mut self) {
         self.mls_snapshot.zeroize();
     }
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MlsRemovalReceipt {
+    pub(crate) request_id: String,
+    pub(crate) member_index: u32,
+    pub(crate) commit: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

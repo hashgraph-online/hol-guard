@@ -49,6 +49,9 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if hex::encode(key_digest.finalize()) != fingerprint_sha256 {
         return (400, json!({"error":"fingerprint_mismatch"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if !state
         .networks
@@ -197,6 +200,9 @@ pub(crate) fn recovery(home: &Path, action: Option<&str>) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if let Some(action) = action {
         if action != "acknowledge" {
@@ -233,6 +239,9 @@ pub(crate) fn context_action(
     if package_id.is_empty() || package_id.len() > 256 || !package_id.is_ascii() {
         return (400, json!({"error":"validation_failed"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let next_state = match action {
         "admit" => "admitted",
         "reject" => "rejected",

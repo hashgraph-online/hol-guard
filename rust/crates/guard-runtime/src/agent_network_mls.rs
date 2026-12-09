@@ -431,6 +431,29 @@ impl LocalMlsGroup {
             .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
     }
 
+    pub fn remove_member_at(&mut self, member_index: u32) -> Result<Vec<u8>, String> {
+        self.require_active()?;
+        let index = LeafNodeIndex::new(member_index);
+        if index == self.group.own_leaf_index()
+            || !self.group.members().any(|member| member.index == index)
+        {
+            return Err("MLS member is not removable".to_string());
+        }
+        let (commit, welcome, _) = self
+            .group
+            .remove_members(&self.member.provider, &self.member.signer, &[index])
+            .map_err(|error| format!("remove MLS member: {error:?}"))?;
+        if welcome.is_some() {
+            return Err("unexpected MLS Welcome during removal".to_string());
+        }
+        self.group
+            .merge_pending_commit(&self.member.provider)
+            .map_err(|error| format!("merge MLS removal commit: {error:?}"))?;
+        commit
+            .tls_serialize_detached()
+            .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
+    }
+
     #[allow(dead_code)]
     pub fn apply_commit(&mut self, serialized_commit: &[u8]) -> Result<(), String> {
         self.require_active()?;
