@@ -226,6 +226,7 @@ def test_parent_exit_cleans_up_descendants(native_hook_force, tmp_path, capsys, 
     lock_path = tmp_path / "descendant.lock"
     ready_path = tmp_path / "descendant.ready"
     stop_path = tmp_path / "descendant.stop"
+    natural_exit_path = tmp_path / "descendant.natural-exit"
     child = (
         "import fcntl, pathlib, sys, time\n"
         "lock = open(sys.argv[1], 'a')\n"
@@ -235,6 +236,8 @@ def test_parent_exit_cleans_up_descendants(native_hook_force, tmp_path, capsys, 
         "deadline = time.monotonic() + 15\n"
         "while not stop.exists() and time.monotonic() < deadline:\n"
         "    time.sleep(0.01)\n"
+        "if not stop.exists():\n"
+        "    pathlib.Path(sys.argv[4]).touch()\n"
     )
     parent = (
         "import pathlib, subprocess, sys, time\n"
@@ -261,7 +264,15 @@ def test_parent_exit_cleans_up_descendants(native_hook_force, tmp_path, capsys, 
     elif outcome == "signal":
         parent += "import os, signal; os.kill(os.getpid(), signal.SIGTERM)\n"
     try:
-        arguments = [sys.executable, "-c", parent, str(lock_path), str(ready_path), str(stop_path)]
+        arguments = [
+            sys.executable,
+            "-c",
+            parent,
+            str(lock_path),
+            str(ready_path),
+            str(stop_path),
+            str(natural_exit_path),
+        ]
         if outcome == "supervisor-killed":
             from codex_plugin_scanner.guard.codex_hook_launch_runtime import launcher_popen_options
             from codex_plugin_scanner.guard.native_runtime import _isolated_environment
@@ -314,6 +325,7 @@ def test_parent_exit_cleans_up_descendants(native_hook_force, tmp_path, capsys, 
             while True:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    assert not natural_exit_path.exists(), "descendant exited naturally before cleanup probe"
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
