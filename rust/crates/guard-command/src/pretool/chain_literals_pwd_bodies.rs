@@ -106,3 +106,16 @@ pub(super) fn steers(
                     .map(|&(from, to)| &chars[from..to]),
             ))
 }
+
+/// Whether a step runs `echo`, or `printf` with no option that could be
+/// `-v`, under its own name with no leading assignment: such a step writes
+/// to its output and sets no variable, whatever words it prints.
+pub(super) fn prints_only(stage: &[(usize, usize)], chars: &[char]) -> bool {
+    match command_word(stage, 0, chars) {
+        Some(Some(word)) if word == "echo" => true,
+        Some(Some(word)) if word == "printf" => {
+            !super::sets_a_variable(stage[1..].iter().map(|&(from, to)| &chars[from..to]))
+        }
+        _ => false,
+    }
+}

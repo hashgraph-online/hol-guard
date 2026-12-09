@@ -359,12 +359,17 @@ fn rg_arguments_pass(
             // A broad search of only parent directories traverses unrelated
             // sibling projects. Named sibling paths still use canonical
             // provenance checks; `rg pattern ../` reviews above the repo root.
+            // A `--files` listing reads no contents, so `..` there owes only
+            // the names-only proof an absolute parent path owes.
             let directories: Vec<_> = argument
                 .split('/')
                 .filter(|part| !part.is_empty() && *part != ".")
                 .collect();
             let only_parents = !directories.is_empty() && directories.iter().all(|p| *p == "..");
-            if only_parents && !tree::parent_root_inside_repository(argument, context) {
+            if only_parents
+                && !paths_only
+                && !tree::parent_root_inside_repository(argument, context)
+            {
                 return false;
             }
             roots.push(argument);
@@ -461,10 +466,21 @@ fn rg_arguments_pass(
     // arguments, so `--pre`, `--hidden` or `--no-ignore` there would undo
     // every check above. A stdin filter walks no files, so the config's
     // file options have nothing to act on.
+    // A root that only climbs is read as the directory it climbs to, the way
+    // the names-only proof reads it.
+    let folded_roots: Vec<String> = walked_roots
+        .iter()
+        .map(|root| {
+            names_only::folded_climb(root, context)
+                .and_then(|path| path.to_str().map(str::to_owned))
+                .unwrap_or_else(|| (*root).to_owned())
+        })
+        .collect();
+    let folded_roots: Vec<&str> = folded_roots.iter().map(String::as_str).collect();
     let scope: &[&str] = if walked_roots.is_empty() {
         &["."]
     } else {
-        &walked_roots
+        &folded_roots
     };
     // An option that takes a value and gets none (`rg PATTERN src -r`) is a
     // usage error: rg exits before it opens anything. That holds only for the
@@ -510,7 +526,9 @@ fn names_only_globs_proven(arguments: &[String], roots: &[&str], context: ReadCo
     let Some(expanded) = roots
         .iter()
         .map(|root| {
-            tree::expanded_operand(root, context).and_then(|path| path.to_str().map(str::to_owned))
+            names_only::folded_climb(root, context)
+                .or_else(|| tree::expanded_operand(root, context))
+                .and_then(|path| path.to_str().map(str::to_owned))
         })
         .collect::<Option<Vec<String>>>()
     else {
