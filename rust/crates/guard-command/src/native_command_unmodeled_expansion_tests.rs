@@ -336,8 +336,10 @@ fn a_loader_or_npm_variable_sends_the_syntax_check_chain_to_review() {
         let plain = decision_in(&controls, home.path(), command);
         let exported = decision_with_names(&controls, home.path(), command, &["LD_LIBRARY_PATH"]);
         // The variable changes nothing for these, and none of them reaches
-        // a review or an allow in either environment.
-        if exported != plain || !matches!(plain.0.as_str(), "block" | "sandbox-required") {
+        // an allow in either environment. Which refusal they get depends on
+        // the host, so it is not pinned here: a host that cannot run the
+        // sandbox from its install root answers with a generic review.
+        if exported != plain || plain.0 == "allow" {
             moved.push(format!("{command}: {plain:?} / {exported:?}"));
         }
     }
