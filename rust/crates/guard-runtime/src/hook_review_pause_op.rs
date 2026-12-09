@@ -6,8 +6,9 @@
 //! precedence here prevents a later queue or retry branch from accidentally
 //! outranking a block or a saved decision.
 
+use guard_command::hook_responses::{pre_tool, Object};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-request.v1";
@@ -63,6 +64,15 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
         "schema": RESULT_SCHEMA,
         "result": {"request_id": request.request_id, "action": action},
     }))
+}
+
+/// Render a disposition that the pause planner has already selected.
+/// Keeping the status marker beside the resident's precedence decision makes
+/// saved, custom, and retry reuse responses use one canonical response shape.
+pub(crate) fn render_response(harness: &str, verdict: &Object, status: &str) -> Value {
+    let mut response = pre_tool(harness, verdict);
+    response.insert("approval_reuse_status".to_owned(), json!(status));
+    Value::Object(response)
 }
 
 #[cfg(test)]

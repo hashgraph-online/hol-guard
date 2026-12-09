@@ -741,7 +741,7 @@ pub(crate) mod pi;
 #[path = "hook_direct_saved_decision.rs"]
 pub(crate) mod saved_decision;
 #[path = "hook_direct_workspace.rs"]
-mod workspace;
+pub(crate) mod workspace;
 
 #[cfg(all(test, unix))]
 #[path = "hook_direct_tests.rs"]

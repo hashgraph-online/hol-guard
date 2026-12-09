@@ -40,7 +40,7 @@ use crate::connector_setup::grant_lifts;
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 use crate::policy_store::policy_store_direct_lane::DirectLaneBinding;
 use crate::policy_store::PolicySnapshotStore;
-use guard_command::hook_responses::{pre_tool, Object};
+use guard_command::hook_responses::Object;
 use guard_contracts::{HOOK_RENDER_MAX_BYTES, NATIVE_EXACT_ACTION_MAX_BYTES};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -386,9 +386,7 @@ pub(crate) fn render(harness: &str, verdict: &Object, status: &str) -> Option<Va
 /// Render a verdict already held by the resident, without budgeting for an
 /// extra serialized request to the daemon.
 pub(crate) fn render_approval(harness: &str, verdict: &Object, status: &str) -> Value {
-    let mut response = pre_tool(harness, verdict);
-    response.insert("approval_reuse_status".to_owned(), json!(status));
-    Value::Object(response)
+    crate::hook_review_pause_op::render_response(harness, verdict, status)
 }
 
 /// `_native_review_is_approvable`: a review the user answers. The user's own
