@@ -161,9 +161,33 @@ fn records_a_commit_message(executable: &str, segment: &CommandSegmentV1) -> boo
 /// left for the command itself to do. Every other filter, and `cat` with
 /// arguments, still has the files it names read.
 pub(super) fn is_bare_cat(model: &CanonicalCommandV1) -> bool {
-    model.segments.len() == 1
-        && model.segments[0].executable.as_deref() == Some("cat")
-        && model.segments[0].arguments.is_empty()
+    model.segments.len() == 1 && bare_cat(&model.segments[0])
+}
+
+/// A plain `cd DIR` and then the bare `cat` of [`is_bare_cat`], each a
+/// pipeline of its own: `cd /repo && cat > /tmp/t.py <<'EOF'`. The caller
+/// takes this only for absolute temporary targets, which a `cd` cannot move,
+/// and keeps the `cd` in the projected text so its directory is still proven.
+pub(super) fn is_cd_then_bare_cat(model: &CanonicalCommandV1) -> bool {
+    let [cd, cat] = model.segments.as_slice() else {
+        return false;
+    };
+    cd.executable.as_deref() == Some("cd")
+        && cd.pipeline_index == 0
+        && cd.wrapper_chain.is_empty()
+        && cd.environment_names.is_empty()
+        && !cd.path_overridden
+        && matches!(cd.arguments.as_slice(), [operand] if !operand.starts_with('-'))
+        && cat.pipeline_index == 0
+        && bare_cat(cat)
+}
+
+fn bare_cat(segment: &crate::CommandSegmentV1) -> bool {
+    segment.executable.as_deref() == Some("cat")
+        && segment.arguments.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && segment.environment_names.is_empty()
+        && !segment.path_overridden
 }
 
 /// Read a `<<< WORD` here-string off the text, leaving the command behind.
@@ -295,6 +319,7 @@ pub(in crate::pretool) fn skip_bodies(
     heredocs: &mut Vec<(String, bool)>,
     programs: &mut Vec<bool>,
     wide: &mut bool,
+    workspace: Option<&std::path::Path>,
 ) -> Option<usize> {
     if heredocs.len() != programs.len() {
         return None;
@@ -333,7 +358,7 @@ pub(in crate::pretool) fn skip_bodies(
             };
             if !crate::native_command_controls::python_is_builtin_only(&body) {
                 *wide = true;
-                if !python_program_fits(&body) {
+                if !python_program_fits(&body, workspace) {
                     return None;
                 }
             }
@@ -357,7 +382,7 @@ pub(in crate::pretool) fn skip_bodies(
 /// strings masked (`python_text`).
 /// Such a program is only taken when it is the whole command
 /// (`script_content::fed::python_alone`).
-fn python_program_fits(body: &[&str]) -> bool {
+fn python_program_fits(body: &[&str], workspace: Option<&std::path::Path>) -> bool {
     // skip_bodies strips the LF before the closing heredoc delimiter.
     // Restore it so final CRLF and Python physical lines are represented exactly.
     let source = format!("{}\n", body.join("\n"));
@@ -373,7 +398,7 @@ fn python_program_fits(body: &[&str]) -> bool {
         )
         && !crate::pretool::script_content::host_reach::python_reaches_host(
             &source,
-            &crate::pretool::script_content::host_reach::Graph::of(&[&source]),
+            &crate::pretool::script_content::host_reach::Graph::of(&[&source]).within(workspace),
         )
 }
 

@@ -118,6 +118,12 @@ fn decide_once(
             page::Checked::Unpaged(unpaged) => resolved = *unpaged,
         }
     }
+    if legged.is_none() {
+        if let Some(answer) = page::probe_unknown(request, &resolved.decision) {
+            return Ok(answer);
+        }
+    }
+    page::mark_confirmed(request, &mut resolved.decision);
     let asks = admitted.blocked_request_mode() == Some(ASK_MODE);
     // A package call is answered by its own lane, under the package policy and
     // the tool authority together, so none of the tool-only route below runs

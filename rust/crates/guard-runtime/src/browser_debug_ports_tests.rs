@@ -428,3 +428,73 @@ fn recording_a_launch_drops_idle_sessions() {
         .unwrap();
     assert_eq!(ports, 1, "its port rows go with it");
 }
+
+/// BP-T040: when the harness reports its session ended, that session's browser sessions and their
+/// debugging ports go with it. Another session, and any other lifecycle event, leave them.
+#[test]
+fn an_ended_harness_session_drops_its_debugging_ports() {
+    let home = tempfile::tempdir().unwrap();
+    let guard_home = home.path().to_str().unwrap();
+    // No store yet: nothing to drop, and no store is created.
+    on_lifecycle_event("sessionend", guard_home, HARNESS, &end("session-a"));
+    assert!(!home.path().join(STORE_FILE_NAME).exists());
+
+    run(home.path(), &bash("session-a", LAUNCH), "allow");
+    run(home.path(), &bash("session-b", LAUNCH), "allow");
+    let held = |session: &str| run(home.path(), &bash(session, READ), "allow").minimum_action;
+    assert_eq!(held("session-a"), "review");
+
+    on_lifecycle_event("stop", guard_home, HARNESS, &end("session-a"));
+    on_lifecycle_event("sessionend", guard_home, "codex", &end("session-a"));
+    assert_eq!(held("session-a"), "review");
+
+    on_lifecycle_event("sessionend", guard_home, HARNESS, &end("session-a"));
+    assert_eq!(held("session-a"), "allow");
+    assert_eq!(held("session-b"), "review");
+    // A payload that names no session ends none.
+    on_lifecycle_event("sessionend", guard_home, HARNESS, &serde_json::Map::new());
+    assert_eq!(held("session-b"), "review");
+}
+
+fn end(session: &str) -> serde_json::Map<String, Value> {
+    json!({"session_id": session, "hook_event_name": "SessionEnd", "reason": "exit"})
+        .as_object()
+        .unwrap()
+        .clone()
+}
+
+fn cursor_mcp_navigate(tool_input: Value, launch: &str) -> Value {
+    json!({
+        "conversation_id": "conversation-a",
+        "hook_event_name": "beforeMCPExecution",
+        "tool_name": "browser_navigate",
+        "tool_input": tool_input,
+        "command": launch,
+    })
+}
+
+#[test]
+fn a_cursor_mcp_call_is_read_by_its_arguments_not_its_servers_launch_line() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = "npx @playwright/mcp --headless";
+    let url = "http://127.0.0.1:9222/json/version";
+    for tool_input in [json!({"url": url}), json!(format!("{{\"url\":\"{url}\"}}"))] {
+        let payload = cursor_mcp_navigate(tool_input, launch);
+        let reached = apply(home.path(), "cursor", &payload, NOW, result("allow"));
+        assert_eq!(reached.reason_code, DEBUG_PORT_REVIEW);
+        assert_eq!(reached.reason, CONVENTIONAL_PORT_REASON);
+    }
+    // A bridge-relabelled call reads the same way.
+    let mut relabelled = cursor_mcp_navigate(json!({"url": url}), launch);
+    relabelled["hook_event_name"] = json!("PreToolUse");
+    relabelled["cursor_source_hook_event"] = json!("beforeMCPExecution");
+    let reached = apply(home.path(), "cursor", &relabelled, NOW, result("allow"));
+    assert_eq!(reached.reason, CONVENTIONAL_PORT_REASON);
+    // A loopback endpoint in the launch line is not where this call goes.
+    let attached = cursor_mcp_navigate(
+        json!({"url": "http://127.0.0.1:5173/"}),
+        "npx @playwright/mcp --cdp-endpoint http://127.0.0.1:9222",
+    );
+    let kept = apply(home.path(), "cursor", &attached, NOW, result("allow"));
+    assert_eq!(kept.minimum_action, "allow");
+}

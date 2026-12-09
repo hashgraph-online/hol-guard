@@ -19,6 +19,9 @@ _ALLOWED = frozenset(
         # The desktop-notice opt-out the resident drain honours.
         "HOL_GUARD_DESKTOP_NOTIFICATIONS",
         "HOL_GUARD_NATIVE_DIAGNOSTIC",
+        # The loopback provider stub a Gauntlet case serves; the resident honours it only for
+        # fixture provider ids (`provider_integration_fixture`).
+        "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN",
         # Dedicated opt-in for the resident's supply-chain test seams; kept
         # separate from diagnostics so diagnostics alone never enable them.
         "HOL_GUARD_RESIDENT_TEST_SEAMS",

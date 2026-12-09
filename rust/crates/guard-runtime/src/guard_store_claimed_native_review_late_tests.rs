@@ -1,0 +1,122 @@
+//! A claiming retry that reaches the store after its answer-by time.
+
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+use crate::guard_store_cmd_vectors_tests::dump;
+use crate::guard_store_native_review_consume_tests::{call, settle_home};
+
+fn effects(home: &std::path::Path) -> Value {
+    dump(
+        &Connection::open(home.join("guard.db")).unwrap(),
+        "guard_continuation_effects",
+        "effect_key",
+    )
+}
+
+/// The harness has stopped waiting for a late claiming retry, so the Allow
+/// once behind it stays for the next retry, which takes it in time.
+#[test]
+fn a_late_claim_keeps_the_approve_once_behind_it() {
+    let (home, mut args) = settle_home("claimed-late-keeps-allow", false);
+    args["claim_saved_approval"] = Value::Bool(true);
+    args["claimed_saved_allow_hash"] = Value::from("not-the-reviewed-hash");
+    args["claimed_approval_request_id"] = Value::Null;
+    args["spend_before_ms"] = Value::from(1);
+    let reply = call(&home, &args, "settle_claimed_native_review");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], "pending", "{reply}");
+    assert_eq!(effects(&home), serde_json::json!([]));
+    args["spend_before_ms"] = Value::from(i64::MAX);
+    let reply = call(&home, &args, "settle_claimed_native_review");
+    assert_eq!(reply["payload"], "allowed", "{reply}");
+    let reply = call(&home, &args, "settle_claimed_native_review");
+    assert_eq!(reply["payload"], Value::Null, "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_final_spend_requires_an_accepted_response_and_authority_to_claim() {
+    let (home, mut args) = settle_home("claimed-final-review", false);
+    args["claim_saved_approval"] = json!(true);
+    args["claimed_saved_allow_hash"] = json!("not-the-reviewed-hash");
+    args["claimed_approval_request_id"] = Value::Null;
+    args["spend_before_ms"] = json!(i64::MAX);
+    for evidence in [
+        json!({}),
+        json!({"approval_reuse_status": null}),
+        json!({"approval_reuse_status": true}),
+        json!({"approval_reuse_status": "blocked"}),
+    ] {
+        args["final_review"] = evidence;
+        assert_eq!(
+            call(&home, &args, "finish_claimed_native_review")["payload"],
+            "unchanged"
+        );
+    }
+    args["final_review"] = json!({"approval_reuse_status": "accepted"});
+    args["claim_saved_approval"] = json!(false);
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        "unchanged"
+    );
+    assert_eq!(effects(&home), json!([]));
+    args["claim_saved_approval"] = json!(true);
+    args["spend_before_ms"] = json!(1);
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        "pending"
+    );
+    args["spend_before_ms"] = json!(i64::MAX);
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        "allowed"
+    );
+    assert_eq!(
+        call(&home, &args, "finish_claimed_native_review")["payload"],
+        Value::Null
+    );
+}
+
+/// Lateness never turns a Keep blocked into a pending allow.
+#[test]
+fn a_late_claim_still_reports_a_block() {
+    let (home, mut args) = settle_home("claimed-late-block", true);
+    args["claim_saved_approval"] = Value::Bool(true);
+    args["claimed_saved_allow_hash"] = Value::from("not-the-reviewed-hash");
+    args["spend_before_ms"] = Value::from(1);
+    let reply = call(&home, &args, "settle_claimed_native_review");
+    assert_eq!(reply["payload"], "blocked", "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_claimed_payload_uses_the_native_payload_facts_owner() {
+    let (home, mut args) = settle_home("claimed-payload-facts", false);
+    Connection::open(home.join("guard.db"))
+        .unwrap()
+        .execute(
+            "update approval_requests set artifact_id = 'claude-code:native-pretool:Bash' where request_id = 'r1'",
+            [],
+        )
+        .unwrap();
+    let identity = args["artifact_hash"].clone();
+    let args_object = args.as_object_mut().unwrap();
+    args_object.remove("artifact_hash");
+    args_object.remove("artifact_id");
+    args_object.remove("artifact_name");
+    args_object.remove("launch_target");
+    args["claimed_saved_allow_hash"] = identity.clone();
+    args["identity"] = identity;
+    args["payload"] = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "cat .env"}
+    });
+    args["claim_saved_approval"] = Value::Bool(true);
+    args["spend_before_ms"] = Value::from(i64::MAX);
+    let reply = call(&home, &args, "settle_claimed_native_review");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], "allowed", "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
+}

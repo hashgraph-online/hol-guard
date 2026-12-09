@@ -70,12 +70,22 @@ FIXED = {
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
     "agent": "Agent",
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "task_get": "TaskGet",
+    "monitor": "Monitor",
     "edit": "edit",
     "goal": "goal",
     # Claude desktop app tools; the case carries the app's `mcp_server` record.
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # Abstract tools upstream Pi also ships; omp-only tools (eval, task, todo, glob, ...) are not mirrored.
 PI_TOOLS = frozenset({"shell", "read", "write", "grep", "ls"})
@@ -199,6 +209,9 @@ def expand() -> list[ReplayCase]:
         # The replay runs every case in one environment, so it cannot model
         # a case that depends on an inherited variable.
         if entry.get("environment"):
+            continue
+        # A submitted prompt has no tool call to replay; the benign gate sends it.
+        if entry["tool"] == "prompt":
             continue
         # The workspace sandbox exists on macOS and on Linux only where the
         # host offers it. A case it is the only allow route for would measure
@@ -349,7 +362,8 @@ _IDENTITY_GITCONFIG = "[user]\n\tname = Fixture Author\n\temail = fixture@exampl
 
 def write_mcp_launches(home: Path) -> None:
     """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it,
-    and in Cursor's and Oh My Pi's user ``mcp.json``.
+    in Cursor's and Oh My Pi's user ``mcp.json``, and under ``mcp.servers`` in Z Code's user
+    ``config.json``.
 
     The hook lifts a routine browser call only for a server whose plain launch it can read, so a
     replayed call needs the same declaration a real install has.
@@ -364,11 +378,22 @@ def write_mcp_launches(home: Path) -> None:
     for config_dir in (home / ".cursor", home / ".omp" / "agent"):
         config_dir.mkdir(parents=True, exist_ok=True)
         (config_dir / "mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    zcode = home / ".zcode" / "cli"
+    zcode.mkdir(parents=True, exist_ok=True)
+    zcode_config = zcode / "config.json"
+    # Z Code's file also holds the hooks Guard installs, so the servers are added to it.
+    settings = json.loads(zcode_config.read_text(encoding="utf-8")) if zcode_config.exists() else {}
+    settings.setdefault("mcp", {}).setdefault("servers", {}).update(servers)
+    zcode_config.write_text(json.dumps(settings), encoding="utf-8")
     codex = home / ".codex"
     codex.mkdir(parents=True, exist_ok=True)
     config = codex / "config.toml"
-    existing = config.read_text(encoding="utf-8") + "\n" if config.exists() else ""
-    config.write_text(existing + "\n".join(toml), encoding="utf-8")
+    existing = config.read_text(encoding="utf-8") if config.exists() else ""
+    # The gate fixture already declares its stand-in under the same server name; a second table of
+    # that name would make the file unreadable TOML, so the replayed launch replaces it.
+    for server in MCP_LAUNCH:
+        existing = re.sub(rf"(?m)^\[mcp_servers\.{re.escape(server)}\]\n(?:(?!\[).*\n?)*", "", existing)
+    config.write_text(existing.rstrip("\n") + "\n\n" + "\n".join(toml), encoding="utf-8")
 
 
 def write_global_gitconfig(kind: str, home: Path) -> None:

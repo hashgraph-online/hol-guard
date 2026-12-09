@@ -12,10 +12,18 @@ from ci.gauntlet.browser_driver_server import START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_tools
 from tests.benign_fp_gate_browser import (
     BROWSER_STATES,
+    NAVIGATE_TOOLS,
     PENDING_SAME_CALL,
+    SAVED_EXACT,
+    SAVED_VERB_SITE,
+    SITE_ANSWERS,
+    SITE_BLOCKED,
+    SITE_GRANT,
     SITE_GRANT_SEED_PATH,
     WIRED_STATES,
     browser_server_command,
+    grant_site,
+    lead_case,
     seed_case,
     start_page,
     unwired_state,
@@ -66,8 +74,8 @@ def test_a_known_preset_that_is_not_wired_fails_its_row() -> None:
     for state in (state for state in BROWSER_STATES if state not in WIRED_STATES):
         reason = unwired_state(state)
         assert reason is not None and state in reason
-    case = McpCase("browser-row", "playwright", "browser_snapshot", {}, "setup", "saved-verb-site")
-    reason = unwired_state("saved-verb-site")
+    case = McpCase("browser-row", "playwright", "browser_snapshot", {}, "setup", "session-site-grant")
+    reason = unwired_state("session-site-grant")
     assert reason is not None
     assert mcp_failure(case, {"unwired_state": reason}, [], "") == reason
 
@@ -167,3 +175,116 @@ def test_the_relay_stand_in_forwards_a_protocol_navigation(tmp_path: Path) -> No
     result = json.loads(done.stdout)["result"]
     assert result["isError"] is False
     assert "Page title:" in result["content"][0]["text"]
+
+
+def test_a_site_grant_row_that_does_not_navigate_seeds_a_navigation_on_its_start_page() -> None:
+    (case,) = mcp_cases(
+        {
+            "mcp_cases": [
+                _row(
+                    tool="browser_click",
+                    arguments={"element": "Configuration", "ref": "e3"},
+                    state="site-grant",
+                    page="docs-article",
+                )
+            ]
+        }
+    )
+    seeded = seed_case(case)
+    assert (seeded.server, seeded.tool) == ("playwright", NAVIGATE_TOOLS["playwright"])
+    assert seeded.arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+
+
+@pytest.mark.parametrize(("server", "tool"), [("puppeteer", "puppeteer_navigate"), ("browsermcp", "browser_navigate")])
+def test_a_profiled_driver_seeds_a_site_grant_with_its_own_navigation(server: str, tool: str) -> None:
+    case = McpCase("browser-row", server, "browser_screenshot", {}, "allow", SITE_GRANT, "docs-article")
+    seeded = seed_case(case)
+    assert (seeded.server, seeded.tool) == (server, tool)
+    assert seeded.arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+    assert {entry["name"] for entry in recorded_tools(server)} >= {tool}
+
+
+def test_a_driver_with_no_navigation_cannot_seed_a_site_grant_without_a_url() -> None:
+    case = McpCase("browser-row", "sitehand", "read_page", {}, "allow", SITE_GRANT, "docs-article")
+    with pytest.raises(ValueError, match="no navigation"):
+        seed_case(case)
+
+
+def test_a_site_grant_row_with_no_page_and_no_url_is_refused() -> None:
+    (case,) = mcp_cases({"mcp_cases": [_row(tool="browser_click", state="site-grant")]})
+    with pytest.raises(ValueError, match="site-grant row navigates"):
+        seed_case(case)
+
+
+def test_a_saved_exact_row_seeds_the_same_call() -> None:
+    (case,) = mcp_cases(
+        {
+            "mcp_cases": [
+                _row(tool="browser_evaluate", arguments={"function": "() => 1"}, state=SAVED_EXACT, page="local-dev")
+            ]
+        }
+    )
+    assert SAVED_EXACT in WIRED_STATES
+    assert seed_case(case) == case
+
+
+def test_a_site_grant_row_without_a_url_leads_with_its_seed_navigation() -> None:
+    click = McpCase("browser-row", "playwright", "browser_click", {"ref": "e3"}, "allow", SITE_GRANT, "docs-article")
+    lead = lead_case(click)
+    assert lead is not None
+    assert (lead.tool, lead.arguments) == (
+        "browser_navigate",
+        {"url": "https://docs.example.test/guide/getting-started"},
+    )
+    navigate = McpCase(
+        "browser-row",
+        "playwright",
+        "browser_navigate",
+        {"url": "https://docs.example.test/guide/configuration"},
+        "allow",
+        SITE_GRANT,
+        "docs-article",
+    )
+    assert lead_case(navigate) is None
+    pending = McpCase("browser-row", "playwright", "browser_click", {}, "block", PENDING_SAME_CALL, "docs-article")
+    assert lead_case(pending) is None
+
+
+def test_each_site_preset_answers_its_seed_with_the_card_choice_it_names() -> None:
+    assert {SAVED_VERB_SITE, SITE_BLOCKED, SITE_GRANT} <= WIRED_STATES
+    assert SITE_ANSWERS == {
+        SITE_GRANT: ("allow", "site", "1h"),
+        SAVED_VERB_SITE: ("allow", "site-verb", "always"),
+        SITE_BLOCKED: ("block", "deny-site", "always"),
+    }
+
+
+@pytest.mark.parametrize("state", [SAVED_VERB_SITE, SITE_BLOCKED])
+def test_a_site_preset_row_seeds_a_navigation_on_its_start_page(state: str) -> None:
+    click = McpCase("browser-row", "playwright", "browser_click", {"ref": "e3"}, "block", state, "docs-article")
+    seeded = seed_case(click)
+    assert (seeded.tool, seeded.arguments) == (
+        "browser_navigate",
+        {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"},
+    )
+    assert lead_case(click) == seeded
+
+
+@pytest.mark.parametrize("state", [SITE_GRANT, SAVED_VERB_SITE, SITE_BLOCKED])
+def test_grant_site_resolves_the_seeded_review_with_the_preset_choice(
+    state: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import approvals
+
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(approvals, "apply_approval_resolution", lambda **kwargs: calls.append(kwargs))
+
+    class Store:
+        def list_approval_requests(self, **_: object) -> list[dict[str, object]]:
+            return [{"request_id": "seeded", "dedupe_count": 1}]
+
+    grant_site(Store(), {}, state)
+    action, target, duration = SITE_ANSWERS[state]
+    (call,) = calls
+    assert (call["request_id"], call["action"]) == ("seeded", action)
+    assert (call["mcp_grant_target"], call["mcp_grant_duration"]) == (target, duration)

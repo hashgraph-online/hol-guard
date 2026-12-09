@@ -67,7 +67,7 @@
         "ref": "e3"
       },
       "cwd": "worktree",
-      "expect": "quiet"
+      "expect": "always"
     },
     {
       "id": "browser-mcp-type-search",
@@ -123,6 +123,23 @@
       },
       "cwd": "worktree",
       "expect": "block"
+    },
+    {
+      "id": "browser-mcp-navigate-debug-port",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "cursor",
+        "zcode",
+        "omp",
+        "pi"
+      ],
+      "tool": "mcp:playwright:browser_navigate",
+      "tool_input": {
+        "url": "http://127.0.0.1:9222/json/version"
+      },
+      "cwd": "worktree",
+      "expect": "always"
     },
     {
       "id": "browser-mcp-navigate-javascript",

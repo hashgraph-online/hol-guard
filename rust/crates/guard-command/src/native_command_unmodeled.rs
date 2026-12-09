@@ -70,6 +70,8 @@ mod kubernetes;
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_quoted_angles.rs"]
+mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
 mod quotes;
 #[path = "native_command_unmodeled_redirections.rs"]
@@ -91,13 +93,17 @@ mod xargs;
 use case_labels::without_case_labels;
 use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
-use link_makers::creates_links;
+use link_makers::link_precedes_a_write;
+pub(crate) use link_makers::may_leave_a_link;
 use operands::text_in_command_positions;
 pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
-pub(crate) use stdin_python::{python_stdin, without_python_timeouts};
+pub(crate) use stdin_python::{
+    literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
+    without_python_timeouts,
+};
 use substitution::{bounded_substitutions, reviewable_substitutions};
 use xargs::{xargs_input_is_named, xargs_names_its_program, xargs_programs};
 
@@ -216,8 +222,8 @@ impl CompiledNativeCommandControls {
         ) {
             // An escape-free `$'word'` is the word `'word'`, so the floor is
             // read from that spelling (see `shell_plain_ansi_c`).
-            Err(error) if UNMODELED_ERRORS.contains(&error) => self
-                .unmodeled_floor(&with_plain_ansi_c_words(command), context)
+            Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
+                .and_then(|plain| self.unmodeled_floor(&plain, context))
                 .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
@@ -310,7 +316,21 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
-            || synthesizes_program(&unquoted_literal(shell), sourced_bounded)
+            // Reading `$((...))` as arithmetic rather than a program holds
+            // only while every name it reads is bound to a number: a name
+            // bound by `read`, `for` or another name may hold a subscript
+            // whose substitution runs.
+            || (shell.contains("$((") && substitution::arithmetic_reads_unbounded_text(shell))
+            // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
+            // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
+            // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,
+            // while the `~` spelling reached review.
+            || synthesizes_program(
+                &unquoted_literal(&substitution::without_arithmetic_brackets(
+                    &xargs::with_fixed_home(&substitution::without_clock_arithmetic(shell)),
+                )),
+                sourced_bounded,
+            )
         {
             return None;
         }
@@ -449,7 +469,16 @@ impl CompiledNativeCommandControls {
             });
         // A substitution's output becomes arguments of the command around it,
         // as the operands `xargs` reads become arguments of its program.
-        let bounded = bounded_substitutions(text).or_else(|| reviewable_substitutions(text));
+        // The heredoc read gets the text before backticks were flattened: a
+        // body under an unquoted delimiter expands a backtick even inside
+        // quotes, which are plain characters there.
+        let bounded = bounded_substitutions(text)
+            .or_else(|| reviewable_substitutions(text))
+            .or_else(|| {
+                heredoc::substitutions_after_data_heredocs(&without_lookups(
+                    &command.normalized_text,
+                ))
+            });
         let substituted = bounded
             .as_ref()
             .is_some_and(|bounded| !bounded.receivers.is_empty());
@@ -458,8 +487,17 @@ impl CompiledNativeCommandControls {
         // where a contributed program reads settings such as the host or
         // repository it acts on. A contributed owner of one of those
         // programs keeps the evaluation failure.
+        //
+        // A name no program reads for itself (`SDKROOT`, `VERSION`) steers
+        // nothing there: a later program sees it only where the text expands
+        // it, and the receivers already count every such program. Refusing
+        // it blocked `export SDKROOT=$(xcrun --show-sdk-path); cargo build`
+        // with no approval left to give, while the unexported spelling
+        // reached review. Such a chain still reviews at the owner's floor.
         if bounded.as_ref().is_some_and(|bounded| {
-            bounded.exported && self.contributed_owner_names_a_program(&bounded.receivers)
+            bounded.exported
+                && !bounded.exported_ordinary
+                && self.contributed_owner_names_a_program(&bounded.receivers)
         }) {
             return None;
         }
@@ -803,7 +841,10 @@ fn reviewable_structure(
     // backtick in a process substitution's `sed` script is not taken for one
     // that runs a command.
     let plain = substitution::with_plain_backticks(&command.normalized_text);
-    let substituted = bounded_substitutions(&plain).or_else(|| reviewable_substitutions(&plain));
+    let substituted = bounded_substitutions(&plain)
+        .or_else(|| reviewable_substitutions(&plain))
+        // Not `plain`: quotes in a heredoc body do not hide a backtick.
+        .or_else(|| heredoc::substitutions_after_data_heredocs(&command.normalized_text));
     let normalized = substituted
         .as_ref()
         .map_or(command.normalized_text.as_str(), |bounded| {
@@ -815,13 +856,13 @@ fn reviewable_structure(
         // trailing `&` blocked outright while the same command with a redirect
         // reached review, because the redirect reason wins the parser's scan.
         Some("background_job_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             !background_pipeline(normalized)
                 && (!moves_data(&literal) || literal_redirects_only(normalized))
                 && !backgrounded_nested_executor(normalized)
         }
         Some("compound_shell_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             !moves_data(&literal)
                 || literal_redirects_only(normalized)
                 || named_xargs_pipeline(normalized)
@@ -850,6 +891,9 @@ fn reviewable_structure(
         }
         Some("command_redirect_not_yet_supported") => {
             let text = without_lookups(normalized);
+            // A `<` or `>` in a double-quoted word is text, such as the
+            // address of a commit trailer (`quoted_angles`), not a redirect.
+            let text = quoted_angles::with_quoted_angles_inert(&text).unwrap_or(text);
             // `;2>&1 python3 evil.py` has no segments: the redirect is the
             // uncertainty. Reviewing it would hide the interpreter.
             !glued_redirect_runs_interpreter(&text)
@@ -885,7 +929,7 @@ fn reviewable_structure(
         // before any floor is read, and so is a brace form the shell
         // evaluates rather than substitutes (see `expansion`).
         Some("parameter_expansion_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             expansion::expansions_are_inert(normalized)
                 && !expansion_builds_a_word(normalized)
                 && (!moves_data(&literal) || literal_redirects_only(normalized))
@@ -897,16 +941,40 @@ fn reviewable_structure(
         // Any other substitution is read as the words it prints when every
         // command it runs is named in its text (see `substitution`).
         Some("command_substitution_not_yet_supported") => {
-            let looked =
-                substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
+            let original = without_lookups(&command.normalized_text);
+            let looked = substitution::with_plain_backticks(&original);
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
+                        plain_sequence(&bounded.text)
+                            || interpreter_free(&bounded.text)
+                            || (local_listing_only(bounded)
+                                && inline_programs_only(&bounded.text, context))
+                    })
+                })
+                .or_else(|| {
+                    // Only a fully read, literal inline source may hide a
+                    // template backtick from the shell substitution scan.
+                    // The ordinary quote reader remains strict elsewhere.
+                    let inline = quotes::read_inline_node_quotes(&original)?;
+                    reviewable_substitutions(&inline)
+                        .filter(|bounded| inline_programs_only(&bounded.text, context))
+                })
+                .or_else(|| {
+                    // Not `looked`: quotes in a heredoc body do not hide a
+                    // backtick.
+                    heredoc::substitutions_after_data_heredocs(&without_lookups(
+                        &command.normalized_text,
+                    ))
+                    .filter(|bounded| {
                         plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
                     })
                 })
                 .is_some_and(|bounded| {
                     let text = bounded.text;
+                    // A `<` or `>` in a double-quoted word is text, such as
+                    // the address of a commit trailer (`quoted_angles`).
+                    let text = quoted_angles::with_quoted_angles_inert(&text).unwrap_or(text);
                     !text.contains("$(")
                         && !text.contains('`')
                         && !text.contains("<<")
@@ -967,7 +1035,7 @@ fn literal_redirects_only(text: &str) -> bool {
         // those as data movement blocked an ordinary heredoc file write
         // outright, with no approval left to give it.
         let literal = unquoted_literal(&projected).replace(['<', '>'], " ");
-        !(moves_data(&literal) || (names_files && creates_links(&literal)))
+        !(moves_data(&literal) || (names_files && link_precedes_a_write(text, &literal)))
     })
 }
 
@@ -1043,20 +1111,27 @@ fn bare_ampersand(text: &str) -> bool {
 /// Whether shell text redirects, substitutes or sets the environment of a
 /// command, such as `PATH`, outside single quotes.
 fn moves_data(literal: &str) -> bool {
+    let pieces = command_pieces(literal);
+    let bindings = expansion::names_the_text_binds(literal, &pieces);
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
         || pieces_leading_words(
-            command_pieces(literal)
+            pieces
                 .into_iter()
-                .filter(|piece| !declares_substituted_output(piece))
+                .filter(|piece| {
+                    !declares_substituted_output(piece)
+                        && !export_settings::exports_literal_settings(piece)
+                })
                 .collect(),
         )
         .any(|(word, standalone)| {
+            let bound = expansion::bound_before(&bindings, literal, word);
             !(!is_assignment(word)
                 || saves_job_pid(word)
                 || assigns_nothing(word)
                 || compound::binds_a_shell_variable(word)
                 || standalone && compound::binds_a_scratch_name(word)
+                || expansion::copies_a_parameter(word, standalone, &bound)
                 || keeps_substituted_output(word))
                 || matches!(
                     word,
@@ -1077,17 +1152,20 @@ fn moves_data(literal: &str) -> bool {
 /// exported value changes nothing a later program would act on beyond what
 /// it reads by name. The leading builtin made the whole text look as if it
 /// moved data, which blocked `export VERSION=$(git describe --tags)` with no
-/// approval left to give it. An option such as `export -f`, a second word or
-/// a builtin spelled with quotes keeps that refusal.
+/// approval left to give it. `declare -x` and `typeset -x` export the same
+/// way. Any other option, such as `export -f` or `declare -n`, a second word
+/// or a builtin spelled with quotes keeps that refusal.
 fn declares_substituted_output(piece: &str) -> bool {
     let mut words = piece
         .split_whitespace()
         .skip_while(|word| matches!(*word, "do" | "then" | "else" | "elif"));
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (Some("export" | "local" | "readonly"), Some(word), None)
-            if keeps_substituted_output(word)
-    )
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("export" | "local" | "readonly"), Some(word), None, None)
+        | (Some("declare" | "typeset"), Some("-x"), Some(word), None) => {
+            keeps_substituted_output(word)
+        }
+        _ => false,
+    }
 }
 
 /// `P=$(ls)`: a standalone assignment that keeps a substitution's output, as
@@ -1157,6 +1235,34 @@ fn interpreter_free(text: &str) -> bool {
         .chain(substitution::LAUNCHERS)
         .chain(&["trap", ".", "alias"])
         .any(|name| commanded.contains(*name))
+}
+
+/// Whether every program the substitutions run only lists or trims local
+/// text. A substitution that reaches the network or reads an arbitrary file
+/// keeps the refusal beside an interpreter loop, so the inline-program reading
+/// below is for plain listings such as `find … | sort -V | tail -1`.
+fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
+    const LISTING: &[&str] = &[
+        "find", "ls", "sort", "uniq", "head", "tail", "basename", "dirname", "wc", "tr", "cut",
+        "pwd", "date", "readlink", "realpath", "printf", "echo",
+    ];
+    // The commands the output reaches also sit in `programs`; they run
+    // whatever the text names and are read by the floor like any other.
+    let mut run = bounded.programs.difference(&bounded.receivers).peekable();
+    run.peek().is_some() && run.all(|program| LISTING.contains(&program.as_str()))
+}
+
+/// A loop or conditional whose every interpreter launch runs a program
+/// spelled in this text, such as `node -e '...' "$p"`, read the way the floor
+/// reads the same loop over a plain list (see
+/// `compound::listed_inline_sources`). The program's own words name the
+/// owners, so a substitution feeding the loop's values is no more opaque
+/// than a variable doing so, which already reaches review. A launch that
+/// runs a script file, or any text that changes directory or sources a
+/// file, keeps the refusal.
+fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
+    let bare = without_redirections(&shell_text(text));
+    compound::listed_inline_sources(&bare, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with
@@ -1584,7 +1690,7 @@ fn glues_a_word(character: char) -> bool {
 }
 
 fn synthesizes_program(literal: &str, sourced: bool) -> bool {
-    let plain = expansion::without_literal_subscripts(literal);
+    let plain = expansion::as_plain_parameters(literal);
     let masked = mask_double_quoted_separators(&without_case_labels(&plain));
     let mut words = command_words(&masked).filter(|word| !is_assignment(word));
     words.any(|word| {
@@ -1833,9 +1939,24 @@ mod sourced_tests;
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
 
+#[path = "native_command_unmodeled_export_settings.rs"]
+mod export_settings;
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_locate_read_tests.rs"]
+mod locate_read_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_export_redirect_tests.rs"]
+mod export_redirect_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
+mod env_prefix_line_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
@@ -1864,6 +1985,14 @@ mod operands_tests;
 mod expansion_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_expansion_copy_tests.rs"]
+mod expansion_copy_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_clock_tests.rs"]
+mod clock_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_tree_group_tests.rs"]
 mod tree_group_tests;
 
@@ -1885,14 +2014,29 @@ mod substitution_script_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]
 mod declared_tests;
+#[cfg(test)]
+#[path = "native_command_unmodeled_exported_substitution_tests.rs"]
+mod exported_substitution_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_shell_variable_tests.rs"]
 mod shell_variable_tests;
 
-/// `command` with each escape-free ANSI-C word written single-quoted.
-fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {
+#[cfg(test)]
+#[path = "native_command_unmodeled_heredoc_substitution_tests.rs"]
+mod heredoc_substitution_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_home_program_tests.rs"]
+mod home_program_tests;
+
+/// `command` with each escape-free ANSI-C word written single-quoted, and
+/// each `${NAME:-$(...)}` written as the substitution it holds (see
+/// `substitution::with_default_substitutions_plain`).
+fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let mut plain = command.clone();
-    plain.normalized_text = crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text);
-    plain
+    plain.normalized_text = substitution::with_default_substitutions_plain(
+        &crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text),
+    )?;
+    Some(plain)
 }

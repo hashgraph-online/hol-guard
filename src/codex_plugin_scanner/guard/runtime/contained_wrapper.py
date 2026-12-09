@@ -292,6 +292,7 @@ def bounded_output(output: OutputFilter | None) -> Iterator[None]:
         else:
             text = "".join(keep_lines(captured.getvalue().splitlines(keepends=True), output.kind, output.count))
             # A line bound cuts between characters, so this text keeps the
-            # stream's own encoding rather than being re-encoded as UTF-8.
-            destination.write(text)
-            destination.flush()
+            # stream's own encoding rather than being re-encoded as UTF-8. A
+            # host step's bytes that are not UTF-8 arrive escaped and go back
+            # out as themselves.
+            _write_through(destination, text, destination.encoding or "utf-8")

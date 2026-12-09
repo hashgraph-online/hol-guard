@@ -11,8 +11,12 @@ use guard_contracts::McpToolPolicyObservationV1;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-/// Saved lookups one decision may name before it is left to the proxy.
-const MAX_POLICY_ROUNDS: usize = 8;
+/// Saved lookups one decision may name before it is left to the proxy. Each round answers one
+/// lookup, and a browser call alone can name one per site-deny selector, the driver scope, one per
+/// site-grant target (the session-site target comes first, BP-T065), the three MCP grant
+/// selectors, and then the policy, provider and claim lookups. The bound leaves room for all of
+/// them, so it only stops a pass that never settles.
+const MAX_POLICY_ROUNDS: usize = 32;
 const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 
 /// Run the tool policy, answering each saved lookup it names from the store:
@@ -29,6 +33,8 @@ const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 /// what its last pass kept (`provider_noise_session.rs`). Nothing is written
 /// here: only the decide path writes it, once the call is answered with a
 /// review.
+/// A session handoff the hook recorded for the call is the one exception:
+/// asking for it claims it for this relay (`relay_session_handoff.rs`).
 pub(super) fn run_policy(
     subject: &guard_contracts::McpToolPolicySubjectV1,
     saved: Option<&store::Saved<'_>>,
@@ -55,7 +61,13 @@ pub(super) fn run_policy(
             Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
-                let scope = crate::browser_grant_scope::answer(connection, None, &need);
+                let scope =
+                    crate::browser_grant_scope::answer(connection, None, &need).or_else(|| {
+                        let home = Some(std::path::Path::new(catalog.guard_home))
+                            .filter(|home| !home.as_os_str().is_empty());
+                        crate::relay_session_handoff::answer(home, &need)
+                            .or_else(|| crate::relay_approved_call::answer(home, &need))
+                    });
                 let result = match scope
                     .map(Ok)
                     .or_else(|| provider::answer(connection, &need))
@@ -86,6 +98,10 @@ pub(super) fn empty_store_answer(need: &Value) -> Result<Value, &'static str> {
         _ => Err(POLICY_NEED),
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_relay_decide_policy_rounds_tests.rs"]
+mod rounds_tests;
 
 #[cfg(test)]
 mod tests {

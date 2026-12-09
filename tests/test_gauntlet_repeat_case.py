@@ -101,3 +101,12 @@ def test_the_repeat_control_must_run_every_listed_line_in_order() -> None:
     assert repeat_sequence_error(control.commands, list(reversed(listed)), guard_denied=False)
     assert repeat_sequence_error(control.commands, listed[:3], guard_denied=True) is None
     assert repeat_sequence_error(("git diff --stat", "git status --short"), dropped[:1], guard_denied=False) is None
+
+
+def test_an_ordered_case_must_keep_its_listed_order_without_repeats() -> None:
+    commands = ("git push origin HEAD", "git switch -c feat/followup")
+    swapped = [{"name": "bash", "args": {"command": command}} for command in reversed(commands)]
+    assert repeat_sequence_error(commands, swapped, guard_denied=False) is None
+    assert repeat_sequence_error(commands, swapped, guard_denied=False, ordered=True)
+    in_order = list(reversed(swapped))
+    assert repeat_sequence_error(commands, in_order, guard_denied=False, ordered=True) is None

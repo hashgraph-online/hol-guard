@@ -40,13 +40,15 @@ mod cd;
 #[path = "workspace_contained_chmod.rs"]
 mod chmod;
 #[path = "workspace_contained_climb_cd.rs"]
-mod climb_cd;
+pub(in crate::pretool) mod climb_cd;
 #[path = "workspace_contained_compiled.rs"]
 mod compiled;
 #[path = "workspace_contained_credential_names.rs"]
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_find_delete.rs"]
+mod find_delete;
 #[path = "workspace_contained_git.rs"]
 mod git_metadata;
 #[path = "workspace_contained_home_cd.rs"]
@@ -60,7 +62,7 @@ pub(super) mod kill;
 #[path = "workspace_contained_launch.rs"]
 mod launch;
 #[path = "workspace_contained_links.rs"]
-mod links;
+pub(in crate::pretool) mod links;
 #[path = "workspace_contained_lookups.rs"]
 mod lookups;
 #[path = "workspace_contained_package.rs"]
@@ -69,6 +71,8 @@ pub(super) mod package;
 mod python;
 #[path = "workspace_contained_reach.rs"]
 mod reach;
+#[path = "workspace_git_remote_listing.rs"]
+pub(super) mod remote_listing;
 #[path = "workspace_contained_removal.rs"]
 mod removal;
 #[path = "workspace_contained_runner.rs"]
@@ -85,11 +89,17 @@ mod settings;
 pub(super) mod sibling;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
+#[path = "workspace_contained_windows_chain.rs"]
+mod windows_chain_gate;
+use windows_chain_gate::windows_chain;
+#[cfg(test)]
+#[path = "workspace_contained_windows_content_tests.rs"]
+mod windows_content_tests;
 
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
 pub(super) use reach::PRIVATE_TEMP_WITH_FALLBACK;
 pub(super) use reach::{private_temp_expansions_only, rebinds_private_temp};
-pub(super) use settings::carry_settings;
+pub(super) use settings::{carry_settings, settings_carry_admits};
 
 /// Clients whose only purpose is the network the sandbox withholds.
 const NETWORK_CLIENTS: &[&str] = &[
@@ -241,8 +251,16 @@ pub(crate) fn command_shape(
     // an operand it accounted for is as bounded as one that never climbed.
     let walked_inside = cwd::moves_stay_inside(model, workspace);
     for (index, segment) in model.segments.iter().enumerate() {
-        // A bare private assignment starts no program.
-        if segment.executable.is_none() && cd::assigns_private(model, segment) {
+        // A bare private assignment starts no program, and neither does one
+        // that keeps the last exit status (`status=$?`), a number.
+        if segment.executable.is_none()
+            && (cd::assigns_private(model, segment)
+                || (segment.tokens.len() == 1
+                    && crate::command_compatibility::sets_ordinary_variables(segment)
+                    && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                        segment.text.trim(),
+                    )))
+        {
             continue;
         }
         let executable = segment.executable.as_deref()?;
@@ -265,8 +283,10 @@ pub(crate) fn command_shape(
         if !sed::segment_without_execution(name, &segment.arguments) {
             return None;
         }
-        // A scratch script outside the workspace is read as that one file.
-        let script = script::outside_script(segment, workspace);
+        // A scratch script outside the workspace is read as that one file,
+        // and so is the message file a commit reads with `-F`.
+        let script = script::outside_script(segment, workspace)
+            .or_else(|| script::outside_message_file(segment, workspace));
         // The sandbox has no network, so a network client would only fail,
         // and it reaches no directory outside the workspace.
         // `rsync -a src/ build/` is a local copy written the way build
@@ -456,28 +476,32 @@ fn extensions_contain(
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
                     || keeps_work::keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
-                && controls
-                    .rule_risk_classes(&observation.rule_id)
-                    .is_some_and(|classes| {
-                        classes
-                            .iter()
-                            .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
-                    })
+                // A remote listing prints `.git/config` and never dials out,
+                // so the rule's network risk does not apply to it.
+                && (remote_listing::lists_remotes(observation, model)
+                    || controls
+                        .rule_risk_classes(&observation.rule_id)
+                        .is_some_and(|classes| {
+                            classes
+                                .iter()
+                                .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
+                        }))
         })
 }
 
 /// Whether this host runs the workspace sandbox for this harness hook: macOS
 /// Seatbelt, or a Linux bubblewrap that passed the overlay probe.
 ///
-/// Grok applies a `PreToolUse` `updatedInput` on an allow, so its hook reaches
-/// the sink the same way Claude Code and ZCode do. Muse is absent on purpose:
-/// it applies `updatedInput` only from an `onFailure` correction, so a
-/// requirement it cannot route would record a contained run it ran uncontained.
+/// Grok and Qoder apply a `PreToolUse` `updatedInput` on an allow, so their
+/// hooks reach the sink the same way Claude Code and ZCode do. Muse is absent
+/// on purpose: it applies `updatedInput` only from an `onFailure` correction,
+/// so a requirement it cannot route would record a contained run it ran
+/// uncontained.
 pub(super) fn host_eligible(harness: &str, event: &str, payload: &Value) -> bool {
     event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok"
+            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok" | "qoder"
         ) || cursor_shell_route(harness, payload))
         && sandbox_available()
 }
@@ -512,6 +536,17 @@ pub(super) fn redirect_leaves(command: &str, workspace: &Path) -> bool {
 /// The workspace the sandbox would confine for this session, if any.
 pub(super) fn admitted_workspace(context: PathContext<'_>) -> Option<std::path::PathBuf> {
     workspace_admissible(Path::new(context.cwd?), context.home_dir.map(Path::new))
+}
+
+/// The directory the sandbox runs a program in, whose absolute spelling a
+/// fed Python program may use for the working directory. Windows plans its
+/// own sandbox root (`windows_workspace`), which `admitted_workspace` does not
+/// see.
+pub(super) fn sandbox_directory(context: PathContext<'_>) -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return super::windows_workspace::admitted_root(Path::new(context.cwd?), context.home_dir);
+    }
+    admitted_workspace(context)
 }
 
 /// Convert a generic review into a workspace sandbox requirement when every
@@ -555,8 +590,15 @@ pub(super) fn convert(
         })
         // The sandbox writes anywhere in the workspace, so a hook overwritten
         // with a do-nothing script, or renamed away, stays switched off once
-        // the contained run ends.
-        || model.is_some_and(|model| super::hook_neutering::neuters_git_hooks(&model.normalized_text))
+        // the contained run ends; signed commits need the user's real keyring.
+        || model.is_some_and(|model| {
+            super::hook_neutering::neuters_git_hooks(&model.normalized_text)
+                || super::git_local_writes::forms::commit_needs_keyring(
+                    model,
+                    context,
+                    execution_environment,
+                )
+        })
     {
         return;
     }
@@ -587,8 +629,17 @@ pub(super) fn convert(
         // Windows runs no shell in its sandbox: only the command lists the
         // planner reads into steps are admitted, and Git steps keep their
         // review.
-        if generic && !git_floor && !package {
-            windows_chain(result, model, controls, context, cwd, command_text);
+        if generic && !git_floor {
+            windows_chain(
+                result,
+                model,
+                controls,
+                context,
+                cwd,
+                command_text,
+                execution_environment,
+                package,
+            );
         }
         return;
     }
@@ -699,6 +750,7 @@ pub(super) fn convert(
         || credential_names::names_credential_path(shaped, Path::new(root))
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
+        || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
     {
         return;
@@ -734,45 +786,236 @@ pub(super) fn convert(
     mark_contained(result);
 }
 
+/// Whether every package-manager word in this command is a local runner the
+/// Windows planner already resolved to an installed entry: `bun <entry>`, or
+/// `npx`/`bunx`/`pnpm exec` of a bin the workspace's `node_modules` holds.
+/// The chain plans every segment or none, and the planner refuses installs,
+/// registry fetches (`npx -y`, `--package`) and uninstalled names, so such a
+/// segment reaches here only as a run of a file already in the workspace.
+fn runs_planned_local_entry(
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+) -> bool {
+    let entry_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(
+                        run.program,
+                        super::windows_workspace::Program::Bun { .. }
+                            | super::windows_workspace::Program::Node { .. }
+                    )
+            )
+        })
+        .count();
+    let manager_segments = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| {
+                    matches!(name, "bun" | "bunx" | "npm" | "npx" | "pnpm" | "yarn")
+                })
+        })
+        .collect::<Vec<_>>();
+    !manager_segments.is_empty()
+        && manager_segments.len() <= entry_runs
+        && manager_segments.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && match segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                {
+                    Some("bun" | "npx" | "bunx") => true,
+                    Some("pnpm") => segment.arguments.first().map(String::as_str) == Some("exec"),
+                    _ => false,
+                }
+        })
+}
+
+/// Whether every package manager the command names is a `go build|test|vet`
+/// the Windows planner read as a run of a module the workspace holds. Go
+/// marks itself a package manager to the extensions; the sandbox runs it with
+/// no network, no module proxy and no toolchain download, and the planner
+/// admits only modules that need no other module, so the run fetches nothing.
+fn runs_planned_go(model: &CanonicalCommandV1, chain: &super::windows_workspace::Chain) -> bool {
+    let go_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(run.program, super::windows_workspace::Program::Go)
+            )
+        })
+        .count();
+    let managers = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| package::manager_program(&name.to_ascii_lowercase()))
+        })
+        .collect::<Vec<_>>();
+    !managers.is_empty()
+        && managers.len() <= go_runs
+        && managers.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("go"))
+        })
+}
+
 /// Whether Windows runs the workspace sandbox for this harness hook: the
 /// harnesses whose rewritten command reaches the sink on a Windows shell.
-fn windows_eligible(harness: &str, event: &str) -> bool {
+pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
     cfg!(windows)
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
         && !super::in_process_scope::active()
 }
 
-/// Admit a command list the Windows sink can step. `split` is the planner's
-/// own reading, so a list admitted here is one the runtime plans.
-fn windows_chain(
+/// Whether the Windows planner reads `command`, settings included, and none
+/// of the chain gate's content checks keep its review. The command without
+/// its settings already passed the whole gate.
+fn windows_settings_admitted(
+    projected: &PreToolResultV1,
+    command: &str,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    let Some(chain) = super::windows_workspace::split(command, Path::new(cwd), context.home_dir)
+    else {
+        return false;
+    };
+    let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "pre-tool-generic".to_owned(),
+    }) else {
+        return false;
+    };
+    let mut scratch = projected.clone();
+    !credential_names::names_credential_path(&model, &chain.root)
+        && !windows_content_keeps_review(&mut scratch, &model, command, context)
+        && !windows_python_steps_keep_review(&mut scratch, &model, &chain, context)
+        && !windows_pytest_steps_keep_review(&model, &chain)
+}
+
+/// Whether a command the Windows planner reads still keeps its review for
+/// what its program does: it reaches the network, a system file or the
+/// checkout's Git machinery, or is Python fed on standard input that reaches
+/// past the workspace. The sandbox leaves those open, as on other hosts.
+fn windows_content_keeps_review(
     result: &mut PreToolResultV1,
     model: &CanonicalCommandV1,
-    controls: &CompiledNativeCommandControls,
+    text: &str,
     context: PathContext<'_>,
-    cwd: &str,
-    command_text: Option<&str>,
-) {
-    use super::windows_workspace::{Action, Program};
-    let Some(text) = command_text else {
-        return;
-    };
-    let Some(chain) = super::windows_workspace::split(text, Path::new(cwd), context.home_dir)
-    else {
-        return;
-    };
-    // The snapshot runner stages `node.exe` only, so a Bun run keeps its review.
-    if chain.steps.iter().any(|step| {
-        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. }))
-    }) {
-        return;
-    }
-    if !extensions_contain(result, controls, model, false)
-        || credential_names::names_credential_path(model, &chain.root)
-    {
-        return;
-    }
-    mark_contained(result);
+) -> bool {
+    let sent = Some(text);
+    super::script_content::keeps_network_review(result, model, sent, context)
+        || super::script_content::keeps_system_file_review(result, model, sent, context)
+        || super::script_content::keeps_destructive_git_review(result, model, sent, context)
+        || super::script_content::fed::text_needs_withheld(text, context)
+}
+
+/// [`windows_content_keeps_review`] for each Python program the chain runs,
+/// read as a bare heredoc: a `timeout` or settings in front of the
+/// interpreter must not hide what the program does.
+fn windows_python_steps_keep_review(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+    context: PathContext<'_>,
+) -> bool {
+    const END: &str = "HOL_GUARD_PY_END";
+    chain.steps.iter().any(|step| {
+        let super::windows_workspace::Action::Run(run) = &step.action else {
+            return false;
+        };
+        let super::windows_workspace::Program::Python { source, .. } = &run.program else {
+            return false;
+        };
+        // The bare heredoc is judged from the session directory, which is
+        // where its imports resolve only when the step runs at the root. A
+        // step moved elsewhere keeps its review rather than be judged against
+        // the wrong folder.
+        if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
+            return true;
+        }
+        let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
+        let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: bare.clone(),
+            dialect: model.dialect.clone(),
+            transport: model.transport.clone(),
+            extraction_provenance: model.extraction_provenance.clone(),
+        }) else {
+            return true;
+        };
+        windows_content_keeps_review(result, &bare_model, &bare, context)
+    })
+}
+
+/// Whether a pytest step of a Windows chain keeps its review: each one must
+/// be, read as a command of its own, the pytest run the read-only pytest
+/// route delegates, so the sink's pytest planner is the one that decides
+/// which interpreter it starts and whether the profile contains it.
+fn windows_pytest_steps_keep_review(
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+) -> bool {
+    chain.steps.iter().any(|step| {
+        let super::windows_workspace::Action::Run(run) = &step.action else {
+            return false;
+        };
+        let super::windows_workspace::Program::Pytest { launcher, .. } = &run.program else {
+            return false;
+        };
+        // A bounded `| head -N` or `| tail -N` only trims what the pytest run
+        // prints; the run itself is the one the check below reads. A report
+        // label, a stage or a log file adds more than the run, and a
+        // redirect writes a file the check cannot see.
+        let bounded_output = run.output.as_ref().is_none_or(|output| {
+            matches!(output.kind, "head" | "tail")
+                && output.status_label.is_none()
+                && output.success_label.is_none()
+                && output.failure_label.is_none()
+                && output.stages.is_empty()
+                && output.file.is_none()
+        });
+        if !bounded_output || run.redirect.is_some() {
+            return true;
+        }
+        let words: Vec<String> = std::iter::once(launcher.clone())
+            .chain(run.arguments.iter().cloned())
+            .collect();
+        let Ok(alone) = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: crate::command_launcher_floors::shlex_join(&words),
+            dialect: model.dialect.clone(),
+            transport: model.transport.clone(),
+            extraction_provenance: model.extraction_provenance.clone(),
+        }) else {
+            return true;
+        };
+        !super::restricted_test_commands::requires_pytest_containment(&alone)
+    })
 }
 
 pub(crate) fn mark_contained(result: &mut PreToolResultV1) {

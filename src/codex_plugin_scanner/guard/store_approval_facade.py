@@ -21,6 +21,24 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class StoreApprovalsMixin:
+    @staticmethod
+    def _pause_effect_args(action: str, method: str, args: Mapping[str, object]) -> dict[str, object]:
+        return {"action": action, "method": method, "args": dict(args)}
+
+    def native_review_pause_effect(
+        self,
+        *,
+        action: str,
+        method: str,
+        args: Mapping[str, object],
+    ) -> object:
+        """Run one selected pause effect through the resident store bridge."""
+
+        return self._native_store_call(
+            "hook_review_pause_effect",
+            self._pause_effect_args(action, method, args),
+        )
+
     def settle_native_review_reuse(self, **identity: object) -> object:
         return self._native_store_call("settle_native_review_reuse", identity)
 
@@ -29,6 +47,9 @@ class StoreApprovalsMixin:
         return self._native_store_call(
             "record_native_admitted_call", {"harness": harness, "payload": payload, "now": now}
         )
+
+    def record_native_review_admission(self, **evidence: object) -> object:
+        return self._native_store_call("record_native_review_admission", evidence)
 
     def consume_native_review_approval(
         self,
@@ -72,9 +93,10 @@ class StoreApprovalsMixin:
 
     def queue_native_review(
         self,
-        review: dict[str, object],
+        review: dict[str, object] | None,
         now: str,
         *,
+        review_input: dict[str, object] | None = None,
         hint: dict[str, object] | None = None,
         silent: bool | None = False,
         claude_key: dict[str, str] | None = None,
@@ -83,6 +105,7 @@ class StoreApprovalsMixin:
         respond: dict[str, object] | None = None,
         connector_lookup: dict[str, object] | None = None,
         bound_bash: bool = False,
+        _pause_effect: bool = False,
     ) -> dict[str, object] | None:
         """Queue a paused native review and answer the row it was stored as.
 
@@ -120,12 +143,10 @@ class StoreApprovalsMixin:
         ``hook_response``. A row read back separately carries none, and the
         hook renders it itself.
 
-        ``connector_lookup`` is the launch of a review Guard did not recognise
-        (``native_connector_lookup``). The resident looks up the
-        connector it waits on, queues the review under that connector's group
-        with its setup hint and wording, and keeps the review's context with
-        it in the same write. The row carries what it found as
-        ``connector_setup``.
+        The resident derives a connector launch from ``review_input`` and the
+        caller's environment. Existing callers may still supply a prepared
+        ``connector_lookup``. A match groups the review under the connector,
+        stores its setup context, and returns its wording in ``connector_setup``.
 
         ``bound_bash`` queues a prepared native Bash review, whose query
         carries the whole prepared reply: the resident queues it only when it
@@ -133,11 +154,16 @@ class StoreApprovalsMixin:
         policy binding. An older resident without the method refuses it.
         """
         args: dict[str, object] = {
-            "review": review,
             "hint": hint,
             "now": now,
             "claude_notice": claude_key is not None,
         }
+        if review is not None:
+            args["review"] = review
+        elif review_input is not None:
+            args["review_input"] = review_input
+        else:
+            raise NativeSignalProjectionUnavailableError("native_guard_store_review_query_missing")
         if silent is not None:
             args["silent"] = silent
         if claude_key is not None:
@@ -157,7 +183,23 @@ class StoreApprovalsMixin:
         except OSError:
             cwd = None
         method = "queue_bound_bash_review" if bound_bash else "queue_native_review"
-        queued = self._native_queue_call(method, {**args, "return_row": True, "cwd": cwd})
+        queue_args = {**args, "return_row": True, "cwd": cwd}
+        if _pause_effect:
+            try:
+                queued = self.native_review_pause_effect(action="queue", method=method, args=queue_args)
+            except (NativeGuardStoreUnavailable, NativeSignalProjectionUnavailableError) as error:
+                reason = getattr(error, "reason", str(error))
+                if reason != "native_guard_store_method_unknown":
+                    if isinstance(error, NativeGuardStoreUnavailable):
+                        raise NativeSignalProjectionUnavailableError(reason) from error
+                    raise
+                queued = self._native_queue_call(method, queue_args)
+            except ValueError as error:
+                if str(error) == APPROVAL_QUEUE_IDENTITY_UNAVAILABLE:
+                    raise ApprovalQueueIdentityUnavailableError(reason="rejected") from error
+                raise
+        else:
+            queued = self._native_queue_call(method, queue_args)
         if not isinstance(queued, dict) or not isinstance(queued.get("request_id"), str) or not queued["request_id"]:
             raise NativeSignalProjectionUnavailableError("native_guard_store_approval_request_invalid")
         if queued.get("event_error") is not None:
@@ -182,6 +224,38 @@ class StoreApprovalsMixin:
         if isinstance(setup, dict):
             hinted["connector_setup"] = setup
         return hinted
+
+    def queue_native_review_pause_effect(
+        self,
+        review: dict[str, object] | None,
+        now: str,
+        *,
+        review_input: dict[str, object] | None = None,
+        hint: dict[str, object] | None = None,
+        silent: bool | None = False,
+        claude_key: dict[str, str] | None = None,
+        codex_live_wait: dict[str, object] | None = None,
+        codex_live_wait_payload: Mapping[str, object] | None = None,
+        respond: dict[str, object] | None = None,
+        connector_lookup: dict[str, object] | None = None,
+        bound_bash: bool = False,
+    ) -> dict[str, object] | None:
+        """Queue a selected pause effect through the resident store bridge."""
+
+        return self.queue_native_review(
+            review,
+            now,
+            review_input=review_input,
+            hint=hint,
+            silent=silent,
+            claude_key=claude_key,
+            codex_live_wait=codex_live_wait,
+            codex_live_wait_payload=codex_live_wait_payload,
+            respond=respond,
+            connector_lookup=connector_lookup,
+            bound_bash=bound_bash,
+            _pause_effect=True,
+        )
 
     def _read_back_queued_request(self, request_id: str) -> dict[str, object] | None:
         # The write has committed. A failed read answers no row rather than

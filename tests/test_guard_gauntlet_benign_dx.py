@@ -24,6 +24,7 @@ from ci.gauntlet.clone_fixtures import (
 )
 from ci.gauntlet.command_outputs import (
     BUN_ENTRY_CASE,
+    CLEAN_THEN_BUILD_CASE,
     STATUS_TAIL_BUILD_CASE,
     TOKEN_SHELL_CASES,
     command_outputs_match,
@@ -517,6 +518,21 @@ def test_the_status_tail_build_case_needs_the_build_line_and_its_status() -> Non
         assert not command_outputs_match(scenario, [_tool_call("bash", {"command": command}, text)]), text
     assert not command_outputs_match(scenario, [])
     assert not command_outputs_match(scenario, [finished, finished])
+
+
+def test_the_clean_then_build_case_needs_every_build_line() -> None:
+    """`vite build 2>&1 | tail -15` exits with `tail`'s status, so each build must print its line."""
+    scenario = {case.id: case for case in load_catalog()}[CLEAN_THEN_BUILD_CASE]
+    finished = [
+        _tool_call("bash", {"command": command}, f"dist/index.html  0.40 kB\n{VITE_BUILD_MARKER}\n")
+        for command in scenario.commands
+    ]
+    assert len(finished) == 3
+    assert command_outputs_match(scenario, finished)
+    failed = _tool_call("bash", {"command": scenario.commands[1]}, 'error: Cannot find module "vite"\n')
+    assert not command_outputs_match(scenario, [finished[0], failed, finished[2]])
+    assert not command_outputs_match(scenario, finished[:2])
+    assert not command_outputs_match(scenario, [])
 
 
 def test_the_bun_test_file_case_needs_the_line_only_that_file_prints() -> None:

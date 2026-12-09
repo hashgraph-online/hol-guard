@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { HiMiniArrowLeft, HiMiniArrowTopRightOnSquare, HiMiniCheckBadge } from "react-icons/hi2";
+import { HiMiniArrowLeft, HiMiniArrowTopRightOnSquare, HiMiniCheckBadge, HiMiniChevronRight, HiMiniShieldCheck } from "react-icons/hi2";
+
+import { BROWSER_SETTINGS_HREF } from "../browser-area/browser-area-model";
+import { IconTile } from "../browser-area/browser-area-rows";
 
 import { fetchDiscoveryPlacements } from "../protection-center/discovery-family";
 import { sponsoredCardLabel } from "../protection-center/extensions-discover-model";
@@ -15,12 +18,11 @@ import {
   factIsOptIn,
   providerErrorMessage,
   providerStateLabel,
-  surfaceLabel,
 } from "./integrations-copy";
 import { ProviderConnectDialog } from "./provider-connect-dialog";
 import { ProviderNoiseSection } from "./provider-noise-section";
 import { ProviderQuietedSection } from "./provider-quieted-section";
-import { followExtensionsLink, INTEGRATIONS_HREF, navigateExtensions, providerHref, type IntegrationsRoute } from "./integrations-route";
+import { followExtensionsLink, navigateExtensions, providerHref, redirectToBrowserSettings, type IntegrationsRoute } from "./integrations-route";
 import {
   fetchProviderDetail,
   fetchProviderList,
@@ -35,22 +37,36 @@ const NO_SPONSORS: ReadonlySet<string> = new Set();
 
 type Load<T> = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; value: T };
 
-function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void] {
+/**
+ * Reads once on mount. `retry` starts over from the loading state. `refresh` reads again and keeps
+ * what is on screen until the answer arrives, and if the read fails, so a focused control or an open
+ * dialog is not unmounted underneath the person using it.
+ */
+function useLoad<T>(read: () => Promise<T>): [Load<T>, () => void, () => void] {
   const [state, setState] = useState<Load<T>>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState({ count: 0, quiet: false });
   useEffect(() => {
     let live = true;
-    setState({ kind: "loading" });
+    if (!attempt.quiet) setState({ kind: "loading" });
     read().then(
       (value) => live && setState({ kind: "ready", value }),
       (error: unknown) =>
-        live && setState({ kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" }),
+        live &&
+        setState((current) =>
+          // A failed refresh keeps the page that is already shown: swapping it for the error card
+          // would remove the control that just regained focus, or an open dialog and what it holds.
+          attempt.quiet && current.kind === "ready"
+            ? current
+            : { kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" },
+        ),
     );
     return () => {
       live = false;
     };
   }, [read, attempt]);
-  return [state, useCallback(() => setAttempt((value) => value + 1), [])];
+  const retry = useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: false })), []);
+  const refresh = useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: true })), []);
+  return [state, retry, refresh];
 }
 
 function BackLink(props: { href: string; label: string }) {
@@ -118,53 +134,39 @@ export function orderProviders(providers: readonly ProviderSummary[], sponsoredI
   return [...providers.filter((p) => sponsoredIds.has(p.id)), ...providers.filter((p) => !sponsoredIds.has(p.id))];
 }
 
+/**
+ * The provider rows of Settings > Browser: one ruled row per provider, a sponsored label only when
+ * a live placement names it, and the provider's own page one click away.
+ */
 export function ProviderListView(props: { providers: ProviderSummary[]; sponsoredIds?: ReadonlySet<string> }) {
   const sponsoredIds = props.sponsoredIds ?? NO_SPONSORS;
+  if (props.providers.length === 0) {
+    return <p className="py-3 text-sm text-brand-dark/80">No provider integrations ship with this version of Guard yet.</p>;
+  }
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
-      <BackLink href="/extensions" label="Extensions" />
-      <header>
-        <h1 className="text-2xl font-semibold text-brand-dark">Integrations</h1>
-        <p className="mt-1 text-sm text-brand-dark/70">
-          Connect a security provider to add its checks to Guard. Guard sends a provider only the facts its page lists.
-        </p>
-      </header>
-      {props.providers.length === 0 ? (
-        <div className={EXTENSION_PANEL_CLASS}>
-          <p className="text-sm text-brand-dark/80">No provider integrations ship with this version of Guard yet.</p>
-        </div>
-      ) : (
-        <section aria-labelledby="integrations-browser" className={EXTENSION_PANEL_CLASS}>
-          <h2 id="integrations-browser" className="text-base font-semibold text-brand-dark">
-            {surfaceLabel("browser")}
-          </h2>
-          <ul className="mt-3 space-y-2">
-            {orderProviders(props.providers, sponsoredIds).map((provider) => (
-              <li key={provider.id}>
-                <a
-                  href={providerHref(provider.id)}
-                  onClick={(event) => followExtensionsLink(event, providerHref(provider.id))}
-                  className={`${EXTENSION_ROW_CLASS} flex min-h-11 flex-wrap items-center justify-between gap-3`}
-                >
-                  <span className="min-w-0">
-                    <span className="block font-medium text-brand-dark">{provider.name}</span>
-                    <span className="block text-sm text-brand-dark/70">{provider.summary}</span>
-                    <span className="mt-1 block text-xs text-brand-dark/60">
-                      {provider.capabilities.map(capabilityLabel).join(", ")}
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <SponsoredChip sponsored={sponsoredIds.has(provider.id)} />
-                    <FixtureChip fixture={provider.fixture} />
-                    <ProviderStateChip state={provider.state} />
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
+    <>
+      {orderProviders(props.providers, sponsoredIds).map((provider) => (
+        <a
+          key={provider.id}
+          href={providerHref(provider.id)}
+          onClick={(event) => followExtensionsLink(event, providerHref(provider.id))}
+          className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 py-3 hover:bg-slate-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40"
+        >
+          <IconTile icon={HiMiniShieldCheck} tone={provider.state === "connected" ? "safe" : "neutral"} small />
+          <span className="min-w-0 flex-1 basis-56">
+            <span className="block font-medium text-brand-dark">{provider.name}</span>
+            <span className="block text-sm text-brand-dark/70">{provider.summary}</span>
+            <span className="mt-0.5 block text-xs text-brand-dark/60">{provider.capabilities.map(capabilityLabel).join(", ")}</span>
+          </span>
+          <span className="flex items-center gap-2">
+            <SponsoredChip sponsored={sponsoredIds.has(provider.id)} />
+            <FixtureChip fixture={provider.fixture} />
+            <ProviderStateChip state={provider.state} />
+            <HiMiniChevronRight className="size-4 text-brand-dark/50" aria-hidden="true" />
+          </span>
+        </a>
+      ))}
+    </>
   );
 }
 
@@ -186,8 +188,8 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
     !factIsOptIn(fact) ? "" : detail.enabledOptInFacts.includes(fact) ? " (you turned this on)" : " (only if you turn it on)";
   const connectLabel = summary.state === "connected" ? "Replace key" : "Connect";
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
-      <BackLink href={INTEGRATIONS_HREF} label="Integrations" />
+    <div className="w-full space-y-4" data-testid="provider-detail-view">
+      <BackLink href={BROWSER_SETTINGS_HREF} label="Browser settings" />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-brand-dark">{summary.name}</h1>
@@ -263,23 +265,30 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
   );
 }
 
-function IntegrationsListPage() {
+/** The provider list with its own load and error states, for Settings > Browser. */
+export function ProviderListPanel() {
   const [state, retry] = useLoad(fetchProviderList);
   // The paid label comes only from a live placement in the discovery feed, never from a manifest.
   const feed = useDiscoveryFeed(true, fetchDiscoveryPlacements);
   const placements = feed.status === "ready" ? feed.projection?.snapshot.placements ?? [] : [];
   const providers = state.kind === "ready" ? state.value : [];
   const sponsored = useMemo(() => sponsoredProviderIds(joinProviderPlacements(placements, providers, Date.now())), [placements, providers]);
-  if (state.kind === "loading") return <ExtensionsLoadingState label="Loading integrations" />;
+  if (state.kind === "loading") return <ExtensionsLoadingState label="Loading providers" />;
   if (state.kind === "error") {
-    return <ExtensionsLoadError title="Integrations unavailable" detail={providerErrorMessage(state.code)} onRetry={retry} />;
+    return <ExtensionsLoadError title="Providers unavailable" detail={providerErrorMessage(state.code)} onRetry={retry} />;
   }
   return <ProviderListView providers={state.value} sponsoredIds={sponsored} />;
 }
 
+/** The old Integrations page lives in Settings now; send the person there and keep the URL honest. */
+function MovedToBrowserSettings() {
+  useEffect(() => redirectToBrowserSettings(), []);
+  return <ExtensionsLoadingState label="Opening Browser settings" />;
+}
+
 function ProviderDetailPage(props: { providerId: string }) {
   const read = useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
-  const [state, retry] = useLoad(read);
+  const [state, retry, refresh] = useLoad(read);
   const [connecting, setConnecting] = useState(false);
   const connectingRef = useRef(false);
   const openConnect = (open: boolean) => {
@@ -297,7 +306,7 @@ function ProviderDetailPage(props: { providerId: string }) {
       <ExtensionsNotFound
         title="Provider not found"
         detail={providerErrorMessage(state.code)}
-        onBack={() => navigateExtensions(INTEGRATIONS_HREF)}
+        onBack={() => navigateExtensions(BROWSER_SETTINGS_HREF)}
       />
     );
   }
@@ -314,7 +323,9 @@ function ProviderDetailPage(props: { providerId: string }) {
           obtainUrl={state.value.obtainUrl}
           onClose={() => {
             openConnect(false);
-            retry();
+            // Refresh in place: reloading from the loading state would unmount the Connect button
+            // and drop the focus the dialog hands back when it closes.
+            refresh();
           }}
         />
       ) : null}
@@ -324,7 +335,7 @@ function ProviderDetailPage(props: { providerId: string }) {
 
 export function IntegrationsWorkspace(props: { route: IntegrationsRoute }) {
   return props.route.kind === "integrations" ? (
-    <IntegrationsListPage />
+    <MovedToBrowserSettings />
   ) : (
     <ProviderDetailPage key={props.route.providerId} providerId={props.route.providerId} />
   );

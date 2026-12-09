@@ -130,31 +130,31 @@ pub(crate) fn relay_value(relay_endpoint: &str, upstream: &Upstream) -> String {
 }
 
 /// Points the launch's endpoint argument at a relay started for this server, when managed mode is
-/// on. The relay serves on its own thread for the life of the process.
+/// on. The relay serves on its own thread for the life of the process. Whether it started one.
 pub(crate) fn manage(
     args: &RelayArgs,
     launch: &mut Launch,
     inherited: &BTreeMap<String, String>,
     cwd: &Path,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     manage_with(args, launch, inherited, |options, upstream| {
         start_relay(options, upstream, inherited, cwd)
     })
 }
 
 /// `manage` with the relay start passed in: `start` gets the relay's options and upstream and
-/// answers the endpoint it listens on.
+/// answers the endpoint it listens on. Whether it started one.
 pub(crate) fn manage_with(
     args: &RelayArgs,
     launch: &mut Launch,
     inherited: &BTreeMap<String, String>,
     start: impl FnOnce(Options, Upstream) -> Result<String, String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if !managed_from(inherited.get(BROWSER_RELAY_ENV).map(String::as_str)) {
-        return Ok(());
+        return Ok(false);
     }
     let Some(endpoint) = endpoint_arg(&args.args)? else {
-        return Ok(());
+        return Ok(false);
     };
     let upstream = Upstream::parse(&endpoint.upstream)
         .map_err(|_| "browser relay managed mode: the endpoint is not a debugging endpoint")?;
@@ -176,7 +176,7 @@ pub(crate) fn manage_with(
     crate::runtime_output::stderr_line(format_args!(
         "hol-guard mcp-relay: browser protocol commands go through the Guard relay"
     ));
-    Ok(())
+    Ok(true)
 }
 
 /// Starts the protocol relay for one server on its own thread; the endpoint it listens on.
@@ -200,7 +200,7 @@ fn start_relay(
     .map_err(|_| "browser relay managed mode cannot listen")?;
     let endpoint = relay.endpoint();
     let factory: Arc<DeciderFactory> =
-        Arc::new(move || connection_decider(&relay_args, &relay_launch));
+        Arc::new(move || connection_decider(&relay_args, &relay_launch, true));
     std::thread::Builder::new()
         .name("guard-browser-relay-listener".to_owned())
         .spawn(move || {

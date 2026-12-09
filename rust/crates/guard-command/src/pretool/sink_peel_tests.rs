@@ -304,3 +304,193 @@ fn a_quoted_alternation_survives_the_peel() {
         );
     }
 }
+
+/// `find -exec` names each file with a bare `{}`. The shell expands nothing
+/// in it, so the lex stays exact; a brace with something inside or beside it
+/// may expand and still makes the lex inexact.
+#[test]
+fn a_bare_find_placeholder_lexes_exactly_and_other_braces_do_not() {
+    let (tokens, exact) = super::lex("find . -type d -exec basename {} ';'").unwrap();
+    assert!(exact);
+    assert!(tokens.contains(&("{}".to_owned(), false)), "{tokens:?}");
+    let (_, exact) = super::lex("find src -exec grep -l x {} +").unwrap();
+    assert!(exact);
+    for command in [
+        "echo {a,b}",
+        "echo {1..3}",
+        "echo x{}",
+        "echo {}x",
+        "echo {}{}",
+        "echo {,}",
+    ] {
+        let (_, exact) = super::lex(command).unwrap();
+        assert!(!exact, "{command}");
+    }
+}
+
+#[test]
+fn a_merge_ending_its_command_against_the_separator_is_one_operator() {
+    for (command, after) in [
+        ("python3 -c 'print(1)' > out.log 2>&1; tail -1 out.log", ";"),
+        ("node a.js 2>&1&& echo ok", "&&"),
+    ] {
+        let (tokens, exact) = super::lex(command).unwrap();
+        assert!(exact, "{command}");
+        let at = tokens
+            .iter()
+            .position(|token| token.1 && token.0 == "2>&1")
+            .unwrap_or_else(|| panic!("no merge in {command}"));
+        assert_eq!(tokens[at + 1], (after.to_owned(), true), "{command}");
+    }
+}
+
+#[test]
+fn a_merge_run_into_a_background_ampersand_or_a_word_is_not_a_merge() {
+    for command in ["node a.js 2>&1& echo ok", "node a.js 2>&1x"] {
+        let (tokens, _) = super::lex(command).unwrap();
+        assert!(
+            !tokens.iter().any(|token| token.1 && token.0 == "2>&1"),
+            "{command}"
+        );
+    }
+}
+
+/// A pytest node id with a parameter (`::test[less]`) and a file pattern
+/// (`pkg/*.py`) are globs the shell reads before pytest does. The peel used
+/// to refuse any wrapped text holding one, and the sink then refused the
+/// whole run, so an agent's ordinary `pytest tests/x.py::t[a] | tail` was
+/// stopped. The core now carries the word the shell would pass: the one
+/// matching name, or the pattern itself, quoted, when nothing matches.
+#[test]
+fn a_glob_word_reaches_the_core_as_the_shell_expands_it() {
+    let root = fixture("globs");
+    std::fs::create_dir_all(root.join("tests")).unwrap();
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    for name in ["tests/test_termui.py", "pkg/b.py", "pkg/a.py", "pkg/c.txt"] {
+        std::fs::write(root.join(name), "").unwrap();
+    }
+    for (command, core, kind, count) in [
+        (
+            "python -m pytest tests/test_termui.py::test_stem[less] -x -q 2>&1 | tail -3",
+            "python -m pytest 'tests/test_termui.py::test_stem[less]' -x -q",
+            Some("tail"),
+            3,
+        ),
+        (
+            // An option value's `~` is no assignment, so Bash keeps it.
+            "python -m pytest --junit-prefix=~ pkg/a*.py | tail -3",
+            "python -m pytest '--junit-prefix=~' pkg/a.py",
+            Some("tail"),
+            3,
+        ),
+        (
+            "python -m pytest -q --doctest-modules pkg/a*.py 2>&1 | tail -5",
+            "python -m pytest -q --doctest-modules pkg/a.py",
+            Some("tail"),
+            5,
+        ),
+        (
+            // A pattern in a directory that does not exist matches nothing.
+            "python -m pytest -q gone/*.py | tail -5",
+            "python -m pytest -q 'gone/*.py'",
+            Some("tail"),
+            5,
+        ),
+        (
+            "python -m pytest -q pkg/?.txt",
+            "python -m pytest -q pkg/c.txt",
+            None,
+            0,
+        ),
+        (
+            "python -m pytest -q 'tests/test_termui.py' tests/*.py 2>&1 | head -20",
+            "python -m pytest -q tests/test_termui.py tests/test_termui.py",
+            Some("head"),
+            20,
+        ),
+    ] {
+        let (peeled_core, directory, peeled_kind, peeled_count) =
+            peeled(command, &root).unwrap_or_else(|| panic!("no peel for {command}"));
+        assert_eq!(peeled_core, core, "{command}");
+        assert_eq!(directory, root, "{command}");
+        assert_eq!(peeled_kind.as_deref(), kind, "{command}");
+        assert_eq!(peeled_count, count, "{command}");
+    }
+}
+
+/// A glob whose expansion the peel cannot know exactly keeps the refusal: a
+/// quoted part inside the pattern, another expansion beside it, a directory
+/// change before it, a pattern in command or redirect position, a bracket
+/// form it does not model, a path outside the directory it reads, and a
+/// pattern in an output filter.
+#[test]
+fn a_glob_the_peel_cannot_read_exactly_keeps_the_refusal() {
+    let root = fixture("globs-refused");
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    std::fs::create_dir_all(root.join("uni")).unwrap();
+    for name in [
+        "pkg/a.py",
+        "pkg/ab.py",
+        "pkg/B.py",
+        "uni/a.py",
+        "uni/ab.py",
+        "uni/\u{e9}.md",
+    ] {
+        std::fs::write(root.join(name), "").unwrap();
+    }
+    for command in [
+        "python -m pytest pkg/'a'*.py | tail -3",
+        "CI=1 SELECTED=*.py python -m pytest pkg/a.py | tail -3",
+        "CI=1 pk*/a.py -q | tail -3",
+        // Two matches: the shell's locale decides their order.
+        "python -m pytest pkg/a*.py | tail -3",
+        "python -m pytest pkg/?.py | tail -3",
+        "python -m pytest pkg/*.py | tail -3",
+        // Outside ASCII the locale decides what `?` matches, even for an
+        // ASCII pattern that matches nothing or one ASCII name here.
+        "python -m pytest uni/?.md | tail -3",
+        "python -m pytest uni/??.md | tail -3",
+        "python -m pytest uni/a?.py | tail -3",
+        "python -m pytest uni/\u{e9}*.md | tail -3",
+        // Bash expands the `~` after `=`, which the core would pass as is.
+        "PYTHONPYCACHEPREFIX=~/cache python -m pytest pkg/B*.py | tail -3",
+        "python -m pytest PREFIX=~ pkg/B*.py | tail -3",
+        "python -m pytest PATHS=a:~ pkg/B*.py | tail -3",
+        "python -m pytest pkg/\\a*.py | tail -3",
+        "python -m pytest $ARGS pkg/*.py | tail -3",
+        "cd pkg && python -m pytest *.py | tail -3",
+        "pk*/a.py -q | tail -3",
+        "python -m pytest pkg/[[:alpha:]].py | tail -3",
+        "python -m pytest pkg/[a-c].py | tail -3",
+        "python -m pytest /etc/*.conf | tail -3",
+        "python -m pytest ../*/a.py | tail -3",
+        "python -m pytest pkg/*.py > out* 2>&1",
+        // A filter after the core's `|` is read as written.
+        "python -m pytest pkg/a.py 2>&1 | grep pk*",
+    ] {
+        assert!(
+            peel(command, root.to_str().unwrap(), None, None, false).is_err(),
+            "{command}"
+        );
+    }
+    // Read from another directory, the match names a file the core, which
+    // runs in the workspace, would not find there.
+    let elsewhere = root.join("pkg");
+    let command = "python -m pytest B*.py | tail -3";
+    assert!(
+        peel(
+            command,
+            root.to_str().unwrap(),
+            elsewhere.to_str(),
+            None,
+            false
+        )
+        .is_err(),
+        "{command}"
+    );
+    assert!(
+        peel(command, elsewhere.to_str().unwrap(), None, None, false)
+            .is_ok_and(|core| core.is_some()),
+        "{command}"
+    );
+}

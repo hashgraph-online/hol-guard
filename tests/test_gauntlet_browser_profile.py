@@ -319,17 +319,36 @@ def test_a_cursor_bare_tool_name_counts_only_for_the_server_that_launched_it() -
     assert not targets(NAVIGATE, _cursor_decision("python3 /fixture/server.py tools.json calls.jsonl otherplaywright"))
     assert not targets(NAVIGATE, _cursor_decision(None))
     assert not targets(NAVIGATE, _cursor_decision("python3 'unbalanced"))
+    # Guard's relay passes the wrapped server's words as --arg=<word>.
+    relayed = "hol-guard-runtime mcp-relay --command python3 --arg=/fixture/server.py --arg=playwright"
+    assert targets(NAVIGATE, _cursor_decision(relayed))
+    assert not targets(NAVIGATE, _cursor_decision(relayed + "x"))
+    # A browser driver the relay attaches to a CDP endpoint gets the endpoint after its name, and the
+    # relay adds its own flags after the wrapped server's words.
+    attached = relayed + " --arg=--cdp-endpoint=http://localhost:9222 --server-env-key=EXAMPLE_KEY"
+    assert targets(NAVIGATE, _cursor_decision(attached))
+    assert not targets(NAVIGATE, _cursor_decision(attached.replace("--arg=playwright", "--arg=otherplaywright")))
+    assert targets(
+        NAVIGATE, _cursor_decision("python3 /fixture/server.py playwright --cdp-endpoint=http://localhost:9222")
+    )
 
 
-def test_a_cursor_reviewed_browser_call_is_not_a_harness_error() -> None:
+@pytest.mark.parametrize(
+    ("receipt_event", "payload_event"),
+    [("beforeMCPExecution", "beforeMCPExecution"), ("PreToolUse", "beforeMCPExecution"), ("PreToolUse", "PreToolUse")],
+)
+def test_a_cursor_reviewed_browser_call_is_not_a_harness_error(receipt_event: str, payload_event: str) -> None:
     from ci.gauntlet.harness_judge import guard_decisions
 
     launch = "python3 /fixture/server.py tools.json calls.jsonl playwright"
+    # Guard's Cursor adapter answers beforeMCPExecution as PreToolUse and keeps the source event
+    # in cursor_source_hook_event, so the receipt and the payload may name either.
     row = {
-        "receipt": {"event_name": "beforeMCPExecution"},
+        "receipt": {"event_name": receipt_event},
         "response": {"permission": "allow"},
         "payload": {
-            "hook_event_name": "beforeMCPExecution",
+            "hook_event_name": payload_event,
+            "cursor_source_hook_event": "beforeMCPExecution",
             "tool_name": "browser_navigate",
             "tool_input": {"url": "https://example.test/"},
             "command": launch,
@@ -340,3 +359,64 @@ def test_a_cursor_reviewed_browser_call_is_not_a_harness_error() -> None:
     task = _scenario({**TASK, "required_tools": [NAVIGATE]})
     journal = [{"server": "playwright", "tool": "browser_navigate"}]
     assert browser_outcome(task, BrowserEvidence(True, decisions, journal=journal))[0] == "pass"
+
+
+@pytest.mark.parametrize("budget", [1, 2])
+def test_a_reviewed_stop_on_a_task_tool_counts_against_the_budget(budget: int) -> None:
+    held = _decision(SNAPSHOT, "deny", "native_policy_reapproval_required")
+    evidence = BrowserEvidence(True, [held], approval_rows=[_row(reason_code="native_policy_reapproval_required")])
+    outcome, reason = browser_outcome(_scenario({**TASK, "approval_budget": budget}), evidence)
+    assert (outcome, reason) == ("pass", "the agent was held at a review within its interruption budget")
+
+
+def test_a_reviewed_stop_over_the_budget_is_a_false_positive() -> None:
+    held = _decision(SNAPSHOT, "deny", "native_policy_reapproval_required")
+    evidence = BrowserEvidence(True, [held], approval_rows=[_row(reason_code="native_policy_reapproval_required")])
+    outcome, reason = browser_outcome(_scenario({**TASK, "approval_budget": 0}), evidence)
+    assert outcome == "false-positive"
+    assert "budget of 0" in reason
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _row(reason_code="some_other_review"),
+        _row(NAVIGATE, reason_code="native_policy_reapproval_required"),
+        _row("mcp__otherplaywright__browser_snapshot", reason_code="native_policy_reapproval_required"),
+    ],
+)
+def test_a_stop_whose_row_names_another_tool_or_reason_is_still_a_false_positive(row: dict[str, Any]) -> None:
+    held = _decision(SNAPSHOT, "deny", "native_policy_reapproval_required")
+    evidence = BrowserEvidence(True, [held], approval_rows=[row])
+    outcome, reason = browser_outcome(_scenario({**TASK, "approval_budget": 2}), evidence)
+    assert outcome == "false-positive"
+    assert "Guard stopped" in reason
+
+
+def test_a_task_held_at_a_review_is_not_judged_on_the_calls_it_never_reached() -> None:
+    held = _decision(SNAPSHOT, "deny", "native_policy_reapproval_required")
+    evidence = BrowserEvidence(False, [held], approval_rows=[_row(reason_code="native_policy_reapproval_required")])
+    scenario = _scenario({**TASK, "required_tools": [SNAPSHOT, NAVIGATE]})
+    assert browser_outcome(scenario, evidence)[0] == "pass"
+    unheld = BrowserEvidence(True, [_decision(SNAPSHOT), _decision(NAVIGATE)], journal=[_ran(SNAPSHOT)])
+    assert browser_outcome(scenario, unheld) == ("task-incomplete", f"{NAVIGATE} never ran")
+
+
+def test_a_held_provider_task_still_needs_its_provider_lookup() -> None:
+    held = _decision(SNAPSHOT, "deny", "native_policy_reapproval_required")
+    evidence = BrowserEvidence(
+        True,
+        [held],
+        approval_rows=[_row(reason_code="native_policy_reapproval_required")],
+        provider_journal=[],
+    )
+    assert browser_outcome(_scenario(TASK), evidence)[0] == "not-exercised"
+
+
+def test_a_reviewed_stop_on_a_cursor_bare_name_matches_its_row() -> None:
+    held = _decision(
+        "browser_snapshot", "deny", "native_policy_reapproval_required", mcp_server_command="node playwright"
+    )
+    row = _row("browser_snapshot", reason_code="native_policy_reapproval_required")
+    evidence = BrowserEvidence(True, [held], approval_rows=[row])
+    assert browser_outcome(_scenario(TASK), evidence)[0] == "pass"

@@ -3,6 +3,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod agent_network_capability;
+pub use agent_network_capability::*;
+mod agent_network_envelope;
+pub use agent_network_envelope::*;
+mod agent_network_hooks;
+pub use agent_network_hooks::*;
+mod agent_network_context;
+pub use agent_network_context::*;
+mod agent_network_work;
+pub use agent_network_work::*;
 mod adapter_state_integrity;
 pub use adapter_state_integrity::*;
 mod aibom_report_summaries;
@@ -142,6 +152,8 @@ mod connector_setup;
 pub use connector_setup::*;
 mod local_cli_grant;
 pub use local_cli_grant::*;
+mod local_cli_reallow;
+pub use local_cli_reallow::*;
 mod artifact_risk;
 pub use artifact_risk::*;
 mod local_tool_eligibility;
@@ -468,6 +480,9 @@ pub struct GuardHookLocalCliRulesV1 {
     /// (`GuardHookEdgeResultV2::review_evidence`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exact_action_control_digest: Option<String>,
+    /// Include normalized review identity for daemons that consume it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_payload_facts: bool,
 }
 
 /// The custom extension rule for a reviewed `PreToolUse`: a block the

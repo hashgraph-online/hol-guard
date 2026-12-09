@@ -253,6 +253,7 @@ pub(super) fn safe_git_arguments(
     let index_objects = super::git_listing_reads::index_stage_object_positions(arguments, context);
     if arguments.iter().enumerate().any(|(index, value)| {
         !search_text.contains(&index)
+            && !super::git_format_value::format_value_at(arguments, index)
             && replacement != Some(index)
             && !exclusion_pathspec(arguments, index)
             && !tree_glob_pathspec(arguments, index)
@@ -378,6 +379,11 @@ pub(super) fn safe_git_arguments(
                 })
             });
     }
+    if subcommand == "merge-tree" {
+        // The conflict check prints a tree, its conflicts and messages. The
+        // configuration probe clears the merge drivers and pager first.
+        return allow_helper_context && super::git_merge_tree_read::read_form(&arguments[1..]);
+    }
     if subcommand == "merge-file" {
         // `-p` prints the three-way merge of three files and writes none of
         // them, but `pager.merge-file` can still name a program, so the
@@ -403,11 +409,13 @@ pub(super) fn safe_git_arguments(
                 })
             });
     }
-    if matches!(subcommand, "name-rev" | "show-branch" | "check-ref-format") {
-        // None of the three starts a pager of its own, runs a configured
-        // driver or opens a working-tree file, but an explicit `pager.<verb>`
-        // key can still name a program, so the configuration probe clears
-        // that first.
+    if matches!(
+        subcommand,
+        "name-rev" | "show-branch" | "check-ref-format" | "verify-commit" | "verify-tag"
+    ) {
+        // None starts a pager of its own or opens a working-tree file; the
+        // configuration probe clears explicit `pager.<verb>` and verification
+        // program settings first.
         return allow_helper_context;
     }
     if matches!(subcommand, "var" | "patch-id" | "stripspace") {

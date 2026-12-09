@@ -32,11 +32,11 @@ env:
     docker-requirements.txt
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.ref) || (github.event.pull_request.number || github.ref) }}
   # Main is the source of truth: queue its runs instead of cancelling an
   # in-flight run on every push, so a main run can actually finish green.
-  # Keep trusted main pushes alive long enough to publish native and shard-plan
-  # caches while cancelling superseded pull-request runs.
+  # Keep dispatch warmers in their own queue so a push cannot replace a
+  # pending manual run before it publishes trusted native and shard-plan caches.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Linux jobs name ubuntu-24.04 rather than ubuntu-latest. The hosted image behind ubuntu-latest
@@ -58,12 +58,13 @@ jobs:
       lanes: ${{ steps.plan.outputs.lanes || steps.plan_fallback.outputs.lanes }}
       data_only: ${{ steps.plan.outputs.data_only || steps.plan_fallback.outputs.data_only }}
       platform_required: ${{ steps.plan.outputs.platform_required || steps.plan_fallback.outputs.platform_required }}
+      contract_only: ${{ steps.plan.outputs.contract_only || steps.plan_fallback.outputs.contract_only }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
+          fetch-depth: 2
           persist-credentials: false
           # The trusted planner compares the exact merge parents, not ancestry.
-          fetch-depth: 2
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -84,7 +85,7 @@ jobs:
             HEAD="$GITHUB_SHA"
             if ! printf '%s' "$BASE" | grep -Eq '^[0-9a-f]{40}$'; then
               # First push / branch create has no before-SHA: full plan.
-              printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"escalate_reason":"no-push-base","changed":[]}\n' "$HEAD" > ci-plan.json
+              printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"contract_only":false,"escalate_reason":"no-push-base","changed":[]}\n' "$HEAD" > ci-plan.json
               echo "PLAN_READY=1" >> "$GITHUB_ENV"
               exit 0
             fi
@@ -97,7 +98,7 @@ jobs:
           PARENTS=$(git rev-list --parents -n 1 "$GITHUB_SHA" | wc -w)
           HEAD="${{ github.event.pull_request.head.sha }}"
           if [ "$PARENTS" -ne 3 ]; then
-            printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"escalate_reason":"ambiguous-merge","changed":[]}\n' "$HEAD" > ci-plan.json
+            printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"contract_only":false,"escalate_reason":"ambiguous-merge","changed":[]}\n' "$HEAD" > ci-plan.json
             echo "PLAN_READY=1" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -112,7 +113,7 @@ jobs:
             elif [ "$f" = "scripts/ci/plan_changes.py" ]; then
               introduced=1
               echo "planner absent at trusted base; forcing full plan"
-              printf '{"base":"%s","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"escalate_reason":"planner-introduced","changed":[]}\n' "$BASE" "$HEAD" > ci-plan.json
+              printf '{"base":"%s","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"contract_only":false,"escalate_reason":"planner-introduced","changed":[]}\n' "$BASE" "$HEAD" > ci-plan.json
               echo "PLAN_READY=1" >> "$GITHUB_ENV"
             else
               : > "trusted/$f"
@@ -129,6 +130,7 @@ jobs:
           echo "lanes=full" >> "$GITHUB_OUTPUT"
           echo "data_only=false" >> "$GITHUB_OUTPUT"
           echo "platform_required=true" >> "$GITHUB_OUTPUT"
+          echo "contract_only=false" >> "$GITHUB_OUTPUT"
       - name: Compute change plan
         id: plan
         if: env.PLAN_READY != '1'
@@ -139,9 +141,11 @@ jobs:
           LANES=$(python -c "import json;print(' '.join(json.load(open('ci-plan.json'))['lanes']))")
           DATA_ONLY=$(python -c "import json;print(str(json.load(open('ci-plan.json'))['data_only']).lower())")
           PLATFORM_REQUIRED=$(python -c "import json;print(str(json.load(open('ci-plan.json')).get('platform_required', True)).lower())")
+          CONTRACT_ONLY=$(python -c "import json;print(str(json.load(open('ci-plan.json')).get('contract_only', False)).lower())")
           echo "lanes=$LANES" >> "$GITHUB_OUTPUT"
           echo "data_only=$DATA_ONLY" >> "$GITHUB_OUTPUT"
           echo "platform_required=$PLATFORM_REQUIRED" >> "$GITHUB_OUTPUT"
+          echo "contract_only=$CONTRACT_ONLY" >> "$GITHUB_OUTPUT"
       - name: Upload ci-plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -159,6 +163,33 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-quality
 
+  python-focused:
+    name: python-focused
+    needs: [plan]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.data_only != 'true' &&
+      needs.plan.outputs.platform_required == 'false' &&
+      needs.plan.outputs.contract_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-python
+        with:
+          python-version: ${{ env.CI_PYTHON_VERSION }}
+          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      - uses: ./.github/actions/stage-command-projections
+      - name: Run focused Python validation
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: uv run --no-sync python scripts/ci/run_python_focused.py
+
   # Build the runtime test archive once per exact PR head. Runtime matrix
   # consumers below partition this archive after extraction, so two shards do
   # not compile hol-guard-runtime independently.
@@ -168,7 +199,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -212,7 +244,7 @@ jobs:
             echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
           } >> "$GITHUB_ENV"
         env:
-          SCCACHE_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
       - name: Check compiler cache readiness
         if: steps.runtime-archive.outputs.cache-hit != 'true'
         run: |
@@ -243,7 +275,7 @@ jobs:
       - name: Save successful runtime test archive
         if: >-
           steps.runtime-archive.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/runtime-test-archive.tar.zst
@@ -256,7 +288,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # A change to guard-command misses the runtime test archive, and the cold
     # optimized runtime build alone takes about twelve minutes.
@@ -264,7 +297,7 @@ jobs:
     # Required main consumers are the archive producers. Only the two runtime
     # shards share an archive; core/command and PR/Clippy work stay independent.
     concurrency:
-      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
+      group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
       queue: max
       cancel-in-progress: false
     strategy:
@@ -345,7 +378,7 @@ jobs:
             echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
           } >> "$GITHUB_ENV"
         env:
-          SCCACHE_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
       - name: Check compiler cache readiness
         if: >-
           matrix.check != 'clippy' &&
@@ -372,7 +405,7 @@ jobs:
           matrix.check != 'clippy' &&
           !startsWith(matrix.check, 'test-runtime-') &&
           steps.runtime-archive.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
           CARGO_CHECK: ${{ matrix.check }}
         run: bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"
@@ -419,7 +452,7 @@ jobs:
                 # Main's archive step already timed this compilation. Preserve
                 # its HTML instead of replacing it with incremental run timings.
                 timing_args=()
-                if [[ "${GITHUB_EVENT_NAME:-}" != push || "${GITHUB_REF:-}" != refs/heads/main ]]; then
+                if [[ ( "${GITHUB_EVENT_NAME:-}" != push && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ) || "${GITHUB_REF:-}" != refs/heads/main ]]; then
                   timing_args=(--timings)
                 fi
                 PATH="$nextest_bin:$PATH" cargo nextest run --manifest-path rust/Cargo.toml --locked --all-targets "${packages[@]}" \
@@ -437,7 +470,7 @@ jobs:
           matrix.check != 'clippy' &&
           !startsWith(matrix.check, 'test-runtime-') &&
           steps.runtime-archive.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/runtime-test-archive.tar.zst
@@ -474,13 +507,15 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     outputs:
       shard-indices: ${{ steps.shard-indices.outputs.indices }}
       shard-count: ${{ steps.shard-indices.outputs.count }}
     concurrency:
-      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-linux', github.sha) || format('native-ci-build-run-{0}-linux', github.run_id) }}
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-linux', github.sha) || format('native-ci-build-run-{0}-linux', github.run_id) }}
+      queue: max
       cancel-in-progress: false
     # Build and verify both binaries, regenerate their matching public projections,
     # then publish artifacts before running Python contract and replay gates.
@@ -551,7 +586,7 @@ jobs:
       - name: Save compatible pytest shard plan
         if: >-
           steps.pytest-plan-cache.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: pytest-shards
@@ -572,7 +607,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -622,7 +658,7 @@ jobs:
           RUSTC_WORKSPACE_WRAPPER: sccache
           SCCACHE_GHA_ENABLED: "on"
           SCCACHE_GHA_VERSION: pytest-native-command
-          SCCACHE_GHA_RW_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
           SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
         run: |
           test "$(git rev-parse HEAD)" = "$NATIVE_OFFLINE_PREVIOUS_SHA"
@@ -637,7 +673,10 @@ jobs:
           test -x rust/target/previous-client/release/guard-command-source
           test -x rust/target/previous-client/release/hol-guard-runtime
       - name: Save pinned prior native evaluators and projections
-        if: steps.previous-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: >-
+          steps.previous-cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
@@ -806,7 +845,8 @@ jobs:
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # Includes checkout/setup plus the instrumented shard. Five minutes can
     # cancel a healthy shard before it produces the coverage artifact Sonar needs.
@@ -891,6 +931,7 @@ jobs:
             --deselect tests/test_python_capability_cleanup_gate.py::test_cleanup_contract_covers_every_scoped_hook_capability \
             --deselect tests/test_guard_daemon_policy_authority.py::test_package_reuses_native_signed_policy_through_running_daemon \
             "${coverage_args[@]}"
+
       - name: Upload pytest coverage data artifact
         if: always() && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -908,6 +949,38 @@ jobs:
           path: pytest-durations.json
           if-no-files-found: warn
           retention-days: 7
+
+  ci-contract-tests:
+    name: ci-contract-tests
+    needs: [plan]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.data_only != 'true' &&
+      needs.plan.outputs.contract_only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-python
+        with:
+          python-version: ${{ env.CI_PYTHON_VERSION }}
+          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      - uses: ./.github/actions/stage-command-projections
+      - name: Run CI contract tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mapfile -d '' -t files < <(git diff -z --name-only --diff-filter=d "$BASE_SHA" "$GITHUB_SHA" -- 'tests/test_ci_*.py')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No CI contract tests changed"
+            exit 0
+          fi
+          uv run --no-sync pytest -q --tb=short "${files[@]}"
 
   duration-manifest-candidate:
     # Main skips the PR planner. Override the implicit ancestor success check,
@@ -1089,7 +1162,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -1118,7 +1192,8 @@ jobs:
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1198,7 +1273,8 @@ jobs:
       !cancelled() &&
       needs.dashboard-integration-wheel.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -1283,7 +1359,8 @@ jobs:
 
   windows-native-runtime:
     concurrency:
-      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
+      queue: max
       cancel-in-progress: false
     needs: [plan]
     if: >-
@@ -1291,7 +1368,7 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1350,7 +1427,8 @@ jobs:
 
   macos-native-runtime:
     concurrency:
-      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-macos', github.sha) || format('native-ci-build-run-{0}-macos', github.run_id) }}
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-macos', github.sha) || format('native-ci-build-run-{0}-macos', github.run_id) }}
+      queue: max
       cancel-in-progress: false
     needs: [plan]
     if: >-
@@ -1435,7 +1513,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, coverage, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1449,6 +1527,7 @@ jobs:
           EXPECTED_SHARDS: ${{ env.CI_PYTEST_COVERAGE_SHARDS }}
           PLAN_DATA_ONLY: ${{ needs.plan.outputs.data_only }}
           PLAN_PLATFORM_REQUIRED: ${{ needs.plan.outputs.platform_required }}
+          PLAN_CONTRACT_ONLY: ${{ needs.plan.outputs.contract_only }}
           RESULTS: ${{ toJson(needs) }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -1461,6 +1540,8 @@ jobs:
               sys.exit(1)
           data_only = os.environ.get("PLAN_DATA_ONLY") == "true"
           platform_required = os.environ.get("PLAN_PLATFORM_REQUIRED", "true") != "false"
+          contract_only = os.environ.get("PLAN_CONTRACT_ONLY", "false") == "true"
+          python_fast = not data_only and not platform_required and not contract_only
           # The planner and quality provider stay active for every PR. Native
           # providers are intentionally skipped on a trusted data-only plan.
           # They must still succeed on every full plan.
@@ -1468,12 +1549,22 @@ jobs:
           data_only_providers = ["native-runtime-test-archive", "native-workspace", "native-command-evaluators",
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
-          platform_providers = ["native-gates", "cross-platform", "windows-native-runtime",
+          platform_providers = ["native-runtime-test-archive", "native-workspace",
+                                "native-command-evaluators", "native-offline-previous",
+                                "native-offline-upgrade", "native-gates", "coverage", "dashboard",
+                                "dashboard-integration-wheel", "dashboard-integration", "compatibility",
+                                "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
+                                "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
+          contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace",
+                                        "native-command-evaluators", "native-offline-previous",
+                                        "native-offline-upgrade", "scheduling-sensitive", "compatibility",
+                                        "pi-exact-continuation",
+                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration", "cisco-full"]
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
-          required = ["coverage","compatibility","scheduling-sensitive",
+          required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration","cisco-full","pi-exact-continuation","cross-platform",
                       "windows-native-runtime","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
@@ -1490,9 +1581,13 @@ jobs:
               result = needs.get(name, {}).get("result")
               if name == "plan" and event != "pull_request":
                   return result in ("success", "skipped")
+              if name == "python-focused":
+                  return result == "success" if python_fast else result in ("success", "skipped")
               if data_only and name in data_only_providers:
                   return result in ("success", "skipped")
               if not platform_required and name in platform_providers:
+                  return result in ("success", "skipped")
+              if contract_only and name in contract_optional_providers:
                   return result in ("success", "skipped")
               return result == "success"
           bad_providers = [j for j in always_on + data_only_providers if not _provider_ok(j)]
@@ -1501,9 +1596,15 @@ jobs:
                           if needs.get(j, {}).get("result") not in allowed_required
                           and not (not platform_required and j in platform_providers
                                    and needs.get(j, {}).get("result") == "skipped")
+                          and not (contract_only and j in contract_optional_providers
+                                   and needs.get(j, {}).get("result") == "skipped")
+                           and not (not contract_only and j == "ci-contract-tests"
+                                    and needs.get(j, {}).get("result") == "skipped")
+                          and not (not python_fast and j == "python-focused"
+                                   and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
                                    and needs.get(j, {}).get("result") == "skipped")]
-          print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only} platform_required={platform_required}")
+          print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only} platform_required={platform_required} contract_only={contract_only}")
           for j in providers:
               print(f"  {j}: {needs.get(j,{}).get('result')}")
           if bad_providers:
@@ -1516,7 +1617,7 @@ jobs:
           # count. A truncated/empty matrix that still "passes" is a protection gap.
           shard_count = os.environ.get("PLAN_SHARD_COUNT", "")
           expected = os.environ.get("EXPECTED_SHARDS", "")
-          if not data_only:
+          if not data_only and platform_required:
               if not shard_count.isdigit() or int(shard_count) < 1:
                   print(f"::error::native producer shard count invalid ({shard_count!r})")
                   sys.exit(1)
@@ -1537,11 +1638,14 @@ jobs:
           COVERAGE_RESULT: ${{ needs.coverage.result }}
           COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
           SCHEDULING_SENSITIVE_RESULT: ${{ needs.scheduling-sensitive.result }}
+          PYTHON_FOCUSED_RESULT: ${{ needs.python-focused.result }}
           PLAN_DATA_ONLY: ${{ needs.plan.outputs.data_only }}
+          PLAN_PLATFORM_REQUIRED: ${{ needs.plan.outputs.platform_required }}
+          PLAN_CONTRACT_ONLY: ${{ needs.plan.outputs.contract_only }}
         run: |
           # Plan-aware: a lane-eligible job that the planner skipped is acceptable
           # only on a data-only plan. On a full plan skipped still fails.
-          if [ "$PLAN_DATA_ONLY" = "true" ]; then
+          if [ "$PLAN_DATA_ONLY" = "true" ] || [ "$PLAN_PLATFORM_REQUIRED" = "false" ]; then
             ok_set='success skipped'
           else
             ok_set='success'
@@ -1550,6 +1654,10 @@ jobs:
                    "$COVERAGE_RESULT" "$COMPATIBILITY_RESULT" "$SCHEDULING_SENSITIVE_RESULT"; do
             case " $ok_set " in *" $r "*) : ;; *) echo "dependency result not OK: $r"; exit 1;; esac
           done
+          if [ "$PLAN_DATA_ONLY" != "true" ] && [ "$PLAN_PLATFORM_REQUIRED" = "false" ] && [ "$PLAN_CONTRACT_ONLY" != "true" ] && [ "$PYTHON_FOCUSED_RESULT" != "success" ]; then
+            echo "python-focused result not OK: $PYTHON_FOCUSED_RESULT"
+            exit 1
+          fi
       # Merge freeze: while the repository variable MERGE_FREEZE is true, this
       # aggregate (a required check in the main-status-checks ruleset) fails for
       # every pull request except MERGE_FREEZE_ALLOW entries, and for a dispatched

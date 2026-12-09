@@ -15,9 +15,8 @@ pub(crate) fn approval_wait_hint(request_id: &str) -> String {
         return String::new();
     }
     format!(
-        "Wait for the decision with `hol-guard approvals wait {request_id} --json` (bounded to 120 seconds). \
-         Only after an allow decision, retry the identical action through Guard. \
-         A timeout or a block is not approval."
+        "To wait (up to 120 s): `hol-guard approvals wait {request_id} --json`. \
+         Retry the identical action only after an allow; a timeout or a block is not approval."
     )
 }
 
@@ -128,10 +127,11 @@ const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue w
      command, bypass Guard, or seek permission to run it. If no safe alternative can complete \
      the task, explain the limitation.";
 /// `_APPROVAL_WAIT`.
-const APPROVAL_WAIT: &str = "It is waiting for the user to approve it in the HOL Guard inbox \
-     (`hol-guard approvals`). Allow once runs it one time; Always allow keeps \
-     allowing it. Do not retry the same action until it is approved; continue with \
-     other work meanwhile.";
+/// Says only what the agent acts on: the approval choices are the user's, so the
+/// card names them, not this text every later request carries.
+const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Guard inbox \
+     (`hol-guard approvals`). \
+     Do not retry it until it is approved; continue with other work meanwhile.";
 /// `_NOT_QUEUED`.
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
      same action or work around the block; continue with a permitted alternative or tell the user what is \
@@ -156,9 +156,7 @@ const CONNECTOR_SETUP_WAIT: &str = "Setting it up is a one-time decision for the
 /// `_CONNECTOR_APPROVAL_WAIT`: a local CLI or script Guard has not been set
 /// up for is an ordinary review, which the user's Allow once or Always allow
 /// releases.
-const CONNECTOR_APPROVAL_WAIT: &str = "It is waiting for the user to approve it in the HOL Guard \
-     inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry \
-     the same action until it is approved; continue with other work meanwhile.";
+const CONNECTOR_APPROVAL_WAIT: &str = APPROVAL_WAIT;
 /// `CONNECTOR_SETUP_REASON_PREFIX`.
 const CONNECTOR_SETUP_REASON_PREFIX: &str = "HOL Guard has not been set up for `";
 /// The start every connector setup reason shares, including the one for a
@@ -261,6 +259,16 @@ const READ_REVIEW_PREFIX: &str = "HOL Guard requires review before this file rea
 /// would repeat or contradict it.
 const CHAIN_REVIEW_PREFIX: &str = "HOL Guard requires review because this command chains ";
 
+/// `_UNPROVEN_REVIEW_PREFIX`: the generic review already says the command
+/// could not be confirmed read-only and, for several steps, that splitting it
+/// helps, so the hint keeps only the advice the reason does not give.
+const UNPROVEN_REVIEW_PREFIX: &str =
+    "HOL Guard requires review because this command could not be confirmed read-only.";
+
+/// `_UNPROVEN_REVIEW_HINT`: the one part of the
+/// `native_command_review_required` hint the generic reason lacks.
+const UNPROVEN_REVIEW_HINT: &str = "Use a simpler built-in tool where one fits.";
+
 /// `_REASON_CODE_HINTS`: plain-language next steps keyed by the native
 /// decision's reason code; unknown codes have none.
 fn reason_code_hint(reason_code: &str) -> &'static str {
@@ -344,6 +352,10 @@ pub(crate) fn safe_alternative_reason_with_retry(
         .any(|prefix| reason.starts_with(prefix))
     {
         ""
+    } else if reason.starts_with(UNPROVEN_REVIEW_PREFIX)
+        && reason_code == Some("native_command_review_required")
+    {
+        UNPROVEN_REVIEW_HINT
     } else {
         reason_code_hint(reason_code.unwrap_or_default())
     };

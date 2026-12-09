@@ -21,3 +21,5 @@ class RuleSpec:
     docs_url: str
     fixable: bool = False
     profiles: tuple[str, ...] = ("default", "public-marketplace", "strict-security")
+    safe_example: str = "Apply the remediation, then rerun the scanner on the same revision."
+    dangerous_example: str = "Keep the reported condition enabled without reviewing its impact."

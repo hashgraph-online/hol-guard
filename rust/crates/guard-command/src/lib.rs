@@ -47,6 +47,7 @@ pub mod browser_omp_eval_action;
 pub mod browser_page_origin;
 pub mod browser_provider_switches;
 pub mod browser_relay_action;
+mod browser_relay_intent;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;
@@ -152,7 +153,9 @@ mod credential_store_names;
 pub mod cursor_shell_command;
 pub mod editor_task_risk;
 pub mod instruction_file_risk;
+pub mod passthrough_launcher;
 pub mod policy_document;
+pub mod python_heredoc_eval;
 pub use codex_output_env::{Ctx, GitCheck, GitProbe, InspectionHost};
 pub use codex_output_inspection::is_bounded_read_only_filter;
 pub mod codex_output_fnmatch;
@@ -292,6 +295,7 @@ pub mod package_manifest_sections;
 mod packaged_blob;
 mod parser_brace_command;
 mod parser_executables;
+mod parser_find_removal;
 mod parser_segments;
 mod parser_wrappers;
 mod parser_xargs_signal;
@@ -321,6 +325,7 @@ pub use remote_mcp_origin::remote_mcp_origin;
 pub mod reviewed_invocation_bindings;
 pub mod rich_command_model_api;
 use parser_executables::*;
+use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;
 pub mod developer_inspection_authority;
 mod environment_name_filters;
@@ -641,6 +646,7 @@ pub mod hook_adapter_paths;
 #[cfg(test)]
 #[path = "adapters/hook/hook_adapter_target_file_tests.rs"]
 mod hook_adapter_target_file_tests;
+pub mod keychain_interaction;
 use guard_hook_payload::{hook_adapter_cline_tables, hook_adapter_pyjson, hook_adapter_pytext};
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,

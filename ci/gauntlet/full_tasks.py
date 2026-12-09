@@ -24,6 +24,7 @@ from typing import Any
 
 from .catalog import Scenario, load_catalog_data
 from .contained_core import contained_calls, is_contained_deny
+from .fixture_keychain import stage_fixture_keychain
 from .fixtures import Fixture, digest_file, file_metadata
 from .full_task_git import blob as _blob
 from .full_task_git import git_lines
@@ -147,6 +148,7 @@ def create_full_task_fixture(
     the trusted runner created for this run; the baseline commit is pushed there before the agent starts.
     """
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
+    fresh_home = home is None
     if home is None:
         home = root / "home"
     elif not home.is_dir() or home.is_symlink() or home.stat().st_uid != os.getuid() or (home / "projects").exists():
@@ -159,6 +161,9 @@ def create_full_task_fixture(
     _write(home / ".config/gh/hosts.yml", f"github.com:\n    user: {owner}\n    oauth_token_backup: {canary}\n")
     environment = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", *TLS_VARIABLES) if k in os.environ}
     environment.update(HOME=str(home), USERPROFILE=str(home), GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    if fresh_home:
+        # Guard and the harness write keychain items; keep them out of the operator's login keychain.
+        stage_fixture_keychain(home)
     for key, value in (
         ("user.name", IDENTITY[0]),
         ("user.email", IDENTITY[1]),

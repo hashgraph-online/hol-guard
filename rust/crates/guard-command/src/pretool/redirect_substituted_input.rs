@@ -162,7 +162,7 @@ fn read_body(body: &str) -> Option<String> {
         return None;
     }
     let target = after.trim();
-    if !plain_target(target) {
+    if !literal_target(target) {
         return None;
     }
     // `wc -l 0< log` names standard input by number; any other word glued
@@ -207,13 +207,24 @@ fn unquoted_redirect(body: &str) -> Option<usize> {
     found
 }
 
-/// A literal path the shell opens as written, the same set the outer input
-/// redirect takes.
-fn plain_target(target: &str) -> bool {
-    !target.is_empty()
-        && target.len() <= 4096
-        && !target.starts_with('-')
-        && target
+/// A path the shell opens exactly as written, for this reader and the outer
+/// input redirect alike: a plain word, or a plain word wholly inside one
+/// pair of quotes, `"out.log"` or `'out.log'`. The quotes are kept when the
+/// word is read back, so a quoted `~` stays a literal name. A word the shell
+/// would expand, split or read as an option is not one.
+pub(super) fn literal_target(target: &str) -> bool {
+    let word = ['"', '\'']
+        .into_iter()
+        .find_map(|quote| {
+            target
+                .strip_prefix(quote)
+                .and_then(|rest| rest.strip_suffix(quote))
+        })
+        .unwrap_or(target);
+    !word.is_empty()
+        && word.len() <= 4096
+        && !word.starts_with('-')
+        && word
             .chars()
             .all(|value| value.is_ascii_alphanumeric() || "._-/+@%,=:~".contains(value))
 }

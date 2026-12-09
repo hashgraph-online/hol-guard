@@ -176,7 +176,7 @@ pub(super) fn sibling_heredoc_target(target: &str, context: PathContext<'_>) -> 
     sibling_target(target, context) && !instruction_file(target)
 }
 
-fn instruction_file(target: &str) -> bool {
+pub(super) fn instruction_file(target: &str) -> bool {
     std::path::Path::new(target)
         .file_name()
         .and_then(|name| name.to_str())

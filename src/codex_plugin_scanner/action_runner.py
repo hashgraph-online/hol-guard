@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -19,7 +20,9 @@ from .cli_ui import build_plain_text, build_verification_text
 from .config import ConfigError, load_scanner_config
 from .contributor_review import contributor_review_lines
 from .github_reporting import (
+    ScanQualitySignals,
     build_scan_pr_comment_body,
+    build_scan_quality_signals,
     build_verify_pr_comment_body,
     load_pull_request_number,
     resolve_pr_comment_config,
@@ -128,6 +131,7 @@ def _build_scan_args(
     cisco_mcp_scan: str,
     cisco_policy: str,
     trust_repository_policy: bool = True,
+    diff_base: str = "",
 ) -> argparse.Namespace:
     return argparse.Namespace(
         plugin_dir=plugin_dir,
@@ -135,7 +139,7 @@ def _build_scan_args(
         config=config or None,
         baseline=baseline or None,
         strict=False,
-        diff_base=None,
+        diff_base=diff_base or None,
         min_score=min_score,
         fail_on_severity=fail_on_severity,
         cisco_skill_scan=cisco_scan,
@@ -145,7 +149,15 @@ def _build_scan_args(
     )
 
 
-def _render_scan_output(result, *, output_format: str, profile: str, policy_pass: bool, raw_score: int) -> str:
+def _render_scan_output(
+    result,
+    *,
+    output_format: str,
+    profile: str,
+    policy_pass: bool,
+    raw_score: int,
+    release_baseline: dict[str, object] | None = None,
+) -> str:
     if output_format == "json":
         return json.dumps(
             build_json_payload(
@@ -155,6 +167,7 @@ def _render_scan_output(result, *, output_format: str, profile: str, policy_pass
                 verify_pass=True,
                 raw_score=raw_score,
                 effective_score=result.score,
+                release_baseline=release_baseline,
             ),
             indent=2,
         )
@@ -325,6 +338,7 @@ def _build_step_summary_lines(
     publish_hint_repository: str = "",
     publish_hint_plugin_dir: str = "",
     guard_coverage: dict[str, object] | None = None,
+    quality_signals: ScanQualitySignals | None = None,
 ) -> tuple[str, ...]:
     lines = ["## HOL AI Plugin Scanner", "", f"- Mode: {mode}"]
     lines.append(f"- Scope: {scope}")
@@ -343,6 +357,17 @@ def _build_step_summary_lines(
     if verify_pass is not None:
         lines.append(f"- Verification pass: {'yes' if verify_pass else 'no'}")
     lines.append(f"- Submission eligible: {'yes' if submission_eligible else 'no'}")
+    if quality_signals is not None:
+        lines.append(f"- Score delta: {quality_signals.score_delta:+d} points")
+        lines.append(
+            f"- Coverage: {quality_signals.coverage_percent}% "
+            f"({quality_signals.points_covered}/{quality_signals.points_available} points)"
+        )
+        lines.append(f"- Confidence: {quality_signals.confidence}")
+        lines.append(f"- Evidence freshness: {quality_signals.freshness}")
+        lines.append(f"- Evidence age: {quality_signals.evidence_age}")
+        if quality_signals.first_remediation:
+            lines.append(f"- First remediation: {_escape_step_summary_text(quality_signals.first_remediation)}")
     if report_path:
         lines.append(f"- Report: `{report_path}`")
     if registry_payload_path:
@@ -381,6 +406,7 @@ def main() -> int:
     online = _read_bool_env("ONLINE")
     min_score = int(_read_env("MIN_SCORE", "0"))
     fail_on = _read_env("FAIL_ON", "none")
+    diff_base = _read_env("DIFF_BASE")
     cisco_scan = _read_env("CISCO_SCAN", "auto")
     cisco_mcp_scan = _read_env("CISCO_MCP_SCAN", "auto")
     cisco_policy = _read_env("CISCO_POLICY", "balanced")
@@ -464,6 +490,7 @@ def main() -> int:
     pr_comment_body = ""
     summary_findings: tuple[Finding, ...] = ()
     summary_guard_coverage: dict[str, object] | None = None
+    summary_quality_signals = None
 
     def finish(return_code: int) -> int:
         output_values["report_path"] = report_path_value
@@ -520,6 +547,7 @@ def main() -> int:
                     publish_hint_repository=pr_comment_listing_repository,
                     publish_hint_plugin_dir=plugin_dir,
                     guard_coverage=summary_guard_coverage,
+                    quality_signals=summary_quality_signals,
                 ),
             )
         output_values["action_exit_code"] = str(return_code)
@@ -541,6 +569,7 @@ def main() -> int:
             cisco_mcp_scan=cisco_mcp_scan,
             cisco_policy=cisco_policy,
             trust_repository_policy=trust_repository_policy,
+            diff_base=diff_base,
         )
         (
             raw_result,
@@ -553,6 +582,14 @@ def main() -> int:
         ) = _scan_with_policy(args, Path(plugin_dir).resolve())
         summary_findings = result.findings
         summary_guard_coverage = build_guard_coverage_bridge(result)
+        scan_now = datetime.now(timezone.utc)
+        summary_quality_signals = build_scan_quality_signals(
+            result,
+            raw_score=raw_result.score,
+            effective_score=result.score,
+            source_revision=github_sha or None,
+            now=scan_now,
+        )
         scan_scope = getattr(result, "scope", "plugin")
         if scan_scope == "repository":
             local_plugin_count = len(result.plugin_results)
@@ -560,6 +597,17 @@ def main() -> int:
         rendered = ""
         artifact_path = ""
         verification = None
+        release_baseline = None
+        if diff_base:
+            try:
+                baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                print(f"Could not read DIFF_BASE {diff_base}: {exc}", file=sys.stderr)
+                return finish(1)
+            if not isinstance(baseline_value, dict):
+                print(f"DIFF_BASE {diff_base} must contain a JSON object.", file=sys.stderr)
+                return finish(1)
+            release_baseline = baseline_value
         if mode == "scan":
             if upload_sarif:
                 if output_format != "sarif":
@@ -573,6 +621,7 @@ def main() -> int:
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
                 raw_score=raw_result.score,
+                release_baseline=release_baseline,
             )
             universal_output = _read_env("UNIVERSAL_OUTPUT")
             if universal_output:
@@ -583,6 +632,7 @@ def main() -> int:
                     verify_pass=True,
                     raw_score=raw_result.score,
                     effective_score=result.score,
+                    release_baseline=release_baseline,
                 )
                 write_text_atomic_no_follow(
                     Path(universal_output),
@@ -596,6 +646,10 @@ def main() -> int:
                 style=pr_comment_style,
                 max_findings_to_render=pr_comment_max_findings,
                 listing_hint_repository=pr_comment_listing_repository,
+                raw_score=raw_result.score,
+                effective_score=result.score,
+                source_revision=github_sha or None,
+                now=scan_now,
             )
         elif mode == "lint":
             rendered = _render_lint_output(
@@ -611,6 +665,10 @@ def main() -> int:
                 style=pr_comment_style,
                 max_findings_to_render=pr_comment_max_findings,
                 listing_hint_repository=pr_comment_listing_repository,
+                raw_score=raw_result.score,
+                effective_score=result.score,
+                source_revision=github_sha or None,
+                now=scan_now,
             )
         else:
             if scan_scope != "plugin":

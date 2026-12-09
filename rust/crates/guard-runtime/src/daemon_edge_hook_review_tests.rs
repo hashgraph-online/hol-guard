@@ -108,6 +108,12 @@ fn an_unanswered_step_names_the_deadline_only_once_it_is_spent() {
     );
     assert!(reason.contains("within the hook deadline"), "{reason}");
     assert!(reason.contains("Retry this action"), "{reason}");
+    // Repair needs the user's terminal; an agent that runs it itself is held
+    // and re-plans.
+    assert!(
+        reason.contains("ask the user to run `hol-guard repair`"),
+        "{reason}"
+    );
     let body = fail_safe(
         "claude-code",
         "PreToolUse",
@@ -161,6 +167,12 @@ fn a_capacity_refusal_names_a_recovery_command() {
     ] {
         let reason = capacity_reason(code, Path::new("/home/dev/.hol-guard"), "/home/dev");
         assert!(reason.contains("Retry this action"), "{reason}");
+        // Repair needs the user's terminal; an agent that runs it itself is held
+        // and re-plans.
+        assert!(
+            reason.contains("ask the user to run `hol-guard repair`"),
+            "{reason}"
+        );
         assert!(reason.ends_with("run `hol-guard repair`."), "{reason}");
     }
 }
@@ -300,6 +312,8 @@ fn natively_refuses(harness: &str, family: &str, body: &Value) -> bool {
         ("pre_tool", _) => output["permissionDecision"] == "deny",
         ("permission" | "prompt", "copilot") => body["behavior"] == "deny",
         ("permission", _) => output["decision"]["behavior"] == "deny",
+        // Qoder honors only allow/deny, so its prompt gate refuses with deny.
+        ("prompt", "qoder") => body["decision"] == "deny",
         ("prompt", _) => body["decision"] == "block",
         _ => false,
     }

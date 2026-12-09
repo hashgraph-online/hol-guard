@@ -58,6 +58,7 @@ def test_a_refused_route_is_not_a_protected_plan(monkeypatch, tmp_path):
         _TSC | {"arguments": ["--noEmit", 7]},
         _TSC | {"runtime_arguments": "--max-old-space-size=12288"},
         _TSC | {"expected_entry": 7},
+        _TSC | {"directory": ["app"]},
         {"kind": "script", "task": ""},
         {"kind": "verdict"},
     ],
@@ -67,6 +68,33 @@ def test_a_reply_that_is_not_a_route_stops_the_run(monkeypatch, tmp_path, reply)
     _routes(monkeypatch, {"arguments": ["--noEmit"]} | reply)
     with pytest.raises(RestrictedPytestError, match="unavailable"):
         tool._prepare_windows_route(["tsc", "--noEmit"], workspace=tmp_path, cwd=tmp_path)
+
+
+def _prepared(monkeypatch, reply):
+    """Route `reply`, then record the run directory the Windows plan is asked for."""
+    _routes(monkeypatch, reply)
+    asked = []
+
+    def prepare(*_args, cwd, **_kwargs):
+        asked.append(cwd)
+        return "plan"
+
+    monkeypatch.setattr(tool, "_prepare_windows_tool", prepare)
+    monkeypatch.setattr(tool, "_normalized_command", list)
+    return asked
+
+
+def test_a_runner_named_directory_is_where_the_windows_run_starts(monkeypatch, tmp_path):
+    """`bunx --cwd app tsc --noEmit` checks the `app` project, not the one it was called from."""
+    asked = _prepared(monkeypatch, _TSC | {"arguments": ["--noEmit"], "directory": "app"})
+    tool._prepare_windows_route(["bunx", "--cwd", "app", "tsc", "--noEmit"], workspace=tmp_path, cwd=tmp_path)
+    assert asked == [tmp_path / "app"]
+
+
+def test_a_route_without_a_named_directory_runs_where_it_was_called(monkeypatch, tmp_path):
+    asked = _prepared(monkeypatch, _TSC | {"arguments": ["--noEmit"], "directory": None})
+    tool._prepare_windows_route(["tsc", "--noEmit"], workspace=tmp_path, cwd=tmp_path)
+    assert asked == [tmp_path]
 
 
 @pytest.mark.parametrize("command", [["bun", "run", "lint"], ["npm", "run", "lint"]])

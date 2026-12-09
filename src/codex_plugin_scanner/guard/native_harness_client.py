@@ -42,6 +42,7 @@ NATIVE_HARNESSES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("claude-code", ("claude",), "claude"),
     ("hermes", (), ""),
     ("codex", (), ""),
+    ("qoder", ("qoder", "qoder-cli", "qodercli"), "qoder"),
 )
 
 
@@ -65,6 +66,7 @@ HARNESS_ORDER: tuple[str, ...] = (
     "zcode",
     "paseo",
     "muse",
+    "qoder",
 )
 
 #: Ops that render a Pi-family extension, so they carry this process's facts.

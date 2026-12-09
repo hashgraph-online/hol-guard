@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         "--native-route",
         metavar="PROVIDER/MODEL",
-        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2)",
+        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2 or mistral/devstral-latest)",
     )
     run.add_argument("--sdk-root", type=Path, help="Pinned SDK directory for --native-luna-route (default: from omp)")
     run.add_argument("--case", action="append", dest="cases", help="Targeted runs are never full-profile qualification")
@@ -110,10 +110,19 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--work-root", type=Path, help="Parent for newly created disposable fixtures")
     run.add_argument(
         "--profile",
-        choices=("core", "contained-bun-vitest", "full-tasks", "approval-retry", "connector-setup", "browser"),
+        choices=(
+            "core",
+            "contained-bun-vitest",
+            "full-tasks",
+            "approval-retry",
+            "connector-setup",
+            "browser",
+            "isolated-account",
+        ),
         default="core",
         help="Complete core qualification, the additive contained Bun/Vitest profile, full developer tasks, "
-        "the approve-then-retry lane, the connector-setup lane or the browser lane (only core qualifies a merge)",
+        "the approve-then-retry lane, the connector-setup lane, the browser lane or the isolated-account lane "
+        "(only core qualifies a merge; isolated-account needs a host prepared by isolated_account_setup.sh)",
     )
     run.add_argument(
         "--full-task-mode",
@@ -219,8 +228,8 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument(
         "--max-load",
         type=float,
-        default=2.0 * (os.cpu_count() or 1),
-        help="Start new cases only while the 1-minute host load average is at or below this",
+        default=float(os.cpu_count() or 1),
+        help="Start new cases only while the 1-minute host load average is at or below this (default: CPU count)",
     )
     qualify.add_argument(
         "--max-load-wait",
@@ -239,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument(
         "--work-parent",
         type=Path,
-        help="Parent for the short per-attempt fixture work directories (default /tmp/hol-guard-gauntlet-<uid>/w)",
+        help="Parent for per-attempt fixture work dirs (default ~/hol-guard-gauntlet-work); not in a hidden folder",
     )
     qualify.add_argument(
         "--wheel", type=Path, help="Prebuilt native wheel; required on hosts other than macOS and Linux x86_64"

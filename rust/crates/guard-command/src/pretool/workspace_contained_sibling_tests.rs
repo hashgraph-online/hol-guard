@@ -89,10 +89,12 @@ fn home_result(
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -103,7 +105,6 @@ fn home_result(
 /// What the containment screens read besides the command itself, so a
 /// spelling that loses containment names the evidence that refused it
 /// rather than only the reason it ended with.
-#[cfg(unix)]
 fn evidence(result: &guard_contracts::PreToolResultV1) -> String {
     let Some(extensions) = result.command_extensions.as_ref() else {
         return format!("{} without extension evidence", result.reason_code);
@@ -211,10 +212,12 @@ fn the_home_projection_answers_for_a_sibling_root() {
         npm_config_inert: false,
         pip_config_inert: false,
         python_environment_inert: false,
+        perl_environment_inert: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
         openssl_config_absent: false,
+        ffreport_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     };
@@ -810,3 +813,6 @@ mod cat;
 #[cfg(unix)]
 #[path = "workspace_contained_sibling_chain_tests.rs"]
 mod chain;
+
+#[path = "checkout_named_cd_tests.rs"]
+mod checkout_named_cd_tests;

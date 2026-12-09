@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .approvals import _live_hook_verification
 from .cli.install_commands import apply_managed_install
+from .config import resolve_guard_home_for_user_home
 from .cursor_hook_ops import rebind_stale_cursor_hooks
 from .harness_context import HarnessContext
 from .native_harness_install_ops import prepare_install
@@ -21,6 +22,7 @@ from .store import GuardStore
 
 _LAUNCH_SCAN_TIMEOUT_SECONDS = 10.0
 _LAUNCH_SCAN_FEATURE = "native-hook-launch-scan-v2"
+_LAUNCH_SCAN_LAUNCHERS_FEATURE = "native-hook-launch-scan-launchers-v1"
 _LAUNCH_SCAN_OUTPUT_LIMIT = 64 * 1024
 _MANIFEST_SCAN_MAX_PATHS = 16
 _REPORT_FEATURE = "native-guard-repair-report-v1"
@@ -53,13 +55,32 @@ def _runtime_context(
     home_dir: Path | None = None,
     workspace_dir: Path | None = None,
 ) -> HarnessContext:
+    current_home = Path.home().resolve()
+    resolved_home = home_dir.resolve() if home_dir is not None else current_home
+    guard_home = store.guard_home.resolve()
     return HarnessContext(
-        home_dir=(home_dir or Path.home()).resolve(),
+        home_dir=resolved_home,
         workspace_dir=workspace_dir.resolve() if workspace_dir is not None else None,
-        guard_home=store.guard_home.resolve(),
-        home_override_explicit=home_dir is not None,
+        guard_home=guard_home,
+        # The user's own home with its default Guard home is not an override.
+        # Marking it explicit pins `--home` into the hooks, which `doctor` and
+        # `repair` (run without `--home`) read as a changed fallback and rewrite,
+        # and the next daemon start pins it again. A custom Guard home stays
+        # explicit so the hooks keep reaching the state this daemon serves.
+        home_override_explicit=not _is_default_home(resolved_home, guard_home, current_home=current_home),
         workspace_override_explicit=workspace_dir is not None,
     )
+
+
+def _is_default_home(home_dir: Path, guard_home: Path, *, current_home: Path) -> bool:
+    """Whether ``home_dir`` and ``guard_home`` are what a plain `hol-guard` command resolves."""
+
+    if home_dir != current_home:
+        return False
+    try:
+        return resolve_guard_home_for_user_home(current_home).resolve() == guard_home
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def _package_shim_reconciliation_status(context: HarnessContext) -> dict[str, object]:
@@ -134,6 +155,32 @@ def current_guard_python() -> str | None:
     return str(Path(sys.executable).absolute())
 
 
+def _scan_interpreter(guard_home: Path) -> dict[str, object]:
+    """The scan's view of which launchers this Guard owns.
+
+    A frozen Core writes a launcher as each bounded bridge's
+    ``python_executable``; the runtime needs it to tell the Core's own bridges
+    from another install's. The bridge config takes the caller's
+    ``cli_executable`` (the Desktop ``current-hol-guard`` shim when it can run,
+    which on Windows is a ``.cmd``), while other hooks take
+    ``guard_cli_launcher()``. Both are sent so either one is recognized. An
+    older runtime rejects the field, so it is sent only when the runtime
+    offers it.
+    """
+
+    interpreter: dict[str, object] = {"current": current_guard_python(), "guard_home": str(guard_home)}
+    if bool(getattr(sys, "frozen", False)):
+        from .mdm.runtime_request import runtime_offers
+        from .stable_guard_cli import guard_cli_launcher, prune_safe_cli_executable
+
+        if runtime_offers(_LAUNCH_SCAN_LAUNCHERS_FEATURE):
+            executable = str(Path(sys.executable).expanduser().absolute())
+            interpreter["launchers"] = list(
+                dict.fromkeys((prune_safe_cli_executable(executable), guard_cli_launcher()))
+            )
+    return interpreter
+
+
 @dataclass(frozen=True, slots=True)
 class _ScanEntry:
     harness: str
@@ -180,7 +227,7 @@ def _scan_installs(
         {
             "schema": "hook-launch-scan.v2",
             "runtime_digest": current_digest,
-            "interpreter": {"current": current_guard_python(), "guard_home": str(guard_home)},
+            "interpreter": _scan_interpreter(guard_home),
             "installs": [
                 {
                     "harness": entry.harness,

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 /// `HARNESS_SLOTS` without the catch-all.
-const NAMED_SLOTS: [&str; 15] = [
+const NAMED_SLOTS: [&str; 16] = [
     "codex",
     "claude-code",
     "cursor",
@@ -32,6 +32,7 @@ const NAMED_SLOTS: [&str; 15] = [
     "pi",
     "omp",
     "muse",
+    "qoder",
 ];
 const OTHER: &str = "other";
 /// The reasons a bridge names for a hook the resident did not answer.
@@ -116,7 +117,7 @@ fn state() -> &'static Mutex<State> {
 
 const RESIDENT_LOG_EVENT: &str = "hook_direct_counters";
 const RESIDENT_LOG_INTERVAL: Duration = Duration::from_secs(300);
-const RESIDENT_HARNESSES: [&str; 16] = [
+const RESIDENT_HARNESSES: [&str; 17] = [
     "codex",
     "claude-code",
     "cursor",
@@ -132,6 +133,7 @@ const RESIDENT_HARNESSES: [&str; 16] = [
     "pi",
     "omp",
     "muse",
+    "qoder",
     "other",
 ];
 
@@ -250,6 +252,7 @@ pub(super) fn capacity_harness(name: &str) -> &'static str {
         "zcode" | "zai" | "z-code" | "zai-zcode" => "zcode",
         "paseo" => "paseo",
         "muse" | "muse-code" => "muse",
+        "qoder" | "qoder-cli" | "qodercli" => "qoder",
         _ => OTHER,
     }
 }

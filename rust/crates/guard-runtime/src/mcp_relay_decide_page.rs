@@ -17,7 +17,11 @@
 //!   to review.
 //!
 //! A confirmed page is decided as sent. A probe that fails or reports no page
-//! sends no page at all, so the call is reviewed.
+//! sends no page at all, so the call is reviewed. A grant allow decided on a
+//! confirmed page carries [`CONFIRMED_SIGNAL`] in its decision's signals, so the
+//! call's receipt records that Guard confirmed the page itself rather than
+//! taking the driver's report: through its page probe on the MCP relay, or
+//! through the browser events the protocol relay tracks.
 
 use super::{Answer, McpRelayDecideRequestV1, Resolved};
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
@@ -45,6 +49,9 @@ pub(crate) struct BrowserPageV1 {
 
 /// The decision source of an allow a temporary grant gave.
 const GRANT_SOURCE: &str = "temporary-mcp-grant";
+/// The signal a grant allow decided on a page Guard confirmed carries, whether
+/// its page probe or the protocol relay's tracked browser events confirmed it.
+pub(crate) const CONFIRMED_SIGNAL: &str = "browser_page_guard_confirmed";
 
 /// What the unconfirmed page check leaves of a decision.
 pub(super) enum Checked {
@@ -69,6 +76,28 @@ pub(super) fn needs_confirming(
         && decision.source == GRANT_SOURCE
 }
 
+/// Record on `decision` that a grant allowed it on a page Guard just
+/// confirmed. Any other decision is left as it is.
+pub(super) fn mark_confirmed(
+    request: &McpRelayDecideRequestV1,
+    decision: &mut crate::mcp_tool_policy_decision::Decision,
+) {
+    let probed = request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| page.confirmed);
+    if probed
+        && decision.action == GuardAction::Allow
+        && decision.source == GRANT_SOURCE
+        && !decision
+            .signals
+            .iter()
+            .any(|signal| signal == CONFIRMED_SIGNAL)
+    {
+        decision.signals.push(CONFIRMED_SIGNAL.to_owned());
+    }
+}
+
 /// `request` without its page, decided again to see whether the page mattered.
 pub(super) fn unpaged(request: &McpRelayDecideRequestV1) -> McpRelayDecideRequestV1 {
     let mut unpaged = request.clone();
@@ -86,6 +115,24 @@ pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Che
         Some(answer) => Checked::Probe(answer),
         None => Checked::Unpaged(Box::new(unpaged)),
     }
+}
+
+/// BP-T057: the page probe to send for a reviewed call when the relay knows no page. A driver
+/// whose ordinary answers name no page leaves the relay without one, so without this a site grant
+/// could never cover its calls that carry no URL. The relay asks only when it has no page, no call
+/// in flight and no probe answer for this call, so the call is decided again at most once, with the
+/// page the probe confirmed or with none.
+pub(super) fn probe_unknown(
+    request: &McpRelayDecideRequestV1,
+    decision: &crate::mcp_tool_policy_decision::Decision,
+) -> Option<Answer> {
+    if request.browser_page.is_some()
+        || !request.browser_page_probe
+        || decision.action != GuardAction::Review
+    {
+        return None;
+    }
+    probe(request)
 }
 
 /// The page probe the first-party profile that claims this call declares.

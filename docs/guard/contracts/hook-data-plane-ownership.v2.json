@@ -28,6 +28,7 @@
   "opencode",
   "paseo",
   "pi",
+  "qoder",
   "zcode"
  ],
  "supported_events": [
@@ -102,6 +103,10 @@
   "pi": {
    "pre_tool_use": "installed_canonical",
    "post_tool_use": "installed_canonical_source_ref"
+  },
+  "qoder": {
+   "pre_tool_use": "installed_cli_bridge",
+   "post_tool_use": "installed_cli_bridge"
   },
   "zcode": {
    "pre_tool_use": "installed_canonical",
@@ -326,10 +331,15 @@
     "src/codex_plugin_scanner/guard/native_archive_inspection.py",
     "src/codex_plugin_scanner/guard/native_swarm.py",
     "src/codex_plugin_scanner/guard/native_hook_edge.py",
+    "src/codex_plugin_scanner/guard/native_review_payload_facts.py",
     "src/codex_plugin_scanner/guard/native_hook_direct.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_contract.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_route.py",
+    "src/codex_plugin_scanner/guard/native_hook_exact_command.py",
     "src/codex_plugin_scanner/guard/native_hook_render.py",
+    "src/codex_plugin_scanner/guard/native_hook_render_cli.py",
+    "src/codex_plugin_scanner/guard/native_hook_render_posture.py",
+    "src/codex_plugin_scanner/guard/native_hook_review_input.py",
     "src/codex_plugin_scanner/guard/hook_review/hook_fail_closed.py",
     "src/codex_plugin_scanner/guard/native_decision_receipt.py",
     "src/codex_plugin_scanner/guard/native_transport_error.py",
@@ -361,6 +371,7 @@
     "src/codex_plugin_scanner/guard/native_approval_proof.py",
     "src/codex_plugin_scanner/guard/native_hook_authority_state.py",
     "src/codex_plugin_scanner/guard/native_hook_review_binding.py",
+    "src/codex_plugin_scanner/guard/native_hook_review_pause.py",
     "src/codex_plugin_scanner/guard/native_policy_fence_window.py",
     "src/codex_plugin_scanner/guard/native_store_policy.py",
     "src/codex_plugin_scanner/guard/native_policy_integrity_finalize.py",
@@ -438,6 +449,7 @@
     "src/codex_plugin_scanner/guard/native_context.py",
     "src/codex_plugin_scanner/guard/native_context_budget.py",
     "src/codex_plugin_scanner/guard/native_local_cli_identity.py",
+    "src/codex_plugin_scanner/guard/native_local_cli_reallow.py",
     "src/codex_plugin_scanner/guard/native_local_cli_help_parse.py",
     "src/codex_plugin_scanner/guard/local_cli_hook.py",
     "src/codex_plugin_scanner/guard/risk.py",
@@ -510,6 +522,7 @@
     "src/codex_plugin_scanner/guard/native_runtime_values.py",
     "src/codex_plugin_scanner/guard/native_directory_trust.py",
     "src/codex_plugin_scanner/guard/native_execution.py",
+    "src/codex_plugin_scanner/guard/native_secret_execution.py",
     "src/codex_plugin_scanner/guard/native_prompt.py",
     "src/codex_plugin_scanner/guard/native_rich_command_model.py",
     "src/codex_plugin_scanner/guard/native_route_receipt.py",

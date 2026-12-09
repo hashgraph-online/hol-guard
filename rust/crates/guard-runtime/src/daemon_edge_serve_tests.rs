@@ -36,13 +36,15 @@ fn published_state_authenticates_and_names_this_process() {
     let dir = private_home();
     let home = fs::canonicalize(dir.path()).unwrap();
     let config = LaunchConfig::parse(&launch(&home, json!({}))).unwrap();
-    let secret = publish(&home, &config, 4781, std::process::id()).unwrap();
+    let Published { secret, state_id } = publish(&home, &config, 4781, std::process::id()).unwrap();
     assert_eq!(secret.len(), 32);
     let state = authenticated_state(&home.join(STATE_FILE)).unwrap();
     assert_eq!(state.payload["port"], 4781);
     assert_eq!(state.payload["pid"], std::process::id());
     assert_eq!(state.payload["package_version"], "9.9.9");
     assert_eq!(state.payload["host"], "127.0.0.1");
+    // The runtime row is registered under this id; repair compares the two.
+    assert_eq!(state.payload["state_id"], state_id.as_str());
     let id_field = format!("{}_{}_id", "auth", "token");
     assert_eq!(
         state.payload[&id_field],
@@ -59,9 +61,13 @@ fn a_second_publish_keeps_the_shared_secret_and_key() {
     let dir = private_home();
     let home = fs::canonicalize(dir.path()).unwrap();
     let config = LaunchConfig::parse(&launch(&home, json!({}))).unwrap();
-    let first = publish(&home, &config, 4781, std::process::id()).unwrap();
+    let first = publish(&home, &config, 4781, std::process::id())
+        .unwrap()
+        .secret;
     let key = fs::read(home.join(DISCOVERY_KEY_FILE)).unwrap();
-    let second = publish(&home, &config, 4782, std::process::id()).unwrap();
+    let second = publish(&home, &config, 4782, std::process::id())
+        .unwrap()
+        .secret;
     assert_eq!(first, second);
     assert_eq!(key, fs::read(home.join(DISCOVERY_KEY_FILE)).unwrap());
     let state = authenticated_state(&home.join(STATE_FILE)).unwrap();
@@ -195,7 +201,9 @@ fn echoing_daemon() -> (tempfile::TempDir, SocketAddr) {
     let config = LaunchConfig::parse(&launch(&home, echo)).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let pass = publish(&home, &config, address.port(), std::process::id()).unwrap();
+    let pass = publish(&home, &config, address.port(), std::process::id())
+        .unwrap()
+        .secret;
     let reads = Arc::new(NativeReads::new(None));
     reads.mark_standalone();
     reads.accept_handshake(&config.handshake(&pass));

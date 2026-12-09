@@ -162,14 +162,30 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookReviewBinding(request) => {
                 crate::hook_review_binding_op::evaluate(&request)
             }
+            ResidentOperationV1::HookReviewPauseEffect(request) => {
+                crate::hook_review_pause_effect_op::evaluate(&request, policy_store)
+            }
             ResidentOperationV1::HookPolicyAdmission(request) => {
                 crate::hook_policy_admission_op::evaluate(&request)
+            }
+            ResidentOperationV1::HookReviewPause(request) => {
+                crate::hook_review_pause_op::evaluate(&request)
             }
             ResidentOperationV1::HookConnectorFacts(request) => {
                 crate::hook_connector_facts_op::evaluate(&request)
             }
             ResidentOperationV1::HookPolicyFenceWindow(request) => {
                 crate::hook_policy_fence_window_op::evaluate(&request)
+            }
+            ResidentOperationV1::AgentNetworkHook(effect) => {
+                let review = guard_hook_core::review_agent_network_effect(&effect);
+                let effect_digest = crate::agent_network_local::effect_digest(&effect);
+                crate::resident_protocol::encode_response(&serde_json::json!({
+                    "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
+                    "effect": effect,
+                    "effect_digest": effect_digest,
+                    "review": review,
+                }))
             }
             ResidentOperationV1::HookWorkspaceOverlayReadiness(request) => {
                 crate::policy_store::policy_store_direct_lane::subdirectory::evaluate_workspace_overlay_readiness(&request)
@@ -194,7 +210,11 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::McpRelayServerReport(request) => {
                 let policy_store =
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
-                crate::mcp_relay_servers::report(&request, policy_store.mcp_relay_servers())
+                crate::mcp_relay_servers::report(
+                    &request,
+                    policy_store.mcp_relay_servers(),
+                    policy_store.guard_home(),
+                )
             }
             ResidentOperationV1::ApprovalChallenge(request) => {
                 let policy_store =
@@ -542,6 +562,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::LocalCliGrantDecide(request) => {
                 crate::local_cli_grant_op::evaluate_local_cli_grant_request(&request)
+            }
+            ResidentOperationV1::LocalCliReallow(request) => {
+                crate::local_cli_reallow_op::evaluate_local_cli_reallow_request(&request)
             }
             ResidentOperationV1::LocalCliHelpParse(request) => {
                 crate::local_cli_help::evaluate_local_cli_help_parse_request(&request)

@@ -9,11 +9,11 @@ mod fresh_checkout;
 
 use fresh_checkout::{fresh_checkout, listing_of_fresh_checkouts, reads_outside_fresh_checkouts};
 
-pub(crate) use super::stderr_merge::without_stderr_merge;
+pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge};
 
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
-pub(in crate::pretool) use cwd::verified_leading_cd_target;
+pub(in crate::pretool) use cwd::{verified_cd_step_target, verified_leading_cd_target};
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]
@@ -87,6 +87,7 @@ fn segment_proofs(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Vec<usize> {
     let cwd = verified_cwd_compound_context(model, context);
+    let cd_link = cwd::verified_cd_link_chain(model, context);
     // A cwd transition changes the meaning of subsequent relative operands.
     // When the transition is not proven -- a `;` after the `cd` leaves the
     // rest running in the starting directory if the `cd` failed -- no later
@@ -119,11 +120,13 @@ fn segment_proofs(
         npm_config_inert: context.npm_config_inert,
         pip_config_inert: context.pip_config_inert,
         python_environment_inert: context.python_environment_inert,
+        perl_environment_inert: context.perl_environment_inert,
         shell_home_matches: context.shell_home_matches,
         ripgrep_config_absent: context.ripgrep_config_absent,
         gem_config_absent: context.gem_config_absent,
         http_config_absent: context.http_config_absent,
         openssl_config_absent: context.openssl_config_absent,
+        ffreport_absent: context.ffreport_absent,
         psql_environment: context.psql_environment,
         creates_nothing: super::search::command_creates_nothing(model),
         cwd: if unproven_cd_transition {
@@ -143,6 +146,18 @@ fn segment_proofs(
             // `defaults read $((PATH=1))` runs `1/defaults`, not the macOS
             // program. Screen it on every step, the last one included.
             let assigns = super::shell_arithmetic::arithmetic_assigns(&segment.text);
+            if segment.executable.as_deref() == Some("ln")
+                && model
+                    .segments
+                    .first()
+                    .is_some_and(|first| first.executable.as_deref() == Some("cd"))
+                && model.segments.len() > 2
+            {
+                return !assigns
+                    && cd_link.as_ref().is_some_and(|(_, rest)| {
+                        exact_safe_segment_with_context(rest, segment, false, proof_context)
+                    });
+            }
             (index == 0 && cwd.is_some())
                 || (!assigns
                     && exact_safe_segment_with_context(model, segment, false, proof_context))
@@ -189,7 +204,6 @@ fn segment_proofs(
                     | "whence"
                     | "whoami"
                     | "uname"
-                    | "date"
                     | "sleep"
                     | "uptime"
                     | "pgrep"
@@ -198,13 +212,17 @@ fn segment_proofs(
                     | "pg_isready"
                     | "psql"
             ) || segment.arguments.is_empty()
-                || stdin_filter;
+                || stdin_filter
+                // `date -r FILE` prints a file's modification time, so that
+                // form takes the path context a file read takes.
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             // Context-free public wrappers cannot prove that a file operand or
             // implicit cwd is not a sensitive target. Keep extension consent
             // from upgrading those lexical-only proofs; callers with verified
             // home/cwd context retain the bounded path proof below.
             let requires_path_context = !path_free
                 && (super::digest_reads::digest_program(basename)
+                    || super::media_reads::media_program(basename)
                     || basename == "openssl"
                     || matches!(
                         basename,
@@ -235,6 +253,7 @@ fn segment_proofs(
                         | "diff"
                         | "cmp"
                         | "file"
+                        | "date"
                         | "npm"
                         | "jq"
                         | "yq"
@@ -330,10 +349,10 @@ fn segment_proofs(
                         | "printf"
                         | "whoami"
                         | "uname"
-                        | "date"
                         | "sleep"
                         | "uptime"
-                );
+                )
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
                 && (!unproven_cd_transition || cwd_independent)
                 && (ls_has_explicit_target || (alone && path_context_verified()))
@@ -404,6 +423,7 @@ pub(super) fn stdin_filter_segment(segment: &crate::CommandSegmentV1) -> bool {
                     &super::listing_reads::literal_words(&segment.text),
                 ))
             || (basename == "sed" && safe_reads::safe_sed_stdin_arguments(&segment.arguments))
+            || (basename == "awk" && super::awk_reads::safe_awk_stdin_segment(segment))
             || super::stdin_filters::safe_arguments(basename, &segment.arguments))
 }
 
@@ -427,6 +447,21 @@ pub(super) fn exact_safe_segment_with_context(
 ) -> bool {
     let stripped = without_stderr_merge(segment);
     let segment = stripped.as_ref().unwrap_or(segment);
+    // Every reader learns which of its words the shell hands over as typed.
+    // A route file such as `"app/(group)/items/[slug]/page.tsx"` names one
+    // file when quoted, but the expansion matchers refuse the parentheses,
+    // so without this `sed`, `wc`, `stat` and the other readers sent the
+    // same path `cat` reads to review.
+    let segment_words;
+    let context = if context.literal_words.is_empty() {
+        segment_words = super::listing_reads::literal_words(&segment.text);
+        super::PathContext {
+            literal_words: &segment_words,
+            ..context
+        }
+    } else {
+        context
+    };
     // A native Windows program reads `\[slug\]` as separators, not escapes.
     if cfg!(windows)
         && !super::windows_escaped_paths::escapes_hold(&segment.text, context.cwd, || {
@@ -547,6 +582,9 @@ pub(super) fn exact_safe_segment_with_context(
         && (!matches!(basename, "expr" | "seq")
             || super::glob_words::printed_globs_listable(model, segment, context)))
         || super::version_probes::safe_version_probe(basename, &segment.arguments)
+        || (basename == "npx"
+            && super::version_probes::npx_version_probe(&segment.arguments)
+            && context.npm_config_inert)
         || super::network_facts::safe_network_fact(basename, &segment.arguments)
         || super::status_facts::safe_status_fact(basename, &segment.arguments)
         || super::shell_limits::safe_shell_limit(basename, &segment.arguments)
@@ -554,8 +592,11 @@ pub(super) fn exact_safe_segment_with_context(
         || super::liveness_probes::safe_liveness_probe(basename, &segment.arguments)
         // The profile check reads the disk, so it holds only while no other
         // step of the line can create or link the directory first.
-        || (super::headless_browser_reads::safe_headless_browser_read(basename, &segment.arguments)
-            && no_peer_creates(model, segment))
+        || (super::headless_browser_reads::safe_headless_browser_page_read(
+            basename,
+            &segment.arguments,
+            context,
+        ) && super::headless_browser_reads::no_peer_creates_page(model, segment))
         || super::property_list_reads::safe_property_list_read(
             basename,
             &segment.arguments,
@@ -595,12 +636,19 @@ pub(super) fn exact_safe_segment_with_context(
         "go" => {
             // A peer step may create go.mod/go.work after the filesystem
             // proof and before Go selects a toolchain from PATH.
+            // The inherited settings are judged in the context; one written
+            // in front of the command (`APPDATA=<dir> go env ...`) moves the
+            // stored file or the toolchain for this run alone.
             no_peer_creates(model, segment)
+                && !segment
+                    .environment_names
+                    .iter()
+                    .any(|name| super::go_toolchain::go_toolchain_selector(name))
                 && super::go_toolchain::safe_go_probe(&segment.arguments, context)
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
         "rustc" => super::rust_toolchain::safe_version_probe(&segment.arguments, context),
-        "date" => safe_reads::safe_date_arguments(&segment.arguments),
+        "date" => safe_reads::safe_date_arguments(&segment.arguments, context),
         "sleep" => safe_reads::safe_sleep_arguments(&segment.arguments),
         "uptime" => segment.arguments.is_empty(),
         "printenv" => super::safe_scalar::safe_printenv_arguments(&segment.arguments),
@@ -715,6 +763,8 @@ pub(super) fn exact_safe_segment_with_context(
                 || (matches!(basename, "mkdir" | "touch")
                     && super::chain_temporary::creation_chain(model))
                 || (basename == "mkdir" && super::chain_temporary::mkdir_chain(model))
+                || (basename == "mkdir"
+                    && super::headless_browser_peers::dump_beside_directory_makes(model))
                 || (matches!(basename, "mkdir" | "touch" | "rm")
                     && super::chain_temporary::removal_chain(model, context))
                 || (basename == "ln" && super::symlink_writes::link_chain(model, context)))
@@ -777,11 +827,11 @@ pub(super) fn exact_safe_segment_with_context(
         "psql" => super::postgres_reads::safe_psql_arguments(&segment.arguments, context),
         "sqlite3" => super::sqlite_reads::safe_sqlite3_arguments(&segment.arguments, context),
         "npm" => {
-            super::npm_reads::read_only_neighbors(model, "npm")
+            super::npm_reads::read_only_neighbors(model, "npm", context)
                 && super::npm_reads::safe_npm_read(&segment.arguments, context)
         }
         "pnpm" => {
-            super::npm_reads::read_only_neighbors(model, "pnpm")
+            super::npm_reads::read_only_neighbors(model, "pnpm", context)
                 && super::pnpm_reads::safe_pnpm_read(&segment.arguments, context)
         }
         "pip" | "pip3" => super::pip_reads::safe_pip_segment(model, segment, context),
@@ -839,6 +889,16 @@ pub(super) fn exact_safe_segment_with_context(
                     context,
                 )
         }
+        // An unquoted Windows drive path loses its backslashes to the shell,
+        // and a quoted `~/` stays literal while the read screen expands it,
+        // so either way the file a media tool opens is not the one the proof
+        // screened.
+        name if super::media_reads::media_program(name) => {
+            segment.pipeline_index == 0
+                && super::directory_targets::drive_targets_quoted(segment)
+                && super::directory_targets::home_targets_unquoted(segment)
+                && super::media_reads::safe_media_arguments(name, &segment.arguments, context)
+        }
         name if super::digest_reads::digest_program(name) => {
             super::digest_reads::safe_digest_arguments(
                 &segment.arguments,
@@ -877,16 +937,21 @@ pub(super) fn exact_safe_segment_with_context(
             safe_reads::safe_sed_arguments(&segment.arguments, segment.pipeline_index > 0, context)
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
+        "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
         // A proof admits a file writer only as the whole command.
         "rustfmt" => {
             model.segments.len() == 1
                 && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
         }
-        "awk" => super::awk_reads::safe_awk_arguments(
-            &segment.arguments,
-            segment.pipeline_index > 0,
-            context,
-        ),
+        // A piped stage's words must reach awk as written: an unquoted `$` in
+        // an assignment operand can split into a file operand awk then reads.
+        "awk" => {
+            super::awk_reads::safe_awk_arguments(
+                &segment.arguments,
+                segment.pipeline_index > 0,
+                context,
+            ) && (segment.pipeline_index == 0 || super::awk_reads::words_literal(segment))
+        }
         "python" | "python3" | "node" | "nodejs" => {
             super::safe_scalar::version_probe_arguments(basename, &segment.arguments)
                 || super::python_filter::inline_program(basename, model, segment, context)
@@ -916,3 +981,7 @@ fn committed_key_named_page(model: &CanonicalCommandV1, argument: &str, cwd: Opt
             || std::path::Path::new(argument).is_absolute())
         && super::search_scope_tracked::names::resolves_to_tracked_key_named_document(argument, cwd)
 }
+
+#[cfg(test)]
+#[path = "segment_proof_route_words_tests.rs"]
+mod route_words_tests;

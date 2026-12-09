@@ -32,7 +32,9 @@ pub(crate) use environment::{
     code_or_redirect_environment_name, credential_routing_environment_name, plain_printed_name,
 };
 pub(crate) use git::{
-    canonical_subcommand as canonical_git_subcommand, command_index as git_command_index,
+    canonical_subcommand as canonical_git_subcommand,
+    checkout_index_writes_work_tree_only as git_checkout_index_writes_work_tree_only,
+    command_index as git_command_index,
     repository_routes_verified as git_repository_routes_verified,
     rooted_hooks_inert as git_rooted_hooks_inert,
     runs_configured_program as git_runs_configured_program,
@@ -292,10 +294,15 @@ pub(crate) fn sets_ordinary_variables(segment: &CommandSegmentV1) -> bool {
         && segment.tokens.len() == segment.environment_names.len()
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
-        && expands_nothing(&segment.text)
-        && segment.environment_names.iter().all(|name| {
-            crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
-        })
+        && ((expands_nothing(&segment.text)
+            && segment.environment_names.iter().all(|name| {
+                crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(
+                    name,
+                )
+            }))
+            || crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                segment.text.trim(),
+            ))
 }
 
 /// Whether `text` holds no expansion or substitution: every `$` and backtick

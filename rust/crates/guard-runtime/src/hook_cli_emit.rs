@@ -25,11 +25,6 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_cli_emit_redaction::redacted_hook_document;
 use crate::pyjson::{self, PyVal};
 
-/// `_BRIDGE_RENDERED_HARNESSES`.
-const BRIDGE_RENDERED_HARNESSES: [&str; 9] = [
-    "cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "zcode",
-];
-
 /// `native_hook_exit_code._BLOCKING_ACTIONS`.
 const BLOCKING_ACTIONS: [&str; 4] = ["review", "require-reapproval", "sandbox-required", "block"];
 /// `native_hook_exit_code._PREEMPTIVE_EVENTS`: an envelope harness reads a
@@ -214,9 +209,20 @@ fn cli_hook_emit(
     }
     let response = parsed.value.as_dict()?;
     let mut document = Object::new();
-    if !bridge && !BRIDGE_RENDERED_HARNESSES.contains(&harness) {
+    if !bridge && guard_command::hook_responses::fail_closed::cli_bridge_outage(harness).is_none() {
         let action = exit_policy_action(harness, event_name, response);
         if let Some(printed) = printed {
+            if response.is_empty() {
+                let fields = Object::from_iter([("event".to_owned(), json!(event_name))]);
+                if crate::hook_payload_facts_op::availability_response(&fields)["pauses"] == false {
+                    return Some(Object::from_iter([
+                        ("stdout".to_owned(), json!("")),
+                        ("stderr".to_owned(), json!("")),
+                        ("exit_code".to_owned(), json!(0)),
+                        ("policy_action".to_owned(), Value::String(action)),
+                    ]));
+                }
+            }
             let stdout = redacted_hook_document(response, printed.home_dir, parsed.mapped);
             let exit_code = document_exit_code(harness, &action, event_name);
             document.insert("stdout".into(), Value::String(stdout));

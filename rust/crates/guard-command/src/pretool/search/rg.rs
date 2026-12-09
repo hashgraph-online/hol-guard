@@ -645,6 +645,7 @@ mod tests {
             gem_config_absent: true,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             ..Default::default()
         };
         let r = repo.display();
@@ -726,6 +727,7 @@ mod tests {
                 gem_config_absent: true,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 shell_home_matches,
                 ..Default::default()
             };
@@ -773,6 +775,7 @@ mod tests {
             gem_config_absent: true,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             shell_home_matches: true,
             ..Default::default()
         };

@@ -322,3 +322,21 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
         "/usr/bin/node --test tests/test.mjs",
     ]
     assert queued == []
+
+
+def test_a_core_review_shown_as_a_pending_approval_is_asked_again_as_wrapped() -> None:
+    from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
+
+    pending = {
+        "decision": "deny",
+        "policy_action": "block",
+        "reason_code": "native_command_review_required",
+        "approval_resume": {"request_id": "r1", "poll_path": "/v1/requests/r1"},
+    }
+    assert asked_again_as_wrapped(pending)
+    assert asked_again_as_wrapped({"decision": "deny", "policy_action": "review"})
+    # A block with no approval to wait on, or a Watch-mode answer, stands.
+    assert not asked_again_as_wrapped({"decision": "deny", "policy_action": "block", "reason_code": "x"})
+    assert not asked_again_as_wrapped({**pending, "approval_resume": "r1"})
+    assert not asked_again_as_wrapped({**pending, "observe_mode": True})
+    assert not asked_again_as_wrapped(ALLOW)

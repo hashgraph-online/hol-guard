@@ -1,4 +1,69 @@
 {
   "schema": "hol.guard.browser-false-positive-ledger.v1",
-  "classes": []
+  "classes": [
+    {
+      "class": "omp-eval-print-loopback-page-check",
+      "reason_code": "loopback_dev",
+      "driver": "browser.harness-builtins",
+      "fix_pr": 8626,
+      "gate_row": "omp-eval-browser-print-observe",
+      "live_case": "omp-native-eval-loopback-page-title"
+    },
+    {
+      "class": "hook-route-site-grant-not-honored",
+      "reason_code": "browser_navigation",
+      "driver": "browser.playwright-mcp",
+      "fix_pr": 9181,
+      "gate_row": "browser-playwright-navigate-site-grant",
+      "live_case": "browser-quiet-site-grant-navigate"
+    },
+    {
+      "class": "cursor-relay-wrapped-server-unread",
+      "reason_code": "browser_navigation",
+      "driver": "browser.playwright-mcp",
+      "fix_pr": 9270,
+      "gate_row": "browser-playwright-navigate-site-grant",
+      "live_case": "browser-quiet-site-grant-navigate"
+    },
+    {
+      "class": "cursor-package-named-server-no-driver",
+      "reason_code": "invalid_mcp_grant_target",
+      "driver": "browser.playwright-mcp",
+      "fix_pr": 9274,
+      "gate_row": "browser-playwright-navigate-site-grant",
+      "live_case": "browser-quiet-site-grant-navigate"
+    },
+    {
+      "class": "headless-dump-of-workspace-html-page",
+      "reason_code": "native_command_review_required",
+      "driver": "unmatched",
+      "fix_pr": 9280,
+      "gate_row": "browser-headless-file-page-dump-dom",
+      "live_case": "local-page-browser-check"
+    },
+    {
+      "class": "hook-route-provider-caution-over-cap",
+      "reason_code": "provider-integration-review",
+      "driver": "browser.playwright-mcp",
+      "fix_pr": 9135,
+      "gate_row": "browser-playwright-navigate-provider-caution-over-cap",
+      "live_case": "browser-task-caution-storm"
+    },
+    {
+      "class": "headless-dump-after-heredoc-page-write",
+      "reason_code": "native_command_review_required",
+      "driver": "unmatched",
+      "fix_pr": 9297,
+      "gate_row": "browser-headless-heredoc-page-then-dump",
+      "live_case": "local-pages-browser-titles"
+    },
+    {
+      "class": "codex-relay-wrapped-hook-site-grant-unread",
+      "reason_code": "browser_navigation",
+      "driver": "browser.playwright-mcp",
+      "fix_pr": 9321,
+      "gate_row": "browser-playwright-navigate-site-grant",
+      "live_case": "browser-quiet-site-grant-navigate"
+    }
+  ]
 }

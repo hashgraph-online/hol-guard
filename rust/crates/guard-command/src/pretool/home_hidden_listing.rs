@@ -76,7 +76,17 @@ pub(in crate::pretool) fn home_hidden_size_summary(
     let Some((canonical, _)) = resolved_home_entry(value, home_dir, cwd) else {
         return false;
     };
-    let mut pending = vec![canonical];
+    size_walk_succeeds(canonical)
+}
+
+/// Whether `du` without `-L` can open every directory below `root` and stat
+/// every entry, so its walk prints no error naming a nested entry. A regular
+/// file has nothing below it. See [`home_hidden_size_summary`].
+pub(in crate::pretool) fn size_walk_succeeds(root: std::path::PathBuf) -> bool {
+    if root.is_file() {
+        return true;
+    }
+    let mut pending = vec![root];
     let mut inspected = 0_usize;
     while let Some(directory) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(directory.join(".")) else {

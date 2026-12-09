@@ -178,12 +178,16 @@ fn segment_runs_helpers(original: &crate::CommandSegmentV1, context: PathContext
                         // A printed merge starts no driver and refreshes no
                         // index, but pager.merge-file can still name a program.
                         "merge-file" => true,
+                        // A conflict check runs Git's merge in memory, which
+                        // can start a configured merge driver, and
+                        // pager.merge-tree can name a program.
+                        "merge-tree" => true,
                         // A status line is printed from the superproject,
                         // whose index it reads, so a configured
                         // core.fsmonitor there can start. The read forms are
                         // the only ones that reach here, because the proof
                         // that admits the subcommand screens them first.
-                        "submodule" => true,
+                        "submodule" | "verify-commit" | "verify-tag" => true,
                         _ => false,
                     }
                 })

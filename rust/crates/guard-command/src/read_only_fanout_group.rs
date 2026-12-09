@@ -12,6 +12,10 @@
 //! file passes the group by matching any one of its names. A group bounds a
 //! content-reading child only when every one of its names does
 //! (`pretool::fanout_reads`).
+//!
+//! A `find` walk feeding `xargs` may also be written as a bare choice,
+//! `find . -name '*.md' -o -name '*.rst' | xargs grep -l x`, which agents
+//! use as often as the parenthesized form (`bare_name_choice`).
 
 use super::bounded_test_pattern;
 
@@ -23,6 +27,28 @@ const MAX_ALTERNATIVES: usize = 16;
 /// `-iname` tests joined by `-o` are read; anything else in the group leaves
 /// the walk to the uncertain model.
 pub(super) fn name_group(expression: &[String], index: usize) -> Option<(Vec<&str>, usize)> {
+    names_joined_by_or(expression, index, Some(")"))
+}
+
+/// The same choice written without parentheses as the whole expression:
+/// `find . -name '*.md' -o -name '*.rst'`. With no action written, find
+/// prints every entry that matches either name, which is what the
+/// parenthesized group reads. An action, a prune or any other test written
+/// beside the choice applies to one side of `-o` only, so those walks keep
+/// the uncertain model.
+pub(super) fn bare_name_choice(expression: &[String]) -> Option<Vec<&str>> {
+    names_joined_by_or(expression, 0, None)
+        .map(|(names, _)| names)
+        .filter(|names| names.len() > 1)
+}
+
+/// `-name`/`-iname` tests joined by `-o` from `index` up to `closing` (the
+/// end of the expression when `None`), and where the expression resumes.
+fn names_joined_by_or<'a>(
+    expression: &'a [String],
+    index: usize,
+    closing: Option<&str>,
+) -> Option<(Vec<&'a str>, usize)> {
     let mut names = Vec::new();
     let mut index = index;
     loop {
@@ -40,7 +66,7 @@ pub(super) fn name_group(expression: &[String], index: usize) -> Option<(Vec<&st
         index += 2;
         match expression.get(index).map(String::as_str) {
             Some("-o" | "-or") => index += 1,
-            Some(")") => return Some((names, index + 1)),
+            next if next == closing => return Some((names, index + usize::from(next.is_some()))),
             _ => return None,
         }
     }
@@ -48,7 +74,7 @@ pub(super) fn name_group(expression: &[String], index: usize) -> Option<(Vec<&st
 
 #[cfg(test)]
 mod tests {
-    use super::name_group;
+    use super::{bare_name_choice, name_group};
 
     fn words(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
@@ -86,6 +112,30 @@ mod tests {
         many.pop();
         many.push(")");
         assert_eq!(name_group(&words(&many), 0), None);
+    }
+
+    #[test]
+    fn a_bare_choice_of_names_is_read_only_as_the_whole_expression() {
+        let choice = words(&[
+            "-name", "*.md", "-o", "-iname", "*.RST", "-or", "-name", "*.txt",
+        ]);
+        assert_eq!(
+            bare_name_choice(&choice),
+            Some(vec!["*.md", "*.RST", "*.txt"])
+        );
+        for case in [
+            &["-name", "*.md"][..],
+            &["-name", "*.md", "-o", "-name", "*.rs", "-print"],
+            &["-name", "*.md", "-o", "-name", "*.rs", "-delete"],
+            &["-name", "*.md", "-o", "-type", "f"],
+            &["-type", "f", "-name", "*.md", "-o", "-name", "*.rs"],
+            &["-name", "*.md", "-o", "-path", "./x"],
+            &["-name", "*.md", "-o"],
+            &["-name", "node_modules", "-prune", "-o", "-name", "*.md"],
+            &["(", "-name", "*.md", "-o", "-name", "*.rs", ")"],
+        ] {
+            assert_eq!(bare_name_choice(&words(case)), None, "{case:?}");
+        }
     }
 
     #[test]

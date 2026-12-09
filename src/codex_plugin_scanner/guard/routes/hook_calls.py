@@ -254,6 +254,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
         )
     server = _server(store, args)
+    reviewed_payload: dict[str, object] | None = None
+    reviewed_response: dict[str, object] | None = None
+    reviewed_workspace: Path | None = None
 
     def review(
         hook_payload: dict[str, object],
@@ -261,7 +264,8 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         claimed_hash: str | None,
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
-        return server.hook_worker.review_http_payload(
+        nonlocal reviewed_payload, reviewed_response, reviewed_workspace
+        result = server.hook_worker.review_http_payload(
             payload=dict(hook_payload),
             params={},
             default_harness="codex",
@@ -273,6 +277,10 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             claimed_saved_allow_hash=claimed_hash,
             claimed_approval_request_id=claimed_request_id,
         )
+        reviewed_payload = dict(hook_payload)
+        reviewed_workspace = workspace
+        reviewed_response = dict(result) if isinstance(result, Mapping) else None
+        return result
 
     fresh_allow_authorized = revalidate_codex_live_allow(
         request,
@@ -290,6 +298,24 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         now=datetime.now(timezone.utc).isoformat(),
         fresh_allow_authorized=fresh_allow_authorized,
     )
+    if (
+        result.get("completed") is True
+        and result.get("action") == "allow"
+        and reviewed_payload is not None
+        and reviewed_response is not None
+    ):
+        from ..native_hook_review_binding import admit_accepted_call
+
+        admit_accepted_call(
+            store,
+            harness="codex",
+            payload=reviewed_payload,
+            response=reviewed_response,
+            relay_launch={
+                "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
+                "home_dir": None if server.home_dir is None else str(server.home_dir),
+            },
+        )
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 
 

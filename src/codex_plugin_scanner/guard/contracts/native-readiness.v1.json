@@ -43,6 +43,7 @@
     "native_ready": "ready",
     "native_circuit_half_open": "starting",
     "native_recovering": "starting",
+    "native_resident_generation_changed": "starting",
     "native_resident_handoff_record_busy": "starting",
     "native_resident_marker_busy": "starting",
     "native_resident_restart_budget_busy": "starting",

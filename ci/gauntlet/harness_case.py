@@ -37,7 +37,7 @@ from .approval_retry_relay import (
     write_relay_config,
 )
 from .approval_rows import approval_rows
-from .browser_approval import BrowserApprovalApprover, write_browser_review_config
+from .browser_approval import BrowserApprovalApprover, raises_browser_review, write_browser_review_config
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_cases import RELAY_LINK_ORACLE
 from .browser_fixtures import read_journal
@@ -45,12 +45,14 @@ from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
 from .browser_relay import write_relay_link_config
 from .browser_runner import (
     GUARD_PORT_PLACEHOLDER,
+    SITE_PRESETS,
     browser_evidence,
     browser_section,
     is_browser_case,
     stage_browser_case,
 )
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .case_disk import slim_case_root
 from .case_helpers import add_credential_redactions, fixture_system_context
 from .catalog import WATCH_COMMAND, WATCH_PROMPT, Scenario
 from .cleanup import cleanup_case_resources
@@ -278,7 +280,7 @@ def run_harness_case(
                         intrinsic_review=scenario.id in {APPROVAL_MARKER_CASE, APPROVAL_PERSISTENT_CASE},
                     )
                 )
-            if scenario.oracle == BROWSER_APPROVAL_ORACLE:
+            if raises_browser_review(scenario) or scenario.browser_fixture in SITE_PRESETS:
                 case["review_policy"] = write_browser_review_config(guard_home)
             if scenario.oracle == RELAY_ORACLE:
                 case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
@@ -336,6 +338,7 @@ def run_harness_case(
                 case["watch_binding_before"] = _watch_binding(worker.store)
             seed = CredentialSeed(spec, Path.home(), fixture.home)
             case["credentials_seeded"] = seed.seeded
+            case["operator_keychain_locked"] = seed.keychain_locked
             login_environment = credential_environment(spec, login_seeded=seed.login_usable)
             case["credential_env"] = sorted(login_environment)
             add_credential_redactions(replacements, login_environment)
@@ -344,6 +347,8 @@ def run_harness_case(
             )
             # The install may have migrated a seeded hooks file away; the model must meet it.
             seed_protected_codex_hooks(fixture.home, scenario.id)
+            if browser is not None:
+                case["browser_seed"] = browser.seed_state(scenario, worker, harness, fixture, guard_home, daemon)
             before = worker.store.count_approval_requests(status=None)
             approval_ids_before = {
                 str(row.get("request_id"))
@@ -497,4 +502,7 @@ def run_harness_case(
     case["assessment"] = assess_harness_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
     (public / f"{scenario.id}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # A case whose daemon or resident was not verified stopped may still be using its files.
+    if case.get("cleanup_ok") is True:
+        slim_case_root(fixture.root, passed=case["assessment"].get("outcome") == "pass")
     return case

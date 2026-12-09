@@ -12,6 +12,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::claude_hook_bridge_browser_page as browser_page;
 use crate::claude_hook_bridge_harness::{attributed_query, current_cursor_run};
 use crate::claude_hook_bridge_http::{remaining, MINIMUM_OPERATION};
 use crate::claude_hook_bridge_input::read_hook_input;
@@ -41,6 +42,15 @@ pub(crate) const BRIDGE_FEATURE: &str = "claude-hook-bridge-v1";
 
 const HOOK_DEADLINE: Duration = Duration::from_secs(8);
 const DAEMON_IO_TIMEOUT: Duration = Duration::from_millis(5_500);
+/// Claude Code gives Guard's `PreToolUse` and `PostToolUse` hooks 30 s
+/// (`claude-hook-groups.v1.json`; every install has written 30 s for them)
+/// and its other hooks 10 s or less. On a loaded host a tool review can
+/// outlast 8 s, and a deny for running out of time makes the agent retry or
+/// re-plan the call, so tool hooks wait up to 20 s. That stays well inside
+/// Claude's own timeout, past which the tool would run unreviewed. Cursor
+/// runs this bridge under its own hook timeouts and keeps the 8 s.
+const TOOL_HOOK_DEADLINE: Duration = Duration::from_secs(20);
+const TOOL_DAEMON_IO_TIMEOUT: Duration = Duration::from_millis(17_500);
 const RECOVERY_TIMEOUT: Duration = Duration::from_secs(3);
 const MINIMUM_RECOVERY: Duration = Duration::from_millis(1_500);
 const CONTROL_PLANE_FAILURE: &str = "authenticated-control-plane-failure";
@@ -179,6 +189,17 @@ struct Bridge<'a> {
     harness: &'static str,
     data: String,
     deadline: Instant,
+    /// How long one daemon request may wait, within `deadline`.
+    io_timeout: Duration,
+}
+
+/// The hook's whole deadline and one daemon request's share of it.
+fn timeouts(event: &str, cursor: bool) -> (Duration, Duration) {
+    if !cursor && matches!(event, "PreToolUse" | "PostToolUse") {
+        (TOOL_HOOK_DEADLINE, TOOL_DAEMON_IO_TIMEOUT)
+    } else {
+        (HOOK_DEADLINE, DAEMON_IO_TIMEOUT)
+    }
 }
 
 impl Bridge<'_> {
@@ -196,7 +217,7 @@ impl Bridge<'_> {
             let fallback = format!("{}/", self.config.fallback_daemon_url.trim_end_matches('/'));
             assert_loopback_http_url(&fallback).map_err(BridgeError::Value)?;
         }
-        let timeout = capped(deadline, DAEMON_IO_TIMEOUT);
+        let timeout = capped(deadline, self.io_timeout);
         if timeout < MINIMUM_OPERATION {
             return Err(BridgeError::Transport(
                 "Guard daemon hook request exhausted its absolute deadline".to_owned(),
@@ -334,7 +355,7 @@ impl Bridge<'_> {
                 .checked_sub(MINIMUM_REQUEST)
                 .unwrap_or(self.deadline);
             let started = await_daemon(self.deadline, || {
-                let timeout = capped(probe_end, DAEMON_IO_TIMEOUT);
+                let timeout = capped(probe_end, self.io_timeout);
                 match daemon_proves_identity(state_path, &self.data, timeout) {
                     Err(error) if error.is_recoverable() => Attempt::NotUp,
                     _ => Attempt::Settled(()),
@@ -386,7 +407,7 @@ impl Bridge<'_> {
 /// The hook response for one Claude hook invocation, or `None` when the
 /// bridge stays silent.
 pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<String> {
-    let deadline = Instant::now() + HOOK_DEADLINE;
+    let started = Instant::now();
     let cursor = current_cursor_run();
     let (body, oversized) = read_hook_input(input, cursor.is_none());
     if oversized {
@@ -406,6 +427,7 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
     let Some(config) = parse_config(config_text) else {
         return Some(degraded(INVALID_CONFIG, &data));
     };
+    let (budget, io_timeout) = timeouts(&event_name(&data).name, cursor.is_some());
     let bridge = Bridge {
         config: &config,
         query: attributed_query(&endpoint_query(&config.query), cursor.as_ref()),
@@ -415,10 +437,24 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
             "claude-code"
         },
         data,
-        deadline,
+        deadline: started + budget,
+        io_timeout,
     };
     match state_path_for_query(&config.state_path, &config.query) {
-        Ok(state_path) => bridge.respond(&state_path),
+        Ok(state_path) => {
+            let guard_home = state_path.parent().map(Path::to_path_buf);
+            if let Some(stopped) = guard_home
+                .as_deref()
+                .and_then(|home| browser_page::before(bridge.harness, &bridge.data, home))
+            {
+                return Some(stopped);
+            }
+            let response = bridge.respond(&state_path);
+            if let Some(home) = guard_home.as_deref() {
+                browser_page::after(bridge.harness, &bridge.data, home);
+            }
+            response
+        }
         // A config whose state path does not match its Guard home is refused.
         Err(reason) => Some(degraded(&reason, &bridge.data)),
     }
@@ -453,3 +489,7 @@ mod watch_tests;
 #[cfg(all(test, unix))]
 #[path = "claude_hook_bridge_prompt_outage_tests.rs"]
 mod prompt_outage_tests;
+
+#[cfg(all(test, unix))]
+#[path = "claude_hook_bridge_deadline_tests.rs"]
+mod deadline_tests;

@@ -93,58 +93,9 @@ fn screened(arguments: &[String]) -> Result<(), RestrictedPytestError> {
     Ok(())
 }
 
-/// The spellings a launcher is found under when the command names it without
-/// a path. `PATHEXT` decides this for a shell; the three that matter here are
-/// what `venv`, `virtualenv` and `uv` write into `Scripts`, and the bare name
-/// is what a POSIX-shaped environment leaves for Git Bash.
-const LAUNCHER_EXTENSIONS: [&str; 3] = [".exe", ".cmd", ".bat"];
-
-/// The file a command's first word names.
-///
-/// A command that carries a path is resolved against the working directory. A
-/// bare name is resolved on the search path the hook recorded, which is how an
-/// activated environment's `pytest -q` or `python -m pytest` names an
-/// interpreter at all. Resolution does not decide whether the profile applies:
-/// the launcher still has to sit in a virtual environment inside the
-/// workspace, which is checked once it is known.
-fn resolved(name: &str, cwd: &Path, search_path: &str) -> Option<PathBuf> {
-    if name.contains('/') || name.contains('\\') {
-        return crate::windows_readonly::canonical(&cwd.join(name)).filter(|path| path.is_file());
-    }
-    let mut names = vec![name.to_owned()];
-    names.extend(
-        LAUNCHER_EXTENSIONS
-            .iter()
-            .map(|extension| format!("{name}{extension}")),
-    );
-    // The shell skips a directory without `python3`, such as an environment's
-    // `Scripts`, so the whole search path is tried for the real spelling first.
-    // Only when none exists anywhere does the POSIX name read `python.exe`, the
-    // interpreter a Windows `venv` writes in its place; the search path's order
-    // still decides which one.
-    let found = crate::windows_readonly::first_on_path(&names, search_path).or_else(|| {
-        python3_alias(name)
-            .then(|| {
-                crate::windows_readonly::first_on_path(&["python.exe".to_owned()], search_path)
-            })
-            .flatten()
-    });
-    found
-        .as_deref()
-        .and_then(crate::windows_readonly::canonical)
-        .filter(|path| path.is_file())
-}
-
-/// `python3` and `python3.<minor>`, the names a POSIX environment gives its
-/// interpreter and a Windows one does not.
-fn python3_alias(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    let stem = name.strip_suffix(".exe").unwrap_or(&name);
-    stem == "python3"
-        || stem.strip_prefix("python3.").is_some_and(|minor| {
-            !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit())
-        })
-}
+#[path = "windows_pytest_launcher.rs"]
+mod launcher;
+use launcher::resolved;
 
 /// A workspace-relative path whose components are all ordinary names.
 fn relative_within(path: &Path, workspace: &Path) -> Option<PathBuf> {
@@ -170,12 +121,11 @@ fn environment_root(launcher: &Path) -> Option<PathBuf> {
 
 /// The all-users install a `pyvenv.cfg` records as the environment's base.
 ///
-/// The interpreter the container runs is the environment's own copy, so this
-/// does not decide which bytes execute. It decides whether the directory is a
-/// virtual environment of a Python the machine installed for every user at
-/// all: an environment that cannot name one is not a shape this profile
-/// contains, and it keeps its review.
-fn base_interpreter(environment: &Path) -> Result<PathBuf, RestrictedPytestError> {
+/// The container runs this install, not the environment's own `python.exe`,
+/// which on Windows is a launcher that would start it as a child process. An
+/// environment that cannot name an install the machine made for every user is
+/// not a shape this profile contains, and it keeps its review.
+pub(crate) fn base_interpreter(environment: &Path) -> Result<PathBuf, RestrictedPytestError> {
     let configuration = environment.join("pyvenv.cfg");
     let unreadable = || {
         unavailable("Contained pytest on Windows runs from a virtual environment; this directory has no readable `pyvenv.cfg`.")
@@ -345,6 +295,35 @@ fn probe_links(directory: &Path, depth: usize, remaining: &mut usize) -> bool {
     false
 }
 
+/// Whether an environment outside the workspace may be copied for a run.
+///
+/// The copy is read by the project's own code, so it must be an environment
+/// and nothing more: a directory that holds the workspace or the home folder
+/// would carry the project's siblings or the user's files into the container.
+fn stageable_outside(environment: &Path, workspace: &Path) -> bool {
+    let holds = |path: &Path| {
+        crate::windows_readonly::canonical(path).is_some_and(|path| path.starts_with(environment))
+    };
+    environment.is_absolute()
+        && environment.join("pyvenv.cfg").is_file()
+        && !workspace.starts_with(environment)
+        && ["USERPROFILE", "HOME"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .all(|home| !holds(Path::new(&home)))
+}
+
+/// The interpreter of an environment outside the workspace, read back from a
+/// launch plan's own argv: the live path the planner checked.
+pub(crate) fn outside_interpreter(executable: &Path) -> Option<(PathBuf, PathBuf)> {
+    if !executable.is_absolute() || !interpreter_named(executable.file_name()?.to_str()?) {
+        return None;
+    }
+    let environment = environment_root(executable)?;
+    let interpreter = executable.strip_prefix(&environment).ok()?.to_path_buf();
+    Some((environment, interpreter))
+}
+
 /// The snapshot-relative interpreter and its environment, read back from a
 /// launch plan's own argv.
 pub(crate) fn staged_interpreter(executable: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -375,7 +354,7 @@ pub(crate) fn relative_from(base: &Path, target: &Path) -> PathBuf {
     path
 }
 
-fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
+pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     if input.get("read_only_workspace") != Some(&Value::Bool(true)) {
         return Err(unavailable(
             "Windows contains pytest read-only; a writable restricted run has no Windows backend.",
@@ -425,39 +404,51 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             "Contained pytest on Windows runs a virtual environment's own launcher; this command names none.",
         )
     })?;
-    let relative = relative_within(&environment, &workspace)
-        // An environment equal to the workspace root leaves nothing for the
-        // runner to read the environment back out of its own launch plan, and
-        // a directory holding a project is not a virtual environment anyway.
-        .filter(|relative| !relative.as_os_str().is_empty())
-        .ok_or_else(|| {
-            unavailable(
-                "Contained pytest on Windows runs a virtual environment inside the workspace; this one is outside it.",
-            )
-        })?;
     base_interpreter(&environment)?;
     let interpreter = environment_interpreter(&environment)?;
-    if stages_incompletely(&environment, &interpreter) {
-        return Err(unavailable(
-            "The virtual environment is built from hardlinked files, which a read-only snapshot does not carry; execution was not started.",
-        ));
-    }
     if imports_outside_itself(&environment) {
         return Err(unavailable(
             "The virtual environment imports through an absolute path outside itself, which the snapshot does not hold; execution was not started.",
         ));
     }
+    let live = environment.join(&interpreter);
+    // An environment inside the workspace travels with the snapshot, so the
+    // plan names its interpreter by its place in the workspace copy. One
+    // outside it, such as a tool or cache directory's, is copied beside the
+    // snapshot at launch, and the plan names its live interpreter instead.
+    let staged = match relative_within(&environment, &workspace)
+        // An environment equal to the workspace root leaves nothing for the
+        // runner to read the environment back out of its own launch plan, and
+        // a directory holding a project is not a virtual environment anyway.
+        .filter(|relative| !relative.as_os_str().is_empty())
+    {
+        Some(relative) => {
+            if stages_incompletely(&environment, &interpreter) {
+                return Err(unavailable(
+                    "The virtual environment is built from hardlinked files, which a read-only snapshot does not carry; execution was not started.",
+                ));
+            }
+            relative
+                .join(&interpreter)
+                .to_string_lossy()
+                .replace('\\', "/")
+        }
+        None => {
+            if !stageable_outside(&environment, &workspace) {
+                return Err(unavailable(
+                    "Contained pytest on Windows copies a virtual environment from outside the workspace only when it holds neither the workspace nor the home folder; execution was not started.",
+                ));
+            }
+            live.to_string_lossy().into_owned()
+        }
+    };
     let backend = std::env::current_exe()
         .ok()
         .and_then(|path| crate::windows_readonly::canonical(&path))
         .ok_or_else(|| unavailable("The Guard runtime path is unavailable."))?;
-    // The snapshot root is created at launch, so the plan names the
-    // interpreter by its place inside the workspace copy.
-    let staged = relative.join(&interpreter);
-    let live = environment.join(&interpreter);
-    let mut launch = vec![staged.to_string_lossy().replace('\\', "/")];
+    let mut launch = vec![staged];
     launch.extend(arguments);
-    Ok(json!({
+    let mut plan = json!({
         "profile_version": PROFILE,
         "backend": crate::windows_readonly::BACKEND,
         "backend_executable": backend,
@@ -477,7 +468,16 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             "workspace-write",
             "workspace-credential-read",
         ],
-    }))
+    });
+    // A workspace folder the run imports from, which the runner checks names
+    // a folder of the private copy. Only a chain step carries one.
+    if let Some(python_path) = input.get("python_path") {
+        if !python_path.is_string() {
+            return Err(invalid());
+        }
+        plan["python_path"] = python_path.clone();
+    }
+    Ok(plan)
 }
 
 /// Resident `prepare` on Windows: the read-only pytest profile's planner.

@@ -484,6 +484,8 @@ fn managed_policy_source() -> ManagedPolicySource {
     crate::codex_live_wait_build::managed_policy_source()
 }
 
+#[path = "mcp_tool_policy_provider_hook.rs"]
+pub(crate) mod hook;
 #[path = "mcp_tool_policy_provider_questions.rs"]
 mod questions;
 use questions::{Question, SITE_WORDS};

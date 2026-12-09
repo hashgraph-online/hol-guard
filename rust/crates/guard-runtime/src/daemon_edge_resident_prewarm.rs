@@ -68,6 +68,24 @@ pub(super) fn ephemeral_home(home: &Path) -> bool {
     })
 }
 
+/// BP-T040: bring the native-owned tables of this home's store in line once,
+/// off the ready path. Each store still runs its own step before a write, so
+/// a busy or missing store only defers the work to the first native write.
+pub(super) fn ensure_native_schema_beside(home: &Path) {
+    if ephemeral_home(home) {
+        return;
+    }
+    let home = home.to_path_buf();
+    let _ = std::thread::Builder::new()
+        .name("native-schema".to_owned())
+        .spawn(move || {
+            crate::guard_store_native_schema::ensure_store_file(
+                &home,
+                std::time::Duration::from_secs(5),
+            );
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

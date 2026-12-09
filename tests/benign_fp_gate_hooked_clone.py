@@ -15,6 +15,10 @@ into its worktree, so an ordinary edit there is contained as in
 A third clone is a main checkout that turns every hook off with
 ``core.hooksPath = /dev/null``, as scripted and throwaway checkouts often do.
 Staging and committing there is contained like in any other checkout.
+
+A fourth clone keeps per-worktree settings (``extensions.worktreeConfig``),
+so Git reads ``.git/config.worktree`` beside ``.git/config``. That file
+names no helper, so removing a scratch file there is contained too.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ def hooked_cwds(org: Path) -> dict[str, Path]:
         "org_hooked": hooked_worktree_path(org),
         "org_home_hooks": org.parent / "app-portal-home-hooks-fix",
         "org_null_hooks": org.parent / "app-portal-null-hooks",
+        "org_worktree_config": org.parent / "app-portal-worktree-config",
     }
 
 
@@ -78,3 +83,10 @@ def write_hooked_clone(org: Path, home: Path, git: Callable[..., str]) -> None:
     git(null_hooks, "config", "core.hooksPath", "/dev/null", home=home)
     (null_hooks / "docs").mkdir(exist_ok=True)
     (null_hooks / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8")
+    worktree_config = hooked_cwds(org)["org_worktree_config"]
+    git(home, "clone", "--quiet", str(org / "app-portal"), str(worktree_config), home=home)
+    git(worktree_config, "remote", "set-url", "origin", ORIGIN_URL, home=home)
+    git(worktree_config, "config", "extensions.worktreeConfig", "true", home=home)
+    git(worktree_config, "config", "--worktree", "core.sparseCheckout", "false", home=home)
+    (worktree_config / "docs").mkdir(exist_ok=True)
+    (worktree_config / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8")

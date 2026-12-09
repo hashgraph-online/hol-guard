@@ -158,6 +158,8 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
         &workspace,
         &input.search_path,
     )?;
+    // A test that shells out to a text tool runs it inside the sandbox too.
+    let allowed = super::system_tools::with_text_tools(allowed, &workspace);
     let mut command = command;
     command[0] = launched_path(&launch, &executable)
         .to_string_lossy()

@@ -67,3 +67,37 @@ def test_a_refused_command_is_a_tool_error(tmp_path: Path) -> None:
     launch = _launch(tmp_path, "--cdp-endpoint=http://localhost:9")
     result = _call(launch, "browser_navigate", {"url": DOCS})
     assert result["isError"] is True
+
+
+def test_the_stand_in_keeps_one_page_socket_across_commands(tmp_path: Path, peer: CdpPeer) -> None:
+    # The relay learns a page's site from the events on the connection that carries them, so a
+    # screenshot after a navigation must ride the navigation's socket, as a real driver's does.
+    launch = _launch(tmp_path, "--isolated", f"--cdp-endpoint={peer.endpoint}")
+    requests = [
+        {"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+        for number, (tool, arguments) in enumerate(
+            [("browser_navigate", {"url": DOCS}), ("browser_take_screenshot", {})], start=1
+        )
+    ]
+    stdin = "".join(json.dumps(request) + "\n" for request in requests)
+    done = subprocess.run(launch, input=stdin, capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    answers = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    assert [answer["result"]["isError"] for answer in answers] == [False, False]
+    assert peer.received() == ["Page.navigate", "Page.captureScreenshot"]
+    assert peer.connections == 1
+
+
+def test_a_session_reopens_its_socket_after_a_failure(peer: CdpPeer) -> None:
+    from ci.gauntlet.browser_cdp_peer import CdpSession
+
+    session = CdpSession(peer.endpoint)
+    try:
+        assert session.call("Page.navigate", {"url": DOCS})["result"]["frameId"]
+        session._sock.close()  # the browser side went away mid-session
+        with pytest.raises(OSError):
+            session.call("Network.getCookies", {})
+        assert session.call("Network.getCookies", {})["result"] == {"cookies": []}
+    finally:
+        session.close()
+    assert peer.connections == 2

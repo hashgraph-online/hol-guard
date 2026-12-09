@@ -61,10 +61,12 @@ fn every_guard_the_home_projection_applies_admits_a_plain_cd() {
         npm_config_inert: false,
         pip_config_inert: false,
         python_environment_inert: false,
+        perl_environment_inert: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
         openssl_config_absent: false,
+        ffreport_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     };

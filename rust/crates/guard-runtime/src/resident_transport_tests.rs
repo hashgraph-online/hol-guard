@@ -384,3 +384,31 @@ fn health(request_id: &str) -> (String, guard_contracts::ResidentHealthResultV1)
     let parsed = serde_json::from_str(&reply).expect("the reply is a health result");
     (reply, parsed)
 }
+
+#[test]
+fn a_reserved_authentication_worker_always_stays_out_of_inline_evaluation() {
+    // A review that never returns can hold every worker that runs it. The
+    // spawned pool is larger than the inline limit, so even with every
+    // admitted inline evaluation held, a worker remains to accept a health
+    // check or a stop. The limit itself is the full ordinary pool, so a burst
+    // keeps the inline capacity it had before the reserve.
+    for limit in [1, 4, 8] {
+        let admitted = (0..limit + RESERVED_AUTH_WORKERS)
+            .take_while(|&running| may_inline(running, limit))
+            .count();
+        assert_eq!(admitted, limit, "inline limit {limit}");
+        assert!(limit + RESERVED_AUTH_WORKERS > admitted);
+    }
+}
+
+#[test]
+fn a_full_queue_waits_only_during_an_ordinary_burst() {
+    let now = Instant::now();
+    let until = now + FULL_QUEUE_WAIT;
+    assert!(should_wait_for_queue(now, until, false));
+    // A held evaluation may never return, so the worker answers at once.
+    assert!(!should_wait_for_queue(now, until, true));
+    // The bound keeps a reserved worker free for a health check.
+    assert!(!should_wait_for_queue(until, until, false));
+    assert!(FULL_QUEUE_WAIT < Duration::from_secs(2));
+}

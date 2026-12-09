@@ -41,8 +41,9 @@ fn request_digest(request: &McpToolPolicyDecideRequestV1) -> Result<String, &'st
 }
 
 /// The most `browser_driver_scope` needs one decision answers in-process:
-/// one per phase, with room for a refreshed subject.
-const MAX_SCOPE_ANSWERS: usize = 4;
+/// the relay's and the hook's identity per phase, with room for a refreshed
+/// subject.
+const MAX_SCOPE_ANSWERS: usize = 8;
 
 /// Runs the flow, answering the resident's own `browser_driver_scope` needs
 /// in-process (BP-T065). Every other need goes back to the caller unchanged.
@@ -62,7 +63,10 @@ fn decide(
     for _ in 0..MAX_SCOPE_ANSWERS {
         match decide_pass(request, &observations, catalog) {
             Err(Stop::Need(need)) => {
-                let Some(result) = browser_grant_scope::answer(None, guard_home, &need) else {
+                let answered = browser_grant_scope::answer(None, guard_home, &need)
+                    .or_else(|| crate::relay_session_handoff::answer(guard_home, &need))
+                    .or_else(|| crate::relay_approved_call::answer(guard_home, &need));
+                let Some(result) = answered else {
                     return Err(Stop::Need(need));
                 };
                 observations.push(McpToolPolicyObservationV1 { need, result });
@@ -75,6 +79,8 @@ fn decide(
 
 fn is_scope_need(need: &Value) -> bool {
     need.get("kind").and_then(Value::as_str) == Some(browser_grant_scope::NEED_KIND)
+        || crate::relay_session_handoff::is_need(need)
+        || crate::relay_approved_call::is_need(need)
 }
 
 fn decide_pass(

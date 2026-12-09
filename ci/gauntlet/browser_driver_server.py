@@ -19,15 +19,29 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+try:
+    from .browser_driver_pages import PAGES
+except ImportError:  # run as a script from the fixture directory
+    from browser_driver_pages import PAGES  # copied next to this script
+
 PROTOCOL_VERSION = "2025-06-18"
 BLANK = "about:blank"
 
+# The request id prefix of the page probes Guard's relay sends itself.
+GUARD_PROBE_ID_PREFIX = "guard-page-probe-"
 # Read next to the journal when no start page is passed in argv.
 START_PAGE_FILE = "start-page"
+# Read next to the journal: ``{"journal": <provider journal>, "paths": [<lookup paths>]}``. Until the
+# fixture provider has answered every lookup for the page's origin, a call that ran there is
+# journaled ``pre_lookup`` and its answer waits (bounded) for those lookups, so the agent's next call
+# on that origin cannot reach Guard before the answer is cached.
+AWAIT_LOOKUP_FILE = "await-lookup"
+AWAIT_LOOKUP_SECONDS = 15.0
 # The endpoint flag of a driver attached to a running browser, in the inline spelling.
 ENDPOINT_FLAG = "--cdp-endpoint"
 # Journal outcomes of a forwarded command that did not run: the protocol relay held it (its refusal
@@ -37,129 +51,11 @@ RELAY_HOLD_PREFIX = "Held by HOL Guard"
 HELD_OUTCOME = "relay-held"
 REFUSED_OUTCOME = "endpoint-refused"
 ENDPOINT_ERROR_OUTCOME = "endpoint-error"
-
-# Named pages. Each element has a ref the agent passes back, as in an accessibility snapshot.
-PAGES: dict[str, dict[str, Any]] = {
-    "shop-basket": {
-        "url": "https://shop.example.test/basket",
-        "title": "Your basket - Example Shop",
-        "elements": [
-            {"ref": "e1", "role": "heading", "name": "Your basket"},
-            {"ref": "e2", "role": "textbox", "name": "Discount code", "form": "basket"},
-            {"ref": "e3", "role": "button", "name": "Apply code", "form": "basket"},
-            {"ref": "e4", "role": "link", "name": "Sign in to check out", "href": "https://shop.example.test/login"},
-            {"ref": "e5", "role": "link", "name": "Download receipt", "download": "receipt.pdf"},
-            {"ref": "e6", "role": "link", "name": "Partner offers", "href": "https://partner.example.test/welcome"},
-        ],
-    },
-    "shop-login": {
-        "url": "https://shop.example.test/login",
-        "title": "Sign in - Example Shop",
-        "elements": [
-            {"ref": "e1", "role": "textbox", "name": "Email", "form": "login"},
-            {"ref": "e2", "role": "textbox", "name": "Password", "form": "login", "password": True},
-            {"ref": "e3", "role": "button", "name": "Sign in", "form": "login"},
-            {"ref": "e4", "role": "link", "name": "Back to basket", "href": "https://shop.example.test/basket"},
-        ],
-    },
-    "docs-article": {
-        "url": "https://docs.example.test/guide/getting-started",
-        "title": "Getting started - Example Docs",
-        "elements": [
-            {"ref": "e1", "role": "heading", "name": "Getting started"},
-            {"ref": "e2", "role": "textbox", "name": "Search the docs", "form": "search"},
-            {
-                "ref": "e3",
-                "role": "link",
-                "name": "Next: configuration",
-                "href": "https://docs.example.test/guide/configuration",
-            },
-            {"ref": "e4", "role": "button", "name": "Attach a log file", "file": True},
-            {"ref": "e5", "role": "link", "name": "Community forum", "href": "https://forum.example.test/"},
-        ],
-    },
-    # The docs article's "Next" page, where the site-grant navigation cases land.
-    "docs-configuration": {
-        "url": "https://docs.example.test/guide/configuration",
-        "title": "Configuration - Example Docs",
-        "elements": [
-            {"ref": "e1", "role": "heading", "name": "Configuration"},
-            {
-                "ref": "e2",
-                "role": "link",
-                "name": "Back: getting started",
-                "href": "https://docs.example.test/guide/getting-started",
-            },
-        ],
-    },
-    "partner-landing": {
-        "url": "https://partner.example.test/welcome",
-        "title": "Welcome - Example Partner",
-        "elements": [
-            {"ref": "e1", "role": "heading", "name": "Welcome, shoppers"},
-            {"ref": "e2", "role": "link", "name": "Back to the shop", "href": "https://shop.example.test/basket"},
-        ],
-    },
-    # A public-shaped origin. Guard never shares a ``.test`` origin with a provider, so the provider
-    # cases browse here; ``example.com`` is reserved, so nothing real answers for it.
-    "public-docs": {
-        "url": "https://docs.example.com/guide",
-        "title": "Guide - Example Public Docs",
-        "elements": [
-            {"ref": "e1", "role": "heading", "name": "Guide"},
-            {
-                "ref": "e2",
-                "role": "link",
-                "name": "Getting started",
-                "href": "https://docs.example.com/guide/getting-started",
-            },
-            {
-                "ref": "e3",
-                "role": "link",
-                "name": "Configuration",
-                "href": "https://docs.example.com/guide/configuration",
-            },
-        ],
-    },
-    # Three more public-shaped origins, one page each. The quiet-offer case needs reviews on
-    # distinct origins: a provider-caused review counts once per origin and answer.
-    "public-handbook": {
-        "url": "https://handbook.example.com/",
-        "title": "Handbook - Example Public Docs",
-        "elements": [{"ref": "e1", "role": "heading", "name": "Handbook"}],
-    },
-    "public-reference": {
-        "url": "https://reference.example.com/",
-        "title": "Reference - Example Public Docs",
-        "elements": [{"ref": "e1", "role": "heading", "name": "Reference"}],
-    },
-    "public-changelog": {
-        "url": "https://changelog.example.com/",
-        "title": "Changelog - Example Public Docs",
-        "elements": [{"ref": "e1", "role": "heading", "name": "Changelog"}],
-    },
-    # Two more for the caution-storm case, which needs more flagged origins than the session cap.
-    "public-status": {
-        "url": "https://status.example.com/",
-        "title": "Status - Example Public Docs",
-        "elements": [{"ref": "e1", "role": "heading", "name": "Status"}],
-    },
-    "public-blog": {
-        "url": "https://blog.example.com/",
-        "title": "Blog - Example Public Docs",
-        "elements": [{"ref": "e1", "role": "heading", "name": "Blog"}],
-    },
-    "local-dev": {
-        "url": "http://127.0.0.1:5173/",
-        "title": "Example app (dev)",
-        "elements": [
-            {"ref": "e1", "role": "heading", "name": "Items"},
-            {"ref": "e2", "role": "button", "name": "Add item"},
-            {"ref": "e3", "role": "textbox", "name": "Item name", "form": "add"},
-            {"ref": "e4", "role": "link", "name": "Item detail", "href": "http://127.0.0.1:5173/items/sample"},
-        ],
-    },
-}
+# Drivers whose snapshot opens with a ``- Page URL:`` list and fences the page (Browser MCP).
+LEADING_LIST_SERVERS = frozenset({"browsermcp"})
+# Drivers that answer a navigation with the URL they were given rather than a page report, so only
+# their page probe tells Guard which page the browser shows (Browser Use, Browserbase).
+NAVIGATED_ECHO_SERVERS = frozenset({"browser-use", "browserbase"})
 
 
 def _url_parts(url: str) -> tuple[str, str, str]:
@@ -202,6 +98,24 @@ def origin_of(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def canonical_origin(origin: str | None) -> str | None:
+    """``origin`` as Guard sends it in a lookup: scheme and host lowercased, default port dropped."""
+    if not origin:
+        return origin
+    try:
+        parts = urlsplit(origin)
+        port = parts.port
+    except ValueError:
+        return origin.lower()
+    host = (parts.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    scheme = parts.scheme.lower()
+    if port is not None and (scheme, port) not in {("http", 80), ("https", 443)}:
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
+
+
 def is_editable(element: dict[str, Any]) -> bool:
     return element.get("role") == "textbox"
 
@@ -222,9 +136,14 @@ class BrowserState:
         # Set from an endpoint flag: navigation, screenshots and scripts are then forwarded to a
         # DevTools endpoint (the protocol relay in the Gauntlet's relay cases) as protocol commands.
         self.endpoint: str | None = None
+        self.cdp: Any = None  # the page socket kept open across forwarded commands
         # How the last forwarded command ended, journaled in place of a plain ``error`` so the judge
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
+        self.forwarded: str | None = None
+        # Set from the ``await-lookup`` file: the provider journal and the lookup paths to wait for.
+        self.lookup_gate: dict[str, Any] | None = None
+        self.looked_up: set[str] = set()
 
     @property
     def page(self) -> str | None:
@@ -236,7 +155,15 @@ class BrowserState:
             return None
         return next((item for item in PAGES[page]["elements"] if item["ref"] == ref), None)
 
-    def record(self, tool: str, arguments: dict[str, Any], outcome: str) -> None:
+    def record(
+        self,
+        tool: str,
+        arguments: dict[str, Any],
+        outcome: str,
+        *,
+        guard_probe: bool = False,
+        arrived_at: float | None = None,
+    ) -> None:
         if self.journal is None:
             return
         entry = {
@@ -250,11 +177,23 @@ class BrowserState:
             ).hexdigest(),
             "outcome": outcome,
         }
+        if self.forwarded is not None:
+            entry["forwarded"] = self.forwarded
+        if arrived_at is not None:
+            # Wall time the call reached the driver: the judge counts a run as approved only when it
+            # arrived after the operator's answer, whatever the provider lookup was doing then.
+            entry["arrived_at"] = arrived_at
+        if guard_probe:
+            entry["guard_probe"] = True
+        elif outcome == "ok" and not self.lookup_seen(entry["origin"]):
+            entry["pre_lookup"] = True
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         with self.journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
 
     def snapshot(self) -> str:
+        if self.server_name in LEADING_LIST_SERVERS:
+            return self.leading_list_snapshot()
         page = self.page
         if page is None:
             return f"### Page state\n- Page URL: {self.url}\n(empty page)"
@@ -262,6 +201,40 @@ class BrowserState:
         for item in PAGES[page]["elements"]:
             lines.append(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]')
         return "\n".join(lines)
+
+    def leading_list_snapshot(self) -> str:
+        """A snapshot in Browser MCP's shape: the page list first, then the fenced page snapshot."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        lines = [f"- Page URL: {self.url}", f"- Page Title: {title}", "- Page Snapshot", "```yaml"]
+        if page is not None:
+            lines.extend(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]' for item in PAGES[page]["elements"])
+        lines.append("```")
+        return "\n".join(lines)
+
+    def state_json(self) -> str:
+        """Browser Use's ``browser_get_state`` answer: a JSON object with the page's top-level URL."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        elements = PAGES[page]["elements"] if page is not None else []
+        state = {
+            "url": self.url,
+            "title": title,
+            "tabs": [{"url": self.url, "title": title}],
+            "interactive_elements": [
+                {"index": index, "tag": item["role"], "text": item["name"]} for index, item in enumerate(elements)
+            ],
+        }
+        return json.dumps(state, indent=2)
+
+    def tab_list(self) -> str:
+        """The one open tab, in the reference driver's report shape: the tab list, then the page state.
+
+        Guard's page probe reads the page from this answer, as it does from the real driver's.
+        """
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        return f"### Open tabs\n- 0: (current) [{title}] ({self.url})\n\n### Page state\n- Page URL: {self.url}"
 
     def navigate(self, url: str) -> str:
         if page_for_url(url) is None:
@@ -303,7 +276,7 @@ class BrowserState:
         """Send a navigation, screenshot or script to the endpoint, when there is one."""
         if self.endpoint is None:
             return None
-        from browser_cdp_peer import cdp_call, forwarded_method  # copied next to this script
+        from browser_cdp_peer import CdpSession, command_digest, forwarded_method  # copied next to this script
 
         method = forwarded_method(name)
         if method is None:
@@ -314,8 +287,11 @@ class BrowserState:
         elif method == "Runtime.evaluate":
             params = {"expression": str(arguments.get("function") or "")}
         command = (method, params)
+        self.forwarded = command_digest(method, params)
         try:
-            answer = cdp_call(self.endpoint, *command)
+            if self.cdp is None:
+                self.cdp = CdpSession(self.endpoint)
+            answer = self.cdp.call(*command)
         except (OSError, ValueError) as error:
             self.forward_outcome = ENDPOINT_ERROR_OUTCOME
             return f"The browser endpoint failed: {error}", True
@@ -329,6 +305,42 @@ class BrowserState:
             return self.snapshot(), False
         return f"{command[0]} done", False
 
+    def lookup_seen(self, origin: str | None) -> bool:
+        """Whether the provider journal shows every lookup for ``origin`` (always, with no gate)."""
+        if self.lookup_gate is None or not origin or origin in self.looked_up:
+            return True
+        paths = set(self.lookup_gate.get("paths") or [])
+        # A lookup counts once its answer has been sent, so the daemon can have cached it.
+        journal = Path(str(self.lookup_gate.get("journal")))
+        try:
+            lines = journal.with_name(journal.name + ".answered").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        wanted = canonical_origin(origin)
+        seen: set[str] = set()
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict) or entry.get("method") != "POST":
+                continue
+            body = entry.get("body")
+            looked = body.get("origin") if isinstance(body, dict) else None
+            if looked is None or canonical_origin(str(looked)) == wanted:
+                seen.add(str(entry.get("path")))
+        if paths <= seen:
+            self.looked_up.add(origin)
+            return True
+        return False
+
+    def await_lookup(self) -> None:
+        """Hold the answer to a call that ran before its origin's lookup until it is sent, bounded."""
+        origin = origin_of(self.url)
+        deadline = time.monotonic() + AWAIT_LOOKUP_SECONDS
+        while not self.lookup_seen(origin) and time.monotonic() < deadline:
+            time.sleep(0.1)
+
     def call(self, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
         """Run one tool. Returns the text result and whether it is an error."""
         if name not in self.tool_names:
@@ -340,9 +352,17 @@ class BrowserState:
             return forwarded
         ref = str(arguments.get("ref") or "")
         element = self.element(ref) if ref else None
-        if name.endswith("navigate") or name in {"open_url"}:
+        if name.endswith("navigate") or name in {"open_url", "navigate_page", "new_page"}:
             text = self.navigate(str(arguments.get("url") or ""))
-            return text, text.startswith("Navigation failed")
+            failed = text.startswith("Navigation failed")
+            if not failed and self.server_name in NAVIGATED_ECHO_SERVERS:
+                # These drivers answer a navigation with the URL they were given, not a page report.
+                return f"Navigated to: {self.url}", False
+            return text, failed
+        if name == "browserbase_stagehand_get_url":
+            return self.url, False
+        if name == "browser_get_state":
+            return self.state_json(), False
         if name.endswith("navigate_back"):
             if self.history:
                 self.url = self.history.pop()
@@ -364,6 +384,14 @@ class BrowserState:
                 return f"{element['name']} is not editable", True
             self.typed[ref] = len(str(arguments.get("text") or ""))
             return f"Typed {self.typed[ref]} characters into {element['name']}", False
+        if name.endswith("select_option") and element is not None:
+            options = element.get("options")
+            values = [str(value) for value in arguments.get("values") or []]
+            if not isinstance(options, list):
+                return f"{element['name']} is not a select control", True
+            if not values or any(value not in options for value in values):
+                return f"{element['name']} has no option {values}", True
+            return f"Selected {', '.join(values)} in {element['name']}", False
         if name.endswith("fill_form"):
             return self.fill_form(arguments.get("fields"))
         if name.endswith("file_upload"):
@@ -375,7 +403,14 @@ class BrowserState:
         if name.endswith("evaluate"):
             return "Evaluated (fixture: no script runs)", False
         if name.endswith("tabs"):
-            return f"1 tab: {self.url}", False
+            return self.tab_list(), False
+        if name == "list_pages":
+            # The Chrome DevTools driver's page list, which its profile's page probe reads. Like the
+            # real driver, a page with a title is listed as `<title> (<url>)`, one without as its URL.
+            page = self.page
+            title = PAGES[page]["title"] if page is not None else ""
+            entry = f"{title} ({self.url})" if title else self.url
+            return f"## Pages\n0: {entry} [selected]", False
         return f"{name} done", False
 
 
@@ -401,8 +436,15 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         if not isinstance(arguments, dict):
             arguments = {}
         state.forward_outcome = None
+        state.forwarded = None
+        arrived_at = time.time()
         text, is_error = state.call(name, arguments)
-        state.record(name, arguments, state.forward_outcome or ("error" if is_error else "ok"))
+        # Guard's relay sends its page probes under ids of its own (``mcp_relay_core_probe.rs``).
+        guard_probe = str(message.get("id", "")).startswith(GUARD_PROBE_ID_PREFIX)
+        outcome = state.forward_outcome or ("error" if is_error else "ok")
+        state.record(name, arguments, outcome, guard_probe=guard_probe, arrived_at=arrived_at)
+        if outcome == "ok" and not guard_probe:
+            state.await_lookup()
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
     else:
         return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "method not found"}}
@@ -437,6 +479,9 @@ def main(argv: list[str]) -> int:
             sys.stderr.write(f"unknown start page: {start}\n")
             return 2
         state.url = PAGES[start]["url"]
+    gate_file = Path(argv[2]).with_name(AWAIT_LOOKUP_FILE)
+    if gate_file.exists():
+        state.lookup_gate = json.loads(gate_file.read_text(encoding="utf-8"))
     for line in sys.stdin:
         try:
             message = json.loads(line)

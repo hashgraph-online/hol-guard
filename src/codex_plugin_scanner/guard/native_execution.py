@@ -44,7 +44,23 @@ _MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
+    # Secret execution deliberately returns only child status and redacted
+    # metadata. The secret value never crosses this bridge.
+    "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
 }
+
+
+def _valid_secret_execute_result(decoded: dict[str, object]) -> bool:
+    status = decoded.get("status")
+    binding_digest = decoded.get("binding_digest")
+    return (
+        decoded.get("ok") is True
+        and type(decoded.get("redacted")) is bool
+        and (status is None or type(status) is int)
+        and isinstance(binding_digest, str)
+        and len(binding_digest) == 64
+        and all(character in "0123456789abcdef" for character in binding_digest)
+    )
 
 
 # Terminal/vocab statuses each session op may legitimately return. A reported
@@ -153,6 +169,9 @@ def _resident_request(
         "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
         "hook_policy_admission": "guard-hook-policy-admission-result.v1",
         "hook_review_binding": "guard-hook-review-binding-result.v1",
+        "hook_review_pause": "guard-hook-review-pause-result.v1",
+        "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",
+        "secret_execute": "guard.secret-exec-result.v1",
     }.get(operation)
     if operation == "hook_direct":
         if not is_valid_direct_result(decoded):
@@ -181,6 +200,14 @@ def _resident_request(
         # valid native results or reinterpret them through a Python fallback.
         result_keys = _RESULT_KEYS.get(operation, frozenset({"schema", "result"}))
         if decoded.get("schema") != result_schema or set(decoded) != result_keys:
+            return None
+        if operation == "secret_execute" and not _valid_secret_execute_result(decoded):
+            if record_resilience:
+                native_record_resident_failure(
+                    status.identity.sha256,
+                    guard_home,
+                    reason="native_secret_execute_value",
+                )
             return None
     else:
         # Session/terminal ops report success under their own status, not
@@ -232,6 +259,7 @@ def _resident_request(
             "tool_action_request_identity",
             "verified_read_execute",
             "adapter_state_integrity",
+            "local_cli_reallow",
         }:
             accepted = frozenset({"ok", "error"})
         elif operation == "mcp_tool_policy_decide":

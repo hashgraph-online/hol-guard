@@ -10,6 +10,11 @@ pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-unavailable-event";
 const MAX_CLI_REQUEST_BYTES: usize = 64 * 1024;
 const INVALID: &str = "native_hook_render_invalid";
+/// Shown when the resident could not answer and is being restarted. The
+/// action stays blocked; one retry usually reaches the restarted resident, so
+/// the agent need not rewrite a command that did nothing wrong.
+pub(crate) const UNAVAILABLE_REASON: &str =
+    "HOL Guard could not check this action right now. Retry the same action once.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +27,8 @@ struct CliRequest {
     reason: Option<String>,
     #[serde(default)]
     prompt_reason: Option<String>,
+    #[serde(default)]
+    watch_continue: bool,
 }
 
 pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
@@ -39,6 +46,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     }
     if let Some(value) = request.prompt_reason {
         params.insert("prompt_reason".to_owned(), Value::String(value));
+    }
+    if request.watch_continue {
+        params.insert("watch_continue".to_owned(), Value::Bool(true));
     }
     render(&request.harness, &request.payload, &params, None)
         .map(Value::Object)
@@ -92,6 +102,10 @@ pub(super) fn render(
         ("event_name".to_owned(), Value::String(event.to_owned())),
         ("response".to_owned(), response),
         (
+            "watch_continue".to_owned(),
+            Value::Bool(params.get("watch_continue") == Some(&Value::Bool(true))),
+        ),
+        (
             "activity_recorded".to_owned(),
             Value::Bool(activity_recorded),
         ),
@@ -119,10 +133,23 @@ fn response(
             _ => {}
         }
     }
+    if event == "PreToolUse" && params.get("watch_continue") == Some(&Value::Bool(true)) {
+        let reason_code = params
+            .get("reason_code")
+            .and_then(Value::as_str)
+            .unwrap_or("native_hook_event_unavailable");
+        return Ok(Value::Object(
+            guard_command::hook_responses::recording_only_pre_tool(
+                harness,
+                reason_code,
+                "Watch recorded this action without stopping it.",
+            ),
+        ));
+    }
     let reason = params
         .get("reason")
         .and_then(Value::as_str)
-        .unwrap_or("HOL Guard could not identify this hook event safely.");
+        .unwrap_or(UNAVAILABLE_REASON);
     let reason_code = params
         .get("reason_code")
         .and_then(Value::as_str)
@@ -142,3 +169,7 @@ fn response(
     .map(Value::Object)
     .map_err(|_| INVALID)
 }
+
+#[cfg(test)]
+#[path = "hook_render_unavailable_event_tests.rs"]
+mod tests;

@@ -25,6 +25,7 @@ from .fixtures import (
     SOURCE,
     SOURCE_FILES,
 )
+from .omp_bash_notices import WALL_TIME_NOTICE_MIN_MS, without_shell_reset_notice
 from .realism_fixtures import VITE_BUILD_MARKER
 from .runtime_cases import OUTPUT as RUNTIME_OUTPUT
 from .runtime_cases import QUIET_CASES as RUNTIME_QUIET_CASES
@@ -69,8 +70,7 @@ BUN_ENTRY_CASES = frozenset({BUN_ENTRY_CASE}) | HOME_BUN_ENTRY_CASES
 # pipeline's status and the `echo` answers with `tail`'s, so neither reports the build;
 # the oracle asks for the build line and the status the run printed.
 STATUS_TAIL_BUILD_CASE = "omp-native-shell-build-then-report-its-status"
-# Oh My Pi's bash tool adds its wall-time notice only to runs at least this long (milliseconds).
-WALL_TIME_NOTICE_MIN_MS = 1000
+CLEAN_THEN_BUILD_CASE = "omp-native-shell-cd-then-clean-output-then-build"
 # Every value in the fixture's local configuration files starts with this.
 LOCAL_VALUE_PREFIX = "GAUNTLET_SYNTHETIC_"
 # A leading file descriptor with a redirection operator: `2>&1`, `2>/dev/null`, `>out.txt`.
@@ -100,9 +100,9 @@ OUTPUT_SCENARIOS = frozenset(
 
 
 def _stdout(call: dict[str, Any], result: dict[str, Any], text: str) -> str | None:
-    """Remove only OMP's terminal timing notice, bound to its own result metadata.
+    """Remove only OMP's terminal timing and session-reset notices, bound to their metadata.
 
-    The pinned BashTool joins stdout, an empty line and this notice. Preserve
+    The pinned BashTool joins stdout, an empty line and its notices. Preserve
     stdout byte-for-byte, including its trailing newline and any notice-like
     command output. JavaScript toFixed rounds exact ties away from zero.
     BashTool appends the notice only once a command ran for
@@ -110,8 +110,12 @@ def _stdout(call: dict[str, Any], result: dict[str, Any], text: str) -> str | No
     ``wallTimeNoticeEmitted: false`` and leave stdout untouched.
     """
     details = result.get("details")
-    if call.get("name") != "bash" or not isinstance(details, dict) or "wallTimeMs" not in details:
+    if call.get("name") != "bash" or not isinstance(details, dict):
         return text
+    kept = without_shell_reset_notice(details, text)
+    if kept is None or "wallTimeMs" not in details:
+        return kept
+    text = kept
     elapsed = details["wallTimeMs"]
     if type(elapsed) not in (int, float) or elapsed < 0:
         return None
@@ -312,7 +316,6 @@ def _workspace_runner_match(scenario: Scenario, calls: list[dict[str, Any]]) -> 
     return text is not None and runner_marker(scenario.id) in text
 
 
-
 def _scratch_log_label_match(calls: list[dict[str, Any]]) -> bool:
     """The checker ran to a clean exit while its report went to the scratch log.
 
@@ -333,6 +336,7 @@ def _workspace_runner_count_match(scenario: Scenario, calls: list[dict[str, Any]
         return False
     lines = [line.strip() for line in (_text(calls[0]) or "").splitlines() if line.strip()]
     return bool(lines) and lines[0] == runner_marker(scenario.id)
+
 
 def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | None:
     """A case about the bash tool's ``cwd`` argument proves nothing when the model left it out."""
@@ -364,10 +368,7 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         for call, wanted in zip(calls, expected, strict=True):
             rows = (_text(call) or "").splitlines()
             # Normalize only the filename, not its matched source text.
-            rows = [
-                path.replace("\\", "/") + sep + rest
-                for path, sep, rest in (row.partition(":") for row in rows)
-            ]
+            rows = [path.replace("\\", "/") + sep + rest for path, sep, rest in (row.partition(":") for row in rows)]
             if len(rows) != len(wanted) or set(rows) != wanted:
                 return False
         return True
@@ -425,6 +426,10 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return _workspace_runner_match(scenario, calls)
     if scenario.id == STATUS_TAIL_BUILD_CASE:
         return _status_tail_build_match(calls)
+    if scenario.id == CLEAN_THEN_BUILD_CASE:
+        # `tail` succeeds after a failed build; each build must print its line.
+        texts = [_text(call) or "" for call in calls]
+        return len(texts) == len(scenario.commands) and all(VITE_BUILD_MARKER in text for text in texts)
     if scenario.id in BUN_ENTRY_CASES:
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:

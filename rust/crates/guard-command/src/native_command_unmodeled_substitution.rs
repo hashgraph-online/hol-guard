@@ -31,6 +31,18 @@
 
 use std::collections::BTreeSet;
 
+pub(super) use super::quotes::with_default_substitutions_plain;
+
+#[path = "native_command_unmodeled_clock.rs"]
+mod clock;
+#[path = "native_command_unmodeled_substitution_export.rs"]
+mod export;
+pub(super) use arithmetic_value::arithmetic_reads_unbounded_text;
+pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
+
+#[path = "native_command_unmodeled_arithmetic_value.rs"]
+mod arithmetic_value;
+
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
 /// Stands in for a bounded substitution's output: one ordinary word.
@@ -69,8 +81,7 @@ pub(super) struct BoundedSubstitutions {
     pub(super) text: String,
     /// The programs the substitutions run and the commands their output
     /// reaches. The floor reads every name in the text instead, so only the
-    /// scan's tests read this set.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// scan's tests and the listing-only check read this set.
     pub(super) programs: BTreeSet<String>,
     /// The commands a substitution's output reaches: the program it is an
     /// argument of, and every command that expands a value one keeps. Their
@@ -79,6 +90,11 @@ pub(super) struct BoundedSubstitutions {
     /// Whether an `export` handed a kept value to the environment of every
     /// program the rest of the text starts.
     pub(super) exported: bool,
+    /// Whether every name an `export` gave a kept value is one no program
+    /// reads for itself, as [`ordinary_variable_setting`] reads it.
+    ///
+    /// [`ordinary_variable_setting`]: crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting
+    pub(super) exported_ordinary: bool,
 }
 
 /// The text with every `$(...)` read as the words it prints and every `<(...)`
@@ -269,10 +285,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let mut quoted: Vec<bool> = Vec::new();
     let mut word_quoted = false;
     let mut redirect_target = false;
-    // The names standalone assignments gave a substitution's output.
-    let mut assigned: BTreeSet<String> = BTreeSet::new();
-    // Whether an `export` handed a kept value to the environment.
-    let mut exported = false;
+    // What assignments and exports did with a substitution's output, and
+    // which kept names hold a value not read here as a number.
+    let mut exports = export::Exports::default();
     let mut index = 0;
     while index < chars.len() {
         let character = chars[index];
@@ -296,30 +311,63 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             // substitution around a subshell only when the arithmetic does
             // not close on a `))` of its own, so `$((count + 1))` is a number
             // and `$((cat id) | sh)` is a pipeline.
+            //
+            // A substitution inside the arithmetic is read only when it is a
+            // clock reading (see `clock`): its output is digits, never a
+            // subscript that would run a command of its own.
+            let mut read_the_clock = false;
             let arithmetic = match chars.get(index + 2) {
-                Some(&'(') => Some(crate::parser_segments::arithmetic_close(&chars, index)?),
+                Some(&'(') => Some(
+                    match crate::parser_segments::arithmetic_close(&chars, index) {
+                        Some(close) => close,
+                        None => {
+                            read_the_clock = true;
+                            clock::clock_arithmetic_close(&chars, index)?
+                        }
+                    },
+                ),
                 _ => None,
             };
+            if read_the_clock {
+                programs.insert("date".to_owned());
+            }
             let close = match arithmetic {
                 Some(close) => close,
                 None => closing_parenthesis(&chars, index + 2)?,
             };
+            // `echo "secs=$(( … ))"` hands a number to `echo` inside an
+            // argument that only looks like an assignment.
+            let argument =
+                arithmetic.is_some() && is_assignment(&word) && follows_a_program(&words, &quoted);
             let receiver = receiving_program(
                 &words,
                 &quoted,
-                &word,
+                if argument { "" } else { &word },
                 redirect_target,
                 flow,
                 command_continues(&chars, close + 1, double),
             )?;
-            if receiver.is_none() {
-                if let Some((name, _)) = word.split_once('=') {
-                    assigned.insert(name.to_owned());
-                }
-                exported |= words.iter().any(|word| word == "export");
-            }
+            // The number must be the whole value: `n=$(nproc)$m` and
+            // `n=x$(nproc)` hold text Bash evaluates as well.
+            let number = word.split_once('=').is_some_and(|(_, value)| {
+                value.trim_start_matches('"').is_empty()
+                    && arithmetic_value::value_ends(&chars, close + 1, double)
+                    && (arithmetic.is_some()
+                        || arithmetic_value::prints_a_number(
+                            &chars[index + 2..close].iter().collect::<String>(),
+                        ))
+            });
+            exports.record(&words, &word, receiver.is_some(), number);
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
+            //
+            // A clock reading's value is not in the text, though: the program
+            // that receives it is recorded, so a source that judges that
+            // program's arguments still sees one it cannot read here.
+            if read_the_clock {
+                programs.extend(receiver.clone());
+                receivers.extend(receiver.clone());
+            }
             let printed = match arithmetic {
                 Some(_) => crate::parser_segments::ARITHMETIC_VALUE,
                 None => {
@@ -352,12 +400,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 flow,
                 command_continues(&chars, close + 1, double),
             )?;
-            if receiver.is_none() {
-                if let Some((name, _)) = word.split_once('=') {
-                    assigned.insert(name.to_owned());
-                }
-                exported |= words.iter().any(|word| word == "export");
-            }
+            exports.record(&words, &word, receiver.is_some(), false);
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
             programs.extend(receiver.clone());
@@ -451,25 +494,40 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     if single || double {
         return None;
     }
+    // Bash evaluates a name's text inside arithmetic, and a subscript there
+    // runs its substitutions, so a kept value read through `$((...))` must
+    // be one this read knows prints a number.
+    // A name bound to another name (`n=m`) or by `read`/`for` reaches the
+    // same evaluation, so with any kept text in play every name arithmetic
+    // reads must be bound to a number.
+    if !exports.unproven.is_empty()
+        && (!arithmetic_value::arithmetic_names(text).is_disjoint(&exports.unproven)
+            || arithmetic_value::arithmetic_reads_unbounded_text(text))
+    {
+        return None;
+    }
     // The rewrite read never records an assignment, so this reader is reached
     // only by the reviewability read and the `Arguments` negatives stay exactly
     // where they were.
-    if !assigned.is_empty() {
-        let consumers = value_consumers(text, &assigned)?;
+    if !exports.assigned.is_empty() {
+        // A name in an arithmetic expansion reaches the program around it as
+        // a number, and the expansion's brackets end no statement.
+        let consumers = value_consumers(&without_arithmetic_brackets(text), &exports.assigned)?;
         programs.extend(consumers.iter().cloned());
         receivers.extend(consumers);
     }
     // An exported value reaches every program the rest of the text starts,
     // through its environment rather than its arguments, so each of them is
     // a receiver whether or not it expands the name.
-    if exported {
+    if exports.exported {
         receivers.extend(named_words(text));
     }
     Some(BoundedSubstitutions {
         text: out,
         programs,
         receivers,
-        exported,
+        exported: exports.exported,
+        exported_ordinary: exports.ordinary,
     })
 }
 
@@ -842,10 +900,27 @@ fn declares(words: &[String], quoted: &[bool]) -> bool {
     let mut read = words.iter().zip(quoted).skip_while(|(word, quoted)| {
         !**quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
     });
-    matches!(
-        (read.next(), read.next()),
-        (Some((word, false)), None) if DECLARATIONS.contains(&word.as_str())
-    )
+    // `declare -x` and `typeset -x` export as `export` does. Any other option,
+    // such as `-n`, `-i` or `-a`, changes what the assignment means.
+    match (read.next(), read.next(), read.next()) {
+        (Some((word, false)), None, None) => DECLARATIONS.contains(&word.as_str()),
+        (Some((word, false)), Some((option, false)), None) => {
+            matches!(word.as_str(), "declare" | "typeset") && option == "-x"
+        }
+        _ => false,
+    }
+}
+
+/// Whether the word being read is an argument of a program the command
+/// already names, rather than an assignment in front of it: some earlier word
+/// is neither an assignment, a bare `do`, `then`, `else` or `elif`, nor a
+/// declaration such as `export`.
+fn follows_a_program(words: &[String], quoted: &[bool]) -> bool {
+    !declares(words, quoted)
+        && words.iter().zip(quoted).any(|(word, quoted)| {
+            !is_assignment(word)
+                && (*quoted || !matches!(word.as_str(), "do" | "then" | "else" | "elif"))
+        })
 }
 
 /// The `)` that closes a substitution opened just before `start`. A nested

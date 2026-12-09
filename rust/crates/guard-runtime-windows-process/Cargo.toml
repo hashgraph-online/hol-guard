@@ -38,6 +38,7 @@ winapi = { workspace = true, features = [
     "wincrypt",
     "winnt",
     "winreg",
+    "wow64apiset",
 ] }
 windows-permissions.workspace = true
 getrandom.workspace = true

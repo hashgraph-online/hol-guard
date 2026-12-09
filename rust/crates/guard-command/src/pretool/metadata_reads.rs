@@ -134,6 +134,22 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
             // empty pattern vanishes and `du` sizes the working directory.
             // `-H` keeps the review, because it follows a matched link to
             // whatever it names.
+            // A quoted route path such as `"app/(group)/items/[slug]"` is
+            // handed over as typed, so it names one entry, screened as the
+            // same path without brackets would be. Only a quoted spelling
+            // takes this proof: unquoted, a bracket that matches nothing
+            // vanishes under `nullglob` and `du` sizes the working directory.
+            if operand.contains('[')
+                && !operand.starts_with('-')
+                && context.literal_words.iter().any(|word| word == operand)
+                && (if walks_tree {
+                    search::safe_literal_bracket_search_target(operand, context)
+                } else {
+                    search::safe_literal_bracket_metadata_target(operand, context, true)
+                })
+            {
+                return true;
+            }
             if operand.contains(['*', '?', '[']) {
                 return (index >= options_end
                     || !search::glob_matches_option_word(operand, context))
@@ -148,11 +164,15 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
             } else {
                 safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
                     || (!dereference_arguments
-                        && super::read_paths::home_hidden_size_summary(
+                        && (super::read_paths::home_hidden_size_summary(
                             operand,
                             context.home_dir,
                             context.cwd,
-                        ))
+                        ) || super::read_paths::hidden_listing::repository_hidden_size_summary(
+                            operand,
+                            context.home_dir,
+                            context.cwd,
+                        )))
             };
             present || super::listing_reads::absent_listing_operand(operand, context)
         })
@@ -232,6 +252,7 @@ pub(super) fn safe_diff_arguments(
     [left, right].iter().all(|operand| {
         super::git_hook_files::is_null_device(operand)
             || safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, false)
+            || search::safe_literal_bracket_read_target(operand, context)
             || super::chain_temporary::absent_temporary_read_target(
                 operand,
                 context.home_dir,
@@ -346,6 +367,7 @@ fn piped_comparison_file<'a>(left: &'a str, right: &'a str, piped_input: bool) -
 /// it can only report a missing file.
 fn compared_file_readable(operand: &str, context: super::PathContext<'_>) -> bool {
     safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, false)
+        || search::safe_literal_bracket_read_target(operand, context)
         || super::chain_temporary::absent_temporary_read_target(
             operand,
             context.home_dir,
@@ -429,6 +451,7 @@ pub(super) fn safe_stat_arguments(arguments: &[String], context: super::PathCont
             .all(|operand| {
                 inert_format(operand)
                     || safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
+                    || search::safe_literal_bracket_metadata_target(operand, context, true)
                     || super::home_program_metadata::home_program_metadata(operand, context)
                     || super::chain_temporary::absent_temporary_read_target(
                         operand,
@@ -501,6 +524,7 @@ pub(super) fn safe_file_arguments(arguments: &[String], context: super::PathCont
         && operands.iter().all(|operand| {
             *operand != "-"
                 && (safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
+                    || search::safe_literal_bracket_metadata_target(operand, context, true)
                     || super::home_program_metadata::home_program_metadata(operand, context)
                     || super::listing_reads::absent_listing_operand(operand, context))
         })

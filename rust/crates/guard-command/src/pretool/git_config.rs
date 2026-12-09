@@ -223,6 +223,7 @@ fn raw_paging(
             | "ls-files"
             | "apply"
             | "merge-file"
+            | "merge-tree"
             | "bisect"
             | "notes"
             | "replace"
@@ -236,6 +237,8 @@ fn raw_paging(
             | "stripspace"
             | "check-mailmap"
             | "interpret-trailers"
+            | "verify-commit"
+            | "verify-tag"
     ) {
         return Raw::NotModelled;
     }
@@ -290,6 +293,11 @@ fn raw_paging(
     // Only the printing merge reads; without `-p` it writes the first file,
     // and its own review decides it.
     if operation == "merge-file" && !super::git_merge_file_read::is_read_only(&remaining[1..]) {
+        return Raw::NotModelled;
+    }
+    // Only the `--write-tree` check of two commits is a read; its own
+    // grammar refuses the rest.
+    if operation == "merge-tree" && !super::git_merge_tree_read::read_form(&remaining[1..]) {
         return Raw::NotModelled;
     }
     // A plain configuration write is no read; its own proof decides it.
@@ -506,17 +514,20 @@ fn probe(
         .env("HOME", git_home)
         .env("USERPROFILE", git_home);
     let mut query = super::git_probe::copy_command(&command)?;
+    // Only a merge-tree check starts a merge driver, so only its probe asks
+    // for them: a driver record elsewhere must not hold an unrelated read.
+    let pattern = if operation == "merge-tree" {
+        concat!(
+            "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor",
+            "|merge\\..*\\.driver|merge\\.renormalize)$"
+        )
+    } else {
+        "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor)$"
+    };
     let bounded = super::git_probe::output_bounded(
-        query
-        .args([
-            "--no-pager",
-            "config",
-            "--null",
-            "--get-regexp",
-            "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor)$",
-        ])
-,
-        deadline, CONFIG_LIMIT,
+        query.args(["--no-pager", "config", "--null", "--get-regexp", pattern]),
+        deadline,
+        CONFIG_LIMIT,
     );
     let (status, output) = match bounded {
         super::git_probe::Bounded::Completed(status, output) => (status, output),
@@ -574,9 +585,10 @@ fn probe(
     // configured verification program, so it is cleared only below, once the
     // program is shown to be one the user chose.
     let verifies = super::git_history_reads::verifies_signatures(rendering);
-    let mut signature_requested = options
-        .clone()
-        .any(|value| value.as_str() == "--show-signature" || (verifies && value.contains("%G")));
+    let mut signature_requested = matches!(rendering, "verify-commit" | "verify-tag")
+        || options.clone().any(|value| {
+            value.as_str() == "--show-signature" || (verifies && value.contains("%G"))
+        });
     if options.clone().any(|value| {
         value.starts_with("--remerge-diff")
             || value == "--diff-merges=remerge"
@@ -655,10 +667,11 @@ fn probe(
         // `pager.*` key can ask for one.
         "status" | "hash-object" | "merge-base" | "ls-tree" | "cat-file" | "show-ref"
         | "for-each-ref" | "rev-list" | "describe" | "clean" | "apply" | "merge-file"
-        | "count-objects" | "check-attr" | "fsck" | "sparse-checkout" | "submodule"
-        | "rev-parse" | "ls-files" | "diff-index" | "diff-files" | "name-rev" | "show-branch"
-        | "check-ref-format" | "symbolic-ref" | "var" | "patch-id" | "stripspace"
-        | "check-mailmap" | "interpret-trailers" => false,
+        | "merge-tree" | "count-objects" | "check-attr" | "fsck" | "sparse-checkout"
+        | "submodule" | "rev-parse" | "ls-files" | "diff-index" | "diff-files" | "name-rev"
+        | "show-branch" | "check-ref-format" | "symbolic-ref" | "var" | "patch-id"
+        | "stripspace" | "check-mailmap" | "interpret-trailers" | "verify-commit"
+        | "verify-tag" => false,
         "config" => super::git_config_reads::pages_by_default(&remaining[1..]),
         _ => true,
     };
@@ -840,6 +853,12 @@ fn probe(
                         && value == "astextplain")
             }
             key if key.starts_with("filter.") => filtered && !value.is_empty() && !filters_unused,
+            // `merge.renormalize` makes a merge run each blob it merges
+            // through the configured clean and smudge filters, such as the
+            // Git LFS filter most machines define globally. Without it a
+            // merge-tree check starts no filter, so only an enabled (or
+            // unreadable) setting keeps the check's review.
+            "merge.renormalize" => operation == "merge-tree" && !disabled,
             "format.pretty" => {
                 signature_requested |= verifies && value.contains("%G");
                 false
@@ -861,6 +880,12 @@ fn probe(
             "fsck.skiplist" => operation == "fsck" && !value.is_empty(),
             // Outside a repository grep would search every file under cwd.
             "grep.fallbacktonoindex" => operation == "grep" && !disabled,
+            // A `.gitattributes` rule can select a configured merge driver,
+            // which a merge-tree check starts for each path it merges. Only
+            // Git's built-in drivers run in a proven check.
+            key if key.starts_with("merge.") && key.ends_with(".driver") => {
+                operation == "merge-tree" && !value.is_empty()
+            }
             // A configured verification program (a very common developer
             // setting) runs only when signature verification is requested:
             // --show-signature, log.showSignature, %G placeholders in the

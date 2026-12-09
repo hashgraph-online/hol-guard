@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from tests.benign_fp_gate_projects import (
@@ -40,12 +41,37 @@ def _git(cwd: Path, *args: str, home: Path, check: bool = True) -> str:
     return completed.stdout.strip()
 
 
+# A pull-request body an agent drafts straight in /tmp. The gate rows name it
+# literally, as the live Gauntlet case does, so every worker writes the same
+# file in place and none removes it while another may still read it.
+SHARED_TMP_BODY = Path("/tmp/hg-pr-body.md")
+
+
+def _shared_tmp_body() -> None:
+    if not Path("/tmp").is_dir():
+        return
+    # A fresh, exclusively created staging file: nothing another user planted
+    # in /tmp can be written through, and the rename replaces a planted link
+    # rather than following it.
+    descriptor, staged = tempfile.mkstemp(prefix=".hg-pr-body-", dir=SHARED_TMP_BODY.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write("## Summary\n\nDocument the retry limit.\n")
+            os.fchmod(handle.fileno(), 0o644)
+        os.replace(staged, SHARED_TMP_BODY)
+    except BaseException:
+        Path(staged).unlink(missing_ok=True)
+        raise
+
+
 def _session_worktree(org: Path, home: Path) -> None:
     """Feature worktree of ``app-portal`` outside ``org``, plus the plan notes a session reads first."""
     portal = org / "app-portal"
     _write(portal / "deploy.sh", "#!/bin/sh\n# cronjob rollout\necho deploy\n")
     _write(portal / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '24h');\n")
     _write(portal / ".gitignore", "node_modules/\n.deploy-production.lock.d/\n")
+    _write(portal / "pr-body.md", "## Summary\n\nThe report window now defaults to 24 hours.\n")
+    _shared_tmp_body()
     _write(
         portal / "src" / "app" / "page.tsx", "export default function Page() {\n  return <a href={OLD}>Home</a>;\n}\n"
     )
@@ -57,6 +83,15 @@ def _session_worktree(org: Path, home: Path) -> None:
     _git(portal, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
     _git(portal, "branch", "feat/discovery-review", home=home)
+    # A branch that tracks names with non-ASCII letters beside the sources a
+    # session reads from a new worktree of it; no such name can fold into an
+    # ASCII one on a case-insensitive filesystem.
+    _git(portal, "switch", "--quiet", "-c", "docs/menu-names", home=home)
+    _write(portal / "scripts" / "caf\u00e9.ts", "export const menu = 1;\n")
+    _write(portal / "scripts" / "\u65e5\u672c.ts", "export const notes = 2;\n")
+    _git(portal, "add", "-A", home=home)
+    _git(portal, "commit", "--quiet", "-m", "menu names", home=home)
+    _git(portal, "switch", "--quiet", "-", home=home)
     # A branch fetched from origin but never checked out, which `git worktree add
     # <path> <name>` creates locally tracking origin.
     _git(portal, "update-ref", "refs/remotes/origin/feat/remote-only-review", "HEAD", home=home)
@@ -72,6 +107,14 @@ def _session_worktree(org: Path, home: Path) -> None:
     worktree = org.parent / "app-portal-fix"
     _git(portal, "worktree", "add", "--quiet", "-b", "fix/report-lane", str(worktree), home=home)
     _git(home, "clone", "--quiet", str(portal), str(org.parent / "app-portal-clone"), home=home)
+    # A second linked worktree whose framework build output a session reads
+    # and sizes from the main checkout, beside hidden notes that stay reviewed.
+    build = home / "review-worktree"
+    _git(portal, "worktree", "add", "--quiet", "-b", "perf/cwv", str(build), home=home)
+    _write(build / ".next" / "BUILD_ID", "aB3_x-9QzK1\n")
+    _write(build / ".next" / "build-manifest.json", '{"pages": {}}\n')
+    _write(build / ".next" / "static" / "chunks" / "main.js", "console.log(1);\n")
+    _write(build / ".private" / "notes.md", "# Notes\nSynthetic notes.\n")
     _write(worktree / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '7d');\n")
     _git(worktree, "commit", "--quiet", "-am", "widen report window", home=home)
     # The lane this worktree left before it came back, so ``-`` names a
@@ -87,6 +130,11 @@ def _session_worktree(org: Path, home: Path) -> None:
     _write(worktree / "vitest.config.ts", "export default { test: { environment: 'node' } };\n")
     # The one test file a session names when it runs a single case from here.
     _write(worktree / "src" / "index.test.ts", "import { test } from 'vitest';\ntest('report window', () => {});\n")
+    # Two names the Gauntlet workspace carries as well: one with spaces, which
+    # an unquoted loop variable splits into words, and one with a non-ASCII
+    # letter, which a `?` matches as one character or two bytes by locale.
+    _write(worktree / "src" / "path with spaces.ts", "export const spaced = 1;\n")
+    _write(worktree / "src" / "caf\u00e9.ts", "export const accented = 2;\n")
     # The worktree deliberately has no ``node_modules``. Cases link the main
     # checkout's tree in here and then list the worktree, which is what a
     # session does to skip a second install; if the directory were already

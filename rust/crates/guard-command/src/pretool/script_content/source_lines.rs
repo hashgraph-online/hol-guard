@@ -11,6 +11,16 @@ use super::Language;
 /// strings, f-string fields or line continuations), retain the full Python
 /// line and split semicolons conservatively, erring toward review.
 pub(super) fn code_lines(language: Language, source: &str) -> String {
+    code_line_views(language, source).join("\n")
+}
+
+/// The views of `source` that `code_lines` puts one after the other, each a
+/// whole program of its own: the physical lines without comments and, when a
+/// Python line ends in a backslash, the source with those lines joined. A
+/// screen that reads statement structure, such as where a docstring starts,
+/// reads each view apart: read together, the joined copy's module docstring
+/// follows the physical copy's last statement and no longer starts the file.
+pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
     let marker = match language {
         Language::Python => "#",
         Language::Node => "//",
@@ -82,10 +92,9 @@ pub(super) fn code_lines(language: Language, source: &str) -> String {
         // Keep comments and split all semicolons in the extra scan so no
         // apparent quote boundary can hide a sensitive operation.
         let joined = normalized.replace("\\\n", "");
-        code.push('\n');
-        code.push_str(&joined.replace(';', "\n"));
+        return vec![code, joined.replace(';', "\n")];
     }
-    code
+    vec![code]
 }
 
 /// Find a Python comment boundary only when it is outside an ordinary

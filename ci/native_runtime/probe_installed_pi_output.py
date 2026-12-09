@@ -210,6 +210,8 @@ def _run(
 
 def _isolated_env(*, home: Path, python_path: Path) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key in _ENV_ALLOWLIST}
+    # The agent and the daemon must read Git Bash's /tmp as the same folder.
+    env.update(_profile_temporary_environment(home))
     bin_dir = home / ".local" / "bin"
     env["PATH"] = os.pathsep.join((str(bin_dir), str(python_path.parent), env.get("PATH", "")))
     env["HOME"] = str(home)
@@ -668,6 +670,21 @@ def _close_startup_resource(resource: Any | None) -> BaseException | None:
     return None
 
 
+def _profile_temporary_environment(home: Path) -> dict[str, str]:
+    """On Windows, the case profile's temporary folder for the daemon.
+
+    A real user's resident runs with ``TEMP`` and ``TMP`` naming their own
+    ``AppData\\Local\\Temp``, and Guard reads Git Bash's ``/tmp`` as that folder
+    only while they do. Inheriting the driver's own temporary folder instead
+    would put every ``/tmp`` scratch path in a case home to review.
+    """
+    if os.name != "nt":
+        return {}
+    temporary = home / "AppData" / "Local" / "Temp"
+    temporary.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return {"TEMP": str(temporary), "TMP": str(temporary), "TMPDIR": str(temporary)}
+
+
 def _start_installed_daemon(
     *,
     guard_home: Path,
@@ -679,13 +696,19 @@ def _start_installed_daemon(
 ) -> Any:
     """Start the installed Guard daemon that the generated extension will use.
 
-    ``environment`` is added to the daemon process's environment.
+    ``environment`` is added to the daemon process's environment. It is also set in this process
+    while the daemon starts: publishing the workspace policy starts the native resident from here,
+    and that resident, which later decides the agent's hook calls, keeps the environment it was
+    started with.
     """
     from ci.guard_daemon_harness import GuardDaemonServer
+    from ci.native_runtime.scoped_process_environment import apply_process_environment
     from codex_plugin_scanner.guard.store import GuardStore
 
     store: Any | None = None
     daemon: Any | None = None
+    environment = {**_profile_temporary_environment(home), **(environment or {})} or None
+    restore_environment = apply_process_environment(environment)
     try:
         store = GuardStore(
             guard_home,
@@ -747,6 +770,8 @@ def _start_installed_daemon(
                 f"installed Guard daemon startup cleanup failed: {type(cleanup_failure).__name__}"
             ) from startup_error
         raise
+    finally:
+        restore_environment()
     return daemon
 
 

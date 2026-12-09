@@ -376,7 +376,8 @@ fn bun_test_runs_contained_without_admitting_its_loading_options() {
         assert_eq!(result.decision, "deny", "{command}");
         // Without a sandbox the command keeps the package-manager review
         // `bun` invocations already take, as the vitest cases above do.
-        let expected = if contained_host() {
+        // Windows runs it in the node-test read-only sandbox.
+        let expected = if contained_host() || cfg!(windows) {
             "native_node_test_readonly_containment_required"
         } else {
             "native_package_review"
@@ -889,11 +890,13 @@ fn windows_contains_direct_vite_builds_of_a_flat_install() {
                 npm_config_inert: false,
                 pip_config_inert: false,
                 python_environment_inert: false,
+                perl_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },

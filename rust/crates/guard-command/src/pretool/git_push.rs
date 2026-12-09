@@ -110,6 +110,8 @@ pub fn push_environment_git(
 struct Push<'a> {
     directory: Option<&'a str>,
     branch: &'a str,
+    /// An inline `-c credential.helper=` runs the GitHub CLI login.
+    github_cli: bool,
 }
 
 pub(super) fn exact_safe_command(
@@ -316,6 +318,23 @@ fn proven_push(
     ) else {
         return false;
     };
+    // The helper runs `gh` from the same PATH in the repository, where a
+    // relative entry resolves: it must be a binary the agent cannot have
+    // planted under the repository or the session directory. A host
+    // variable would point `gh auth token` at another host's login.
+    if spec.github_cli
+        && (super::git_config::trusted_command("gh", &home, &repository, execution_environment)
+            .is_none()
+            || super::git_config::trusted_command("gh", &home, &cwd, execution_environment)
+                .is_none()
+            || environment.environment_names.iter().any(|name| {
+                super::github_conversation::HOST_VARIABLES
+                    .iter()
+                    .any(|variable| name.eq_ignore_ascii_case(variable))
+            }))
+    {
+        return false;
+    }
     verdict(&GitPushRequest {
         git: &git,
         repository: &repository,
@@ -363,10 +382,26 @@ fn parse(segment: &CommandSegmentV1) -> Option<Push<'_>> {
         Some((last, rest)) if last == "2>&1" => rest,
         _ => &segment.arguments[..],
     };
-    let (directory, rest) = match arguments {
-        [flag, directory, rest @ ..] if flag == "-C" => (Some(directory.as_str()), rest),
-        _ => (None, arguments),
-    };
+    // Leading `-C <dir>` once, and inline settings limited to the credential
+    // helper reset and the GitHub CLI login (see `git_push_helper`).
+    let mut directory = None;
+    let mut github_cli = false;
+    let mut rest = arguments;
+    loop {
+        match rest {
+            [flag, value, tail @ ..] if flag == "-C" && directory.is_none() => {
+                directory = Some(value.as_str());
+                rest = tail;
+            }
+            [flag, value, tail @ ..]
+                if flag == "-c" && super::git_push_helper::inline_setting(value) =>
+            {
+                github_cli |= super::git_push_helper::runs_github_cli(value);
+                rest = tail;
+            }
+            _ => break,
+        }
+    }
     let (subcommand, rest) = rest.split_first()?;
     if subcommand != "push" {
         return None;
@@ -380,9 +415,11 @@ fn parse(segment: &CommandSegmentV1) -> Option<Push<'_>> {
         }
     }
     match operands[..] {
-        ["origin", branch] if super::worktree_add::valid_branch_name(branch) => {
-            Some(Push { directory, branch })
-        }
+        ["origin", branch] if super::worktree_add::valid_branch_name(branch) => Some(Push {
+            directory,
+            branch,
+            github_cli,
+        }),
         _ => None,
     }
 }
