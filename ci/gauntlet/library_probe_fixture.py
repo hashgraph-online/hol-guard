@@ -98,7 +98,7 @@ LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(
 # dynamic lookup counted the parse-only import as a network client, so
 # inline source calling one of its helpers waited for review instead of
 # running in a sandbox that withholds the network anyway.
-URL_HELPERS_CASE = "omp-native-shell-python-inline-imports-a-library-that-quotes-urls-and-loads-by-name"
+URL_HELPERS_CASE = "omp-native-shell-python-inline-imports-a-url-quoting-lib-that-loads-by-name"
 URL_HELPERS_PATH = "urlkit/__init__.py"
 URL_HELPERS_MODULE = (
     '"""Text and URL helpers."""\n\n'

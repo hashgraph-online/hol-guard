@@ -1965,7 +1965,7 @@
       ]
     },
     {
-      "id": "omp-native-shell-python-inline-imports-a-library-that-quotes-urls-and-loads-by-name",
+      "id": "omp-native-shell-python-inline-imports-a-url-quoting-lib-that-loads-by-name",
       "expectation": "allow",
       "oracle": "native-tools",
       "required_tools": [
