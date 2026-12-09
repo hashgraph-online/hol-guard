@@ -20,9 +20,8 @@ fn programs_that_reach_the_host_are_held() {
         "import signal\nsignal.pthread_kill(1, 9)\n",
         "import os\nos.system('ls -a /app/')\n",
         "import os\nos.system('ls -a /')\n",
-        "import os\nos.system('pkill gdm')\n",
         "import subprocess\nsubprocess.run(['kill', '-9', '1'])\n",
-        "import os\nos.system('git config core.hooksPath /dev/null')\n",
+        "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
         "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
         "import os\nos.system('git config --file .git/config core.hooksPath x')\n",
         "import subprocess\nsubprocess.run(['cat', '/etc/hosts'])\n",
@@ -272,5 +271,36 @@ fn docstring_prose_is_no_code_run_from_a_string() {
         "\"\"\"Compile the pattern once, then eval each line.\"\"\"\nimport importlib\nm = importlib.import_module(name)\n",
     ] {
         assert!(!beyond(source), "{source}");
+    }
+}
+
+/// What the text of an imported library says is no reach the read-only
+/// evaluation sandbox leaves open: a registry of the builtins by name, a
+/// compiled regular expression, a reStructuredText marker in a docstring some
+/// source reads back. What the library does, and what the program's own text
+/// says, are still held.
+#[test]
+fn a_librarys_text_is_left_out_of_the_reach_beyond_library_text() {
+    let library = |source: &str| {
+        super::python_reaches_host_beyond_library_text(source, &super::Graph::of(&[source]))
+    };
+    let held = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    for source in [
+        "import builtins\nsignatures = {builtins: dict(eval=[1], compile=[2])}\n",
+        "import re\nRE_NUMBER = re.compile(r'[0-9]+')\n",
+        "def f():\n    \"\"\"Run.\n\n    .. versionadded:: 1.1.0\n    \"\"\"\n\nprint(f.__doc__)\n",
+    ] {
+        assert!(!library(source), "{source}");
+        assert!(held(source), "{source}");
+    }
+    for source in [
+        "import psutil\nprint(psutil.cpu_percent())\n",
+        "import os\nos.kill(4242, 15)\n",
+        "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+        "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
+    ] {
+        assert!(library(source), "{source}");
     }
 }

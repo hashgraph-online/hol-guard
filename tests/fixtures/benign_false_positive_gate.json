@@ -7550,6 +7550,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-that-names-builtins",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nfrom sigkit import take\nprint(take([1, 2, 3]))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-heredoc-imports-a-library-with-rest-docstrings",
       "fix_area": "shell",
       "harnesses": [

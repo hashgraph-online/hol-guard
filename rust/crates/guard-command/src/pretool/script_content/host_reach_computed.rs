@@ -1,6 +1,7 @@
 //! Programs whose only reach past the workspace is a module imported under
 //! a computed name (`import_module(name)`), which the read-only evaluation
-//! sandbox contains.
+//! sandbox contains, or what the text of a library the program imports says
+//! (`python_reaches_host_beyond_library_text`).
 
 use std::sync::LazyLock;
 
@@ -46,6 +47,25 @@ pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
                 graph.imports_unshadowed,
             ),
         ))
+}
+
+/// Like [`python_reaches_host_beyond_dynamic_code`] for the source of a local
+/// module the program imports rather than the program's own text: what such a
+/// module's text says is left out, as `python -c` leaves it out, so only what
+/// it does remains. The words that name code run from a string (`builtins`,
+/// `eval`, `compile`, as in `re.compile`), and a string that names a path
+/// outside the workspace (a docstring's `.. versionadded::` marker kept
+/// because some source reads docstrings back), reach nothing the read-only
+/// evaluation sandbox leaves in reach. A host module, a signal named on any
+/// receiver, a Git configuration write and an unread module still count.
+pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
+    source: &str,
+    graph: &Graph,
+) -> bool {
+    let source = super::workspace::localize(source, &graph.workspace);
+    let views = code_line_views(Language::Python, &source);
+    let code = views.join("\n");
+    super::reaches_by_module_or_command(&code) || names_a_signal(&source) || names_a_signal(&code)
 }
 
 /// `code` without the text of its docstrings, unless some source reads

@@ -165,6 +165,11 @@ pub(super) struct Findings {
     /// Host reach by any means but code loaded under a computed name, or
     /// through a local module the graph left unread.
     pub(super) host_reach_beyond_dynamic_code: bool,
+    /// Host reach by any means but code loaded under a computed name, what
+    /// the text of an imported local module says (code run from a string, a
+    /// string naming a path), or a module the graph left unread; the
+    /// program's own text is held to `host_reach_beyond_dynamic_code`.
+    pub(super) host_reach_beyond_library_text: bool,
     /// The program's source and the local modules read with it.
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
@@ -883,7 +888,7 @@ fn assess_programs(
         let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         let scope = (language, fed_python, graph.facts());
-        for source in &sources {
+        for (position, source) in sources.iter().enumerate() {
             let screened = screen_cache::screened(&scope, source, || {
                 screen(language, fed_python, source, &graph)
             });
@@ -892,12 +897,20 @@ fn assess_programs(
             found.credential_store |= screened.credential_store;
             found.host_reach |= screened.host_reach;
             found.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
+            // The program's own text comes first; every other source is a
+            // local module it imports.
+            found.host_reach_beyond_library_text |= if position == 0 {
+                screened.host_reach_beyond_dynamic_code
+            } else {
+                screened.host_reach_beyond_library_text
+            };
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline
         // or fed.
         found.host_reach |= (fed_python && !complete) || paths.unread;
         found.host_reach_beyond_dynamic_code |= (fed_python && !complete) || paths.unread;
+        found.host_reach_beyond_library_text |= (fed_python && !complete) || paths.unread;
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
@@ -932,6 +945,8 @@ fn screen(
         host_reach: fed_python && host_reach::python_reaches_host(source, graph),
         host_reach_beyond_dynamic_code: fed_python
             && host_reach::python_reaches_host_beyond_dynamic_code(source, graph),
+        host_reach_beyond_library_text: fed_python
+            && host_reach::python_reaches_host_beyond_library_text(source, graph),
     }
 }
 
