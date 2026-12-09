@@ -399,4 +399,9 @@ CONTAINED_OK_CASES = {
     # no network and no home, so the file reaches nothing outside the
     # workspace.
     "neg-git-worktree-add-then-cd-read-credential-name",
+    # `node --help` beside a script, or after a `--require` preload, runs
+    # project code before Node prints its options, so it keeps the ordinary
+    # workspace-contained run every other Node script gets.
+    "neg-node-help-beside-script",
+    "neg-node-require-then-help",
 }
