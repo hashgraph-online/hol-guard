@@ -259,6 +259,11 @@ fn walk(
         *budget = budget.checked_sub(1)?;
         let entry = entry.ok()?;
         let name = entry.file_name().into_string().ok()?;
+        // `find` matches `?` against one character of the locale, and this
+        // matcher against one byte, so a name past ASCII ends the snapshot.
+        if !name.is_ascii() {
+            return None;
+        }
         let path = format!("{}/{name}", printed.trim_end_matches('/'));
         let kind = entry.file_type().ok()?;
         if kind.is_dir() {

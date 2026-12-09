@@ -92,6 +92,13 @@ fn any_path_or_shape_the_list_cannot_be_written_as_stays_opaque() {
         );
         std::fs::remove_file(root.join(name)).unwrap();
     }
+    // A name past ASCII, which `find` and this matcher count differently.
+    std::fs::write(root.join("src/.env.\u{e9}"), "x\n").unwrap();
+    for list in ["find src -type f -name '??????'", "find src -type f"] {
+        let command = format!("for f in $({list}); do cat \"$f\"; done");
+        assert_eq!(expand(&command, cwd), None, "{command}");
+    }
+    std::fs::remove_file(root.join("src/.env.\u{e9}")).unwrap();
     // More paths than the unroller writes out.
     for index in 0..40 {
         std::fs::write(root.join(format!("src/f{index}.txt")), "x\n").unwrap();
