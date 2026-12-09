@@ -3,7 +3,7 @@
   "id": "mcp.spechatch",
   "version": "1.0.0",
   "name": "SpecHatch MCP",
-  "description": "Governs SpecHatch's 19-tool Spec-Driven Development MCP server (read-only context/audit tools inherit; mutating, test-runner, and prune-capable tools prompt for review). Off until you turn it on.",
+  "description": "Governs SpecHatch's 19-tool Spec-Driven Development MCP server (pure read-only context/audit tools inherit; mutating, subprocess-executing, prune-capable, and unlisted tools prompt for review). Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -22,14 +22,14 @@
   "tools": [
     { "name": "spechatch_context", "state": "inherit" },
     { "name": "spechatch_list_specs", "state": "inherit" },
-    { "name": "spechatch_verify", "state": "inherit" },
+    { "name": "spechatch_verify", "state": "review" },
     { "name": "spechatch_inspect", "state": "inherit" },
     { "name": "spechatch_doctor", "state": "inherit" },
     { "name": "spechatch_healthcheck", "state": "inherit" },
     { "name": "spechatch_epic_status", "state": "inherit" },
     { "name": "spechatch_epic_next", "state": "inherit" },
     { "name": "spechatch_security_audit", "state": "inherit" },
-    { "name": "spechatch_security_scan", "state": "inherit" },
+    { "name": "spechatch_security_scan", "state": "review" },
     { "name": "spechatch_new_spec", "state": "review" },
     { "name": "spechatch_step", "state": "review" },
     { "name": "spechatch_clarify", "state": "review" },
@@ -39,7 +39,7 @@
     { "name": "spechatch_version", "state": "review" },
     { "name": "spechatch_test_run", "state": "review" },
     { "name": "spechatch_roadmap_sync", "state": "review" },
-    { "name": "other", "state": "inherit" }
+    { "name": "other", "state": "review" }
   ],
   "referenceUrls": [
     "https://github.com/ctasca/spechatch",
