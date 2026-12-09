@@ -13,7 +13,7 @@
 //! nested substitution or a body the lexer cannot read keeps it opaque too.
 
 use super::super::assignment;
-use super::super::lex::{items, tokenize};
+use super::super::lex::{items, names_variable, tokenize, Stage, Token};
 
 /// The command with each `$(...)` replaced by `$` and filler of the same
 /// width, once every body `holds`; the command itself when it has none.
@@ -118,4 +118,17 @@ pub(super) fn prints_only(stage: &[(usize, usize)], chars: &[char]) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a step of `list` mentions the variable `name` and might set it.
+/// A step that only prints sets nothing, so `printf 'HOME=%s\n' "$HOME"`
+/// labels the value it prints and leaves the projection standing.
+pub(super) fn some_step_may_set(list: &[(Vec<Stage>, Token)], chars: &[char], name: &str) -> bool {
+    list.iter().flat_map(|(stages, _)| stages).any(|stage| {
+        let text: String = stage
+            .iter()
+            .flat_map(|&(from, to)| chars[from..to].iter().chain([&' ']))
+            .collect();
+        names_variable(&text, |named| named == name) && !prints_only(stage, chars)
+    })
 }

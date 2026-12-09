@@ -51,6 +51,15 @@ fn any_path_or_shape_the_list_cannot_be_written_as_stays_opaque() {
         "for f in $(find missing -type f); do cat \"$f\"; done",
         // A changed field separator splits the paths differently.
         "IFS=/; for f in $(find src -type f); do cat \"$f\"; done",
+        // A directory change before the loop, or one a pass runs before the
+        // next listing, points `find` at a tree this walk did not read.
+        "cd /elsewhere && for f in $(find src -type f); do cat \"$f\"; done",
+        "pushd /elsewhere; for f in $(find src -type f); do cat \"$f\"; done",
+        "(cd /elsewhere; for f in $(find src -type f); do cat \"$f\"; done)",
+        "for d in a b; do for f in $(find src -type f); do cat \"$f\"; done; cd ..; done",
+        "source ./env.sh; for f in $(find src -type f); do cat \"$f\"; done",
+        ". ./env.sh; for f in $(find src -type f); do cat \"$f\"; done",
+        "eval \"$X\"; for f in $(find src -type f); do cat \"$f\"; done",
     ] {
         assert_eq!(expand(command, cwd), None, "{command}");
     }
@@ -90,5 +99,24 @@ fn a_linked_start_or_entry_is_not_followed() {
         expand("for f in $(find src -type f); do cat \"$f\"; done", cwd).as_deref(),
         Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn find_from_dot_still_reads_and_star_heavy_names_match_quickly() {
+    let root = tree("dot");
+    let cwd = root.to_str();
+    assert!(expand(
+        "for f in $(find . -name '*.md' -type f); do cat \"$f\"; done",
+        cwd
+    )
+    .is_some());
+    let pattern = format!("{}z", "*".repeat(64));
+    let name = "a".repeat(200);
+    assert!(!super::matches(pattern.as_bytes(), name.as_bytes()));
+    assert!(super::matches(b"*.js", b"main.js"));
+    assert!(super::matches(b"m?in*", b"main.js"));
+    assert!(!super::matches(b"*.js", b"main.ts"));
+    assert!(super::matches(b"**a*", b"xxa"));
     let _ = std::fs::remove_dir_all(root);
 }

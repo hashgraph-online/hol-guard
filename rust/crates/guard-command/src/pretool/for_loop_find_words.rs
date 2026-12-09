@@ -16,7 +16,10 @@
 //! `-name` pattern made of literal characters, `*` and `?`, and a
 //! `-maxdepth`. Anything else, a changed `IFS`, an unreadable directory, a
 //! path that is not plain, or more paths than the unroller writes out keeps
-//! the substitution opaque.
+//! the substitution opaque. So does any word that can move the shell to
+//! another directory, anywhere in the command: the walk reads `cwd`, and a
+//! `cd` before the loop, or one a loop body runs before the next pass, would
+//! leave `find` listing a different tree than the one walked here.
 
 use std::path::{Path, PathBuf};
 
@@ -32,7 +35,7 @@ const MAX_DEPTH: usize = 16;
 /// one of them cannot be written out.
 pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
     let cwd = Path::new(cwd?);
-    if !cwd.is_absolute() || command.contains("IFS") {
+    if !cwd.is_absolute() || command.contains("IFS") || moves_directory(command) {
         return None;
     }
     let mut out = String::with_capacity(command.len());
@@ -53,6 +56,38 @@ pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
     }
     out.push_str(rest);
     replaced.then_some(out)
+}
+
+/// Words that change, or may change, the shell's working directory: the
+/// directory builtins, and the commands that run text this pass cannot read.
+const DIRECTORY_WORDS: &[&str] = &["cd", "pushd", "popd", "source", "eval", "exec"];
+
+/// Whether any word of `command` can move the shell to another directory.
+/// `.` counts only where a command starts, so `find . -type f` still reads.
+fn moves_directory(command: &str) -> bool {
+    let mut command_start = true;
+    for word in command.split_inclusive(|c: char| {
+        c.is_ascii_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '`')
+    }) {
+        let separator = word
+            .chars()
+            .next_back()
+            .filter(|c| !c.is_ascii_alphanumeric());
+        let bare = word.trim_end_matches(|c: char| {
+            c.is_ascii_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '`')
+        });
+        let bare = bare.trim_matches(['\'', '"', '\\']);
+        if DIRECTORY_WORDS.contains(&bare) || (command_start && bare == ".") {
+            return true;
+        }
+        if !bare.is_empty() {
+            command_start = ["do", "then", "else", "!", "time"].contains(&bare);
+        }
+        if separator.is_some_and(|c| !c.is_ascii_whitespace()) || word.ends_with('\n') {
+            command_start = true;
+        }
+    }
+    false
 }
 
 /// Whether the substitution is the whole list of a `for NAME in` header that
@@ -224,17 +259,33 @@ fn name_pattern(word: &str) -> Option<String> {
         .then(|| inner.to_owned())
 }
 
-/// `fnmatch` for `*` and `?` over a whole name.
+/// `fnmatch` for `*` and `?` over a whole name. Only the latest `*` is ever
+/// retried, so the work is bounded by the pattern length times the name
+/// length however many stars the pattern holds.
 fn matches(pattern: &[u8], name: &[u8]) -> bool {
-    match (pattern.first(), name.first()) {
-        (None, None) => true,
-        (Some(b'*'), _) => {
-            matches(&pattern[1..], name) || (!name.is_empty() && matches(pattern, &name[1..]))
+    let (mut p, mut n) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while n < name.len() {
+        match pattern.get(p) {
+            Some(b'*') => {
+                star = Some((p, n));
+                p += 1;
+            }
+            Some(&c) if c == b'?' || c == name[n] => {
+                p += 1;
+                n += 1;
+            }
+            _ => match star {
+                Some((star_p, star_n)) => {
+                    p = star_p + 1;
+                    n = star_n + 1;
+                    star = Some((star_p, star_n + 1));
+                }
+                None => return false,
+            },
         }
-        (Some(b'?'), Some(_)) => matches(&pattern[1..], &name[1..]),
-        (Some(p), Some(n)) if p == n => matches(&pattern[1..], &name[1..]),
-        _ => false,
     }
+    pattern[p..].iter().all(|&c| c == b'*')
 }
 
 /// A path the shell passes through field splitting and pattern expansion as

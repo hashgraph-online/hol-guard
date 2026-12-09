@@ -117,6 +117,8 @@ fn a_loop_over_the_files_find_lists_reads_each_file() {
             // A `find` that runs more than a listing stays opaque.
             "for f in $(find src -type f -exec rm {} +); do echo \"$f\"; done".to_owned(),
             "for f in $(find src -type f) ~/.ssh/id_rsa; do cat \"$f\"; done".to_owned(),
+            // `find` lists the sibling's tree once the shell has moved there.
+            format!("cd {sibling} && for f in $(find src -type f); do cat \"$f\"; done"),
         ],
     );
 }

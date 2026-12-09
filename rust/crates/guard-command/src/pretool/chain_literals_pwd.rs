@@ -224,17 +224,7 @@ fn project_found(
     // Only the order of steps matters below, so a `||` list is read as well.
     let tokens = tokenize_ordered(&projected_chars)?;
     let list = items(&tokens)?;
-    // Any other mention of the variable might set it, unless its step only
-    // prints: `echo` sets nothing and `printf` sets a variable only through
-    // `-v`, so `printf 'HOME=%s\n' "$HOME"` labels the value it prints.
-    if list.iter().flat_map(|(stages, _)| stages).any(|stage| {
-        let text: String = stage
-            .iter()
-            .flat_map(|&(from, to)| projected_chars[from..to].iter().chain([&' ']))
-            .collect();
-        names_variable(&text, |named| named == name)
-            && !bodies::prints_only(stage, &projected_chars)
-    }) {
+    if bodies::some_step_may_set(&list, &projected_chars, name) {
         return None;
     }
     if first_step {
