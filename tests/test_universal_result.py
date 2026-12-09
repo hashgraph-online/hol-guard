@@ -123,6 +123,7 @@ def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -
                 name="/private/worktree/source/secret-name",
                 version="v" * 181,
                 components=("commands",),
+                declared_capabilities=("skills:/private/worktree/source/skill",),
             ),
         ),
     )

@@ -22,7 +22,7 @@ def _hash(value: object) -> str:
 def _public_text(value: str | None) -> str | None:
     if not value or len(value) > _MAX_TEXT_LENGTH or any(ord(char) < 32 for char in value):
         return None
-    if _PATH_PREFIX.match(value) or "/private/" in value or "\\private\\" in value:
+    if _PATH_PREFIX.match(value) or "/private/" in value or "\\private\\" in value or ":/" in value or ":\\" in value:
         return None
     return value
 
@@ -79,8 +79,11 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             package_node["version"] = version
         if package.components:
             package_node["components"] = sorted(set(package.components))
-        if package.declared_capabilities:
-            package_node["declaredCapabilities"] = sorted(set(package.declared_capabilities))
+        public_capabilities = sorted(
+            capability for capability in set(package.declared_capabilities) if _public_text(capability)
+        )
+        if public_capabilities:
+            package_node["declaredCapabilities"] = public_capabilities
 
     for package_id, package in sorted(packages.items()):
         if package_id not in nodes:
@@ -90,6 +93,8 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             if not add(package_id, "exposes", surface_id, kind="surface", surfaceType=component):
                 break
         for capability in sorted(set(package.declared_capabilities)):
+            if _public_text(capability) is None:
+                continue
             capability_id = "capability-" + _hash(capability)
             if not add(package_id, "declares", capability_id, kind="capability", value=capability):
                 break
