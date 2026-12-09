@@ -325,20 +325,32 @@ fn a_loader_or_npm_variable_sends_the_syntax_check_chain_to_review() {
         assert_eq!(action, "review", "{exported:?}: {code}");
     }
     let mut moved = Vec::new();
+    // What the text spells out stays refused, with nothing to approve, in
+    // either environment.
     for command in [
         "node --check src/main.js && rm -rf ~/notes",
-        "node --check src/main.js; trap 'echo example' EXIT",
         "node --check src/main.js && ${X:-$(echo rm)} -rf ~/notes",
-        "node --require ./hook.js --check src/main.js && git add -A",
-        "node --import ./hook.mjs --check src/main.js && git add -A",
         "node --check src/main.js && git -c user.name=\"$(git config user.name)\" commit -q -F - | sh <<'EOF'\nrm -rf ~/notes\nEOF",
     ] {
         let plain = decision_in(&controls, home.path(), command);
         let exported = decision_with_names(&controls, home.path(), command, &["LD_LIBRARY_PATH"]);
-        // The variable changes nothing for these, and none of them reaches
-        // an allow in either environment. Which refusal they get depends on
-        // the host, so it is not pinned here: a host that cannot run the
-        // sandbox from its install root answers with a generic review.
+        if exported != plain || !matches!(plain.0.as_str(), "block" | "sandbox-required") {
+            moved.push(format!("{command}: {plain:?} / {exported:?}"));
+        }
+    }
+    // A preload or a trap is a program the text itself runs, so the variable
+    // must not move its answer or lift it to an allow. Which review or refusal
+    // it gets depends on the host (a host that cannot run the sandbox from
+    // its install root answers from the workspace layer), so the refusal
+    // itself is pinned where it does not: `listed_inline_sources` supplies no
+    // source for these whatever the environment holds.
+    for command in [
+        "node --check src/main.js; trap 'echo example' EXIT",
+        "node --require ./hook.js --check src/main.js && git add -A",
+        "node --import ./hook.mjs --check src/main.js && git add -A",
+    ] {
+        let plain = decision_in(&controls, home.path(), command);
+        let exported = decision_with_names(&controls, home.path(), command, &["LD_LIBRARY_PATH"]);
         if exported != plain || plain.0 == "allow" {
             moved.push(format!("{command}: {plain:?} / {exported:?}"));
         }
