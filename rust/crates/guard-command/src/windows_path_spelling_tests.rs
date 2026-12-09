@@ -1,7 +1,7 @@
 //! The `\\?\` spelling `canonicalize` adds on Windows. Python's realpath drops
-//! it, and the pretool judges the workspace as the daemon spells it, so the
-//! lane has to settle the same text. The helper is plain string work, so the
-//! vectors run on every platform.
+//! it, and every lane that settles a path the Python side also settles has to
+//! spell the same text. The helper is plain string work, so the vectors run on
+//! every platform.
 
 use super::strip_generated_extended_prefix;
 

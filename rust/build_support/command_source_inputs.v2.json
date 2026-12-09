@@ -1232,6 +1232,8 @@
       "src/tsc_project.rs",
       "src/typescript_launch_evidence.rs",
       "src/vite_output.rs",
+      "src/windows_path_spelling.rs",
+      "src/windows_path_spelling_tests.rs",
       "src/windows_script_ops.rs",
       "src/workspace_inventory.rs",
       "src/workspace_roots.rs"
