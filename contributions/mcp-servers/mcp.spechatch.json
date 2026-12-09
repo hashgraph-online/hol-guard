@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.spechatch",
+  "version": "1.0.0",
+  "name": "SpecHatch MCP",
+  "description": "Governs SpecHatch's 19-tool Spec-Driven Development MCP server (read-only context/audit tools inherit; mutating, test-runner, and prune-capable tools prompt for review). Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "community.ctasca",
+    "displayName": "Carlo Tasca (SpecHatch)",
+    "url": "https://github.com/ctasca/spechatch"
+  },
+  "icon": { "kind": "none" },
+  "homepage": "https://spechatch.dev",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "spechatch"
+  },
+  "riskClasses": ["external-filesystem-write", "external-command-execution"],
+  "tools": [
+    { "name": "spechatch_context", "state": "inherit" },
+    { "name": "spechatch_list_specs", "state": "inherit" },
+    { "name": "spechatch_verify", "state": "inherit" },
+    { "name": "spechatch_inspect", "state": "inherit" },
+    { "name": "spechatch_doctor", "state": "inherit" },
+    { "name": "spechatch_healthcheck", "state": "inherit" },
+    { "name": "spechatch_epic_status", "state": "inherit" },
+    { "name": "spechatch_epic_next", "state": "inherit" },
+    { "name": "spechatch_security_audit", "state": "inherit" },
+    { "name": "spechatch_security_scan", "state": "inherit" },
+    { "name": "spechatch_new_spec", "state": "review" },
+    { "name": "spechatch_step", "state": "review" },
+    { "name": "spechatch_clarify", "state": "review" },
+    { "name": "spechatch_promote", "state": "review" },
+    { "name": "spechatch_claim", "state": "review" },
+    { "name": "spechatch_revise", "state": "review" },
+    { "name": "spechatch_version", "state": "review" },
+    { "name": "spechatch_test_run", "state": "review" },
+    { "name": "spechatch_roadmap_sync", "state": "review" },
+    { "name": "other", "state": "inherit" }
+  ],
+  "referenceUrls": [
+    "https://github.com/ctasca/spechatch",
+    "https://spechatch.dev/guides/ai-agents-and-mcp/"
+  ],
+  "saferAlternatives": [
+    "Keep mutating, test-execution, and roadmap-prune tools on Review unless this device trusts the local repository."
+  ]
+}
