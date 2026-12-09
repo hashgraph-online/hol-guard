@@ -231,3 +231,23 @@ def test_both_server_maps_are_checked(tmp_path: Path) -> None:
 
     assert [finding.rule_id for finding in result.findings] == ["MCP_CREDENTIAL_PATH_ACCESS"]
     assert '"files"' in result.findings[0].description
+
+
+@pytest.mark.parametrize(
+    ("value", "label"),
+    [
+        ("~/.ssh:/data", "SSH keys"),
+        ("~/.aws:ro", "AWS credentials"),
+        ("/home/user/.kube;x", "Kubernetes config"),
+        ("type=bind,src=/home/user/.ssh,dst=/ssh", "SSH keys"),
+        ("--env-file=.env,x", "dotenv secrets"),
+        ("-v ~/.gnupg:/g", "GnuPG keyring"),
+    ],
+)
+def test_delimiters_do_not_hide_a_credential_path(value: str, label: str) -> None:
+    assert label in credential_locations(value)
+
+
+def test_a_literal_template_path_with_a_space_stays_one_path() -> None:
+    assert credential_locations("/srv/app/.env.production copy.example") == []
+    assert credential_locations("C:\\Users\\example\\My Files\\.env.example") == []

@@ -69,23 +69,40 @@ def _strings(node: object) -> list[str]:
     return found
 
 
+_LITERAL_PATH_START_RE = re.compile(r"^(?:~|\.{0,2}[\\/]|[A-Za-z]:[\\/])")
+_PATH_DELIMITERS_RE = re.compile(r"[,;:]")
+
+
+def _is_literal_path(text: str) -> bool:
+    """A value that starts like a path and carries no flag is one path, spaces included."""
+
+    return bool(_LITERAL_PATH_START_RE.match(text)) and not any(token.startswith("-") for token in text.split()[1:])
+
+
 def _candidate_paths(value: str) -> list[str]:
     """Split a config string into the paths it can name.
 
-    Whitespace splits shell-style arguments (``sh -c "server --creds ~/.aws/credentials"``),
-    and ``--flag=/path`` or ``KEY=/path`` yields the path alone, so a template
-    exclusion applies to one path and never to the whole string.
+    A literal path keeps its spaces. Shell-style text (``exec server --creds
+    ~/.aws/credentials``) splits on whitespace. Each unit then splits on ``=``
+    and on the ``,``/``;``/``:`` that bind-mount and list arguments use
+    (``~/.ssh:/data``, ``src=~/.ssh,dst=/ssh``), so a template exclusion applies
+    to one path and a delimiter cannot hide a credential path.
     """
 
+    text = value.strip()
+    if not text:
+        return []
+    units = [text] if _is_literal_path(text) else text.split()
     pieces: list[str] = []
-    for raw in value.split():
-        token = raw.strip("\"'")
-        if not token:
-            continue
-        pieces.append(token)
-        if "=" in token:
-            pieces.append(token.split("=", 1)[1].strip("\"'"))
-    return [piece for piece in pieces if piece]
+    for unit in units:
+        stripped = unit.strip("\"'")
+        pieces.append(stripped)
+        for part in _PATH_DELIMITERS_RE.split(stripped):
+            part = part.strip("\"'")
+            pieces.append(part)
+            if "=" in part:
+                pieces.append(part.split("=", 1)[1].strip("\"'"))
+    return list(dict.fromkeys(piece for piece in pieces if piece))
 
 
 def credential_locations(value: str) -> list[str]:
