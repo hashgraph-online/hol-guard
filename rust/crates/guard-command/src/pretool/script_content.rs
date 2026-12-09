@@ -93,8 +93,17 @@ static PYTHON_ASYNC_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn python_network(code: &str) -> bool {
-    let code = pure_urllib::set_aside(code);
-    let code = code.as_ref();
+    python_network_after(&pure_urllib::set_aside(code))
+}
+
+/// Whether `code` names a network client, counting the parse-only parts of
+/// `urllib` as no client even when the script also looks modules up
+/// dynamically ([`pure_urllib::set_aside_named`]).
+fn python_names_network(code: &str) -> bool {
+    python_network_after(&pure_urllib::set_aside_named(code))
+}
+
+fn python_network_after(code: &str) -> bool {
     PYTHON_NETWORK.is_match(code)
         || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
         || PYTHON_ASYNC_NETWORK.is_match(code)
@@ -135,8 +144,14 @@ static PYTHON_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub(super) struct Findings {
-    /// Imports or calls a network client.
+    /// Imports or calls a network client, or may reach one through a
+    /// dynamic lookup.
     pub(super) network: bool,
+    /// Names a network client: `network` without the clients a program
+    /// could only reach through a dynamic lookup. A sandbox that withholds
+    /// the network leaves such a program none, so where the program runs is
+    /// decided on this; whether it may send what it reads is not.
+    pub(super) names_network: bool,
     /// Names a credential store by path.
     pub(super) credential_store: bool,
     /// For inline Node source or a Node script in the working directory whose
@@ -873,6 +888,7 @@ fn assess_programs(
                 screen(language, fed_python, source, &graph)
             });
             found.network |= screened.network;
+            found.names_network |= screened.names_network;
             found.credential_store |= screened.credential_store;
             found.host_reach |= screened.host_reach;
             found.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
@@ -906,6 +922,10 @@ fn screen(
     screen_cache::Screened {
         network: match language {
             Language::Python => python_network(&code),
+            Language::Node => NODE_NETWORK.is_match(&code),
+        },
+        names_network: match language {
+            Language::Python => python_names_network(&code),
             Language::Node => NODE_NETWORK.is_match(&code),
         },
         credential_store: CREDENTIAL_STORE.is_match(&code),
@@ -948,7 +968,7 @@ pub(super) fn inline_uses_network(
     let inline = |model: &CanonicalCommandV1| {
         assess_programs(model, context, false)
             .iter()
-            .any(|found| found.network)
+            .any(|found| found.names_network)
     };
     inline(model) || sent_model(model, command_text).is_some_and(|sent| inline(&sent))
 }
@@ -974,7 +994,10 @@ fn sent_model(
 }
 
 /// Keeps the review of a command whose program uses the network: the sandbox
-/// withholds it, so the program would only fail there. Node source, inline or
+/// withholds it, so the program would only fail there. Only a client the
+/// program names counts: one it could reach just through a dynamic lookup
+/// (`__import__` of a computed name next to `urllib.parse`) is withheld in
+/// the sandbox all the same. Node source, inline or
 /// a script in the working directory, that only serves and fetches on literal
 /// loopback ports is the exception: the sandbox grants it exactly those ports.
 pub(super) fn keeps_network_review(
@@ -986,7 +1009,7 @@ pub(super) fn keeps_network_review(
     let withheld = |model: &CanonicalCommandV1| {
         assess(model, context)
             .iter()
-            .any(|found| found.network && found.loopback.is_none())
+            .any(|found| found.names_network && found.loopback.is_none())
     };
     if !withheld(model) && !sent_model(model, command_text).is_some_and(|sent| withheld(&sent)) {
         return false;
