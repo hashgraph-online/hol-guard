@@ -1,0 +1,161 @@
+"""Flag MCP server configs that hand a server a credential file or directory.
+
+An MCP server started with ``~/.aws/credentials`` in its arguments, working
+directory or environment can read those secrets on every call. The dangerous
+command check looks only for destructive shell patterns, so a filesystem server
+pointed at a credential store scored as clean. This check walks the server
+definitions in ``.mcp.json``, ``mcp.json`` (including ``.cursor/mcp.json``)
+and ``server.json`` and reports each credential location it finds.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from ..models import CheckResult, Finding, Severity
+from ..path_support import path_entry_exists, read_text_file_within_root
+
+MAX_MCP_CONFIG_BYTES = 2 * 1024 * 1024
+_SERVER_KEYS = ("mcpServers", "servers")
+_SCANNED_FIELDS = ("command", "args", "cwd", "env", "envFile", "env_file")
+
+# Credential stores named by path. Each pattern matches a path segment
+# sequence, so ``credentials.md`` or ``ssh-keys-guide`` do not match.
+_CREDENTIAL_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("AWS credentials", re.compile(r"(?:^|[\\/])\.aws(?:[\\/](?:credentials|config))?(?:$|[\\/\s\"'])", re.I)),
+    ("SSH keys", re.compile(r"(?:^|[\\/])\.ssh(?:$|[\\/\s\"'])", re.I)),
+    ("GnuPG keyring", re.compile(r"(?:^|[\\/])\.gnupg(?:$|[\\/\s\"'])", re.I)),
+    ("Kubernetes config", re.compile(r"(?:^|[\\/])\.kube(?:$|[\\/\s\"'])", re.I)),
+    ("Docker credentials", re.compile(r"(?:^|[\\/])\.docker[\\/]config\.json(?:$|[\s\"'])", re.I)),
+    ("Google Cloud credentials", re.compile(r"(?:^|[\\/])\.config[\\/]gcloud(?:$|[\\/\s\"'])", re.I)),
+    ("Azure credentials", re.compile(r"(?:^|[\\/])\.azure(?:$|[\\/\s\"'])", re.I)),
+    (
+        "package registry or git credentials",
+        re.compile(r"(?:^|[\\/])\.(?:netrc|npmrc|pypirc|git-credentials)(?:$|[\s\"'])", re.I),
+    ),
+    ("dotenv secrets", re.compile(r"(?:^|[\\/])\.env(?:\.[\w-]+)?$", re.I)),
+    ("system password database", re.compile(r"^/etc/(?:shadow|sudoers)(?:$|[\\/])", re.I)),
+)
+# Template files hold placeholders, not secrets.
+_TEMPLATE_SUFFIX_RE = re.compile(r"\.(?:example|sample|template|dist)$", re.I)
+
+_CHECK_NAME = "MCP servers do not receive credential files"
+
+
+def _strings(node: object) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, list):
+        return [item for child in node for item in _strings(child)]
+    if isinstance(node, dict):
+        return [item for child in node.values() for item in _strings(child)]
+    return []
+
+
+def _candidate_paths(value: str) -> list[str]:
+    """Split ``--flag=/path`` and ``KEY=/path`` forms so each path is matched alone."""
+
+    pieces = [value]
+    if "=" in value:
+        pieces.append(value.split("=", 1)[1])
+    return [piece.strip().strip("\"'") for piece in pieces if piece.strip()]
+
+
+def credential_locations(value: str) -> list[str]:
+    """Return the credential store labels a config string points at."""
+
+    labels: list[str] = []
+    for candidate in _candidate_paths(value):
+        if _TEMPLATE_SUFFIX_RE.search(candidate):
+            continue
+        for label, pattern in _CREDENTIAL_PATH_PATTERNS:
+            if pattern.search(candidate) and label not in labels:
+                labels.append(label)
+    return labels
+
+
+def _server_entries(payload: dict[str, object]) -> list[tuple[str, dict[str, object]]]:
+    for key in _SERVER_KEYS:
+        servers = payload.get(key)
+        if isinstance(servers, dict):
+            return [(str(name), server) for name, server in servers.items() if isinstance(server, dict)]
+    # A single-server ``server.json`` declares its fields at the top level.
+    if any(field in payload for field in ("command", "args")):
+        return [(str(payload.get("name") or "server"), payload)]
+    return []
+
+
+def check_mcp_credential_paths(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
+    mcp_path = mcp_config_path or plugin_dir / ".mcp.json"
+    config_name = mcp_path.name
+    if not path_entry_exists(mcp_path):
+        return CheckResult(
+            name=_CHECK_NAME,
+            passed=True,
+            points=0,
+            max_points=0,
+            message=f"No {config_name} found, skipping check",
+            applicable=False,
+        )
+    try:
+        payload = json.loads(
+            read_text_file_within_root(plugin_dir.resolve(strict=True), mcp_path, max_bytes=MAX_MCP_CONFIG_BYTES)
+        )
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        # The dangerous-command check already reports an unreadable config.
+        return CheckResult(
+            name=_CHECK_NAME,
+            passed=True,
+            points=0,
+            max_points=0,
+            message=f"{config_name} could not be parsed; credential paths were not checked",
+            applicable=False,
+        )
+    if not isinstance(payload, dict):
+        return CheckResult(
+            name=_CHECK_NAME, passed=True, points=0, max_points=0, message="No MCP servers declared", applicable=False
+        )
+    findings: list[Finding] = []
+    for server_name, server in _server_entries(payload):
+        labels: list[str] = []
+        for field in _SCANNED_FIELDS:
+            for value in _strings(server.get(field)):
+                for label in credential_locations(value):
+                    if label not in labels:
+                        labels.append(label)
+        for label in labels:
+            findings.append(
+                Finding(
+                    rule_id="MCP_CREDENTIAL_PATH_ACCESS",
+                    severity=Severity.HIGH,
+                    category="security",
+                    title="MCP server is given access to credentials",
+                    description=(
+                        f'The MCP server "{server_name}" is configured with a path to {label}. '
+                        "The server can read those secrets whenever an agent calls it."
+                    ),
+                    remediation=(
+                        "Remove the credential path from the server's arguments, working directory and "
+                        "environment. Grant a narrower directory, or pass a scoped token through a secret manager."
+                    ),
+                    file_path=config_name,
+                )
+            )
+    if not findings:
+        return CheckResult(
+            name=_CHECK_NAME,
+            passed=True,
+            points=0,
+            max_points=0,
+            message=f"No credential paths found in {config_name}",
+        )
+    return CheckResult(
+        name=_CHECK_NAME,
+        passed=False,
+        points=0,
+        max_points=0,
+        message=f"{len(findings)} credential location(s) are passed to MCP servers in {config_name}",
+        findings=tuple(findings),
+    )

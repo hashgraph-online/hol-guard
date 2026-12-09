@@ -370,7 +370,7 @@ def inspect_command(
                     "policy_evaluation": "not_run",
                     "side_effects": "none",
                 }
-            if not evaluation.matched or (evaluation.minimum_action == "allow" and match is None):
+            if match is None and (not evaluation.matched or evaluation.minimum_action == "allow"):
                 return {
                     "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
                     "status": "no_match",
@@ -380,8 +380,8 @@ def inspect_command(
                         "explicitly_benign": benign,
                         "action_class": None,
                         "reason": (
-                            "No built-in command safety extension matched. Other Guard protections and final policy "
-                            "were not evaluated."
+                            "No built-in command safety extension or sensitive-action rule matched. Your policy "
+                            "is applied when an agent runs the command through Guard's hooks."
                         ),
                         "normalized_command": command_text,
                         "wrapper_chain": [],
@@ -430,9 +430,19 @@ def inspect_command(
                     },
                 )
             )
-            classification_reason = evaluation.controlling_reason or (
-                "Sensitive command matched without registered rule metadata."
+            # The hook's sensitive parser matched even when no versioned
+            # extension rule owns the command (``cat ~/.aws/credentials``).
+            # Report the parser's own class and reason, and never a floor
+            # below review, so inspection agrees with its own trace.
+            classification_reason = (
+                evaluation.controlling_reason
+                or (match.reason if match is not None else None)
+                or "Sensitive command matched without registered rule metadata."
             )
+            action_class = evaluation.controlling_action_class or (match.action_class if match is not None else None)
+            minimum_action = evaluation.minimum_action
+            if match is not None and minimum_action == "allow":
+                minimum_action = "review"
             wrapper_chain = list(
                 dict.fromkeys((*canonical_command.wrapper_chain, *(match.wrapper_chain if match else ())))
             )
@@ -443,7 +453,7 @@ def inspect_command(
                 "classification": {
                     "matched": True,
                     "explicitly_benign": benign,
-                    "action_class": evaluation.controlling_action_class,
+                    "action_class": action_class,
                     "reason": classification_reason,
                     "normalized_command": match.command_text
                     if match is not None
@@ -451,7 +461,7 @@ def inspect_command(
                     "wrapper_chain": wrapper_chain,
                 },
                 "risk_classes": list(evaluation.risk_classes),
-                "minimum_action": evaluation.minimum_action,
+                "minimum_action": minimum_action,
                 "controlling_rule_id": evaluation.controlling_rule_id,
                 "signals": [signal.to_dict() for signal in signals],
                 "extensions": [extensions_by_id[extension_id].to_dict() for extension_id in sorted(extensions_by_id)],
