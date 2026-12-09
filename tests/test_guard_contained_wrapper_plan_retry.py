@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -98,3 +99,19 @@ def test_a_resident_that_stays_unavailable_still_anchors_no_root(
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
     assert anchored_sibling_root(command, workspace=workspace, cwd=workspace, home=home) is None
     assert 1 < len(asks) <= 3
+
+
+def test_a_slow_unavailable_answer_is_not_asked_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """An ask that already waited past the retry window raises at once, without a pause."""
+    home, workspace, sibling, command = sibling_home(tmp_path)
+    clock = iter([0.0, plan_module._RETRY_WITHIN_SECONDS + 1.0])
+    slept: list[float] = []
+    asks: list[str] = []
+    monkeypatch.setattr(plan_module, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=slept.append))
+    monkeypatch.setattr(plan_module, "_resident_request", lambda **kwargs: asks.append("ask") or None)
+    monkeypatch.setattr(plan_module, "_resolve_digest_home", lambda _guard_home: sibling)
+    monkeypatch.setattr(plan_module, "ensure_resident_prerequisite", lambda *_args, **_kwargs: True)
+    with pytest.raises(plan_module.ContainedWrapperPlanUnavailableError):
+        plan_module.native_contained_wrapper_plan(command, workspace=workspace, cwd=workspace, home=home)
+    assert asks == ["ask"]
+    assert slept == []
