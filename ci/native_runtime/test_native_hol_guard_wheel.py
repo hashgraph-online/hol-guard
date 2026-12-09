@@ -36,6 +36,10 @@ class _DaemonStub(GuardDaemonServer):
     def __init__(self, server: SimpleNamespace, on_stop: Callable[[], None] | None = None) -> None:
         self._server = server
         self._on_stop = on_stop
+        # The close-order tests exercise the contained path: the daemon
+        # finished its service, so AdapterSession._close() takes the
+        # cleanup branch rather than detaching the temporary directory.
+        self._finish_service_completed = True
 
     def stop(self) -> None:
         if self._on_stop is not None:
@@ -160,7 +164,7 @@ def test_stop_native_resident_closes_clients_after_verified_stop(
     monkeypatch.setattr(
         native_slo_session,
         "close_native_resident_clients",
-        lambda _guard_home: events.append("close"),
+        lambda _guard_home: events.append("close") or True,
     )
 
     assert native_slo_session.stop_native_resident(tmp_path / "runtime", tmp_path / "home")
@@ -189,7 +193,7 @@ def test_stop_native_resident_retries_one_transient_unavailable_result(
     monkeypatch.setattr(
         native_slo_session,
         "close_native_resident_clients",
-        lambda _guard_home: attempts.append("close"),
+        lambda _guard_home: attempts.append("close") or True,
     )
 
     result = native_slo_session.stop_native_resident(tmp_path / "runtime", tmp_path / "home")
@@ -199,7 +203,7 @@ def test_stop_native_resident_retries_one_transient_unavailable_result(
     assert result.diagnostic["status"] == "contained"
 
 
-def test_adapter_session_close_stops_resident_before_daemon_shutdown(
+def test_adapter_session_close_quiesces_daemon_before_resident_stop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -224,7 +228,7 @@ def test_adapter_session_close_stops_resident_before_daemon_shutdown(
     )
 
     session.close()
-    assert events == ["resident-stop", "daemon-stop", "stale-stop", "cleanup"]
+    assert events == ["daemon-stop", "resident-stop", "stale-stop", "cleanup"]
 
 
 def test_adapter_session_close_preserves_failed_stop_diagnostic(
@@ -256,7 +260,7 @@ def test_adapter_session_close_preserves_failed_stop_diagnostic(
 
     session.close()
     assert session.last_stop_diagnostic["status"] == "failed"
-    assert events == ["resident-stop", "daemon-stop", "cleanup"]
+    assert events == ["daemon-stop", "resident-stop", "cleanup"]
 
 
 def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
@@ -294,7 +298,7 @@ def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
         "status": "failed",
         "error": "native_resident_marker_busy",
     }
-    assert events == ["resident-stop", "daemon-stop", "cleanup"]
+    assert events == ["daemon-stop", "resident-stop", "cleanup"]
 
 
 def _set_runtime_capabilities(
