@@ -521,6 +521,16 @@ impl Graph {
         self.workspace = workspace::spellings(workspace);
         self
     }
+
+    /// Every fact here, as a value two programs share exactly when a source
+    /// screens the same in both (`screen_cache`).
+    pub(in crate::pretool) fn facts(&self) -> (bool, bool, Vec<String>) {
+        (
+            self.docstrings_read,
+            self.imports_unshadowed,
+            self.workspace.clone(),
+        )
+    }
 }
 
 /// Whether the Python `source` reaches past the workspace in a way the

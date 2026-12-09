@@ -16,6 +16,15 @@ fn request(home: &str, action: &str) -> HookPolicyFenceWindowRequestV1 {
         bound: false,
         event_name: None,
         recording_only: false,
+        failure_code: None,
+        refreshed_once: false,
+        publisher_enabled: false,
+        snapshot_present: false,
+        snapshot_enforcing: false,
+        generation: None,
+        fenced: None,
+        binding_before: None,
+        binding_after: None,
     }
 }
 
@@ -47,6 +56,61 @@ fn review_fence_requires_a_bound_enforcing_hook() {
     call.recording_only = true;
     let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
     assert_eq!(response["result"]["fenced"], false);
+}
+
+#[test]
+fn resident_review_decision_plans_a_policy_fence_retry() {
+    let mut call = request("/synthetic/review-retry", "review_decide");
+    call.failure_code = Some(POLICY_SOURCE_FENCE_ERROR.to_owned());
+    call.event_name = Some("PreToolUse".to_owned());
+    call.elapsed_ms = Some(0);
+    call.remaining_ms = Some(2_000);
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(response["result"]["decision"]["decision"], "wait");
+    assert_eq!(
+        response["result"]["decision"]["poll"],
+        json!({"sleep_ms": 100, "retry_by_ms": 1500, "attempt_budget_ms": 1750})
+    );
+}
+
+#[test]
+fn resident_review_decision_refreshes_one_current_binding_once() {
+    let mut call = request("/synthetic/review-refresh", "review_decide");
+    call.failure_code = Some(SNAPSHOT_NOT_CURRENT_ERROR.to_owned());
+    call.event_name = Some("UserPromptSubmit".to_owned());
+    call.remaining_ms = Some(500);
+    call.publisher_enabled = true;
+    call.snapshot_present = true;
+    call.snapshot_enforcing = false;
+    call.generation = Some(7);
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(
+        response["result"]["decision"],
+        json!({"decision": "refresh", "generation": 7})
+    );
+
+    call.refreshed_once = true;
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(
+        response["result"]["decision"],
+        json!({"decision": "unavailable"})
+    );
+}
+
+#[test]
+fn resident_review_decision_keeps_control_failures_blocking_without_enforce_mode() {
+    let mut call = request("/synthetic/review-refresh-observe", "review_decide");
+    call.failure_code = Some(CONTROL_BINDING_REFRESH_ERROR.to_owned());
+    call.event_name = Some("PreToolUse".to_owned());
+    call.remaining_ms = Some(500);
+    call.publisher_enabled = true;
+    call.snapshot_present = true;
+    call.snapshot_enforcing = false;
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(
+        response["result"]["decision"],
+        json!({"decision": "unavailable"})
+    );
 }
 
 #[test]

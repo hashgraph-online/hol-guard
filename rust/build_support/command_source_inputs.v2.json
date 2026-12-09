@@ -802,6 +802,7 @@
       "src/pretool/script_content/python_path_entries.rs",
       "src/pretool/script_content/python_search_paths.rs",
       "src/pretool/script_content/read_only.rs",
+      "src/pretool/script_content/screen_cache.rs",
       "src/pretool/script_content/script_arguments.rs",
       "src/pretool/script_content/script_arguments_runners.rs",
       "src/pretool/script_content/source_lines.rs",
