@@ -17,6 +17,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod file_mutation_output;
+mod image_source;
 mod output_instructions;
 mod secret_output_lines;
 mod source_slice;
@@ -655,6 +656,12 @@ fn review_source(
         Ok(read) => read,
         Err(_) => return inconclusive_source(),
     };
+    // An image file's bytes are not text the source proof can check. The
+    // host presents a text note beside the image, and that note is reviewed
+    // on its own, held to the reference's digest.
+    if image_source::is_raster_image(&read.bytes) {
+        return review_presented_output(request, source, None);
+    }
     if read.bytes.contains(&0) {
         return inconclusive_source();
     }
