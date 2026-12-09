@@ -260,7 +260,18 @@ fn shell_segments(text: &str) -> Vec<Vec<String>> {
     while let Some(c) = chars.next() {
         match quote {
             Some(mark) if c == mark => quote = None,
-            Some('"') if c == '\\' => word.extend(chars.next()),
+            // Inside double quotes a backslash escapes only `$`, `` ` ``,
+            // `"` and `\\` (and drops a backslash-newline); before anything else it
+            // stays.
+            Some('"') if c == '\\' => match chars.next() {
+                Some('\n') => {}
+                Some(next @ ('$' | '`' | '"' | '\\')) => word.push(next),
+                Some(next) => {
+                    word.push('\\');
+                    word.push(next);
+                }
+                None => word.push('\\'),
+            },
             Some(_) => word.push(c),
             None if c == '\'' || c == '"' => {
                 quote = Some(c);

@@ -82,6 +82,8 @@ fn a_search_names_the_identifiers_of_its_pattern() {
     assert_eq!(searched_names("Bash", &extended), ["urlize", "Cycler"]);
     let fixed = json!({"command": r"grep -F '\urlize' src"});
     assert_eq!(searched_names("Bash", &fixed), ["urlize"]);
+    let doubled = json!({"command": r#"rg "\burlize\b" src"#});
+    assert_eq!(searched_names("Bash", &doubled), ["urlize"]);
     let globbed = json!({"command": r"rg -gFoo.py '\burlize\b' src"});
     assert_eq!(searched_names("Bash", &globbed), ["urlize"]);
     let cluster = json!({"command": r"grep -rnF '\urlize' src"});
