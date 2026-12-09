@@ -12,7 +12,7 @@ from codex_plugin_scanner.guard.native_pretool import REVIEW_TIER_ACTIONS
 from codex_plugin_scanner.guard.native_rich_command_model import NativeCommandModelError
 from codex_plugin_scanner.guard.native_sensitive_request import NativeSensitiveRequestError
 from codex_plugin_scanner.guard.native_tool_action_identity import NativeToolActionIdentityError
-from codex_plugin_scanner.guard.risk import artifact_risk_signals_v2
+from codex_plugin_scanner.guard.risk import NativeArtifactRiskError, artifact_risk_signals_v2
 from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_command
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
@@ -370,7 +370,14 @@ def inspect_command(
                     "policy_evaluation": "not_run",
                     "side_effects": "none",
                 }
-            if match is None and (not evaluation.matched or evaluation.minimum_action == "allow"):
+            # The hook's sensitive parser can match a command no versioned
+            # extension rule owns (``cat ~/.aws/credentials``) while the native
+            # floor already requires review. Report that as a review, not as
+            # no_match. A parser label alone never raises an allow floor.
+            parser_floor_review = match is not None and evaluation.minimum_action != "allow"
+            if (not evaluation.matched and not parser_floor_review) or (
+                evaluation.minimum_action == "allow" and match is None
+            ):
                 return {
                     "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
                     "status": "no_match",
@@ -409,7 +416,18 @@ def inspect_command(
                     extension_control_snapshot=reviewed.snapshot,
                     native_evaluation=evaluation,
                 )
-                signals = artifact_risk_signals_v2(artifact)
+                try:
+                    signals = artifact_risk_signals_v2(artifact)
+                except NativeArtifactRiskError:
+                    # Risk signals are explanatory. Without the resident they
+                    # are omitted; the classification and floor still stand.
+                    trace.append(
+                        {
+                            "step": "artifact-risk-signals",
+                            "result": "unavailable",
+                            "detail": "Native risk signals were unavailable; the review floor is unchanged.",
+                        }
+                    )
             extensions_by_id = {owned.extension.extension_id: owned.extension for owned in evaluation.matches}
             trace.extend(
                 (
@@ -430,19 +448,12 @@ def inspect_command(
                     },
                 )
             )
-            # The hook's sensitive parser matched even when no versioned
-            # extension rule owns the command (``cat ~/.aws/credentials``).
-            # Report the parser's own class and reason, and never a floor
-            # below review, so inspection agrees with its own trace.
             classification_reason = (
                 evaluation.controlling_reason
                 or (match.reason if match is not None else None)
                 or "Sensitive command matched without registered rule metadata."
             )
             action_class = evaluation.controlling_action_class or (match.action_class if match is not None else None)
-            minimum_action = evaluation.minimum_action
-            if match is not None and minimum_action == "allow":
-                minimum_action = "review"
             wrapper_chain = list(
                 dict.fromkeys((*canonical_command.wrapper_chain, *(match.wrapper_chain if match else ())))
             )
@@ -461,7 +472,7 @@ def inspect_command(
                     "wrapper_chain": wrapper_chain,
                 },
                 "risk_classes": list(evaluation.risk_classes),
-                "minimum_action": minimum_action,
+                "minimum_action": evaluation.minimum_action,
                 "controlling_rule_id": evaluation.controlling_rule_id,
                 "signals": [signal.to_dict() for signal in signals],
                 "extensions": [extensions_by_id[extension_id].to_dict() for extension_id in sorted(extensions_by_id)],

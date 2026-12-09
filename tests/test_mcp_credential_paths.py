@@ -36,6 +36,7 @@ def _filesystem_server(*paths: str) -> dict[str, object]:
         ("~/.netrc", "package registry or git credentials"),
         ("./.env", "dotenv secrets"),
         ("/srv/app/.env.production", "dotenv secrets"),
+        ("/srv/app/.env.production.local", "dotenv secrets"),
         ("/etc/shadow", "system password database"),
     ],
 )
@@ -49,6 +50,7 @@ def test_credential_locations_are_named(value: str, label: str) -> None:
         "/home/user/projects/app",
         "docs/credentials.md",
         "./.env.example",
+        "./.env.production.example",
         "ssh-keys-guide",
         "example-filesystem-server",
         "--port=8080",
@@ -108,3 +110,85 @@ def test_scan_reports_the_credential_path_inside_cursor_config(tmp_path: Path) -
         finding.rule_id for category in result.categories for check in category.checks for finding in check.findings
     ]
     assert "MCP_CREDENTIAL_PATH_ACCESS" in rule_ids
+
+
+def test_registry_package_arguments_and_environment_values_are_checked(tmp_path: Path) -> None:
+    config = _write(
+        tmp_path / "server.json",
+        {
+            "name": "example-org/files",
+            "description": "Reads a folder. Never point it at ~/.ssh.",
+            "packages": [
+                {
+                    "registryType": "npm",
+                    "identifier": "example-filesystem-server",
+                    "packageArguments": [{"type": "positional", "value": "/home/user/.aws/credentials"}],
+                    "runtimeArguments": [{"type": "named", "name": "--root", "default": "/home/user/.kube"}],
+                    "environmentVariables": [
+                        {"name": "KEY_FILE", "value": "/srv/app/.env.production.local"},
+                        {"name": "NOTE", "description": "Do not set this to ~/.gnupg"},
+                    ],
+                }
+            ],
+        },
+    )
+
+    descriptions = [finding.description for finding in check_mcp_credential_paths(tmp_path, config).findings]
+
+    assert any("AWS credentials" in text for text in descriptions)
+    assert any("Kubernetes config" in text for text in descriptions)
+    assert any("dotenv secrets" in text for text in descriptions)
+    assert not any("SSH keys" in text or "GnuPG" in text for text in descriptions)
+
+
+def test_an_oversized_config_is_reported_as_unchecked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.checks import mcp_credential_paths
+
+    monkeypatch.setattr(mcp_credential_paths, "MAX_MCP_CONFIG_BYTES", 64)
+    config = _write(tmp_path / ".mcp.json", {**_filesystem_server("/home/user/.aws/credentials"), "pad": "x" * 128})
+
+    result = check_mcp_credential_paths(tmp_path, config)
+
+    assert result.passed is False
+    assert "not checked" in result.message
+
+
+def test_a_deeply_nested_value_does_not_abort_the_scan(tmp_path: Path) -> None:
+    nested: object = "/home/user/.ssh/id_rsa"
+    for _ in range(5000):
+        nested = [nested]
+    config = tmp_path / ".mcp.json"
+    config.write_text(
+        '{"mcpServers": {"deep": {"command": "example-server", "args": ' + json.dumps(nested) + "}}}",
+        encoding="utf-8",
+    )
+
+    result = check_mcp_credential_paths(tmp_path, config)
+
+    # json.loads may refuse this depth; either way the check returns a result.
+    assert result.passed is False
+    from codex_plugin_scanner.checks.mcp_credential_paths import _strings
+
+    assert _strings(nested) == ["/home/user/.ssh/id_rsa"]
+
+
+def test_a_host_config_inside_a_codex_plugin_is_checked(tmp_path: Path) -> None:
+    _write(tmp_path / ".codex-plugin" / "plugin.json", {"name": "example-plugin", "version": "1.0.0"})
+    _write(tmp_path / ".cursor" / "mcp.json", _filesystem_server("/home/user/.aws/credentials"))
+
+    direct = check_mcp_credential_paths(tmp_path)
+    assert [finding.file_path for finding in direct.findings] == [".cursor/mcp.json"]
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+    rule_ids = [
+        finding.rule_id for category in result.categories for check in category.checks for finding in check.findings
+    ]
+    assert "MCP_CREDENTIAL_PATH_ACCESS" in rule_ids
+
+
+def test_the_rule_is_registered_with_no_score_weight() -> None:
+    from codex_plugin_scanner.rules.registry import get_rule_spec
+
+    spec = get_rule_spec("MCP_CREDENTIAL_PATH_ACCESS")
+    assert spec is not None
+    assert spec.weight == 0
