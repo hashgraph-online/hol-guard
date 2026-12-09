@@ -82,7 +82,7 @@ static PYTHON_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     // `from client import x`, or `client` anywhere in an `import a, b` list,
     // at the start of a line or after the colon of `if x: import client`.
     Regex::new(&format!(
-        r"(?m)(?:^|:)[ \t]*(?:from[ \t]+(?:{clients})\b|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*(?:{clients})\b)"
+        r"(?m)(?:^|:)[ \t]*(?:from[ \t]+(?:{clients})(?:\W|\z)|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*(?:{clients})(?:\W|\z))"
     ))
     .unwrap()
 });
@@ -112,7 +112,7 @@ static NODE_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
 /// listed, so a script that authenticates with one is not blocked.
 static CREDENTIAL_STORE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)\bid_(?:rsa|dsa|ecdsa|ed25519)(?:[^.\w]|$)|\.aws/credentials|\.aws["']\s*[,/]\s*["']credentials|\.gnupg\b|private-keys-v1\.d|(?:default|profile [0-9]+)/(?:cookies|login data|web data)\b|cookies\.sqlite|logins\.json|key4\.db|keychains/|\.keychain(?:-db)?\b|wallet\.dat|\.ethereum/keystore|solana/id\.json|/etc/shadow\b"#,
+        r#"(?i)(?:^|\W)id_(?:rsa|dsa|ecdsa|ed25519)(?:[^.\w]|$)|\.aws/credentials|\.aws["']\s*[,/]\s*["']credentials|\.gnupg(?:\W|\z)|private-keys-v1\.d|(?:default|profile [0-9]+)/(?:cookies|login data|web data)(?:\W|\z)|cookies\.sqlite|logins\.json|key4\.db|keychains/|\.keychain(?:-db)?(?:\W|\z)|wallet\.dat|\.ethereum/keystore|solana/id\.json|/etc/shadow(?:\W|\z)"#,
     )
     .unwrap()
 });
@@ -1371,3 +1371,6 @@ mod jobs_tests;
 #[cfg(test)]
 #[path = "script_content/python_imports_tests.rs"]
 mod python_imports_tests;
+#[cfg(test)]
+#[path = "script_content/word_end_tests.rs"]
+mod word_end_tests;
