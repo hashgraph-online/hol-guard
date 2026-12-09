@@ -656,17 +656,17 @@ fn review_source(
         Ok(read) => read,
         Err(_) => return inconclusive_source(),
     };
-    // An image file's bytes are not text the source proof can check. The
-    // host presents a text note beside the image, and that note is reviewed
-    // on its own, held to the reference's digest.
-    if image_source::is_raster_image(&read.bytes) {
-        return review_presented_output(request, source, None);
-    }
-    if read.bytes.contains(&0) {
-        return inconclusive_source();
-    }
-    let Ok(text) = std::str::from_utf8(&read.bytes) else {
-        return inconclusive_source();
+    let text = match std::str::from_utf8(&read.bytes) {
+        Ok(text) if !read.bytes.contains(&0) => text,
+        _ => {
+            let repository_file = [path.as_path(), Path::new(candidate), Path::new(&target)]
+                .iter()
+                .any(|path| repository_git_config_path(path) || repository_git_pointer_path(path));
+            if !repository_file && image_source::is_raster_image(&read.bytes) {
+                return image_source::review_image_note(request, source);
+            }
+            return inconclusive_source();
+        }
     };
     let git_config = repository_git_config_path(&path)
         || repository_git_config_path(Path::new(candidate))

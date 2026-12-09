@@ -49,7 +49,9 @@ fn host_spelling(path: std::path::PathBuf) -> std::path::PathBuf {
 }
 
 /// An Oh My Pi `read` result for an image: a source reference to the file
-/// beside the text note the host presented with the image block.
+/// beside the text note the host presented with the image block. The
+/// extension marks the summary truncated because the attached image's encoded
+/// data is longer than its string limit, though the note itself is complete.
 fn image_read(root: &std::path::Path, path: &str, note: &str) -> NativeHookRequestV1 {
     let digest = format!("{:x}", Sha256::digest(note.as_bytes()));
     let chars = note.chars().count();
@@ -64,7 +66,7 @@ fn image_read(root: &std::path::Path, path: &str, note: &str) -> NativeHookReque
             "is_error": false,
             "tool_response_summary": {"kind": "text", "text_excerpt": note,
                 "excerpt_chars": chars, "output_chars": chars,
-                "output_sha256": digest, "excerpt_truncated": false},
+                "output_sha256": digest, "excerpt_truncated": true},
             "guard_source_ref": {"version": 1, "kind": "source_file",
                 "path": path, "tool_input_path": path,
                 "output_sha256": digest, "output_chars": chars}
@@ -119,4 +121,14 @@ fn other_binary_files_stay_withheld() {
     std::fs::write(root.0.join("fake.png"), b"\0\0\0\0binary").unwrap();
     let result = review_post_tool(&image_read(&root.0, "fake.png", NOTE));
     assert_eq!(result.reason_code, "no_output_to_review");
+}
+
+#[test]
+fn text_that_starts_like_an_image_keeps_the_source_proof() {
+    let root = TestRoot::new();
+    let token = format!("{}{}", ["gh", "p_"].concat(), "b".repeat(30));
+    std::fs::write(root.0.join("notes.txt"), format!("GIF89a {token}\n")).unwrap();
+    let result = review_post_tool(&image_read(&root.0, "notes.txt", NOTE));
+    assert_ne!(result.reason_code, "output_scan_allow");
+    assert_ne!(result.model_output_action, "allow_original");
 }
