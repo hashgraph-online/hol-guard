@@ -103,3 +103,13 @@ fn a_volume_guid_path_has_no_plain_spelling() {
     let volume = r"\\?\Volume{00000000-0000-0000-0000-000000000000}\work";
     assert_eq!(stripped(r"C:\work", volume), volume);
 }
+
+#[test]
+fn the_path_limit_counts_utf16_units_not_bytes() {
+    // 100 three-byte characters are 300 bytes but 100 UTF-16 units.
+    let wide = format!(r"\\?\C:\work\{}", "\u{20ac}".repeat(100));
+    assert_eq!(stripped(r"C:\work", &wide), wide[4..]);
+    // Two hundred and fifty more units pass the limit.
+    let too_wide = format!(r"\\?\C:\work\{}", "\u{20ac}".repeat(260));
+    assert_eq!(stripped(r"C:\work", &too_wide), too_wide);
+}

@@ -174,7 +174,7 @@ fn strip_generated_extended_prefix(original: &str, mut resolved: String) -> Stri
     // GUID path has no plain spelling.
     let names_a_drive_or_share = !replacement.is_empty()
         || matches!(rest.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic());
-    let plain_len = rest.len() + replacement.len();
+    let plain_len = rest.encode_utf16().count() + replacement.len();
     if !names_a_drive_or_share
         || plain_len >= WINDOWS_MAX_PATH
         || !reads_the_same_without_prefix(rest)
@@ -185,7 +185,8 @@ fn strip_generated_extended_prefix(original: &str, mut resolved: String) -> Stri
     resolved
 }
 
-/// The longest plain path Win32 opens, counting the terminating NUL.
+/// The longest plain path Win32 opens, counting UTF-16 units and the
+/// terminating NUL.
 #[cfg(any(windows, test))]
 const WINDOWS_MAX_PATH: usize = 260;
 
