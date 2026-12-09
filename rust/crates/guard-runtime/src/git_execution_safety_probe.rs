@@ -51,10 +51,11 @@ impl ProbeOutput {
 /// now. Without a `reference`, `branch` must be that branch or `HEAD`, which
 /// pushes the checked-out branch to the same name. A `reference` of `HEAD`
 /// says the same `&&` chain first creates `branch` at the checked-out commit
-/// and switches to it (`git switch -c`). When `branch` already exists locally
-/// that creation fails and the chain stops before the push, so the push never
-/// runs. Otherwise `branch` must not be a known `origin` branch either, which
-/// the push would move.
+/// and switches to it (`git switch -c`). That creation fails when `branch`
+/// exists, so the chain stops before its push. The verdict relies on that only
+/// for the checked-out branch, whose push is allowed without a `reference`
+/// anyway. For any other `branch`, a known `origin` branch of that name, which
+/// the push could move if the local branch were gone, keeps it out.
 pub(crate) fn pushed_branch<'a>(
     prober: &Prober<'_>,
     current: &'a str,
@@ -70,12 +71,15 @@ pub(crate) fn pushed_branch<'a>(
                     .and_then(|found| found.code)
             };
             match found(format!("refs/heads/{branch}"))? {
-                // `git switch -c` refuses a branch that exists: the chain
-                // stops there and the push never runs.
-                0 => Some(branch),
-                1 => (found(format!("refs/remotes/origin/{branch}")) == Some(1)).then_some(branch),
-                _ => None,
+                // `git switch -c` refuses a branch that exists, so the chain
+                // stops there and the push never runs. Should the checked-out
+                // branch vanish before the chain runs, its push is still no
+                // more than the plain push of that branch allowed above.
+                0 if branch == current => return Some(branch),
+                0 | 1 => {}
+                _ => return None,
             }
+            (found(format!("refs/remotes/origin/{branch}")) == Some(1)).then_some(branch)
         }
         Some(_) => None,
     }

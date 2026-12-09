@@ -549,6 +549,8 @@ mod git_execution_safety_config;
 mod git_execution_safety_op;
 mod git_execution_safety_probe;
 #[cfg(all(test, unix))]
+mod git_execution_safety_push_repo_tests;
+#[cfg(all(test, unix))]
 mod git_execution_safety_repo_tests;
 #[cfg(test)]
 mod git_execution_safety_tests;
