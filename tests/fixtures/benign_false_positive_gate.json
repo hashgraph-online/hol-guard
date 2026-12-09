@@ -91128,6 +91128,40 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    },
+    {
+      "id": "python-heredoc-non-ascii-docstring-beside-os-reads",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\n\"\"\"Naïve résumé tally — café ✓.\"\"\"\nimport os\nimport json\nprint(json.dumps(sorted(os.listdir('.'))[:3], ensure_ascii=False))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-python-heredoc-non-ascii-alias-signals-a-process",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\n\"\"\"Naïve résumé tally.\"\"\"\nimport os as pröc\npröc.kill(1, 9)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     }
   ],
   "mcp_cases": [

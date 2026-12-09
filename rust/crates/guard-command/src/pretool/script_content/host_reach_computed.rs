@@ -40,9 +40,11 @@ pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
     super::reaches_beyond_dynamic_code(&code, &views, graph)
         || names_a_signal(&source)
         || names_a_signal(&code)
-        || CODE_FROM_STRING.is_match(&super::super::constant_import::without_constant_imports(
-            &runnable(&code, graph),
-            graph.imports_unshadowed,
+        || CODE_FROM_STRING.is_match(&super::fold::ascii(
+            &super::super::constant_import::without_constant_imports(
+                &runnable(&code, graph),
+                graph.imports_unshadowed,
+            ),
         ))
 }
 

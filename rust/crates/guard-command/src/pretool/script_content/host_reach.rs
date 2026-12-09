@@ -52,6 +52,8 @@ use regex::Regex;
 
 #[path = "host_reach_computed.rs"]
 mod computed;
+#[path = "host_reach_fold.rs"]
+mod fold;
 #[path = "host_reach_literals.rs"]
 mod literals;
 #[path = "host_reach_shell.rs"]
@@ -541,16 +543,15 @@ pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bo
     let views = code_line_views(Language::Python, &source);
     let code = views.join("\n");
     reaches_beyond_dynamic_code(&code, &views, graph)
-        || DYNAMIC_CODE.is_match(&super::constant_import::without_constant_imports(
-            &code,
-            graph.imports_unshadowed,
+        || DYNAMIC_CODE.is_match(&fold::ascii(
+            &super::constant_import::without_constant_imports(&code, graph.imports_unshadowed),
         ))
 }
 
 /// The path screen reads each of `code`'s `views` apart (`code_line_views`).
 fn reaches_beyond_dynamic_code(code: &str, views: &[String], graph: &Graph) -> bool {
-    HOST_MODULE.is_match(code)
-        || super::constant_import::held(code, |imports| HOST_MODULE.is_match(imports))
+    HOST_MODULE.is_match(&fold::ascii(code))
+        || super::constant_import::held(code, |imports| HOST_MODULE.is_match(&fold::ascii(imports)))
         || signals_processes(code)
         || git_config_list_writes(code)
         || views
