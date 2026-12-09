@@ -97,8 +97,7 @@ fn probe() {
     let Ok(role) = std::env::var("GUARD_RESTRICTED_PROBE_ROLE") else {
         return;
     };
-    let root =
-        std::path::PathBuf::from(std::env::var_os("GUARD_RESTRICTED_PROBE_ROOT").unwrap());
+    let root = std::path::PathBuf::from(std::env::var_os("GUARD_RESTRICTED_PROBE_ROOT").unwrap());
     match role.as_str() {
         "supervisor" => {
             let mut child = RestrictedChild::spawn(
@@ -204,9 +203,8 @@ fn supervisor_death_releases_descendant_lock() {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let beat = |path: std::path::PathBuf| {
-            std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
-        };
+        let beat =
+            |path: std::path::PathBuf| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
         let beat_before = beat(root.path().join("beat"));
         std::thread::sleep(Duration::from_millis(300));
         let beat_after = beat(root.path().join("beat"));
