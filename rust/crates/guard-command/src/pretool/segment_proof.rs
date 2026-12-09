@@ -87,6 +87,7 @@ fn segment_proofs(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Vec<usize> {
     let cwd = verified_cwd_compound_context(model, context);
+    let cd_link = cwd::verified_cd_link_chain(model, context);
     // A cwd transition changes the meaning of subsequent relative operands.
     // When the transition is not proven -- a `;` after the `cd` leaves the
     // rest running in the starting directory if the `cd` failed -- no later
@@ -145,6 +146,18 @@ fn segment_proofs(
             // `defaults read $((PATH=1))` runs `1/defaults`, not the macOS
             // program. Screen it on every step, the last one included.
             let assigns = super::shell_arithmetic::arithmetic_assigns(&segment.text);
+            if segment.executable.as_deref() == Some("ln")
+                && model
+                    .segments
+                    .first()
+                    .is_some_and(|first| first.executable.as_deref() == Some("cd"))
+                && model.segments.len() > 2
+            {
+                return !assigns
+                    && cd_link.as_ref().is_some_and(|(_, rest)| {
+                        exact_safe_segment_with_context(rest, segment, false, proof_context)
+                    });
+            }
             (index == 0 && cwd.is_some())
                 || (!assigns
                     && exact_safe_segment_with_context(model, segment, false, proof_context))
@@ -943,11 +956,11 @@ pub(super) fn exact_safe_segment_with_context(
             super::safe_scalar::version_probe_arguments(basename, &segment.arguments)
                 || super::python_filter::inline_program(basename, model, segment, context)
                 || (matches!(basename, "node" | "nodejs")
-                    && super::safe_scalar::node_syntax_check_arguments(
+                    && (super::safe_scalar::node_syntax_check_arguments(
                         &segment.arguments,
                         segment.pipeline_index > 0,
                         context,
-                    ))
+                    ) || super::safe_scalar::node_help_arguments(&segment.arguments, context)))
         }
         _ => false,
     }

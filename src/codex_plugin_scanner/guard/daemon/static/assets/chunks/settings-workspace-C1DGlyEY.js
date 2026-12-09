@@ -2726,6 +2726,7 @@ const CONNECTABLE_APPS = [
   "antigravity",
   "zcode",
   "devin",
+  "grok",
   "muse",
   "qoder",
   "paseo",

@@ -370,13 +370,20 @@ pub(super) fn resolved_path_allowed_in_scope(
     resolved_path_allowed_for_operation(canonical, home_dir, cwd, verified_temporary, false)
 }
 
+/// Whether the actual repository configuration text meets its credential
+/// and continued-line screens.
+pub fn repository_git_config_text_free(text: &str) -> bool {
+    allowances::git_config_text_free(text)
+}
+
 /// Whether `canonical`, a resolved file, is a document the repository the
 /// session works in keeps below a hidden directory, such as
 /// `.claude-plugin/plugin.json`, read from that checkout or from a linked
 /// worktree of it, or one of the Git ref documents `git_ref_document` admits
-/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer).
-/// PreToolUse admits the read with this proof; the output review repeats it,
-/// or the file is read and its content withheld.
+/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer), the
+/// session repository's credential-free `.git/config`, or a linked worktree's
+/// `.git` pointer file. PreToolUse admits the read with this proof; the output
+/// review repeats it, or the file is read and its content withheld.
 pub fn proven_repository_hidden_document(
     canonical: &std::path::Path,
     home_dir: Option<&str>,
@@ -386,7 +393,9 @@ pub fn proven_repository_hidden_document(
     location_allowed(canonical, home_dir, cwd, temporary, true, false)
         && (hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
             || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
-            || git_ref_document(canonical, home_dir, cwd))
+            || git_ref_document(canonical, home_dir, cwd)
+            || git_config_document(canonical, cwd)
+            || worktree_gitfile(canonical))
 }
 
 pub(super) fn resolved_path_allowed_for_operation(

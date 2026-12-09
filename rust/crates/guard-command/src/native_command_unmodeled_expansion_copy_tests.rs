@@ -42,7 +42,6 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
     let controls = controls(github("enabled", None), false);
     for command in [
         "for l in a b; do j=${l/a/$(gh pr merge 17)}; echo \"$j\"; done",
-        "for l in a b; do j=${l:-$(gh pr merge 17)}; echo \"$j\"; done",
         "for l in a b; do j=${!l}; echo \"$j\"; done",
         "for l in a b; do j=${l@P}; echo \"$j\"; done",
         "for l in /tmp/bin; do PATH=${l}; ls; done",

@@ -549,6 +549,8 @@ mod git_execution_safety_config;
 mod git_execution_safety_op;
 mod git_execution_safety_probe;
 #[cfg(all(test, unix))]
+mod git_execution_safety_push_repo_tests;
+#[cfg(all(test, unix))]
 mod git_execution_safety_repo_tests;
 #[cfg(test)]
 mod git_execution_safety_tests;
@@ -806,6 +808,8 @@ mod harness_setup_contract;
 mod harness_shell_command;
 #[path = "adapters/harness_shim_refresh.rs"]
 mod harness_shim_refresh;
+#[path = "adapters/harness_signer.rs"]
+mod harness_signer;
 mod harness_version_compat;
 mod health_lease_contract;
 mod health_lease_state;

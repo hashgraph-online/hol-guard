@@ -403,6 +403,20 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
         && structure(model, context).is_some()
 }
 
+/// Whether `option` takes the next word as its value for the interpreter
+/// `name` (a basename without `.exe`), so a `--` there is that value and not
+/// the end of the interpreter's flags.
+pub(crate) fn interpreter_option_takes_value(name: &str, option: &str) -> bool {
+    launch::option_takes_value(name, option)
+}
+
+/// Whether `deno eval` reads the next word as the value of `option`, so the
+/// word after it is not the program. Shared with the unmodeled floor, which
+/// must find the same operand this reader takes as the program.
+pub(crate) fn deno_eval_takes_value(option: &str) -> bool {
+    launch::DENO_EVAL_VALUE_OPTIONS.contains(&option)
+}
+
 /// The sources of the program, when the command is one interpreter launch,
 /// with no wrapper or environment prefix, whose inline source or program fed
 /// on standard input this scan read. The interpreter then runs only that
@@ -850,7 +864,7 @@ fn assess_programs(
             continue;
         };
         let mut found = Findings::default();
-        let workspace = super::workspace_contained::admitted_workspace(context);
+        let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         for source in &sources {
             let code = code_lines(language, source);
