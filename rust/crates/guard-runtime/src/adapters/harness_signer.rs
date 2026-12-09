@@ -10,7 +10,11 @@
 /// the harness's command-line executable, so another program from the same
 /// publisher is not accepted. The team is the `subject.OU` of the leaf
 /// certificate that signs it.
-const HARNESS_SIGNERS: &[(&str, &str, &str)] = &[("devin", "devin", "83Z2LHX6XW")];
+const HARNESS_SIGNERS: &[(&str, &str, &str)] = &[
+    ("claude-code", "com.anthropic.claude-code", "Q6L2SF6YDW"),
+    ("codex", "codex", "2DC432GLL2"),
+    ("devin", "devin", "83Z2LHX6XW"),
+];
 
 /// The signing identifier and team of `harness`, when Guard knows them.
 fn signing_identity(harness: &str) -> Option<(&'static str, &'static str)> {
@@ -34,7 +38,12 @@ mod tests {
     #[test]
     fn only_a_listed_harness_has_a_signing_identity() {
         assert_eq!(signing_identity("devin"), Some(("devin", "83Z2LHX6XW")));
-        for harness in ["claude-code", "codex", "cursor", "omp", "pi", ""] {
+        assert_eq!(
+            signing_identity("claude-code"),
+            Some(("com.anthropic.claude-code", "Q6L2SF6YDW"))
+        );
+        assert_eq!(signing_identity("codex"), Some(("codex", "2DC432GLL2")));
+        for harness in ["cursor", "omp", "pi", "zcode", "opencode", ""] {
             assert_eq!(signing_identity(harness), None, "{harness}");
         }
     }
