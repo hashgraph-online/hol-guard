@@ -325,8 +325,9 @@ fn a_loader_or_npm_variable_sends_the_syntax_check_chain_to_review() {
         assert_eq!(action, "review", "{exported:?}: {code}");
     }
     let mut moved = Vec::new();
-    // What the text spells out stays refused, with nothing to approve, in
-    // either environment.
+    // A destructive neighbour the text spells out (a delete, an expansion in
+    // command position, a pipe to a shell) stays refused with nothing to
+    // approve, and the exported variable cannot soften that.
     for command in [
         "node --check src/main.js && rm -rf ~/notes",
         "node --check src/main.js && ${X:-$(echo rm)} -rf ~/notes",
