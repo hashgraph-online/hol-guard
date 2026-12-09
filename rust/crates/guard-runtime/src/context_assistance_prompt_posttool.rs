@@ -208,9 +208,7 @@ fn segment_names(words: &[String]) -> Vec<String> {
     let mut at = 0;
     while at < args.len() {
         let word = &args[at];
-        if word == "--fixed-strings"
-            || (word.starts_with('-') && !word.starts_with("--") && word.contains('F'))
-        {
+        if word == "--fixed-strings" || fixed_cluster(word, rg) {
             fixed = true;
         }
         if word == "-e" || word == "--regexp" {
@@ -290,6 +288,28 @@ fn shell_segments(text: &str) -> Vec<Vec<String>> {
 /// dropped first so `\burlize\b` names `urlize`.
 fn identifiers(pattern: &str) -> Vec<String> {
     words_in(&ESCAPE.replace_all(pattern, " "))
+}
+
+/// Whether the short-option cluster `word` (`-F`, `-rnF`) sets fixed-string
+/// matching. Letters after one that takes a value are that value, so the `F`
+/// in `-gFoo.py` is part of a glob.
+fn fixed_cluster(word: &str, rg: bool) -> bool {
+    let Some(letters) = word.strip_prefix('-').filter(|rest| !rest.starts_with('-')) else {
+        return false;
+    };
+    for letter in letters.chars() {
+        if letter == 'F' {
+            return true;
+        }
+        let option = format!("-{letter}");
+        if letter == 'e'
+            || VALUED.contains(&option.as_str())
+            || (rg && RG_VALUED.contains(&option.as_str()))
+        {
+            return false;
+        }
+    }
+    false
 }
 
 /// The names `text` spells as written, for a fixed-string pattern (`-F`)
