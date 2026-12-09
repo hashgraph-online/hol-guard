@@ -59,7 +59,7 @@
         "default_enabled": true,
         "dependencies": [],
         "deprecated": false,
-        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
+        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority high` or `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
         "example_command": "rota priority 12 urgent",
         "family": null,
         "fixed_reason": null,
@@ -362,7 +362,7 @@
           "Rota queue control change"
         ],
         "default_mode": "review",
-        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
+        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority high` or `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
         "family": null,
         "matcher": {
           "config": {},
@@ -656,6 +656,7 @@
                   [
                     "--priority",
                     [
+                      "high",
                       "urgent"
                     ]
                   ]
@@ -703,6 +704,7 @@
                   [
                     "--priority",
                     [
+                      "high",
                       "urgent"
                     ]
                   ]
@@ -750,6 +752,7 @@
                   [
                     "--priority",
                     [
+                      "high",
                       "urgent"
                     ]
                   ]

@@ -64,7 +64,7 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
+              "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority high` or `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
               "example_command": "rota priority 12 urgent",
               "family": null,
               "fixed_reason": null,
@@ -367,7 +367,7 @@
                 "Rota queue control change"
               ],
               "default_mode": "review",
-              "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
+              "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority high` or `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
               "family": null,
               "matcher": {
                 "config": {},
@@ -661,6 +661,7 @@
                         [
                           "--priority",
                           [
+                            "high",
                             "urgent"
                           ]
                         ]
@@ -708,6 +709,7 @@
                         [
                           "--priority",
                           [
+                            "high",
                             "urgent"
                           ]
                         ]
@@ -755,6 +757,7 @@
                         [
                           "--priority",
                           [
+                            "high",
                             "urgent"
                           ]
                         ]
@@ -1312,6 +1315,69 @@
         0
       ],
       "id": "announce-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --name \"ui tests\" --est 45m --cpu 4 --ram 8 --priority high",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-high",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --priority=high --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-high-eq",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota book --name nightly --at \"tue 22:00\" --est 2h --priority high",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "book-high",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota announce --priority high --name scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "announce-high",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --name build --priority low",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "add-low",
       "rule_id": "command.rota.queue"
     },
     {
