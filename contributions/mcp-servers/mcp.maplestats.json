@@ -44,6 +44,6 @@
   ],
   "saferAlternatives": [
     "Every tool only reads public data and changes nothing; check figures that matter against the cited source before you publish them.",
-    "To keep calls off the shared hosted server, run it locally with uvx maplestats-mcp."
+    "To keep calls off the shared hosted server, run it locally with uvx maplestats-mcp. This entry matches only the hosted connection, so a local setup gets Guard's usual handling instead of this entry's defaults."
   ]
 }
