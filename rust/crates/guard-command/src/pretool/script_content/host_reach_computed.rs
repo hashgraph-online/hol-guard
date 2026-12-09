@@ -53,11 +53,12 @@ pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
 /// module the program imports rather than the program's own text: what such a
 /// module's text says is left out, as `python -c` leaves it out, so only what
 /// it does remains. The words that name code run from a string (`builtins`,
-/// `eval`, `compile`, as in `re.compile`), and a string that names a path
-/// outside the workspace (a docstring's `.. versionadded::` marker kept
-/// because some source reads docstrings back), reach nothing the read-only
-/// evaluation sandbox leaves in reach. A host module, a signal named on any
-/// receiver, a Git configuration write and an unread module still count.
+/// `eval`, `compile`, as in `re.compile`), and a docstring's markup (a
+/// `.. versionadded::` marker, kept as a path only because some source reads
+/// docstrings back), reach nothing the read-only evaluation sandbox leaves
+/// in reach. A host module, a signal named on any receiver, a Git
+/// configuration write, any other string that names a path or a command
+/// outside the workspace, and an unread module still count.
 pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
     source: &str,
     graph: &Graph,
@@ -65,7 +66,12 @@ pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
     let source = super::workspace::localize(source, &graph.workspace);
     let views = code_line_views(Language::Python, &source);
     let code = views.join("\n");
-    super::reaches_by_module_or_command(&code) || names_a_signal(&source) || names_a_signal(&code)
+    super::reaches_by_module_or_command(&code)
+        || names_a_signal(&source)
+        || names_a_signal(&code)
+        || views
+            .iter()
+            .any(|view| super::names_outside_path(view, false))
 }
 
 /// `code` without the text of its docstrings, unless some source reads

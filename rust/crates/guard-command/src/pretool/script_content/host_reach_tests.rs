@@ -299,6 +299,9 @@ fn a_librarys_text_is_left_out_of_the_reach_beyond_library_text() {
         "import psutil\nprint(psutil.cpu_percent())\n",
         "import os\nos.kill(4242, 15)\n",
         "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+        "def stop():\n    os.system('kill -TERM 4242')\n\nstop.__doc__ += ''\n",
+        "import os\nos.system('git config user.name changed')\n",
+        "print(open('/etc/hosts').read())\n",
         "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
     ] {
         assert!(library(source), "{source}");
