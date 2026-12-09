@@ -239,6 +239,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     qualify.add_argument("--effort", choices=("medium", "high", "low"), default="medium")
     qualify.add_argument("--native-route", help="Explicit pinned native OMP backend (default: Luna)")
+    qualify.add_argument(
+        "--fallback-route",
+        default="mistral/devstral-latest",
+        help="Open-weight native OMP backend a run moves to when the primary lane check fails "
+        "or a round is lost to inference errors; 'none' turns the swap off (default: mistral/devstral-latest)",
+    )
     qualify.add_argument("--cache-root", type=Path, default=Path.home() / ".cache" / "hol-guard-gauntlet")
     qualify.add_argument(
         "--run-root",

@@ -49,6 +49,12 @@ PROVIDER_ENV = (
 # The most fresh rounds one invocation may spend before it reports what it reached.
 ATTEMPT_LIMIT = 10
 
+# The open-weight backend a run moves to when its primary lane cannot carry it:
+# the lane check before setup fails, or a whole round is lost to the provider.
+# Model choice changes no oracle, so a round on this backend qualifies exactly
+# as a Luna round does, and the record names the backend that ran each round.
+FALLBACK_ROUTE = "mistral/devstral-latest"
+
 
 def progress(message: str) -> None:
     """One terse status line; the JSON result is the only stdout payload."""
@@ -65,6 +71,29 @@ def retryable(failed: list[dict[str, Any]], attempt: int, attempts: int) -> bool
         and attempt < attempts
         and all(entry["outcome"] in RETRYABLE_OUTCOMES and not entry.get("interrupted") for entry in failed)
     )
+
+
+def provider_lost(failed: list[dict[str, Any]]) -> bool:
+    """A round the provider lost: inference errors are at least half of what failed.
+
+    Only this case moves a run to the fallback backend. A round lost to the model
+    declining or to a host tool is no evidence that another backend would do better.
+    """
+    lost = sum(1 for entry in failed if entry.get("outcome") == "inference-error")
+    return bool(failed) and lost * 2 >= len(failed)
+
+
+def route_name(native_route: str | None) -> str:
+    """The provider/model a round ran on, with the Luna default spelled out."""
+    return "/".join(lane_preflight.backend_for(native_route))
+
+
+def route_effort(native_route: str | None, effort: str) -> str:
+    """The requested effort when the backend accepts it, otherwise its only level."""
+    from .luna_route import BACKENDS, EFFORTS, parse_backend
+
+    allowed = BACKENDS[parse_backend(native_route)] if native_route else EFFORTS
+    return effort if effort in allowed else allowed[0]
 
 
 def attempt_argv(
@@ -334,11 +363,22 @@ def main(args: Any) -> int:
     timings = PhaseTimings()
     sha = args.sha
     native_route = getattr(args, "native_route", None)
+    effort = args.effort
     if native_route:
         from .luna_route import BACKENDS, parse_backend
 
         if args.effort not in BACKENDS[parse_backend(native_route)]:
             raise ValueError("unsupported effort for --native-route")
+    fallback_route = getattr(args, "fallback_route", None)
+    if fallback_route == "none":
+        fallback_route = None
+    if fallback_route is not None:
+        from .luna_route import parse_backend
+
+        parse_backend(fallback_route)
+        if route_name(fallback_route) == route_name(native_route):
+            fallback_route = None
+    route_swaps: list[dict[str, Any]] = []
     if SHA.fullmatch(sha) is None:
         raise ValueError("--sha must be a full 40-character commit")
     if args.candidate_sha is not None and SHA.fullmatch(args.candidate_sha) is None:
@@ -384,6 +424,7 @@ def main(args: Any) -> int:
     wheel_info: dict[str, Any] | None = None
     sdk_info: dict[str, Any] | None = None
     info: dict[str, Any] = {}
+    macos_sdk: str | None = None
     qualified = False
     prepared = False
     error = None
@@ -392,6 +433,11 @@ def main(args: Any) -> int:
             qualify_roots.private_dir(args.cache_root, tighten=qualify_roots.driver_owned(args.cache_root))
             with timings.measure("preflight"):
                 info = qualify_setup.preflight(REPO)
+                # The wheel build and every cargo case link through the host's SDK;
+                # one the linker cannot read fails both long after setup.
+                macos_sdk = qualify_setup.ensure_linkable_macos_sdk(os.environ)
+            if macos_sdk:
+                progress(f"macos sdk {macos_sdk}")
             progress(f"preflight independent_verifier={info['independent_verifier']}")
             with timings.measure("source"):
                 qualify_setup.ensure_commit(REPO, sha)
@@ -414,11 +460,31 @@ def main(args: Any) -> int:
             # --prepare-only runs no case, so it needs no lane and must not want one.
             if not args.prepare_only:
                 with timings.measure("lane"):
-                    lane = lane_preflight.check_lane(
-                        Path(sdk_info["root"]),
-                        effort=args.effort,
-                        backend=lane_preflight.backend_for(native_route),
-                    )
+                    try:
+                        lane = lane_preflight.check_lane(
+                            Path(sdk_info["root"]),
+                            effort=effort,
+                            backend=lane_preflight.backend_for(native_route),
+                        )
+                    except RuntimeError as exc:
+                        if fallback_route is None:
+                            raise
+                        progress(f"lane {route_name(native_route)} down; trying {fallback_route}")
+                        swap_effort = route_effort(fallback_route, effort)
+                        lane = lane_preflight.check_lane(
+                            Path(sdk_info["root"]),
+                            effort=swap_effort,
+                            backend=lane_preflight.backend_for(fallback_route),
+                        )
+                        route_swaps.append(
+                            {
+                                "before_attempt": 1,
+                                "from": route_name(native_route),
+                                "to": fallback_route,
+                                "reason": str(exc)[:500],
+                            }
+                        )
+                        native_route, effort, fallback_route = fallback_route, swap_effort, None
                 progress(f"lane {lane['identity']} total_tokens={lane['total_tokens']}")
             with timings.measure("wheel"):
                 wheel_info = qualify_setup.ensure_wheel(
@@ -442,7 +508,7 @@ def main(args: Any) -> int:
                 work = attempt_work_root(work_parent)
                 argv = attempt_argv(
                     python=candidate / ".venv" / "bin" / "python",
-                    effort=args.effort,
+                    effort=effort,
                     native_route=native_route,
                     sdk_root=Path(sdk_info["root"]),
                     jobs=args.jobs,
@@ -478,6 +544,8 @@ def main(args: Any) -> int:
                     )
                 record = summarize_attempt(k, evidence, rc, time.monotonic() - t0, _read_summary(evidence))
                 record["work_root"] = str(work)
+                record["native_route"] = route_name(native_route)
+                record["effort"] = effort
                 attempts.append(record)
                 covered = record.get("case_coverage") or {}
                 reached = (
@@ -508,6 +576,30 @@ def main(args: Any) -> int:
                     break
                 if not retryable(record["failed"], k, args.attempts):
                     break
+                if fallback_route is not None and provider_lost(record["failed"]):
+                    swap_effort = route_effort(fallback_route, effort)
+                    try:
+                        with timings.measure("lane"):
+                            lane_preflight.check_lane(
+                                Path(sdk_info["root"]),
+                                effort=swap_effort,
+                                backend=lane_preflight.backend_for(fallback_route),
+                            )
+                    except RuntimeError as exc:
+                        progress(
+                            f"fallback {fallback_route} not answering; staying on {route_name(native_route)}: {exc}"
+                        )
+                    else:
+                        progress(f"attempt {k} lost to the provider; attempt {k + 1} runs on {fallback_route}")
+                        route_swaps.append(
+                            {
+                                "before_attempt": k + 1,
+                                "from": route_name(native_route),
+                                "to": fallback_route,
+                                "reason": "inference errors were at least half of the failed cases",
+                            }
+                        )
+                        native_route, effort, fallback_route = fallback_route, swap_effort, None
     except BaseException as exc:
         error = f"{type(exc).__name__}: {exc}"
         progress(f"aborted: {error}")
@@ -546,7 +638,12 @@ def main(args: Any) -> int:
             "platform": platform.system().lower(),
             "wheel": wheel_info,
             "sdk": sdk_info,
-            "effort": args.effort,
+            "effort": effort,
+            # The backend the last round ran on, and every move off the primary.
+            # attempts[].native_route names the backend of each round.
+            "native_route": route_name(native_route),
+            "route_swaps": route_swaps,
+            "macos_sdk": macos_sdk,
             "jobs": args.jobs,
             "host_slots": args.host_slots,
             "max_load": args.max_load,
