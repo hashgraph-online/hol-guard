@@ -94,3 +94,23 @@ fn a_live_backtick_or_unfollowable_quoting_is_not_read() {
         assert_eq!(read_quotes(text), None, "{text}");
     }
 }
+
+#[test]
+fn only_a_literal_inline_node_operand_relaxes_template_backticks() {
+    use super::read_inline_node_quotes;
+    let text = "x=$(cat f); for p in a; do [ -f \"$p\" ] && node -e 'console.log(`${process.argv[1]}`)' \"$p\"; done";
+    assert!(read_inline_node_quotes(text).is_some_and(|read| !read.contains('`')));
+    for text in [
+        "x=$(date) # don't\n echo `printf example`\n # it's",
+        "x=$(date); printf '%s' $'\\\''; echo `printf example`",
+        "x=$(date); echo \"$(echo '`')\" `printf example`",
+        "x=$(date); echo 'a[`printf example`]'; node -e 'console.log(`x`)'",
+        "x=$(date); echo node -e 'console.log(`x`)'",
+        "x=$(date); echo \\; node -e 'console.log(`x`)'",
+        "x=$(date); node -e 'console.log(`x`)'\"$x\"",
+        "x=$(date); node -e 'console.log(`x`)'; echo $((n))",
+        "x=$(date); node -e 'console.log(`x`)'; echo ${a[1]}",
+    ] {
+        assert_eq!(read_inline_node_quotes(text), None, "{text}");
+    }
+}

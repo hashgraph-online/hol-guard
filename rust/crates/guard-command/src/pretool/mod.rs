@@ -435,7 +435,8 @@ pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
 pub(crate) use script_content::launch_loopback_ports;
 pub(crate) use script_content::{
-    activation_script_text, backgrounded_launch, models_exactly, prefixed_launch, sequential_jobs,
+    activation_script_text, backgrounded_launch, deno_eval_takes_value,
+    interpreter_option_takes_value, models_exactly, prefixed_launch, sequential_jobs,
     sole_launch_sources, sole_program_sources, sole_shell_script_source, sourced_program_sources,
     sourcing_bounded_sources,
 };
@@ -1732,6 +1733,10 @@ fn evaluate_single_command(
             .or_else(|| {
                 let environment = execution_environment;
                 git_init_target::exact_safe_command(&model, context, deadline, environment)
+            })
+            .or_else(|| {
+                let environment = execution_environment;
+                git_init_target::exact_safe_entered_chain(&model, context, deadline, environment)
             })
             .or_else(|| {
                 let environment = execution_environment;

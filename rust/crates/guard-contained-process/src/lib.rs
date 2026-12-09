@@ -20,6 +20,7 @@ pub mod detached;
 #[cfg(target_os = "macos")]
 pub mod host_owner;
 pub mod probe;
+pub mod process_signer;
 pub use probe::main as probe_main;
 #[cfg(target_os = "macos")]
 mod macos_code_image;

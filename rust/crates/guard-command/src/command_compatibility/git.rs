@@ -720,7 +720,7 @@ pub(super) fn observe_with_contexts(
             crate::pretool::git_hash_object::read_operands(&remaining[1..]).is_some()
         });
     // `init` is a built-in, so no alias can replace it. Creating a repository
-    // in the current directory or one absolute target with only a quiet flag
+    // in the current directory or one target without `..` with only a quiet flag
     // or an initial branch name touches none of the porcelain owners above;
     // the native proof still decides the target. Templates, separate git
     // directories and other options keep every owner uncertain.
@@ -728,7 +728,7 @@ pub(super) fn observe_with_contexts(
         && command == "init"
         && (crate::pretool::init_arguments(&arguments[1..]).is_some()
             || crate::pretool::git_init_target::target(&arguments[1..])
-                .is_some_and(crate::pretool::git_init_target::absolute_target));
+                .is_some_and(crate::pretool::git_init_target::plain_target));
     // A proven listing of what `origin` advertises reads the remote and
     // writes nothing locally, so it owns no porcelain rule. The hook's native
     // proof already checked this repository's origin, transport and

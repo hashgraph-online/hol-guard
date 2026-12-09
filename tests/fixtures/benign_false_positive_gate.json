@@ -10055,6 +10055,71 @@
       "expect": "allow"
     },
     {
+      "id": "shell-heredoc-commit-with-default-identity-substitution-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git init -q && git add .gitignore tempconv.py tests/__init__.py tests/test_tempconv.py && git status --short && git -c user.name=\"${GIT_AUTHOR_NAME:-$(git config --global user.name || echo tempconv-dev)}\" -c user.email=\"${GIT_AUTHOR_EMAIL:-$(git config --global user.email || echo dev@localhost)}\" commit -q -F - <<'EOF'\nAdd temperature converter CLI with unit tests\n\ntempconv.py converts between Celsius and Fahrenheit from the command\nline (e.g. `python3 tempconv.py 100 C F` prints 212).\n\nCo-Authored-By: Example Dev <dev@example.com>\nEOF\ngit log --oneline && git show --stat HEAD | tail -8"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "shell-heredoc-commit-default-identity-message-mentions-shell-words-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-$(git config --global user.name || echo tempconv-dev)}\" commit -q -F - <<'EOF'\nUpdate [docs]: export the conversion helper\n\nlet the cache expire, declare no globals, and list ${HOME} and ((n)) as examples.\nEOF\ngit log --oneline"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "shell-checksum-process-substitution-then-commit-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "shasum -a 256 -c <(printf '%s  %s\\n' 6445dcb43f62945fe6d6440561158c6a357f6344d3786f61f88c00c021fee6b4 \"$HOME/Downloads/widgets-1.4.0/widgets-1.4.0.js\" e0091e30e5e96dff386a88f36bd44eca012125764dae44157af59862776e912f \"$HOME/Downloads/widgets-1.4.0/widgets-1.4.0.tgz\") ; git add docs/release-1.4.0.md && git commit -q -m \"Add 1.4.0 release artifact checksums\n\nCo-Authored-By: Example Dev <dev@example.com>\" && git log --oneline -1 && git status --short"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "shell-node-syntax-check-then-heredoc-commit-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node --check src/main.js && node --check src/game-logic.js && echo SYNTAX_OK && git add -A && git status --short && git -c user.name=\"${GIT_AUTHOR_NAME:-Example Developer}\" commit -q -F - <<'EOF'\nAdd canvas glide game with logic tests\n\n- Pure game logic in src/game-logic.js: gravity, flap impulse and scoring.\n- Canvas rendering and input in src/main.js.\n\nCo-Authored-By: Example Dev <dev@example.com>\nEOF\ngit log --stat --oneline | head -20 && git status --short"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "shell-toolchain-inventory-substitution-and-node-loop-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' '--- nvm node versions ---'; find \"$HOME/.nvm/versions/node\" -mindepth 1 -maxdepth 1 -type d -name 'v*' -print | sort -V; newest=$(find \"$HOME/.nvm/versions/node\" -mindepth 1 -maxdepth 1 -type d -name 'v*' -print | sort -V | tail -1); printf 'newest=%s\\n' \"$newest\"; find \"$newest/lib/node_modules\" -mindepth 1 -maxdepth 1 -type d -print | sort; for p in \"$newest\"/lib/node_modules/*/package.json; do [ -f \"$p\" ] && printf '%s: ' \"$p\" && node -e 'const p=require(process.argv[1]); console.log(`${p.name}@${p.version}`)' \"$p\"; done; printf '%s\\n' '--- skills ---'; find \"$HOME/.agents/skills\" -mindepth 1 -maxdepth 1 -type d -print | sort; grep -n 'PATH' \"$HOME/.zshrc\""
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "shell-ansi-c-assignment-allowed",
       "fix_area": "shell",
       "harnesses": [
@@ -33556,6 +33621,71 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-read-across-checkouts-trailing-report",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && git status --short && cat .git && cd ${ORG}/app-portal && git status --short && ls docs 2>/dev/null; echo \"docs-exit=$?\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-read-across-checkouts-trailing-config-write",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && git status --short && cd ${ORG}/app-portal && git status --short; git config core.pager cat"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "session-git-worktree-remove-prune-list-chain",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree remove ${ORG_WT} && git worktree prune && echo --- && git worktree list && git status --short"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-remove-after-cd-main",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG}/app-portal && git worktree remove ${ORG_WT}"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-worktree-remove-force-prune-chain",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree remove --force ${ORG_WT} && git worktree prune && git worktree list"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-git-worktree-add-trailing-branch-flag",
       "fix_area": "git",
       "harnesses": [
@@ -46889,6 +47019,176 @@
       "expect": "allow"
     },
     {
+      "id": "session-mkdir-cd-git-init-new-project-parent",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-init-new-project-dir-parent",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git init todo-app"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "session-mkdir-cd-git-init-new-project-home-project",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-init-new-project-dir-home-project",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git init todo-app"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "session-mkdir-cd-git-init-new-project-worktree",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-init-new-project-dir-worktree",
+      "fix_area": "scratch-checkout",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git init todo-app"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-mkdir-cd-git-init-template",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init --template=tpl"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-mkdir-cd-git-init-then-add",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd todo-app && git init && git add ."
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-mkdir-cd-git-init-other-dir",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p todo-app && cd .. && git init"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-mkdir-cd-git-init-temp-glob",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/guard-review-* && cd /tmp/guard-review-* && git init"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-init-chain-existing-repository",
       "fix_area": "negative",
       "harnesses": [
@@ -47515,6 +47815,71 @@
       },
       "cwd": "org",
       "expect": "allow"
+    },
+    {
+      "id": "session-ln-s-cd-sibling-wt-node-modules-then-list",
+      "fix_area": "queue",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && ln -s ../org/app-portal/node_modules node_modules && ls -la"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-ln-s-cd-sibling-wt-dot-git-then-list",
+      "fix_area": "queue",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && ln -s ../org/app-portal/.git deps && ls -la"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "session-git-worktree-add-literal-variable-destination",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "set -e; worktree=\"../app-portal-lit\"; git worktree add -b lit-lane \"$worktree\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-worktree-add-allexport-variable-destination",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "set -a; worktree=\"../app-portal-lit-a\"; git worktree add -b lit-lane-a \"$worktree\""
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-worktree-add-literal-variable-then-config-write",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "worktree=\"../app-portal-lit-b\"; git worktree add -b lit-lane-b \"$worktree\"; git config core.pager cat"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
     },
     {
       "id": "session-ln-s-relative-sibling-wt-node-modules-then-branch",

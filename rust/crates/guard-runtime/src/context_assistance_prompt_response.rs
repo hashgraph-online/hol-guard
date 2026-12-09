@@ -53,6 +53,24 @@ pub(super) fn context_len(response: &Value) -> usize {
         .map_or(0, str::len)
 }
 
+/// Watch answers some apps' prompts without a context slot; one is opened
+/// so CIGAR's context can still reach the agent. True when it was added.
+pub(super) fn open_slot(response: &mut Value) -> bool {
+    let Some(object) = response.as_object_mut() else {
+        return false;
+    };
+    if object.contains_key("hookSpecificOutput")
+        || object.get("decision").and_then(Value::as_str) != Some("allow")
+    {
+        return false;
+    }
+    object.insert(
+        "hookSpecificOutput".into(),
+        serde_json::json!({ "hookEventName": "UserPromptSubmit" }),
+    );
+    true
+}
+
 /// Hands the agent Guard's connect link when the person asks for browser
 /// work and no browser driver is connected (`browser_connect_guidance.rs`).
 pub(super) fn browser_note(

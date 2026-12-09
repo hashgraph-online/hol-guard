@@ -138,6 +138,19 @@ fn codex_tool_hooks_wait_as_long_as_their_bridge_does() {
 }
 
 #[test]
+fn grok_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // Grok gives a PreToolUse hook 90 s and its bridge waits up to 17.5 s for
+    // the daemon and hints what is left. Stopping at 3 s denied parallel
+    // read_file and run_terminal_command bursts while Grok was still waiting.
+    let grok = uses_hinted_tool_budget("grok");
+    assert!(grok);
+    let expires = expires_at(100.0, Some(17.4), false, false, grok);
+    assert!((expires - 116.75).abs() < 1e-9);
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 117.4 + 1e-9);
+    assert!((expires_at(100.0, None, true, false, grok) - 102.75).abs() < 1e-9);
+}
+
+#[test]
 fn the_client_key_digests_workspace_and_session() {
     let payload = object(json!({"session_id": "", "thread_id": "t"}));
     let key = client_key(&payload, Some("/w"));
