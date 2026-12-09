@@ -1,7 +1,7 @@
 use super::*;
 use crate::context_assistance_prompt_files::plain;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 const ON: &str = "[context_assistance]\nenabled=true\nruntime_id='selected'\n\
@@ -41,8 +41,13 @@ impl Project {
     }
 
     fn note(&self, payload: Value, session: Option<&Session>) -> Option<String> {
+        self.note_in(&self.root, payload, session)
+    }
+
+    fn note_in(&self, cwd: &Path, payload: Value, session: Option<&Session>) -> Option<String> {
         let place = Place {
             root: &self.root,
+            cwd,
             guard_home: self.home.path(),
             harness: "claude-code",
         };
@@ -77,6 +82,14 @@ fn a_search_names_the_identifiers_of_its_pattern() {
     assert_eq!(searched_names("Bash", &git), ["make_slug"]);
     let find = json!({"command": "find . -name 'test_utils*.py'"});
     assert_eq!(searched_names("Bash", &find), ["test_utils"]);
+    let quoted = json!({"command": "rg -n 'urlize|Cycler' src | head"});
+    assert_eq!(searched_names("Bash", &quoted), ["urlize", "Cycler"]);
+    let typed = json!({"command": "rg --type py urlize src"});
+    assert_eq!(searched_names("Bash", &typed), ["urlize"]);
+    let included = json!({"command": "grep -rn --include '*.py' -A 2 urlize src"});
+    assert_eq!(searched_names("Bash", &included), ["urlize"]);
+    let joined = json!({"command": "grep -rn --include=*.py urlize src"});
+    assert_eq!(searched_names("Bash", &joined), ["urlize"]);
     let other = json!({"command": "python3 -c 'print(urlize)'"});
     assert!(searched_names("Bash", &other).is_empty());
     assert!(searched_names("Read", &json!({"file_path": "src/pkg/utils.py"})).is_empty());
@@ -130,21 +143,104 @@ fn a_failing_test_run_points_at_the_test_and_what_it_calls() {
     );
 }
 
-/// Shell words keep quoted text whole and drop the quotes.
+/// A test in a class is found in that class, not in another class with a
+/// method of the same name, and a decorated test is found past its
+/// decorators.
 #[test]
-fn shell_words_keep_quoted_text_whole() {
-    let words = shell_words(r#"grep -rn "def  urlize" 'a b' c\ d"#);
-    assert_eq!(words, ["grep", "-rn", "def  urlize", "a b", "c d"]);
-    assert_eq!(shell_words("grep ''"), ["grep", ""]);
+fn a_failing_test_is_found_in_its_class_past_decorators() {
+    let project = Project::new();
+    let tests = "import pytest\nfrom pkg.utils import urlize, helper\n\n\n\
+class TestOne:\n    def test_parse(self):\n        assert helper()\n\n\n\
+class TestTwo:\n    @pytest.mark.parametrize(\"value\", CASES)\n    \
+def test_parse(self, value):\n        assert urlize(value)\n";
+    std::fs::write(project.root.join("tests/test_classes.py"), tests).unwrap();
+    let output = "FAILED tests/test_classes.py::TestTwo::test_parse[a] - AssertionError";
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": "pytest -q tests"},
+        "tool_response": {"stdout": output},
+    });
+    let note = project.note(payload, None).expect("a pointer");
+    assert_eq!(
+        note,
+        "Failing TestTwo::test_parse is at tests/test_classes.py:11-13; \
+it calls urlize at src/pkg/utils.py:8-11"
+    );
 }
 
-/// A long note is cut at a line, never inside one.
+/// Pytest names a test file from the directory it ran in, so a run from a
+/// nested directory is read from there, not from the project root.
+#[test]
+fn a_failing_test_path_is_read_from_where_pytest_ran() {
+    let project = Project::new();
+    let nested = project.root.join("python");
+    std::fs::create_dir_all(nested.join("tests")).unwrap();
+    std::fs::write(
+        nested.join("tests/test_utils.py"),
+        "\n\n\n\n\n\n".to_owned() + TESTS,
+    )
+    .unwrap();
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": "pytest -q tests"},
+        "tool_response": {"stdout": "FAILED tests/test_utils.py::test_urlize - AssertionError"},
+    });
+    let note = project.note_in(&nested, payload, None).expect("a pointer");
+    assert!(
+        note.starts_with("Failing test_urlize is at python/tests/test_utils.py:10-11"),
+        "{note}"
+    );
+}
+
+/// A name defined in more places than `MAX_PLACES` gets no pointer.
+#[test]
+fn a_common_name_gets_no_pointer() {
+    let project = Project::new();
+    for n in 0..=MAX_PLACES {
+        let text = "def shared():\n    return 1\n";
+        std::fs::write(project.root.join(format!("src/pkg/m{n}.py")), text).unwrap();
+    }
+    let payload = json!({"tool_name": "Grep", "tool_input": {"pattern": "shared"}});
+    assert_eq!(project.note(payload, None), None);
+}
+
+/// Shell words keep quoted text whole and drop the quotes; `|`, `;` and `&`
+/// split commands only outside quotes.
+#[test]
+fn shell_segments_keep_quoted_text_whole() {
+    let segments = shell_segments(r#"grep -rn "def  urlize" 'a b' c\ d"#);
+    assert_eq!(segments, [["grep", "-rn", "def  urlize", "a b", "c d"]]);
+    assert_eq!(shell_segments("grep ''"), [["grep", ""]]);
+    let split = shell_segments("cd src && rg 'a|b' x | head -5; ls");
+    assert_eq!(
+        split,
+        [
+            vec!["cd", "src"],
+            vec!["rg", "a|b", "x"],
+            vec!["head", "-5"],
+            vec!["ls"]
+        ]
+    );
+}
+
+/// A long note is cut at a line, never inside one, and only the lines kept
+/// are counted as shown.
 #[test]
 fn a_long_note_is_cut_at_a_line() {
-    let lines: Vec<String> = (0..100)
-        .map(|n| format!("name{n} is at src/file{n}.py:1-2"))
+    let lines: Vec<(Option<Span>, String)> = (0..100)
+        .map(|n| (None, format!("name{n} is at src/file{n}.py:1-2")))
         .collect();
-    let note = fit(&lines);
-    assert!(note.len() <= MAX_CHARS);
-    assert!(note.lines().all(|line| lines.contains(&line.to_owned())));
+    let kept = fit(&lines);
+    assert!(kept > 0 && kept < lines.len());
+    let note: Vec<&str> = lines[..kept]
+        .iter()
+        .map(|(_, line)| line.as_str())
+        .collect();
+    assert!(note.join("\n").len() <= MAX_CHARS);
+    let next = lines[..=kept]
+        .iter()
+        .map(|(_, line)| line.len() + 1)
+        .sum::<usize>()
+        - 1;
+    assert!(next > MAX_CHARS);
 }

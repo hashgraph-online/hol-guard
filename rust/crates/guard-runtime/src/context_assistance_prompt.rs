@@ -368,6 +368,7 @@ fn tool_pointers(
     let session = session(envelope, &root, harness);
     let place = posttool::Place {
         root: &root,
+        cwd,
         guard_home: store.guard_home(),
         harness,
     };

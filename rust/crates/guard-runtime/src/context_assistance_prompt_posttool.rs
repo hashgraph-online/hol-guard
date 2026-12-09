@@ -3,13 +3,13 @@
 //! fails, it says where each failing test is and which project code it
 //! calls. The pointer is a line or two of `path:start-end`, never code, and
 //! each one is given once per session.
-use super::sections::{sections, written_name};
+use super::sections::{opening, sections, written_name, Section};
 use super::seen::{self, Session, Span};
 use crate::context_assistance_engine::screened_texts;
 use crate::context_assistance_prompt_files::walk_exact;
 use crate::context_assistance_prompt_words::test_file;
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -21,8 +21,9 @@ const MAX_CHARS: usize = 800;
 const MAX_NAMES: usize = 4;
 /// A name defined in more places than this is too common to point at.
 const MAX_PLACES: usize = 2;
-/// Files read to place the names.
-const MAX_FILES: usize = 12;
+/// Files read to place the names; when more files hold them, a name may be
+/// defined in one left unread, so nothing is said.
+const MAX_FILES: usize = 24;
 /// Failing tests pointed at from one run.
 const MAX_FAILING: usize = 3;
 /// Project definitions named for one failing test.
@@ -39,18 +40,66 @@ const NOISE: [&str; 21] = [
 /// Search programs whose first operand is a pattern.
 const SEARCHERS: [&str; 5] = ["grep", "rg", "egrep", "ag", "ack"];
 
+/// Search options written apart from the value they take, as in
+/// `rg --type py NAME` or `grep --include '*.py' NAME`, so the value is not
+/// read as the pattern.
+const VALUED: [&str; 40] = [
+    "-A",
+    "-B",
+    "-C",
+    "-m",
+    "-f",
+    "-d",
+    "-D",
+    "-t",
+    "-T",
+    "-g",
+    "-M",
+    "-j",
+    "-r",
+    "-E",
+    "--after-context",
+    "--before-context",
+    "--context",
+    "--max-count",
+    "--file",
+    "--directories",
+    "--devices",
+    "--type",
+    "--type-not",
+    "--type-add",
+    "--glob",
+    "--iglob",
+    "--include",
+    "--exclude",
+    "--exclude-dir",
+    "--label",
+    "--binary-files",
+    "--max-columns",
+    "--max-depth",
+    "--threads",
+    "--replace",
+    "--encoding",
+    "--sort",
+    "--sortr",
+    "--pre",
+    "--ignore-file",
+];
+
 static IDENT: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").expect("identifier pattern"));
 static FAILED: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"(?:FAILED|ERROR) ([\w/.\-]+\.py)::(?:(?:\w+)::)?(\w+)")
+    regex::Regex::new(r"(?:FAILED|ERROR) ([\w/.\-]+\.py)::(?:(\w+)::)?(\w+)")
         .expect("failed pattern")
 });
 static CALL: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"\b([A-Za-z_]\w{2,})\s*\(").expect("call pattern"));
 
-/// Where CIGAR looks: the project root, the user's home and Guard's home.
+/// Where CIGAR looks: the project root, the directory the tool ran in and
+/// Guard's home.
 pub(super) struct Place<'a> {
     pub(super) root: &'a Path,
+    pub(super) cwd: &'a Path,
     pub(super) guard_home: &'a Path,
     pub(super) harness: &'a str,
 }
@@ -65,8 +114,8 @@ pub(super) fn note(
     let tool = payload.get("tool_name").and_then(Value::as_str)?;
     let input = payload.get("tool_input")?;
     let earlier = session.map(seen::earlier).unwrap_or_default();
-    let mut shown = Vec::new();
-    let mut lines = Vec::new();
+    // Each line with the pointer it gives; a heading gives none.
+    let mut lines: Vec<(Option<Span>, String)> = Vec::new();
     let names = searched_names(tool, input);
     if !names.is_empty() {
         let found = defined(place, &names, until);
@@ -75,28 +124,35 @@ pub(super) fn note(
             .filter(|(span, _)| !earlier.contains(span))
             .collect();
         if !fresh.is_empty() {
-            lines.push("Defined at:".to_owned());
-            for (span, line) in fresh {
-                lines.push(line);
-                shown.push(span);
-            }
+            lines.push((None, "Defined at:".to_owned()));
+            lines.extend(fresh.into_iter().map(|(span, line)| (Some(span), line)));
         }
     }
     if tool == "Bash" && command(input).contains("pytest") {
         for (span, line) in failing(place, output(payload), until) {
             if !earlier.contains(&span) {
-                lines.push(line);
-                shown.push(span);
+                lines.push((Some(span), line));
             }
         }
     }
-    if lines.is_empty() {
+    let kept = fit(&lines);
+    // Only the pointers the note carries count as shown, so one cut for
+    // length can still be given by a later call.
+    let shown: Vec<Span> = lines[..kept]
+        .iter()
+        .filter_map(|(span, _)| span.clone())
+        .collect();
+    if shown.is_empty() {
         return None;
     }
     if let Some(session) = session {
         seen::remember(session, &shown);
     }
-    Some(fit(&lines))
+    let text: Vec<&str> = lines[..kept]
+        .iter()
+        .map(|(_, line)| line.as_str())
+        .collect();
+    Some(text.join("\n"))
 }
 
 /// The names a search call looks for: a Grep pattern's identifiers, or
@@ -110,8 +166,8 @@ pub(super) fn searched_names(tool: &str, input: &Value) -> Vec<String> {
             names.extend(identifiers(pattern));
         }
         "Bash" => {
-            for segment in command(input).split(['|', ';', '&']) {
-                names.extend(segment_names(segment));
+            for segment in shell_segments(command(input)) {
+                names.extend(segment_names(&segment));
             }
         }
         _ => {}
@@ -126,8 +182,7 @@ pub(super) fn searched_names(tool: &str, input: &Value) -> Vec<String> {
     kept
 }
 
-fn segment_names(segment: &str) -> Vec<String> {
-    let words = shell_words(segment);
+fn segment_names(words: &[String]) -> Vec<String> {
     let Some((program, args)) = words.split_first() else {
         return Vec::new();
     };
@@ -153,7 +208,11 @@ fn segment_names(segment: &str) -> Vec<String> {
             continue;
         }
         if word.starts_with('-') {
-            at += 1;
+            at += if VALUED.contains(&word.as_str()) {
+                2
+            } else {
+                1
+            };
             continue;
         }
         if patterns.is_empty() {
@@ -167,14 +226,22 @@ fn segment_names(segment: &str) -> Vec<String> {
         .collect()
 }
 
-/// Splits a shell command into words, honouring single and double quotes.
+/// Splits a shell command into its simple commands' words, honouring single
+/// and double quotes: `|`, `;` and `&` end a command only outside quotes.
 /// Enough for reading a search pattern; nothing here is run.
-fn shell_words(text: &str) -> Vec<String> {
+fn shell_segments(text: &str) -> Vec<Vec<String>> {
+    let mut segments = Vec::new();
     let mut words = Vec::new();
     let mut word = String::new();
     let mut quote = None;
     let mut open = false;
     let mut chars = text.chars();
+    let end_word = |words: &mut Vec<String>, word: &mut String, open: &mut bool| {
+        if *open || !word.is_empty() {
+            words.push(std::mem::take(word));
+        }
+        *open = false;
+    };
     while let Some(c) = chars.next() {
         match quote {
             Some(mark) if c == mark => quote = None,
@@ -185,19 +252,21 @@ fn shell_words(text: &str) -> Vec<String> {
                 open = true;
             }
             None if c == '\\' => word.extend(chars.next()),
-            None if c.is_whitespace() => {
-                if open || !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
+            None if c.is_whitespace() => end_word(&mut words, &mut word, &mut open),
+            None if matches!(c, '|' | ';' | '&') => {
+                end_word(&mut words, &mut word, &mut open);
+                if !words.is_empty() {
+                    segments.push(std::mem::take(&mut words));
                 }
-                open = false;
             }
             None => word.push(c),
         }
     }
-    if open || !word.is_empty() {
-        words.push(word);
+    end_word(&mut words, &mut word, &mut open);
+    if !words.is_empty() {
+        segments.push(words);
     }
-    words
+    segments
 }
 
 fn identifiers(pattern: &str) -> Vec<String> {
@@ -208,29 +277,36 @@ fn identifiers(pattern: &str) -> Vec<String> {
 }
 
 /// Where each of `names` is defined outside the tests, as one line per
-/// definition, for names defined in at most `MAX_PLACES` places.
+/// definition, for names defined in at most `MAX_PLACES` places. Nothing is
+/// said when the walk did not read every file or not every matching file
+/// could be read, since a definition left unread could make a name common.
 fn defined(place: &Place<'_>, names: &[String], until: Instant) -> Vec<(Span, String)> {
     let terms: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
     let left = until.saturating_duration_since(Instant::now());
     let walk = walk_exact(place.root, &terms, &[], &[], (names, &Vec::new), left);
+    if !walk.complete {
+        return Vec::new();
+    }
     let files: Vec<String> = walk
         .files
         .into_iter()
         .filter(|path| !test_file(path))
         .collect();
+    if files.len() > MAX_FILES {
+        return Vec::new();
+    }
     let home = place.guard_home;
     let texts = screened_texts(home, place.root, place.harness, &files, MAX_FILES, until);
+    if texts.len() < files.len() {
+        return Vec::new();
+    }
     let mut found: Vec<(Span, String)> = Vec::new();
     for name in names {
         let mut places = Vec::new();
         for (path, text) in &texts {
             let lines: Vec<&str> = text.lines().collect();
             for section in sections(path, &lines) {
-                let opening = lines
-                    .get(section.start - 1..section.end)
-                    .unwrap_or_default();
-                let named = opening.iter().find_map(|line| written_name(line));
-                if named.as_deref() == Some(name.as_str()) {
+                if named(&lines, &section).as_deref() == Some(name.as_str()) {
                     places.push((path.clone(), section.start, section.end));
                 }
             }
@@ -249,9 +325,13 @@ fn defined(place: &Place<'_>, names: &[String], until: Instant) -> Vec<(Span, St
 /// Each failing test a pytest run names, where it is and which project
 /// definitions its body calls.
 fn failing(place: &Place<'_>, output: &str, until: Instant) -> Vec<(Span, String)> {
-    let mut tests: Vec<(String, String)> = Vec::new();
+    let mut tests: Vec<(String, Option<String>, String)> = Vec::new();
     for capture in FAILED.captures_iter(output) {
-        let test = (capture[1].to_owned(), capture[2].to_owned());
+        let test = (
+            capture[1].to_owned(),
+            capture.get(2).map(|class| class.as_str().to_owned()),
+            capture[3].to_owned(),
+        );
         if !tests.contains(&test) {
             tests.push(test);
         }
@@ -260,10 +340,13 @@ fn failing(place: &Place<'_>, output: &str, until: Instant) -> Vec<(Span, String
         }
     }
     let mut found = Vec::new();
-    for (path, name) in tests {
+    for (reported, class, name) in tests {
         if Instant::now() >= until {
             break;
         }
+        let Some(path) = test_path(place, &reported) else {
+            continue;
+        };
         let home = place.guard_home;
         let texts = screened_texts(
             home,
@@ -277,15 +360,21 @@ fn failing(place: &Place<'_>, output: &str, until: Instant) -> Vec<(Span, String
             continue;
         };
         let lines: Vec<&str> = text.lines().collect();
-        let Some(section) = sections(&path, &lines).into_iter().find(|section| {
-            let body = lines
-                .get(section.start - 1..section.end)
-                .unwrap_or_default();
-            body.iter().find_map(|line| written_name(line)).as_deref() == Some(name.as_str())
+        let all = sections(&path, &lines);
+        let within = |section: &Section| match &class {
+            None => true,
+            Some(class) => all.iter().any(|outer| {
+                named(&lines, outer).as_deref() == Some(class.as_str())
+                    && outer.start <= section.start
+                    && section.end <= outer.end
+            }),
+        };
+        let Some(section) = all.iter().find(|section| {
+            named(&lines, section).as_deref() == Some(name.as_str()) && within(section)
         }) else {
             continue;
         };
-        let body = lines[section.start - 1..section.end].join("\n");
+        let body = lines[section.start - 1..section.end.min(lines.len())].join("\n");
         let mut callees: Vec<String> = Vec::new();
         for capture in CALL.captures_iter(&body) {
             let called = capture[1].to_owned();
@@ -295,24 +384,56 @@ fn failing(place: &Place<'_>, output: &str, until: Instant) -> Vec<(Span, String
         }
         callees.truncate(8);
         let places = defined(place, &callees, until);
-        let named: Vec<String> = places
+        let calls: Vec<String> = places
             .iter()
             .take(MAX_CALLEES)
             .map(|(_, line)| line.replacen(" is at ", " at ", 1))
             .collect();
-        let tail = if named.is_empty() {
+        let tail = if calls.is_empty() {
             String::new()
         } else {
-            format!("; it calls {}", named.join(", "))
+            format!("; it calls {}", calls.join(", "))
+        };
+        let test = match &class {
+            Some(class) => format!("{class}::{name}"),
+            None => name.clone(),
         };
         let (start, end) = (section.start, section.end);
         let span = Span::new(&path, start as u64, end as u64, MARK);
         found.push((
             span,
-            format!("Failing {name} is at {path}:{start}-{end}{tail}"),
+            format!("Failing {test} is at {path}:{start}-{end}{tail}"),
         ));
     }
     found
+}
+
+/// The name a section defines, read from its header past any decorators.
+fn named(lines: &[&str], section: &Section) -> Option<String> {
+    written_name(opening(lines, section))
+}
+
+/// The project-relative path of a test file pytest reported. Pytest names
+/// it from its root directory, which is the directory the command ran in or
+/// one above it, so each is tried from the working directory up to the
+/// project root.
+fn test_path(place: &Place<'_>, reported: &str) -> Option<String> {
+    if Path::new(reported).is_absolute() || reported.split('/').any(|part| part == "..") {
+        return None;
+    }
+    let mut directory: Option<PathBuf> = Some(place.cwd.to_path_buf());
+    while let Some(here) = directory {
+        let relative = here.strip_prefix(place.root).ok()?;
+        let candidate = relative.join(reported);
+        if place.root.join(&candidate).is_file() {
+            return candidate.to_str().map(str::to_owned);
+        }
+        if here == place.root {
+            return None;
+        }
+        directory = here.parent().map(Path::to_path_buf);
+    }
+    None
 }
 
 fn command(input: &Value) -> &str {
@@ -328,19 +449,17 @@ fn output(payload: &Value) -> &str {
         .unwrap_or("")
 }
 
-/// The lines, cut at a line boundary to `MAX_CHARS`.
-fn fit(lines: &[String]) -> String {
-    let mut note = String::new();
-    for line in lines {
-        if note.len() + line.len() + 1 > MAX_CHARS {
-            break;
+/// How many of the lines fit in `MAX_CHARS`, cut at a line boundary.
+fn fit(lines: &[(Option<Span>, String)]) -> usize {
+    let mut used = 0;
+    for (kept, (_, line)) in lines.iter().enumerate() {
+        let next = used + line.len() + usize::from(kept > 0);
+        if next > MAX_CHARS {
+            return kept;
         }
-        if !note.is_empty() {
-            note.push('\n');
-        }
-        note.push_str(line);
+        used = next;
     }
-    note
+    lines.len()
 }
 
 #[cfg(test)]
