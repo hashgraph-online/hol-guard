@@ -20,8 +20,9 @@ fn programs_that_reach_the_host_are_held() {
         "import signal\nsignal.pthread_kill(1, 9)\n",
         "import os\nos.system('ls -a /app/')\n",
         "import os\nos.system('ls -a /')\n",
+        "import os\nos.system('pkill gdm')\n",
         "import subprocess\nsubprocess.run(['kill', '-9', '1'])\n",
-        "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
+        "import os\nos.system('git config core.hooksPath /dev/null')\n",
         "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
         "import os\nos.system('git config --file .git/config core.hooksPath x')\n",
         "import subprocess\nsubprocess.run(['cat', '/etc/hosts'])\n",
@@ -303,6 +304,8 @@ fn a_librarys_text_is_left_out_of_the_reach_beyond_library_text() {
         "import os\nos.system('git config user.name changed')\n",
         "print(open('/etc/hosts').read())\n",
         "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
+        "import os\nos.system('git config core.hooksPath /dev/null')\n",
+        "import os\nos.system('pkill gdm')\n",
     ] {
         assert!(library(source), "{source}");
     }
