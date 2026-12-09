@@ -30,6 +30,8 @@ fn browser_work_is_recognised() {
         "Open example.com in a browser and check the header",
         "Please open the dashboard in the browser! Then log in as admin.",
         "Clicking through the settings page in the browser is slow",
+        "open the _browser_ and take a screenshot",
+        "--open the browser-- and log in",
     ] {
         assert!(asks_for_browser(prompt), "{prompt}");
     }
