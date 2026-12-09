@@ -662,7 +662,12 @@ fn review_source(
             let repository_file = [path.as_path(), Path::new(candidate), Path::new(&target)]
                 .iter()
                 .any(|path| repository_git_config_path(path) || repository_git_pointer_path(path));
-            if !repository_file && image_source::is_raster_image(&read.bytes) {
+            // Only Watch mode passes the image on: no rule reads an image's
+            // pixels, so enforcement keeps withholding it.
+            if request.observe_mode
+                && !repository_file
+                && image_source::is_raster_image(&read.bytes)
+            {
                 return image_source::review_image_note(request, source);
             }
             return inconclusive_source();

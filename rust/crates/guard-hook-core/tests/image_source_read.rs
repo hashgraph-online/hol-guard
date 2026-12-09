@@ -75,7 +75,7 @@ fn image_read(root: &std::path::Path, path: &str, note: &str) -> NativeHookReque
         home_dir: root.to_string_lossy().into(),
         guard_home: root.join("guard").to_string_lossy().into(),
         source_ref_external_allowed: true,
-        observe_mode: false,
+        observe_mode: true,
         deadline_budget_ms: Some(750),
     }
 }
@@ -99,14 +99,17 @@ fn an_image_read_is_still_held_to_the_presented_note() {
     std::fs::write(root.0.join("scene.png"), PNG).unwrap();
     let token = format!("{}{}", ["gh", "p_"].concat(), "b".repeat(30));
     let leaked = image_read(&root.0, "scene.png", &format!("{NOTE} {token}"));
-    assert_eq!(review_post_tool(&leaked).reason_code, "output_secret_match");
+    assert_eq!(
+        review_post_tool(&leaked).reason_code,
+        "observe_output_secret_match"
+    );
 
     // The digest must describe the complete presented note.
     let mut mismatch = image_read(&root.0, "scene.png", NOTE);
     mismatch.payload["guard_source_ref"]["output_chars"] = json!(1);
     assert_eq!(
         review_post_tool(&mismatch).reason_code,
-        "no_output_to_review"
+        "observe_no_output_to_review"
     );
 }
 
@@ -115,12 +118,12 @@ fn other_binary_files_stay_withheld() {
     let root = TestRoot::new();
     std::fs::write(root.0.join("notes.db"), b"SQLite format 3\0\0\0").unwrap();
     let result = review_post_tool(&image_read(&root.0, "notes.db", NOTE));
-    assert_eq!(result.reason_code, "no_output_to_review");
+    assert_eq!(result.reason_code, "observe_no_output_to_review");
 
     // A PNG name does not make other bytes an image.
     std::fs::write(root.0.join("fake.png"), b"\0\0\0\0binary").unwrap();
     let result = review_post_tool(&image_read(&root.0, "fake.png", NOTE));
-    assert_eq!(result.reason_code, "no_output_to_review");
+    assert_eq!(result.reason_code, "observe_no_output_to_review");
 }
 
 #[test]
@@ -129,6 +132,16 @@ fn text_that_starts_like_an_image_keeps_the_source_proof() {
     let token = format!("{}{}", ["gh", "p_"].concat(), "b".repeat(30));
     std::fs::write(root.0.join("notes.txt"), format!("GIF89a {token}\n")).unwrap();
     let result = review_post_tool(&image_read(&root.0, "notes.txt", NOTE));
-    assert_ne!(result.reason_code, "output_scan_allow");
-    assert_ne!(result.model_output_action, "allow_original");
+    assert_eq!(result.reason_code, "observe_source_secret_match");
+}
+
+#[test]
+fn enforcement_keeps_withholding_an_image_read() {
+    let root = TestRoot::new();
+    std::fs::write(root.0.join("scene.png"), PNG).unwrap();
+    let mut enforced = image_read(&root.0, "scene.png", NOTE);
+    enforced.observe_mode = false;
+    let result = review_post_tool(&enforced);
+    assert_eq!(result.reason_code, "no_output_to_review");
+    assert_eq!(result.model_output_action, "block");
 }
