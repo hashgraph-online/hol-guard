@@ -114,4 +114,5 @@ def test_unavailable_risk_signals_keep_the_review(monkeypatch: pytest.MonkeyPatc
     assert result["minimum_action"] == "review"
     assert result["signals"] == []
     steps = {step["step"]: step["result"] for step in result["trace"]}
-    assert steps["artifact-risk-signals"] == "unavailable"
+    assert steps["risk-signal-derivation"] == "unavailable"
+    assert [step["step"] for step in result["trace"]].count("risk-signal-derivation") == 1

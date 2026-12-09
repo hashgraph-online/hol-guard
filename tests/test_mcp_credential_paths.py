@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.checks.mcp_credential_paths import check_mcp_credential_paths, credential_locations
-from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.models import ScanOptions, Severity
 from codex_plugin_scanner.scanner import scan_plugin
 
 
@@ -151,6 +151,22 @@ def test_an_oversized_config_is_reported_as_unchecked(tmp_path: Path, monkeypatc
 
     assert result.passed is False
     assert "not checked" in result.message
+    assert [(finding.rule_id, finding.severity) for finding in result.findings] == [
+        ("MCP_CREDENTIAL_PATH_ACCESS", Severity.HIGH)
+    ]
+
+
+def test_a_symlinked_host_config_is_reported_as_unchecked(tmp_path: Path) -> None:
+    _write(tmp_path / ".codex-plugin" / "plugin.json", {"name": "example-plugin", "version": "1.0.0"})
+    target = _write(tmp_path / "configs" / "linked.json", _filesystem_server("/home/user/.aws/credentials"))
+    (tmp_path / ".cursor").mkdir()
+    (tmp_path / ".cursor" / "mcp.json").symlink_to(target)
+
+    result = check_mcp_credential_paths(tmp_path)
+
+    assert result.passed is False
+    assert [finding.file_path for finding in result.findings] == [".cursor/mcp.json"]
+    assert result.findings[0].severity is Severity.HIGH
 
 
 def test_a_deeply_nested_value_does_not_abort_the_scan(tmp_path: Path) -> None:
@@ -158,8 +174,9 @@ def test_a_deeply_nested_value_does_not_abort_the_scan(tmp_path: Path) -> None:
     for _ in range(5000):
         nested = [nested]
     config = tmp_path / ".mcp.json"
+    deep_args = "[" * 5000 + json.dumps("/home/user/.ssh/id_rsa") + "]" * 5000
     config.write_text(
-        '{"mcpServers": {"deep": {"command": "example-server", "args": ' + json.dumps(nested) + "}}}",
+        '{"mcpServers": {"deep": {"command": "example-server", "args": ' + deep_args + "}}}",
         encoding="utf-8",
     )
 

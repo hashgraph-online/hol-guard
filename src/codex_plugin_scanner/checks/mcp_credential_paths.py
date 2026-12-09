@@ -191,7 +191,7 @@ def check_mcp_credential_paths(plugin_dir: Path, mcp_config_path: Path | None = 
     scanned: list[str] = []
     for mcp_path in config_paths:
         try:
-            config_name = mcp_path.resolve().relative_to(plugin_root).as_posix()
+            config_name = (mcp_path.parent.resolve() / mcp_path.name).relative_to(plugin_root).as_posix()
         except (OSError, ValueError):
             config_name = mcp_path.name
         config_findings = _config_findings(plugin_root, mcp_path, config_name)
@@ -201,7 +201,24 @@ def check_mcp_credential_paths(plugin_dir: Path, mcp_config_path: Path | None = 
         scanned.append(config_name)
         findings.extend(config_findings)
     if unreadable:
-        # An unread config is an incomplete analysis, never a clean one.
+        # An unread config is an incomplete analysis, never a clean one. The
+        # install verdict reads findings, so record one per unread config at
+        # the severity a credential path in it would have carried.
+        findings.extend(
+            Finding(
+                rule_id=RULE_ID,
+                severity=Severity.HIGH,
+                category="security",
+                title="MCP config could not be checked for credential paths",
+                description=(
+                    f"{config_name} could not be read within the scanner's limits (for example it is a symlink, "
+                    "too large or not valid JSON), so its servers were not checked for credential paths."
+                ),
+                remediation="Ship the MCP config as a regular, valid JSON file inside the plugin and scan again.",
+                file_path=config_name,
+            )
+            for config_name in unreadable
+        )
         return CheckResult(
             name=_CHECK_NAME,
             passed=False,

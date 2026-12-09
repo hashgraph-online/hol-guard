@@ -406,6 +406,11 @@ def inspect_command(
                 }
 
             signals = ()
+            risk_step = {
+                "step": "risk-signal-derivation",
+                "result": "completed",
+                "detail": "Derived 0 existing Guard risk signal(s) from the classified artifact.",
+            }
             if match is not None:
                 artifact = build_tool_action_request_artifact(
                     "guard-cli",
@@ -421,12 +426,14 @@ def inspect_command(
                 except NativeArtifactRiskError:
                     # Risk signals are explanatory. Without the resident they
                     # are omitted; the classification and floor still stand.
-                    trace.append(
-                        {
-                            "step": "artifact-risk-signals",
-                            "result": "unavailable",
-                            "detail": "Native risk signals were unavailable; the review floor is unchanged.",
-                        }
+                    risk_step = {
+                        "step": "risk-signal-derivation",
+                        "result": "unavailable",
+                        "detail": "Native risk signals were unavailable; the review floor is unchanged.",
+                    }
+                else:
+                    risk_step["detail"] = (
+                        f"Derived {len(signals)} existing Guard risk signal(s) from the classified artifact."
                     )
             extensions_by_id = {owned.extension.extension_id: owned.extension for owned in evaluation.matches}
             trace.extend(
@@ -441,11 +448,7 @@ def inspect_command(
                         "result": ",".join(owned.match.rule.rule_id for owned in evaluation.matches) or "unowned",
                         "detail": "Selected every matching structured rule without making a policy decision.",
                     },
-                    {
-                        "step": "risk-signal-derivation",
-                        "result": "completed",
-                        "detail": f"Derived {len(signals)} existing Guard risk signal(s) from the classified artifact.",
-                    },
+                    risk_step,
                 )
             )
             classification_reason = (
