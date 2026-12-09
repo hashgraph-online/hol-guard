@@ -80,16 +80,25 @@ fn reads_the_same_without_prefix(rest: &str) -> bool {
                 return false;
             }
             let stem = name.split('.').next().unwrap_or(name).trim_end();
-            let stem = stem.as_bytes();
-            let device = [&b"CON"[..], b"PRN", b"AUX", b"NUL"]
+            let device = ["CON", "PRN", "AUX", "NUL"]
                 .iter()
                 .any(|device| stem.eq_ignore_ascii_case(device))
-                || (stem.len() == 4
-                    && (stem[..3].eq_ignore_ascii_case(b"COM")
-                        || stem[..3].eq_ignore_ascii_case(b"LPT"))
-                    && matches!(stem[3], b'1'..=b'9'));
+                || numbered_port(stem);
             !device
         })
+}
+
+/// `COM1`-`COM9` and `LPT1`-`LPT9`, and the superscript `COM¹`, `COM²`,
+/// `COM³` (and `LPT` forms) Windows also reserves.
+fn numbered_port(stem: &str) -> bool {
+    let (Some(port), Some(number)) = (stem.get(..3), stem.get(3..)) else {
+        return false;
+    };
+    (port.eq_ignore_ascii_case("COM") || port.eq_ignore_ascii_case("LPT"))
+        && matches!(
+            number,
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "\u{b9}" | "\u{b2}" | "\u{b3}"
+        )
 }
 
 #[cfg(test)]
