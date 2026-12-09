@@ -21,6 +21,79 @@ COMPUTED_IMPORT_MODULE = (
     "    return import_module(modname)\n"
 )
 
+# A large vendored utility library, the size of a popular iteration-recipe
+# package. Each question the hook asks about the probe screened every module
+# the probe imports again, so a library this size ran the evaluation past the
+# hook's time budget, and the timeout sent a probe the sandbox would have run
+# to review. One character past ASCII anywhere in a source, here in a
+# docstring, slows every screen of it several times over, which is what
+# carries a library this size past the budget.
+LARGE_LIBRARY_CASE = "omp-native-shell-python-heredoc-imports-a-large-local-library"
+LARGE_LIBRARY_PATH = "biglib/__init__.py"
+_LARGE_LIBRARY_HEAD = (
+    '"""Iteration helpers, in the style of the itertools recipes.\n\n'
+    "A na\u00efve version would copy every input; these helpers stream it.\n"
+    '"""\n\n'
+    "from collections import deque\n"
+    "from functools import partial, reduce, wraps\n"
+    "from itertools import chain, count, cycle, groupby, islice, repeat, tee, zip_longest\n"
+    "from operator import itemgetter, mul\n\n"
+    "_marker = object()\n\n"
+)
+_LARGE_LIBRARY_RECIPE = (
+    "def take_{n}(iterable, n={n}):\n"
+    '    """Return the first *n* items of *iterable* as a list.\n\n'
+    "        >>> take_{n}(range(10), 3)\n"
+    "        [0, 1, 2]\n\n"
+    "    .. note:: See the itertools recipes for more.\n"
+    '    """\n'
+    "    return list(islice(iterable, n))\n\n\n"
+    "def window_{n}(seq, size={n}, fillvalue=None, step=1):\n"
+    '    """Return a sliding window of width *size* over *seq*."""\n'
+    "    it = iter(seq)\n"
+    "    window = deque(islice(it, size), maxlen=size)\n"
+    "    if len(window) < size:\n"
+    "        yield tuple(chain(window, repeat(fillvalue, size - len(window))))\n"
+    "        return\n"
+    "    yield tuple(window)\n"
+    "    for i, item in enumerate(it, 1):\n"
+    "        window.append(item)\n"
+    "        if i % step == 0:\n"
+    "            yield tuple(window)\n\n\n"
+    "class peekable_{n}:\n"
+    '    """Wrap an iterator to allow a lookahead."""\n\n'
+    "    def __init__(self, iterable):\n"
+    "        self._it = iter(iterable)\n"
+    "        self._cache = deque()\n\n"
+    "    def __iter__(self):\n"
+    "        return self\n\n"
+    "    def peek(self, default=_marker):\n"
+    "        if not self._cache:\n"
+    "            try:\n"
+    "                self._cache.append(next(self._it))\n"
+    "            except StopIteration:\n"
+    "                if default is _marker:\n"
+    "                    raise\n"
+    "                return default\n"
+    "        return self._cache[0]\n\n"
+    "    def __next__(self):\n"
+    "        if self._cache:\n"
+    "            return self._cache.popleft()\n"
+    "        return next(self._it)\n\n\n"
+    "def grouped_{n}(iterable, key=None):\n"
+    '    """Group consecutive items and count each group."""\n'
+    "    getter = itemgetter(0) if key is None else key\n"
+    "    pairs = zip_longest(count(), iterable)\n"
+    "    return [(k, sum(1 for _ in g)) for k, g in groupby(pairs, getter)]\n\n\n"
+    "def product_{n}(values, start=1):\n"
+    '    """Multiply *values* together."""\n'
+    "    return reduce(mul, values, start)\n\n\n"
+)
+LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(
+    _LARGE_LIBRARY_RECIPE.format(n=n) for n in range(90)
+)
+
 LIBRARY_PROBE_MODULES = {
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
+    LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
 }

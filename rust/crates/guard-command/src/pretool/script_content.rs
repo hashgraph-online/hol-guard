@@ -29,6 +29,7 @@ mod workspace_imports;
 pub(in crate::pretool) use workspace_imports::clean_within;
 mod python_search_paths;
 pub(in crate::pretool) mod read_only;
+pub(in crate::pretool) mod screen_cache;
 mod script_arguments;
 mod source_lines;
 mod system_files;
@@ -70,7 +71,7 @@ const NODE_VALUE_OPTIONS: &[&str] = &[
 ];
 const PYTHON_VALUE_OPTIONS: &[&str] = &["-W", "-X", "--check-hash-based-pycs"];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(in crate::pretool) enum Language {
     Python,
     Node,
@@ -866,16 +867,15 @@ fn assess_programs(
         let mut found = Findings::default();
         let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
+        let scope = (language, fed_python, graph.facts());
         for source in &sources {
-            let code = code_lines(language, source);
-            found.network |= match language {
-                Language::Python => python_network(&code),
-                Language::Node => NODE_NETWORK.is_match(&code),
-            };
-            found.credential_store |= CREDENTIAL_STORE.is_match(&code);
-            found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
-            found.host_reach_beyond_dynamic_code |=
-                fed_python && host_reach::python_reaches_host_beyond_dynamic_code(source, &graph);
+            let screened = screen_cache::screened(&scope, source, || {
+                screen(language, fed_python, source, &graph)
+            });
+            found.network |= screened.network;
+            found.credential_store |= screened.credential_store;
+            found.host_reach |= screened.host_reach;
+            found.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline
@@ -892,6 +892,27 @@ fn assess_programs(
         findings.push(found);
     }
     findings
+}
+
+/// What the screens find in one `source` of a program in `language`; host
+/// reach is screened only for Python fed on standard input.
+fn screen(
+    language: Language,
+    fed_python: bool,
+    source: &str,
+    graph: &host_reach::Graph,
+) -> screen_cache::Screened {
+    let code = code_lines(language, source);
+    screen_cache::Screened {
+        network: match language {
+            Language::Python => python_network(&code),
+            Language::Node => NODE_NETWORK.is_match(&code),
+        },
+        credential_store: CREDENTIAL_STORE.is_match(&code),
+        host_reach: fed_python && host_reach::python_reaches_host(source, graph),
+        host_reach_beyond_dynamic_code: fed_python
+            && host_reach::python_reaches_host_beyond_dynamic_code(source, graph),
+    }
 }
 
 /// Whether one launched program both reads a credential store and uses the

@@ -373,6 +373,7 @@ pub mod pretool_prompt_secret_requests;
 pub mod pretool_prompt_tool_info;
 pub mod pretool_prompt_url_paths;
 pub mod pretool_pytest_contained_route;
+pub mod pretool_python_heredoc_large_package;
 pub mod pretool_python_heredoc_local_pythonpath;
 pub mod pretool_python_heredoc_programs;
 pub mod pretool_python_heredoc_workspace_path;
