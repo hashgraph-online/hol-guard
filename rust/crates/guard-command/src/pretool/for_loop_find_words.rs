@@ -80,7 +80,7 @@ const FIND_ACTIONS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir", "-delete",
 fn loop_opener(before: &str) -> Option<&str> {
     let header = before.trim_end().strip_suffix("in")?.trim_end();
     let name_start = header.rfind([' ', '\t'])? + 1;
-    Some(header[..name_start].trim_end().strip_suffix("for")?)
+    header[..name_start].trim_end().strip_suffix("for")
 }
 
 /// Whether every step in `opener`, the commands that run before the loop, is
