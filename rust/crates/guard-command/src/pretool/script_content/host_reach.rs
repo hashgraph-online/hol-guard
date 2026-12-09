@@ -344,30 +344,65 @@ fn formatted_value(body: &str, raw: bool, reaches: &mut bool) -> Option<String> 
     Some(fill(&vec![0; fields.len()]))
 }
 
+/// One string literal `STRING` matched: where its prefix starts, the prefix
+/// (`rb`, `f`, or the identifier the scan ran into), the body between its
+/// quotes, and where it ends.
+struct Matched<'a> {
+    start: usize,
+    word: &'a str,
+    body: &'a str,
+    end: usize,
+}
+
+/// The string literals `STRING` matches in `code`, split from the matched
+/// text rather than through capture groups. Resolving the groups runs the
+/// regex crate's slower capturing engine over every long docstring; the
+/// split is exact because the prefix holds no quote, and a match that opens
+/// with three quotes can only be the triple-quoted branch (a one-quote match
+/// opening that way is `""`, two characters).
+fn matched(code: &str) -> impl Iterator<Item = Matched<'_>> {
+    STRING.find_iter(code).map(|found| {
+        let text = found.as_str();
+        let open = text.find(['"', '\'']).unwrap_or(text.len());
+        let (word, quoted) = text.split_at(open);
+        let quotes = if quoted.starts_with("\"\"\"") || quoted.starts_with("\'\'\'") {
+            3
+        } else {
+            1
+        };
+        let body = quoted
+            .get(quotes..quoted.len().saturating_sub(quotes))
+            .unwrap_or_default();
+        Matched {
+            start: found.start(),
+            word,
+            body,
+            end: found.end(),
+        }
+    })
+}
+
 /// The string literals in `code`, read as the values Python gives them. A
 /// formatted string's field expressions are scanned as code of their own;
 /// `reaches` records one that reaches past the workspace.
 fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
-    STRING
-        .captures_iter(code)
-        .filter_map(|captures| {
-            let word = captures.get(1)?;
-            let whole = captures.get(0)?;
-            let body = captures.iter().skip(2).flatten().next()?;
-            let prefix = word.len() <= 2 && word.as_str().chars().all(|c| "rbufRBUF".contains(c));
-            let raw = prefix && word.as_str().contains(['r', 'R']);
-            let formatted = prefix && word.as_str().contains(['f', 'F']);
-            let bytes = prefix && word.as_str().contains(['b', 'B']);
+    matched(code)
+        .map(|literal| {
+            let word = literal.word;
+            let prefix = word.len() <= 2 && word.chars().all(|c| "rbufRBUF".contains(c));
+            let raw = prefix && word.contains(['r', 'R']);
+            let formatted = prefix && word.contains(['f', 'F']);
+            let bytes = prefix && word.contains(['b', 'B']);
             let value = if formatted {
-                formatted_value(body.as_str(), raw, reaches)
+                formatted_value(literal.body, raw, reaches)
             } else {
-                literal_value(body.as_str(), raw, bytes)
+                literal_value(literal.body, raw, bytes)
             };
-            Some(Literal {
-                start: word.start(),
-                end: whole.end(),
+            Literal {
+                start: literal.start,
+                end: literal.end,
                 value,
-            })
+            }
         })
         .collect()
 }
@@ -375,9 +410,7 @@ fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
 /// The byte span of every string literal `STRING` finds in `code`, in
 /// source order.
 pub(super) fn literal_spans(code: &str) -> Vec<(usize, usize)> {
-    let mut unused = false;
-    literals(code, &mut unused)
-        .iter()
+    matched(code)
         .map(|literal| (literal.start, literal.end))
         .collect()
 }
@@ -528,3 +561,7 @@ fn reaches_beyond_dynamic_code(code: &str, views: &[String], graph: &Graph) -> b
 #[cfg(test)]
 #[path = "host_reach_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "host_reach_decode_tests.rs"]
+mod decode_tests;
