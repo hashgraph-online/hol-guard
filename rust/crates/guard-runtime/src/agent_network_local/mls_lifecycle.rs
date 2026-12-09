@@ -1,4 +1,4 @@
-use super::core::{gate, load, save};
+use super::core::{gate, invite_public_key, load, save};
 use super::delivery::bounded_ascii;
 use super::*;
 use crate::agent_network_mls::{
@@ -149,19 +149,29 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     let mut state = load(home);
     let Some(network_index) = state
         .networks
-        .iter_mut()
+        .iter()
         .position(|network| network.network_id == network_id)
     else {
         return (404, json!({"error":"network_not_found"}));
     };
-    if let Some(receipt) = state.networks[network_index].mls_removal_receipt.as_ref() {
-        if receipt.request_id != request_id {
-            return (409, json!({"error":"network_mls_removal_in_flight"}));
+    if let Some(receipt) = state.networks[network_index]
+        .mls_removal_receipts
+        .iter()
+        .find(|receipt| receipt.request_id == request_id)
+    {
+        if receipt.member_index != member_index {
+            return (409, json!({"error":"network_mls_removal_request_conflict"}));
         }
         return (
             201,
             json!({"network_id":network_id,"commit":receipt.commit,"state":"member_removed","deduplicated":true,"plaintext":false}),
         );
+    }
+    let Some(owner_public_key) = state.networks[network_index].owner_public_key.as_deref() else {
+        return (403, json!({"error":"network_owner_required"}));
+    };
+    if invite_public_key(&state.device_secret).as_deref() != Some(owner_public_key) {
+        return (403, json!({"error":"network_owner_required"}));
     }
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
@@ -175,16 +185,16 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     };
     let network = &mut state.networks[network_index];
     network.mls_snapshot = Some(encode(&snapshot));
-    network.mls_removal_receipt = Some(MlsRemovalReceipt {
+    let receipt = MlsRemovalReceipt {
         request_id,
         member_index,
         commit: encode(&commit),
-    });
-    let commit = network
-        .mls_removal_receipt
-        .as_ref()
-        .map(|receipt| receipt.commit.clone())
-        .expect("removal receipt stored");
+    };
+    let commit = receipt.commit.clone();
+    network.mls_removal_receipts.push(receipt);
+    if network.mls_removal_receipts.len() > 32 {
+        network.mls_removal_receipts.remove(0);
+    }
     if save(home, &state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
     }

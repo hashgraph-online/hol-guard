@@ -80,8 +80,8 @@ struct Network {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mls_snapshot: Option<String>,
     #[cfg(feature = "agent_network_mls")]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    mls_removal_receipt: Option<MlsRemovalReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_removal_receipts: Vec<MlsRemovalReceipt>,
 }
 
 #[cfg(feature = "agent_network_mls")]

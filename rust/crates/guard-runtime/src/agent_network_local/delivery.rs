@@ -19,6 +19,9 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !guard_contracts::envelope_lifetime_valid(&envelope, std::time::SystemTime::now()) {
+        return (400, json!({"error":"message_expired_or_invalid_lifetime"}));
+    }
     let mut state = load(home);
     if !state
         .networks
