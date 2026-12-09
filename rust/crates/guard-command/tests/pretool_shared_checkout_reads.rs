@@ -134,11 +134,14 @@ fn an_rg_files_listing_that_climbs_owes_what_the_directory_spelled_whole_owes() 
         &[
             "printf 'project files\\n' && pwd && rg --files -g 'AGENTS.md' -g '!node_modules' -g '!vendor' . .. 2>/dev/null | head -80 && printf 'sibling\\n' && ls -la ~/code/service-api".to_owned(),
             "rg --files ..".to_owned(),
+            // `--files` may follow the operand it lists.
+            "rg .. --files".to_owned(),
             format!("rg --files {parent}"),
         ],
         &strings(&[
             // Content search over the parent reaches the sibling's `.env`.
             "rg -n TODO ..",
+            "rg TODO .. -n",
             "rg --files --hidden ..",
             "rg --files -g '.env' ..",
             "rg --files ../../.ssh",

@@ -100,6 +100,9 @@ fn a_names_only_listing_steps_over_the_hidden_entries_it_skips() {
         "rg --files -g '*.ts' ~/scratch",
         // `--files` is as often spelled after its operands as before them.
         "rg ~/scratch --files",
+        // `..` is resolved the way the kernel resolves it, from the real
+        // working directory, so the walk screens the tree `rg` lists.
+        "rg --files ../scratch",
         "rg --files ~/scratch ~/scratch/preserved",
     ] {
         check(&f, command, true);
@@ -122,8 +125,10 @@ fn a_listing_that_could_name_or_read_more_keeps_its_review() {
         // The same root, with the flag after it: a listing proves its roots
         // wherever `--files` is spelled.
         "rg ~/store --files",
-        // A parent component leaves the tree these screens walked.
-        "rg --files ../scratch",
+        // A parent component is folded against the real working directory,
+        // so it reaches the same screens the directory spelled whole does.
+        "rg --files ../store",
+        "rg --files ../keys",
     ] {
         check(&f, command, false);
     }

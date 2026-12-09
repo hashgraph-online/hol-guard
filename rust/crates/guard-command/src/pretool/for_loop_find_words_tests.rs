@@ -59,6 +59,8 @@ fn any_path_or_shape_the_list_cannot_be_written_as_stays_opaque() {
         "for d in a b; do for f in $(find src -type f); do cat \"$f\"; done; cd ..; done",
         "source ./env.sh; for f in $(find src -type f); do cat \"$f\"; done",
         ". ./env.sh; for f in $(find src -type f); do cat \"$f\"; done",
+        // A name the shell would not take, read without slicing inside it.
+        "for \u{e9} in $(find src -type f); do echo ok; done",
         "eval \"$X\"; for f in $(find src -type f); do cat \"$f\"; done",
     ] {
         assert_eq!(expand(command, cwd), None, "{command}");

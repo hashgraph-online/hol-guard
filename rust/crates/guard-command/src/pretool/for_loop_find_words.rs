@@ -35,7 +35,11 @@ const MAX_DEPTH: usize = 16;
 /// one of them cannot be written out.
 pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
     let cwd = Path::new(cwd?);
-    if !cwd.is_absolute() || command.contains("IFS") || moves_directory(command) {
+    if !cwd.is_absolute()
+        || !command.is_ascii()
+        || command.contains("IFS")
+        || moves_directory(command)
+    {
         return None;
     }
     let mut out = String::with_capacity(command.len());
