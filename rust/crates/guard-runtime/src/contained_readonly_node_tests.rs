@@ -39,6 +39,15 @@ fn only_an_outright_allow_or_a_transform_runs_vitest_route_lets_the_help_run() {
     }));
     assert!(allowed(&default_floor, false));
     assert!(allowed(&default_floor, true));
+    // The same answer as Claude Code's resident writes it: the allow is the
+    // hook's verdict, with no top-level decision.
+    let claude_floor = response(json!({
+        "continue": true,
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
+        "policy_action": "warn",
+        "reason_code": "native_policy_warning",
+    }));
+    assert!(allowed(&claude_floor, false));
     // The transform image runs under Vitest's route, so a run that starts
     // one may read the help as that route; no other run may.
     let vitest = response(json!({

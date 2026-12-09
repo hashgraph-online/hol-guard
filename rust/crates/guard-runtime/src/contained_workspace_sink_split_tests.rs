@@ -166,7 +166,30 @@ fn a_proven_answer_is_an_allow_or_the_default_floor_warning() {
         "policy_action": "warn",
         "reason_code": "native_policy_warning",
     })));
+    // A Claude Code answer carries an allow only as the hook's verdict.
+    assert!(proves(serde_json::json!({
+        "continue": true,
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
+        "policy_action": "warn",
+        "reason_code": "native_policy_warning",
+    })));
     for refused in [
+        serde_json::json!({
+            "hookSpecificOutput": {"permissionDecision": "ask"},
+            "policy_action": "warn",
+            "reason_code": "native_policy_warning",
+        }),
+        serde_json::json!({
+            "decision": "deny",
+            "hookSpecificOutput": {"permissionDecision": "allow"},
+            "policy_action": "allow",
+        }),
+        serde_json::json!({
+            "decision": null,
+            "hookSpecificOutput": {"permissionDecision": "allow"},
+            "policy_action": "allow",
+        }),
+        serde_json::json!({ "policy_action": "allow" }),
         serde_json::json!({ "decision": "allow", "policy_action": "warn" }),
         serde_json::json!({
             "decision": "allow",

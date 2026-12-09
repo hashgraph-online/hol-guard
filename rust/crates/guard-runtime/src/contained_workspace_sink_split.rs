@@ -113,9 +113,24 @@ pub(super) fn proven(response: &Map<String, Value>) -> bool {
         Some("warn") => text("reason_code") == Some("native_policy_warning"),
         _ => false,
     };
-    text("decision") == Some("allow")
-        && plain
-        && response.get("observe_mode") != Some(&Value::Bool(true))
+    allows(response) && plain && response.get("observe_mode") != Some(&Value::Bool(true))
+}
+
+/// Whether the answer's verdict is allow. A Claude Code answer states a
+/// deny at the top level but an allow only as the hook's
+/// `permissionDecision`, so the nested verdict counts when no top-level one
+/// is given; a top-level verdict, when present, must itself be an allow.
+fn allows(response: &Map<String, Value>) -> bool {
+    match response.get("decision") {
+        Some(decision) => decision.as_str() == Some("allow"),
+        None => {
+            response
+                .get("hookSpecificOutput")
+                .and_then(|output| output.get("permissionDecision"))
+                .and_then(Value::as_str)
+                == Some("allow")
+        }
+    }
 }
 
 /// Run `script` on the host from `workspace`, with a search path that
