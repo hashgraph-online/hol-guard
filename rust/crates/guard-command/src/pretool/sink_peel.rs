@@ -371,18 +371,7 @@ pub(super) fn peel(
 /// outside the workspace it is in. A prefix the caller spelled is left alone,
 /// as `resolve` leaves it.
 pub(in crate::pretool) fn python_resolved(spelled: &Path, resolved: PathBuf) -> PathBuf {
-    let _ = spelled;
-    #[cfg(windows)]
-    let resolved = PathBuf::from(
-        crate::launch_identity_common::strip_generated_extended_prefix(
-            &spelled.to_string_lossy(),
-            resolved
-                .into_os_string()
-                .into_string()
-                .unwrap_or_else(|path| path.to_string_lossy().into_owned()),
-        ),
-    );
-    resolved
+    crate::windows_path_spelling::realpath_spelling(spelled, resolved)
 }
 
 /// Output passed through untouched, which a merge, a chain or a status label

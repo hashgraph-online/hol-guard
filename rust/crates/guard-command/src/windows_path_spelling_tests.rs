@@ -1,7 +1,7 @@
 //! The `\\?\` spelling `canonicalize` adds on Windows. Python's realpath drops
-//! it, and the pretool judges the workspace as the daemon spells it, so the
-//! lane has to settle the same text. The helper is plain string work, so the
-//! vectors run on every platform.
+//! it, and every lane that settles a path the Python side also settles has to
+//! spell the same text. The helper is plain string work, so the vectors run on
+//! every platform.
 
 use super::strip_generated_extended_prefix;
 
@@ -67,6 +67,8 @@ fn a_device_name_keeps_the_prefix() {
         r"\\?\C:\work\Com1",
         r"\\?\C:\work\lpt9.log",
         r"\\?\UNC\server\share\AUX",
+        "\\\\?\\C:\\work\\COM\u{b9}",
+        "\\\\?\\C:\\work\\lpt\u{b3}.txt",
     ] {
         assert_eq!(stripped(r"C:\work\proj", resolved), resolved);
     }
@@ -77,6 +79,11 @@ fn a_name_that_only_resembles_a_device_is_stripped() {
     assert_eq!(
         stripped(r"C:\work", r"\\?\C:\work\console\com10\v1.2\.cache\comx"),
         r"C:\work\console\com10\v1.2\.cache\comx"
+    );
+    // Only superscript one to three are reserved.
+    assert_eq!(
+        stripped(r"C:\work", "\\\\?\\C:\\work\\com\u{2074}"),
+        "C:\\work\\com\u{2074}"
     );
 }
 
