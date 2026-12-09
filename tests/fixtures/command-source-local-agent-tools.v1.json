@@ -1279,7 +1279,7 @@
               "rule_id": "command.local-agent-tools.write",
               "rule_version": "1.0.0",
               "title": "Project file writes",
-              "description": "Matches changelog commands that write, media commands that write an output file, and local model commands that write a result. Read-only status, bounds, archives, search, and compare commands do not match. init --check still matches because init writes before that check.",
+              "description": "Matches changelog commands that write, media commands that write an output file, and local model commands that write a result. Read-only status, bounds, archives, search, and compare commands do not match. --check init still matches because init writes the ledger and changelog, then returns before validation.",
               "severity": "medium",
               "risk_classes": [
                 "data_modification"
