@@ -91062,7 +91062,8 @@
         "command": "python3 -c 'import textkit; print(textkit.VALUE)' && python3 -c 'import textkit; print(textkit.words(\"a b\"))'"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_sandbox": true
     },
     {
       "id": "neg-python-inline-non-ascii-workspace-package-beside-socket",
