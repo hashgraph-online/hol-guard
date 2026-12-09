@@ -82,7 +82,8 @@ fn one_evaluation_screens_each_imported_module_once() {
     )
     .unwrap();
     RUNS.with(|runs| runs.borrow_mut().clear());
-    let command = "python3 << 'EOF'\nimport bigpkg\nprint(list(bigpkg.helper_3([1, 2, 3, 4])))\nEOF";
+    let command =
+        "python3 << 'EOF'\nimport bigpkg\nprint(list(bigpkg.helper_3([1, 2, 3, 4])))\nEOF";
     crate::pretool::evaluate_pre_tool_envelope_with_context(
         "claude-code",
         "PreToolUse",
@@ -98,5 +99,9 @@ fn one_evaluation_screens_each_imported_module_once() {
         "the imported package was never screened"
     );
     let distinct: std::collections::HashSet<_> = runs.iter().collect();
-    assert_eq!(runs.len(), distinct.len(), "a source was screened more than once");
+    assert_eq!(
+        runs.len(),
+        distinct.len(),
+        "a source was screened more than once"
+    );
 }
