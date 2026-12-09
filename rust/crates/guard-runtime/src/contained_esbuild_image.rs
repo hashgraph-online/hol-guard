@@ -39,21 +39,72 @@ pub(super) struct Image {
 /// The private copy of `project`'s esbuild in `images`, or `None` when the
 /// project installs no esbuild.
 pub(super) fn snapshot(project: &Path, images: &Path) -> Outcome<Option<Image>> {
-    let manifest = project.join("node_modules/esbuild/package.json");
+    let modules = esbuild_modules(project);
+    let manifest = modules.join("esbuild/package.json");
     if !manifest.exists() {
         return Ok(None);
     }
-    copy(project, &manifest, images).map(Some).ok_or_else(|| {
-        Failure::new(
-            UNAVAILABLE,
-            "The local transform image could not be safely prepared.",
-        )
-    })
+    copy(project, &modules, &manifest, images)
+        .map(Some)
+        .ok_or_else(|| {
+            Failure::new(
+                UNAVAILABLE,
+                "The local transform image could not be safely prepared.",
+            )
+        })
 }
 
-fn copy(project: &Path, manifest: &Path, images: &Path) -> Option<Image> {
-    let modules = project.join("node_modules");
-    let root = modules.canonicalize().ok()?;
+/// The `node_modules` directory whose esbuild a Vitest or Vite run loads.
+///
+/// Vitest reaches esbuild through Vite, and Node resolves each from the
+/// package that requires it: when Vite's esbuild differs from the
+/// project's, Vite carries its own copy and loads that one. The image must
+/// be that binary, since esbuild refuses a binary of another version. Each
+/// step resolves as Node does, from the requiring package's real directory
+/// up to the project, and a step that finds nothing resolves the next name
+/// from where the walk stands, so a project without Vitest or Vite falls
+/// back to its own `node_modules`.
+fn esbuild_modules(project: &Path) -> PathBuf {
+    let fallback = project.join("node_modules");
+    let Ok(top) = project.canonicalize() else {
+        return fallback;
+    };
+    let mut from = top.clone();
+    for name in ["vitest", "vite"] {
+        if let Some(package) =
+            resolve(&from, name, &top).and_then(|modules| modules.join(name).canonicalize().ok())
+        {
+            if package.starts_with(&top) {
+                from = package;
+            }
+        }
+    }
+    resolve(&from, "esbuild", &top).unwrap_or(fallback)
+}
+
+/// The `node_modules` directory Node would find `name` in, searching from
+/// `from` up to `top` and never above it.
+fn resolve(from: &Path, name: &str, top: &Path) -> Option<PathBuf> {
+    for directory in from.ancestors() {
+        if !directory.starts_with(top) {
+            return None;
+        }
+        if directory
+            .file_name()
+            .is_some_and(|base| base != "node_modules")
+            || directory == top
+        {
+            let modules = directory.join("node_modules");
+            if modules.join(name).join("package.json").is_file() {
+                return Some(modules);
+            }
+        }
+    }
+    None
+}
+
+fn copy(project: &Path, modules: &Path, manifest: &Path, images: &Path) -> Option<Image> {
+    let root = project.join("node_modules").canonicalize().ok()?;
     let resolved = manifest.canonicalize().ok()?;
     if !resolved.starts_with(&root) {
         return None;

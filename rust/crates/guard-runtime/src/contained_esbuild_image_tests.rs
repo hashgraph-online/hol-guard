@@ -117,3 +117,98 @@ fn a_release_version_is_three_short_numbers() {
         assert!(!release_version(version), "{version}");
     }
 }
+
+/// Install a package `name` at `version` under `modules`, with this host's
+/// esbuild binary beside it when `name` is esbuild.
+fn install(modules: &std::path::Path, name: &str, version: &str) {
+    let manifest = modules.join(name).join("package.json");
+    fs::create_dir_all(manifest.parent().expect("parent")).expect("package");
+    let package = serde_json::json!({ "name": name, "version": version });
+    fs::write(&manifest, package.to_string()).expect("manifest");
+    if name == "esbuild" {
+        let binary = modules
+            .join("@esbuild")
+            .join(format!("{}-{}", system().expect("os"), cpu().expect("cpu")))
+            .join("bin/esbuild");
+        fs::create_dir_all(binary.parent().expect("parent")).expect("bin");
+        fs::write(&binary, MACH_O).expect("binary");
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("mode");
+    }
+}
+
+#[test]
+fn the_image_is_the_esbuild_vite_loads_when_vite_carries_its_own() {
+    // npm nests Vite's esbuild under Vite when the project pins another
+    // version; Vitest loads Vite's, and esbuild refuses a binary of any
+    // other version.
+    let project = tempfile::tempdir().expect("project");
+    let modules = project.path().join("node_modules");
+    install(&modules, "esbuild", "0.25.12");
+    install(&modules, "vitest", "3.2.7");
+    install(&modules, "vite", "7.0.0");
+    install(&modules.join("vite/node_modules"), "esbuild", "0.28.2");
+    let images = tempfile::tempdir().expect("images");
+    let image = snapshot(project.path(), images.path())
+        .expect("snapshot")
+        .expect("image");
+    assert_eq!(image.version, "0.28.2");
+    assert!(image
+        .source
+        .starts_with(modules.join("vite/node_modules").canonicalize().unwrap()));
+}
+
+#[test]
+fn the_image_follows_vitest_to_its_own_vite() {
+    let project = tempfile::tempdir().expect("project");
+    let modules = project.path().join("node_modules");
+    install(&modules, "esbuild", "0.25.12");
+    install(&modules, "vite", "5.0.0");
+    install(&modules, "vitest", "3.2.7");
+    let nested = modules.join("vitest/node_modules");
+    install(&nested, "vite", "7.0.0");
+    install(&nested.join("vite/node_modules"), "esbuild", "0.28.2");
+    let images = tempfile::tempdir().expect("images");
+    let image = snapshot(project.path(), images.path())
+        .expect("snapshot")
+        .expect("image");
+    assert_eq!(image.version, "0.28.2");
+}
+
+#[test]
+fn the_image_resolves_beside_a_linked_vite_as_pnpm_lays_it_out() {
+    // pnpm links `node_modules/vite` into its store, where Vite's esbuild
+    // sits beside it rather than under it.
+    let project = tempfile::tempdir().expect("project");
+    let modules = project.path().join("node_modules");
+    let store = modules.join(".pnpm/vite@7.0.0/node_modules");
+    install(&store, "vite", "7.0.0");
+    install(&store, "esbuild", "0.28.2");
+    install(&modules, "esbuild", "0.25.12");
+    std::os::unix::fs::symlink(store.join("vite"), modules.join("vite")).expect("link");
+    let images = tempfile::tempdir().expect("images");
+    let image = snapshot(project.path(), images.path())
+        .expect("snapshot")
+        .expect("image");
+    assert_eq!(image.version, "0.28.2");
+}
+
+#[test]
+fn a_vite_linked_outside_the_project_does_not_choose_the_image() {
+    let project = tempfile::tempdir().expect("project");
+    let outside = tempfile::tempdir().expect("outside");
+    let modules = project.path().join("node_modules");
+    install(&modules, "esbuild", "0.25.12");
+    install(outside.path(), "vite", "7.0.0");
+    install(
+        &outside.path().join("vite/node_modules"),
+        "esbuild",
+        "0.28.2",
+    );
+    fs::create_dir_all(&modules).expect("modules");
+    std::os::unix::fs::symlink(outside.path().join("vite"), modules.join("vite")).expect("link");
+    let images = tempfile::tempdir().expect("images");
+    let image = snapshot(project.path(), images.path())
+        .expect("snapshot")
+        .expect("image");
+    assert_eq!(image.version, "0.25.12");
+}
