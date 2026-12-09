@@ -3,7 +3,7 @@
 //! on Windows, so the lane has to drop the same one or it settles a directory
 //! the daemon never would.
 
-use super::normalized_workspace;
+use super::{normalized_workspace, settled_directory};
 
 const HOME: &str = r"C:\Users\guard";
 
@@ -43,4 +43,14 @@ fn the_bare_sentinel_names_no_workspace() {
 fn the_sentinel_is_dropped_after_the_home_is_expanded() {
     assert_eq!(normalized(r"~\None"), Some(HOME.to_owned()));
     assert_eq!(normalized("~/None"), Some(HOME.to_owned()));
+}
+
+#[test]
+fn a_settled_workspace_carries_no_generated_extended_prefix() {
+    // `canonicalize` answers `\\?\C:\...`; Python's realpath answers the
+    // drive path, and the pretool judges the workspace by that spelling.
+    let temp = std::env::temp_dir();
+    let settled = settled_directory(temp.to_str().unwrap()).unwrap();
+    assert!(!settled.starts_with(r"\\?\"), "settled {settled}");
+    assert!(settled.chars().nth(1) == Some(':'), "settled {settled}");
 }

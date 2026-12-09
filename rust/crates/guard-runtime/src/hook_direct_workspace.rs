@@ -125,11 +125,39 @@ pub(super) fn settled_directory(candidate: &str) -> Result<String, HookDirectDef
     if !resolved.is_dir() {
         return Err(HookDirectDefer::WorkspaceInvalid);
     }
-    resolved
+    let resolved = resolved
         .into_os_string()
         .into_string()
-        .map_err(|_| HookDirectDefer::WorkspaceInvalid)
+        .map_err(|_| HookDirectDefer::WorkspaceInvalid)?;
+    #[cfg(windows)]
+    let resolved = strip_generated_extended_prefix(candidate, resolved);
+    Ok(resolved)
 }
+
+/// Python's `os.path.realpath` on Windows drops the `\\?\` prefix that
+/// `GetFinalPathNameByHandle` adds, which `canonicalize` keeps: an ordinary
+/// drive path `\\?\C:\x` settles as `C:\x` and `\\?\UNC\server\share` as
+/// `\\server\share`. A prefix the caller spelled is kept, as realpath keeps it.
+/// The lane hands this workspace to the pretool as the working directory, so a
+/// verbatim spelling there is a path the daemon never judges.
+#[cfg(any(windows, test))]
+fn strip_generated_extended_prefix(original: &str, mut resolved: String) -> String {
+    if original.starts_with("\\\\?\\") {
+        return resolved;
+    }
+    if resolved.starts_with("\\\\?\\UNC\\") {
+        resolved.replace_range(..8, "\\\\");
+        return resolved;
+    }
+    if resolved.starts_with("\\\\?\\") {
+        resolved.replace_range(..4, "");
+    }
+    resolved
+}
+
+#[cfg(test)]
+#[path = "hook_direct_workspace_prefix_tests.rs"]
+mod prefix_tests;
 
 #[cfg(all(test, unix))]
 #[path = "hook_direct_workspace_tests.rs"]
