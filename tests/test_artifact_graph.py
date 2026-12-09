@@ -23,6 +23,7 @@ def test_artifact_graph_omits_path_bearing_capabilities() -> None:
                     "component:skills:/example/local/skills",
                     "component:skills:C:\\example\\skills",
                     "component:skills:../skills",
+                    "file_paths:reports/example.csv",
                 ),
             ),
         ),

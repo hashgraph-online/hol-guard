@@ -40,6 +40,8 @@ def _public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
         if _public_text(capability) is None:
             continue
         kind, _, operand = capability.partition(":")
+        if kind == "file_paths":
+            continue
         if kind == "component":
             _, _, operand = operand.partition(":")
             if "/" in operand or "\\" in operand:
