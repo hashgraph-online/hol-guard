@@ -309,6 +309,12 @@ use registry_install_identity::{
 #[path = "supply_chain_package_eval/registry_install_tree.rs"]
 mod registry_install_tree;
 use registry_install_tree::git_free_install_tree;
+#[path = "supply_chain_package_eval/registry_popularity.rs"]
+mod registry_popularity;
+use registry_popularity::POPULAR_REGISTRY_PACKAGE_FIELD;
+pub use registry_popularity::{
+    popular_watched_npm_package, NPM_WEEKLY_DOWNLOADS_BASE_URL, POPULAR_WEEKLY_DOWNLOADS,
+};
 #[path = "supply_chain_package_eval/fallback_packages.rs"]
 mod fallback_packages;
 use fallback_packages::{
