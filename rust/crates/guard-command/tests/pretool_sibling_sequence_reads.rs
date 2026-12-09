@@ -13,10 +13,10 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-struct Space {
-    home: PathBuf,
-    project: PathBuf,
-    sibling: PathBuf,
+pub(crate) struct Space {
+    pub(crate) home: PathBuf,
+    pub(crate) project: PathBuf,
+    pub(crate) sibling: PathBuf,
 }
 
 fn git(directory: &Path, arguments: &[&str]) {
@@ -32,12 +32,12 @@ fn git(directory: &Path, arguments: &[&str]) {
     assert!(status.success(), "git {arguments:?}");
 }
 
-fn write(path: &Path, content: &str) {
+pub(crate) fn write(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, content).unwrap();
 }
 
-fn space(label: &str) -> (Space, FixtureCleanup) {
+pub(crate) fn space(label: &str) -> (Space, FixtureCleanup) {
     // Stay out of the system temporary root so no ancestor carries a
     // toolchain file or a protected prefix of its own.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -98,7 +98,11 @@ fn decide(space: &Space, harness: &str, command: &str) -> guard_contracts::PreTo
 /// Rustfmt proofs read the stamped hook environment. Without one they fall
 /// back to the test process's own, which a rustup-run `cargo test` fills with
 /// `RUSTUP_TOOLCHAIN` and `RUSTUP_HOME`.
-fn decide_stamped(space: &Space, harness: &str, command: &str) -> guard_contracts::PreToolResultV1 {
+pub(crate) fn decide_stamped(
+    space: &Space,
+    harness: &str,
+    command: &str,
+) -> guard_contracts::PreToolResultV1 {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap(),
         environment_names: Vec::new(),
@@ -129,7 +133,7 @@ fn check(space: &Space, allowed: &[String], reviewed: &[String]) {
     check_with(decide, space, allowed, reviewed);
 }
 
-fn check_with(
+pub(crate) fn check_with(
     decide: fn(&Space, &str, &str) -> guard_contracts::PreToolResultV1,
     space: &Space,
     allowed: &[String],
@@ -436,7 +440,6 @@ fn and_chained_cds_run_each_git_read_in_the_directory_it_entered() {
             format!("cd {sibling} && git config core.pager id && cd {project} && git log -1"),
             format!("cd {sibling} && git status && cd {project} && rm -rf src"),
             format!("cd {sibling} && git status && cd {project} && cat .env"),
-            format!("cd {sibling} && git status; cd {project} && git status"),
             format!("cd {sibling} && git status && cd $HOME/.ssh && cat id_rsa"),
         ],
     );

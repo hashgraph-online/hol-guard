@@ -164,6 +164,7 @@ mod environment_names;
 mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
+mod for_loop_find_words;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
@@ -1388,7 +1389,11 @@ fn evaluate_rewritten(
     // written out only when that is shown to be the declared home.
     let loop_home =
         home_dir.filter(|_| PathContext::shell_home_matches_for(home_dir, execution_environment));
-    let Some(rewritten) = rewritten_command_list_at(&request.command, loop_home) else {
+    // A loop over `$(find DIR -type f)` is first the same loop written over
+    // the plain paths `find` prints, which the unroller then reads.
+    let Some(rewritten) = for_loop_find_words::expand(&request.command, cwd)
+        .or_else(|| rewritten_command_list_at(&request.command, loop_home))
+    else {
         return Ok(ungrouped_decision(
             request,
             decision,
