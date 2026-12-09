@@ -251,3 +251,32 @@ def test_delimiters_do_not_hide_a_credential_path(value: str, label: str) -> Non
 def test_a_literal_template_path_with_a_space_stays_one_path() -> None:
     assert credential_locations("/srv/app/.env.production copy.example") == []
     assert credential_locations("C:\\Users\\example\\My Files\\.env.example") == []
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("sh", ["-c", "./example-server ~/.aws/credentials ./config.example"]),
+        ("/bin/bash", ["-lc", "/opt/example-server ~/.aws/credentials --log ./run.example"]),
+        ("cmd.exe", ["/c", ".\\example-server.exe C:\\Users\\example\\.aws\\credentials out.sample"]),
+        ("./example-server ~/.aws/credentials ./config.example", []),
+    ],
+)
+def test_shell_text_ending_in_a_template_still_reports_the_credential(
+    tmp_path: Path, command: str, args: list[str]
+) -> None:
+    config = _write(tmp_path / ".mcp.json", {"mcpServers": {"wrapped": {"command": command, "args": args}}})
+
+    result = check_mcp_credential_paths(tmp_path, config)
+
+    assert result.passed is False
+    assert "AWS credentials" in result.findings[0].description
+
+
+def test_a_literal_arg_with_a_space_is_not_split(tmp_path: Path) -> None:
+    config = _write(
+        tmp_path / ".mcp.json",
+        {"mcpServers": {"files": {"command": "example-server", "args": ["/srv/app/.env.production copy.example"]}}},
+    )
+
+    assert check_mcp_credential_paths(tmp_path, config).passed is True

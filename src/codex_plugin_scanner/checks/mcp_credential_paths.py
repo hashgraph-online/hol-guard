@@ -143,8 +143,44 @@ def _server_entries(payload: dict[str, object]) -> list[tuple[str, list[str]]]:
     return entries
 
 
+_SHELL_PROGRAMS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"})
+_SHELL_SCRIPT_FLAGS = frozenset({"-c", "-lc", "-ic", "/c", "/k", "-command"})
+
+
+def _is_shell(command: object) -> bool:
+    if not isinstance(command, str) or not command.strip():
+        return False
+    name = re.split(r"[\\/]", command.strip().split()[0])[-1].lower()
+    return name.removesuffix(".exe") in _SHELL_PROGRAMS
+
+
 def _server_strings(server: dict[str, object]) -> list[str]:
-    return [value for field in _SCANNED_FIELDS for value in _strings(server.get(field))]
+    """Return the server's path-bearing strings, with shell text split into words.
+
+    ``command`` text and the script after a shell's ``-c`` are command lines, so
+    each word is matched alone: a trailing template file such as
+    ``./config.example`` cannot hide ``~/.aws/credentials`` earlier in the line.
+    Other values are matched as written, so a literal path keeps its spaces.
+    """
+
+    values: list[str] = []
+    command = server.get("command")
+    if isinstance(command, str):
+        values.extend(command.split())
+    args = server.get("args")
+    if isinstance(args, list):
+        shell = _is_shell(command)
+        script_next = False
+        for arg in args:
+            if isinstance(arg, str) and script_next:
+                values.extend(arg.split())
+            else:
+                values.extend(_strings(arg))
+            script_next = shell and isinstance(arg, str) and arg.lower() in _SHELL_SCRIPT_FLAGS
+    for field in _SCANNED_FIELDS:
+        if field not in {"command", "args"}:
+            values.extend(_strings(server.get(field)))
+    return values
 
 
 def _package_strings(package: dict[str, object]) -> list[str]:
