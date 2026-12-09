@@ -28,7 +28,7 @@ fn project(version: &str, image: &[u8], mode: u32) -> tempfile::TempDir {
 fn a_project_without_esbuild_needs_no_image() {
     let project = tempfile::tempdir().expect("project");
     let images = tempfile::tempdir().expect("images");
-    assert!(snapshot(project.path(), images.path())
+    assert!(snapshot(project.path(), images.path(), &["vitest", "vite"])
         .expect("no image")
         .is_none());
 }
@@ -37,7 +37,7 @@ fn a_project_without_esbuild_needs_no_image() {
 fn the_image_is_a_private_copy_of_the_projects_binary() {
     let project = project("0.25.10", MACH_O, 0o755);
     let images = tempfile::tempdir().expect("images");
-    let image = snapshot(project.path(), images.path())
+    let image = snapshot(project.path(), images.path(), &["vitest", "vite"])
         .expect("snapshot")
         .expect("image");
     assert_eq!(image.version, "0.25.10");
@@ -56,7 +56,7 @@ fn a_shared_write_bit_under_a_private_directory_grants_nothing() {
     let project = project("0.25.10", MACH_O, 0o777);
     fs::set_permissions(project.path(), fs::Permissions::from_mode(0o700)).expect("private");
     let images = tempfile::tempdir().expect("images");
-    assert!(snapshot(project.path(), images.path())
+    assert!(snapshot(project.path(), images.path(), &["vitest", "vite"])
         .expect("snapshot")
         .is_some());
 }
@@ -72,7 +72,7 @@ fn an_image_that_is_not_an_executable_release_is_refused() {
     ] {
         let project = project(version, image, mode);
         let images = tempfile::tempdir().expect("images");
-        let failure = snapshot(project.path(), images.path()).err();
+        let failure = snapshot(project.path(), images.path(), &["vitest", "vite"]).err();
         assert_eq!(
             failure.map(|failure| failure.reason),
             Some(UNAVAILABLE.to_owned()),
@@ -97,7 +97,7 @@ fn a_binary_outside_the_projects_modules_is_refused() {
     fs::remove_file(&binary).expect("binary");
     std::os::unix::fs::symlink(&elsewhere, &binary).expect("link");
     let images = tempfile::tempdir().expect("images");
-    assert!(snapshot(project.path(), images.path()).is_err());
+    assert!(snapshot(project.path(), images.path(), &["vitest", "vite"]).is_err());
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn the_image_is_the_esbuild_vite_loads_when_vite_carries_its_own() {
     install(&modules, "vite", "7.0.0");
     install(&modules.join("vite/node_modules"), "esbuild", "0.28.2");
     let images = tempfile::tempdir().expect("images");
-    let image = snapshot(project.path(), images.path())
+    let image = snapshot(project.path(), images.path(), &["vitest", "vite"])
         .expect("snapshot")
         .expect("image");
     assert_eq!(image.version, "0.28.2");
@@ -168,7 +168,7 @@ fn the_image_follows_vitest_to_its_own_vite() {
     install(&nested, "vite", "7.0.0");
     install(&nested.join("vite/node_modules"), "esbuild", "0.28.2");
     let images = tempfile::tempdir().expect("images");
-    let image = snapshot(project.path(), images.path())
+    let image = snapshot(project.path(), images.path(), &["vitest", "vite"])
         .expect("snapshot")
         .expect("image");
     assert_eq!(image.version, "0.28.2");
@@ -186,7 +186,7 @@ fn the_image_resolves_beside_a_linked_vite_as_pnpm_lays_it_out() {
     install(&modules, "esbuild", "0.25.12");
     std::os::unix::fs::symlink(store.join("vite"), modules.join("vite")).expect("link");
     let images = tempfile::tempdir().expect("images");
-    let image = snapshot(project.path(), images.path())
+    let image = snapshot(project.path(), images.path(), &["vitest", "vite"])
         .expect("snapshot")
         .expect("image");
     assert_eq!(image.version, "0.28.2");
@@ -207,8 +207,49 @@ fn a_vite_linked_outside_the_project_does_not_choose_the_image() {
     fs::create_dir_all(&modules).expect("modules");
     std::os::unix::fs::symlink(outside.path().join("vite"), modules.join("vite")).expect("link");
     let images = tempfile::tempdir().expect("images");
-    let image = snapshot(project.path(), images.path())
+    let image = snapshot(project.path(), images.path(), &["vitest", "vite"])
         .expect("snapshot")
         .expect("image");
     assert_eq!(image.version, "0.25.12");
+}
+
+#[test]
+fn a_tsx_run_keeps_the_esbuild_tsx_loads_when_vite_carries_another() {
+    let project = tempfile::tempdir().expect("project");
+    let modules = project.path().join("node_modules");
+    install(&modules, "esbuild", "0.25.12");
+    install(&modules, "tsx", "4.20.6");
+    install(&modules, "vite", "7.0.0");
+    install(&modules.join("vite/node_modules"), "esbuild", "0.28.2");
+    let images = tempfile::tempdir().expect("images");
+    let image = snapshot(project.path(), images.path(), &["tsx"])
+        .expect("snapshot")
+        .expect("image");
+    assert_eq!(image.version, "0.25.12");
+}
+
+#[test]
+fn the_platform_binary_is_taken_from_the_real_esbuild_package() {
+    // pnpm links Vite's esbuild into the esbuild store. The platform
+    // package is beside that real package, not beside Vite.
+    let project = tempfile::tempdir().expect("project");
+    let modules = project.path().join("node_modules");
+    let vite_store = modules.join(".pnpm/vite@7.0.0/node_modules");
+    let esbuild_store = modules.join(".pnpm/esbuild@0.28.2/node_modules");
+    install(&vite_store, "vite", "7.0.0");
+    install(&esbuild_store, "esbuild", "0.28.2");
+    install(&modules, "esbuild", "0.25.12");
+    install(&modules, "vitest", "3.2.7");
+    fs::create_dir_all(&vite_store).expect("vite store");
+    std::os::unix::fs::symlink(esbuild_store.join("esbuild"), vite_store.join("esbuild"))
+        .expect("esbuild link");
+    std::os::unix::fs::symlink(vite_store.join("vite"), modules.join("vite")).expect("vite link");
+    let images = tempfile::tempdir().expect("images");
+    let image = snapshot(project.path(), images.path(), &["vitest", "vite"])
+        .expect("snapshot")
+        .expect("image");
+    assert_eq!(image.version, "0.28.2");
+    assert!(image
+        .source
+        .starts_with(esbuild_store.canonicalize().unwrap()));
 }

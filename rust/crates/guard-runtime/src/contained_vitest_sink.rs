@@ -185,7 +185,14 @@ pub(super) fn transform_image(
         let Value::String(project) = project else {
             return Err(unavailable("invalid_reply"));
         };
-        esbuild_image::snapshot(Path::new(&project), &images.path)
+        // tsx resolves esbuild from its own package. Following Vite here
+        // would hand tsx a binary whose version it refuses.
+        let follow: &[&str] = if tsx_package_dir(&plan.command).is_some() {
+            &["tsx"]
+        } else {
+            &["vitest", "vite"]
+        };
+        esbuild_image::snapshot(Path::new(&project), &images.path, follow)
     };
     let image = match snapshot() {
         Err(_) if !required => None,

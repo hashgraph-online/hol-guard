@@ -38,39 +38,42 @@ pub(super) struct Image {
 
 /// The private copy of `project`'s esbuild in `images`, or `None` when the
 /// project installs no esbuild.
-pub(super) fn snapshot(project: &Path, images: &Path) -> Outcome<Option<Image>> {
-    let modules = esbuild_modules(project);
+///
+/// `follow` is the package chain that loads esbuild. A Vitest run follows
+/// Vitest and then Vite. A tsx run follows tsx and stops there, so Vite's
+/// nested binary is not selected for a runner that cannot load it.
+pub(super) fn snapshot(project: &Path, images: &Path, follow: &[&str]) -> Outcome<Option<Image>> {
+    let modules = esbuild_modules(project, follow);
     let manifest = modules.join("esbuild/package.json");
     if !manifest.exists() {
         return Ok(None);
     }
-    copy(project, &modules, &manifest, images)
-        .map(Some)
-        .ok_or_else(|| {
-            Failure::new(
-                UNAVAILABLE,
-                "The local transform image could not be safely prepared.",
-            )
-        })
+    copy(project, &manifest, images).map(Some).ok_or_else(|| {
+        Failure::new(
+            UNAVAILABLE,
+            "The local transform image could not be safely prepared.",
+        )
+    })
 }
 
-/// The `node_modules` directory whose esbuild a Vitest or Vite run loads.
+/// The `node_modules` directory whose esbuild `follow` loads.
 ///
 /// Vitest reaches esbuild through Vite, and Node resolves each from the
 /// package that requires it: when Vite's esbuild differs from the
-/// project's, Vite carries its own copy and loads that one. The image must
-/// be that binary, since esbuild refuses a binary of another version. Each
-/// step resolves as Node does, from the requiring package's real directory
-/// up to the project, and a step that finds nothing resolves the next name
-/// from where the walk stands, so a project without Vitest or Vite falls
-/// back to its own `node_modules`.
-fn esbuild_modules(project: &Path) -> PathBuf {
+/// project's, Vite carries its own copy and loads that one. A tsx run
+/// follows tsx instead, because tsx cannot load Vite's binary. The image
+/// must be the binary that the runner loads, since esbuild refuses a binary of
+/// another version. Each step resolves as Node does, from the requiring
+/// package's real directory up to the project, and a step that finds
+/// nothing resolves the next name from where the walk stands, so a project
+/// without those packages falls back to its own `node_modules`.
+fn esbuild_modules(project: &Path, follow: &[&str]) -> PathBuf {
     let fallback = project.join("node_modules");
     let Ok(top) = project.canonicalize() else {
         return fallback;
     };
     let mut from = top.clone();
-    for name in ["vitest", "vite"] {
+    for name in follow {
         if let Some(package) =
             resolve(&from, name, &top).and_then(|modules| modules.join(name).canonicalize().ok())
         {
@@ -103,7 +106,7 @@ fn resolve(from: &Path, name: &str, top: &Path) -> Option<PathBuf> {
     None
 }
 
-fn copy(project: &Path, modules: &Path, manifest: &Path, images: &Path) -> Option<Image> {
+fn copy(project: &Path, manifest: &Path, images: &Path) -> Option<Image> {
     let root = project.join("node_modules").canonicalize().ok()?;
     let resolved = manifest.canonicalize().ok()?;
     if !resolved.starts_with(&root) {
@@ -117,15 +120,9 @@ fn copy(project: &Path, modules: &Path, manifest: &Path, images: &Path) -> Optio
     {
         return None;
     }
-    let source = modules
-        .join("@esbuild")
-        .join(format!("{}-{}", system()?, cpu()?))
-        .join("bin/esbuild")
-        .canonicalize()
-        .ok()?;
-    if !source.starts_with(&root) {
-        return None;
-    }
+    // pnpm links Vite to esbuild in another store directory. The platform
+    // package sits beside that real esbuild, not beside Vite.
+    let source = platform_binary(&resolved, &root)?;
     let (metadata, image) = read_regular(&source, LIMIT)?;
     let uid = nix::unistd::getuid().as_raw();
     // Another local account can replace a group- or world-writable image
@@ -154,6 +151,23 @@ fn copy(project: &Path, modules: &Path, manifest: &Path, images: &Path) -> Optio
         image: target,
         version: version.to_owned(),
     })
+}
+
+/// The platform esbuild binary beside the canonical package at `manifest`.
+///
+/// `manifest` is the real `package.json`, after links. pnpm keeps
+/// `@esbuild` in that package's own `node_modules`, not beside the Vite
+/// link that points at it. A binary outside `root` is refused, as is a
+/// hoisted binary of some other install.
+fn platform_binary(manifest: &Path, root: &Path) -> Option<PathBuf> {
+    let modules = manifest.parent()?.parent()?;
+    let source = modules
+        .join("@esbuild")
+        .join(format!("{}-{}", system()?, cpu()?))
+        .join("bin/esbuild")
+        .canonicalize()
+        .ok()?;
+    source.starts_with(root).then_some(source)
 }
 
 /// The bytes of the regular file at `path`, opened without following a
