@@ -119,6 +119,8 @@ fn a_loop_over_the_files_find_lists_reads_each_file() {
             "for f in $(find src -type f) ~/.ssh/id_rsa; do cat \"$f\"; done".to_owned(),
             // `find` lists the sibling's tree once the shell has moved there.
             format!("cd {sibling} && for f in $(find src -type f); do cat \"$f\"; done"),
+            format!("\"c\"d {sibling} && for f in $(find src -type f); do cat \"$f\"; done"),
+            format!("cp {sibling}/src/.env src/; for f in $(find src -type f); do cat \"$f\"; done"),
         ],
     );
 }

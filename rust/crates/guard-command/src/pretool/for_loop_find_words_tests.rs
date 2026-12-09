@@ -30,6 +30,11 @@ fn a_find_list_is_written_out_as_its_plain_paths() {
         .as_deref(),
         Some("ls; for f in src/main.js; do wc -l \"$f\"; done")
     );
+    assert!(expand(
+        "cat README.md 2>/dev/null && echo --- | head -1; for f in $(find src -type f); do cat \"$f\"; done",
+        cwd
+    )
+    .is_some());
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -61,6 +66,18 @@ fn any_path_or_shape_the_list_cannot_be_written_as_stays_opaque() {
         ". ./env.sh; for f in $(find src -type f); do cat \"$f\"; done",
         // A name the shell would not take, read without slicing inside it.
         "for \u{e9} in $(find src -type f); do echo ok; done",
+        // A quoted or escaped directory word is the same word to the shell.
+        "\"c\"d /elsewhere; for f in $(find src -type f); do cat \"$f\"; done",
+        "c\\d /elsewhere; for f in $(find src -type f); do cat \"$f\"; done",
+        // A step before the loop that can change the tree it lists.
+        "git checkout other; for f in $(find src -type f); do cat \"$f\"; done",
+        "echo x > src/.env; for f in $(find src -type f); do cat \"$f\"; done",
+        "cp ../a/.env src/; for f in $(find src -type f); do cat \"$f\"; done",
+        "find src -delete; for f in $(find src -type f); do cat \"$f\"; done",
+        "echo $(touch src/.env); for f in $(find src -type f); do cat \"$f\"; done",
+        "sleep 1 & for f in $(find src -type f); do cat \"$f\"; done",
+        "while true; do for f in $(find src -type f); do cat \"$f\"; done; done",
+        "for f in $(find src -type f); do :; done; for g in $(find src -type f); do :; done",
         "eval \"$X\"; for f in $(find src -type f); do cat \"$f\"; done",
     ] {
         assert_eq!(expand(command, cwd), None, "{command}");

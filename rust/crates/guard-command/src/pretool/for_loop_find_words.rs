@@ -52,6 +52,12 @@ pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
         if !loop_list_opens(&out, before) || !list_ends(after) {
             return None;
         }
+        // The walk is a snapshot of the tree as it stands now, so it stands
+        // for the list only when nothing the shell runs first can change
+        // that tree or the directory `find` starts in.
+        if replaced || !steps_before_leave_tree(loop_opener(before)?) {
+            return None;
+        }
         let paths = found_paths(&from["$(find ".len()..end], cwd)?;
         out.push_str(before);
         out.push_str(&paths.join(" "));
@@ -60,6 +66,50 @@ pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
     }
     out.push_str(rest);
     replaced.then_some(out)
+}
+
+/// Commands that read the tree, or print, and change nothing in it.
+const READ_ONLY_COMMANDS: &[&str] = &[
+    "cat", "echo", "printf", "ls", "pwd", "head", "tail", "wc", "find", "true", ":", "stat",
+];
+
+/// `find` options that run a program, delete, or write a file.
+const FIND_ACTIONS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint"];
+
+/// The text before the `for` keyword of a loop header `before` ends with.
+fn loop_opener(before: &str) -> Option<&str> {
+    let header = before.trim_end().strip_suffix("in")?.trim_end();
+    let name_start = header.rfind([' ', '\t'])? + 1;
+    Some(header[..name_start].trim_end().strip_suffix("for")?)
+}
+
+/// Whether every step in `opener`, the commands that run before the loop, is
+/// a plain read-only command: named by a bare word, with no substitution,
+/// background job, redirection other than to `/dev/null` or the other
+/// output, and no enclosing loop or branch that runs the list again after a
+/// later step. `git checkout other; for f in $(find src ...)` keeps its
+/// review, since the checkout can add files the walk never saw.
+fn steps_before_leave_tree(opener: &str) -> bool {
+    if opener.contains("$(") || opener.contains('`') {
+        return false;
+    }
+    let joined = opener.replace("&&", ";").replace("||", ";");
+    if joined.replace("2>&1", "").contains('&') {
+        return false;
+    }
+    joined.split([';', '|', '\n']).all(|step| {
+        let mut words = step
+            .split_whitespace()
+            .filter(|word| !matches!(*word, "2>&1" | ">/dev/null" | "2>/dev/null"));
+        let Some(first) = words.next() else {
+            return true;
+        };
+        READ_ONLY_COMMANDS.contains(&first)
+            && words.all(|word| {
+                !word.contains(['<', '>', '&'])
+                    && !FIND_ACTIONS.contains(&word.trim_matches(['\'', '"']))
+            })
+    })
 }
 
 /// Words that change, or may change, the shell's working directory: the
@@ -80,7 +130,11 @@ fn moves_directory(command: &str) -> bool {
         let bare = word.trim_end_matches(|c: char| {
             c.is_ascii_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '`')
         });
-        let bare = bare.trim_matches(['\'', '"', '\\']);
+        let bare: String = bare
+            .chars()
+            .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+            .collect();
+        let bare = bare.as_str();
         if DIRECTORY_WORDS.contains(&bare) || (command_start && bare == ".") {
             return true;
         }
