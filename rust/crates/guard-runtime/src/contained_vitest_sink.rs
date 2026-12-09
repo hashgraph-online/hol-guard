@@ -20,6 +20,8 @@ const READ_ONLY_WRITE_NOTE: &str = "This run hit a denied file operation (EPERM 
 /// The fixed `localhost` answer each Node runtime of the run loads first.
 /// It supplies a local address, not a DNS or network grant: other names
 /// still use Node's ordinary resolver under the unchanged OS deny boundary.
+/// It also lets `process.memoryUsage()` answer when the sandbox refuses the
+/// `/proc` read behind it, without granting that read.
 const LOCALHOST_RESOLUTION: &str = r#"
 const dns = require('node:dns');
 const originalLookup = dns.lookup.bind(dns);
@@ -51,6 +53,43 @@ threads.Worker = class extends OriginalWorker {
     super(filename, {...options, execArgv});
   }
 };
+// The sandbox grants nothing under /proc, so libuv cannot read the resident
+// set size and process.memoryUsage() throws. Worker pools such as tinypool
+// call it after every task, and the throw drops that task's result: the run
+// finishes its tests and then waits forever. A refused read answers with
+// V8's own heap figures, which need no /proc access; any other error still
+// throws.
+const v8 = require('node:v8');
+const originalMemoryUsage = process.memoryUsage;
+const originalRss = originalMemoryUsage.rss;
+const refused = (error) => error && (error.code === 'EACCES' || error.code === 'EPERM');
+function heapUsage() {
+  const heap = v8.getHeapStatistics();
+  return {
+    rss: heap.total_physical_size,
+    heapTotal: heap.total_heap_size,
+    heapUsed: heap.used_heap_size,
+    external: heap.external_memory || 0,
+    arrayBuffers: 0,
+  };
+}
+function memoryUsage() {
+  try {
+    return originalMemoryUsage.call(process);
+  } catch (error) {
+    if (refused(error)) return heapUsage();
+    throw error;
+  }
+}
+memoryUsage.rss = function() {
+  try {
+    return originalRss.call(originalMemoryUsage);
+  } catch (error) {
+    if (refused(error)) return heapUsage().rss;
+    throw error;
+  }
+};
+process.memoryUsage = memoryUsage;
 require('node:module').syncBuiltinESMExports();
 "#;
 
