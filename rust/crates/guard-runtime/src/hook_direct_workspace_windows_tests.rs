@@ -45,12 +45,23 @@ fn the_sentinel_is_dropped_after_the_home_is_expanded() {
     assert_eq!(normalized("~/None"), Some(HOME.to_owned()));
 }
 
+fn system_root() -> String {
+    // Always spelled as a drive path, unlike a temporary directory, which a
+    // machine may place on a share or spell with the `\\?\` prefix.
+    std::env::var("SystemRoot").unwrap()
+}
+
 #[test]
 fn a_settled_workspace_carries_no_generated_extended_prefix() {
     // `canonicalize` answers `\\?\C:\...`; Python's realpath answers the
     // drive path, and the pretool judges the workspace by that spelling.
-    let temp = std::env::temp_dir();
-    let settled = settled_directory(temp.to_str().unwrap()).unwrap();
+    let settled = settled_directory(&system_root()).unwrap();
     assert!(!settled.starts_with(r"\\?\"), "settled {settled}");
-    assert!(settled.chars().nth(1) == Some(':'), "settled {settled}");
+    assert_eq!(settled.as_bytes()[1], b':', "settled {settled}");
+}
+
+#[test]
+fn a_prefix_the_caller_spelled_survives_settling() {
+    let settled = settled_directory(&format!(r"\\?\{}", system_root())).unwrap();
+    assert!(settled.starts_with(r"\\?\"), "settled {settled}");
 }

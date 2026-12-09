@@ -18,6 +18,7 @@
 //! below an unsettled overlay still waits for it. Any other shape defers to
 //! the daemon path.
 
+use crate::hook_direct::workspace::realpath_spelling;
 use crate::package_authority_config::WORKSPACE_CONFIG_FILENAMES;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -164,11 +165,15 @@ fn under_settled(workspaces: &BTreeSet<String>, candidate: &Path) -> bool {
 }
 
 /// The candidate is its own realpath, byte for byte, and every overlay file
-/// name is absent.
+/// name is absent. The realpath is spelled the way the lane settles a
+/// workspace, so a Windows drive path is not rejected for lacking the `\\?\`
+/// prefix `canonicalize` adds.
 fn file_less_canonical(candidate: &Path) -> bool {
-    match std::fs::canonicalize(candidate) {
-        Ok(real) if real.as_os_str() == candidate.as_os_str() => {}
-        _ => return false,
+    let Ok(real) = std::fs::canonicalize(candidate) else {
+        return false;
+    };
+    if realpath_spelling(candidate, real).as_os_str() != candidate.as_os_str() {
+        return false;
     }
     overlay_absent(candidate)
 }
@@ -191,3 +196,7 @@ fn overlay_absent(directory: &Path) -> bool {
 #[cfg(all(test, unix))]
 #[path = "policy_store_direct_lane_subdirectory_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "policy_store_direct_lane_subdirectory_windows_tests.rs"]
+mod windows_tests;
