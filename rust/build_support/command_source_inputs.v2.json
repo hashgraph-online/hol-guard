@@ -791,6 +791,7 @@
       "src/pretool/script_content/fed.rs",
       "src/pretool/script_content/host_reach.rs",
       "src/pretool/script_content/host_reach_computed.rs",
+      "src/pretool/script_content/host_reach_fold.rs",
       "src/pretool/script_content/host_reach_literals.rs",
       "src/pretool/script_content/host_reach_shell.rs",
       "src/pretool/script_content/host_reach_signals.rs",
