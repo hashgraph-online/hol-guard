@@ -95,7 +95,7 @@ fn selected_pause_response_uses_the_canonical_pretool_shape() {
         "reason_code": "saved_exact_action_allow"
     }))
     .unwrap();
-    let response = render_response("codex", &verdict, "accepted");
+    let response = render_response("pi", &verdict, "accepted");
     assert_eq!(response["decision"], "allow");
     assert_eq!(response["approval_reuse_status"], "accepted");
 }
