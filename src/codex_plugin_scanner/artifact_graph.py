@@ -26,6 +26,8 @@ def _public_text(value: str | None) -> str | None:
         _PATH_PREFIX.match(value)
         or value.startswith("../")
         or value.startswith("..\\")
+        or value.startswith("./")
+        or value.startswith(".\\")
         or "/private/" in value
         or "\\private\\" in value
     ):

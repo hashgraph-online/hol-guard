@@ -16,6 +16,7 @@ def test_artifact_graph_omits_path_bearing_capabilities() -> None:
                 ecosystem="claude",
                 package_kind="plugin",
                 root_path="example",
+                name="./example-local-name",
                 components=("skills",),
                 declared_capabilities=(
                     "tools:forecast",
