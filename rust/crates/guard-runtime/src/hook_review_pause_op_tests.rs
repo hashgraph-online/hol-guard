@@ -1,4 +1,5 @@
-use super::{evaluate, Request};
+use super::{evaluate, render_response, Request};
+use guard_command::hook_responses::Object;
 use serde_json::Value;
 
 fn base_request() -> Request {
@@ -83,4 +84,18 @@ fn malformed_reuse_is_rejected_fail_closed() {
         evaluate(&req).unwrap_err(),
         "hook_review_pause_payload_invalid"
     );
+}
+
+#[test]
+fn selected_pause_response_uses_the_canonical_pretool_shape() {
+    let verdict: Object = serde_json::from_value(serde_json::json!({
+        "decision": "allow",
+        "minimum_action": "allow",
+        "policy_action": "allow",
+        "reason_code": "saved_exact_action_allow"
+    }))
+    .unwrap();
+    let response = render_response("codex", &verdict, "accepted");
+    assert_eq!(response["decision"], "allow");
+    assert_eq!(response["approval_reuse_status"], "accepted");
 }

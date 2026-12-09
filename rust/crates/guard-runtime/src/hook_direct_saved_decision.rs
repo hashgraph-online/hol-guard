@@ -386,9 +386,7 @@ pub(crate) fn render(harness: &str, verdict: &Object, status: &str) -> Option<Va
 /// Render a verdict already held by the resident, without budgeting for an
 /// extra serialized request to the daemon.
 pub(crate) fn render_approval(harness: &str, verdict: &Object, status: &str) -> Value {
-    let mut response = pre_tool(harness, verdict);
-    response.insert("approval_reuse_status".to_owned(), json!(status));
-    Value::Object(response)
+    crate::hook_review_pause_op::render_response(harness, verdict, status)
 }
 
 /// `_native_review_is_approvable`: a review the user answers. The user's own
