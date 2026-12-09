@@ -153,6 +153,13 @@ def test_backend_launch_error_is_not_a_command_exit(tmp_path):
         )
     assert raised.value.reason_code == "pytest_restricted_sandbox_unavailable"
     assert raised.value.exit_code == 126
+    assert str(raised.value).startswith("Native restricted execution could not complete: ")
+    assert _run_backend_process(
+        [sys.executable, "-c", "raise SystemExit(126)"],
+        env=os.environ,
+        cwd=tmp_path,
+        timeout_seconds=5,
+    ) == 126
 
 
 @pytest.mark.skipif(os.name != "nt", reason="uses a Windows unsigned process status")
