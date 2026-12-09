@@ -83,3 +83,19 @@ def test_cases_inherit_the_sdk_the_driver_chose(tmp_path: Path, monkeypatch: pyt
     assert environment["SDKROOT"] == "/chosen/MacOSX26.5.sdk"
     monkeypatch.delenv("SDKROOT")
     assert "SDKROOT" not in clean_environment(tmp_path / "home", tmp_path / "agent/pi", "canary")
+
+
+def test_a_compiler_that_cannot_start_is_reported_not_blamed_on_the_sdk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    dirs = _sdk_dirs(tmp_path, "MacOSX26.5.sdk")
+    calls: list[str | None] = []
+
+    def missing(argv: list[str], *, env: dict[str, str], **_k: Any) -> SimpleNamespace:
+        calls.append(env.get("SDKROOT"))
+        raise FileNotFoundError("cc")
+
+    with pytest.raises(RuntimeError, match="compiler did not run"):
+        macos_sdk.ensure_linkable_macos_sdk({}, runner=missing, dirs=dirs)
+    assert calls == [None]

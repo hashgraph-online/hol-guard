@@ -22,7 +22,10 @@ _SDK_VERSION = re.compile(r"MacOSX(\d+(?:\.\d+)*)\.sdk")
 
 
 def _links(env: dict[str, str], runner) -> bool:
-    """Whether the host C compiler links an empty program with this environment."""
+    """Whether the host C compiler links an empty program with this environment.
+
+    Raises when the compiler cannot be started or times out: that is not an SDK fault.
+    """
     with tempfile.TemporaryDirectory(prefix="gauntlet-sdk-") as scratch:
         source = Path(scratch) / "probe.c"
         source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
@@ -34,8 +37,9 @@ def _links(env: dict[str, str], runner) -> bool:
                 timeout=60,
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired):
-            return False
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            # No SDK choice repairs a compiler that cannot start or never finishes.
+            raise RuntimeError(f"the host C compiler did not run for the macOS SDK probe: {exc}") from exc
         return result.returncode == 0
 
 
