@@ -43,7 +43,7 @@ const SEARCHERS: [&str; 5] = ["grep", "rg", "egrep", "ag", "ack"];
 /// Search options written apart from the value they take, as in
 /// `rg --type py NAME` or `grep --include '*.py' NAME`, so the value is not
 /// read as the pattern.
-const VALUED: [&str; 40] = [
+const VALUED: [&str; 38] = [
     "-A",
     "-B",
     "-C",
@@ -56,8 +56,6 @@ const VALUED: [&str; 40] = [
     "-g",
     "-M",
     "-j",
-    "-r",
-    "-E",
     "--after-context",
     "--before-context",
     "--context",
@@ -88,6 +86,8 @@ const VALUED: [&str; 40] = [
 
 static IDENT: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").expect("identifier pattern"));
+static ESCAPE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\\[A-Za-z]").expect("escape pattern"));
 static FAILED: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"(?:FAILED|ERROR) ([\w/.\-]+\.py)::(?:(\w+)::)?(\w+)")
         .expect("failed pattern")
@@ -269,9 +269,12 @@ fn shell_segments(text: &str) -> Vec<Vec<String>> {
     segments
 }
 
+/// The names a pattern spells, with regex escapes such as `\b` or `\w`
+/// dropped first so `\burlize\b` names `urlize`.
 fn identifiers(pattern: &str) -> Vec<String> {
+    let plain = ESCAPE.replace_all(pattern, " ");
     IDENT
-        .find_iter(pattern)
+        .find_iter(&plain)
         .map(|found| found.as_str().to_owned())
         .collect()
 }

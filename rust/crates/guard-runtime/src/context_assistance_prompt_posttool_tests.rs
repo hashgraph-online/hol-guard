@@ -74,6 +74,12 @@ impl Project {
 fn a_search_names_the_identifiers_of_its_pattern() {
     let grep = searched_names("Grep", &json!({"pattern": "def urlize|class Cycler"}));
     assert_eq!(grep, ["urlize", "Cycler"]);
+    let bounded = searched_names("Grep", &json!({"pattern": r"\burlize\b"}));
+    assert_eq!(bounded, ["urlize"]);
+    let recursive = json!({"command": "grep -r urlize src"});
+    assert_eq!(searched_names("Bash", &recursive), ["urlize"]);
+    let extended = json!({"command": "grep -E 'urlize|Cycler' src"});
+    assert_eq!(searched_names("Bash", &extended), ["urlize", "Cycler"]);
     let shell = json!({"command": "cd src && grep -rn \"def urlize\" pkg | head -5"});
     assert_eq!(searched_names("Bash", &shell), ["urlize"]);
     let rg = json!({"command": "rg -n -e 'import_string' --type py src"});
