@@ -406,7 +406,7 @@ def inspect_command(
                 }
 
             signals = ()
-            risk_step = {
+            risk_step: dict[str, object] = {
                 "step": "risk-signal-derivation",
                 "result": "completed",
                 "detail": "Derived 0 existing Guard risk signal(s) from the classified artifact.",

@@ -209,3 +209,25 @@ def test_the_rule_is_registered_with_no_score_weight() -> None:
     spec = get_rule_spec("MCP_CREDENTIAL_PATH_ACCESS")
     assert spec is not None
     assert spec.weight == 0
+
+
+def test_a_template_path_does_not_hide_a_credential_path_in_the_same_argument() -> None:
+    value = "exec example-server --credentials ~/.aws/credentials --log /tmp/report.example"
+
+    assert credential_locations(value) == ["AWS credentials"]
+    assert credential_locations("--config=./.env.example") == []
+
+
+def test_both_server_maps_are_checked(tmp_path: Path) -> None:
+    config = _write(
+        tmp_path / ".mcp.json",
+        {
+            "mcpServers": {"plain": {"command": "example-server", "args": ["/home/user/projects/app"]}},
+            "servers": {"files": {"command": "example-server", "args": ["/home/user/.aws/credentials"]}},
+        },
+    )
+
+    result = check_mcp_credential_paths(tmp_path, config)
+
+    assert [finding.rule_id for finding in result.findings] == ["MCP_CREDENTIAL_PATH_ACCESS"]
+    assert '"files"' in result.findings[0].description

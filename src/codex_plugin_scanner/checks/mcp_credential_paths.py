@@ -70,12 +70,22 @@ def _strings(node: object) -> list[str]:
 
 
 def _candidate_paths(value: str) -> list[str]:
-    """Split ``--flag=/path`` and ``KEY=/path`` forms so each path is matched alone."""
+    """Split a config string into the paths it can name.
 
-    pieces = [value]
-    if "=" in value:
-        pieces.append(value.split("=", 1)[1])
-    return [piece.strip().strip("\"'") for piece in pieces if piece.strip()]
+    Whitespace splits shell-style arguments (``sh -c "server --creds ~/.aws/credentials"``),
+    and ``--flag=/path`` or ``KEY=/path`` yields the path alone, so a template
+    exclusion applies to one path and never to the whole string.
+    """
+
+    pieces: list[str] = []
+    for raw in value.split():
+        token = raw.strip("\"'")
+        if not token:
+            continue
+        pieces.append(token)
+        if "=" in token:
+            pieces.append(token.split("=", 1)[1].strip("\"'"))
+    return [piece for piece in pieces if piece]
 
 
 def credential_locations(value: str) -> list[str]:
@@ -94,13 +104,16 @@ def credential_locations(value: str) -> list[str]:
 def _server_entries(payload: dict[str, object]) -> list[tuple[str, list[str]]]:
     """Return each declared server with the config strings that can name a path."""
 
+    entries: list[tuple[str, list[str]]] = []
+    # Read every server map: a config may declare both ``mcpServers`` and ``servers``.
     for key in _SERVER_KEYS:
         servers = payload.get(key)
         if isinstance(servers, dict):
-            return [
+            entries.extend(
                 (str(name), _server_strings(server)) for name, server in servers.items() if isinstance(server, dict)
-            ]
-    entries: list[tuple[str, list[str]]] = []
+            )
+    if entries:
+        return entries
     server_name = str(payload.get("name") or "server")
     # A single-server ``server.json`` declares its fields at the top level.
     if any(field in payload for field in ("command", "args")):
