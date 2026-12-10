@@ -168,7 +168,7 @@ fn plain_children(source: &str) -> Option<Vec<String>> {
             _ => return None,
         }
     }
-    (!(inline && !out_of_line.is_empty())).then_some(out_of_line)
+    (!inline || out_of_line.is_empty()).then_some(out_of_line)
 }
 
 /// Any `#[path ...]` or `#[cfg_attr ...]` (outer or inner attribute).
