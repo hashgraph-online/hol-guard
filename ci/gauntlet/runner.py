@@ -722,6 +722,9 @@ def run_suite(
         )
         report["case_coverage"] = run_coverage(selected, catalog, completed)
         report["case_retries"] = retries.history
+        if breaker is not None and breaker.swap is not None:
+            # Kept in every progress write, so an interrupted run still names the switch.
+            report["route_swap"] = breaker.swap
         print(json.dumps({"scenario": scenario.id, **case["assessment"]}), flush=True)
         (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 

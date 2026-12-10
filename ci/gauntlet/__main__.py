@@ -538,7 +538,7 @@ def _route_breaker(
     backend: tuple[str, str] | None,
 ) -> Any:
     """A breaker that starts the fallback adapter only when the run needs it."""
-    from .luna_route import BACKEND, BACKENDS, NativeLunaRoute, parse_backend
+    from .luna_route import BACKEND, BACKENDS, NativeLunaRoute, parse_backend, sdk_root_for
     from .route_breaker import RouteBreaker
 
     fallback = parse_backend(args.fallback_route)
@@ -548,6 +548,11 @@ def _route_breaker(
     effort = args.reasoning_effort if args.reasoning_effort in efforts else efforts[0]
 
     def start() -> tuple[dict[str, Any], Callable[[], str | None]]:
+        from . import lane_preflight
+
+        # Adapter readiness proves only a listening socket; one real exchange proves the
+        # fallback can answer before every remaining case is committed to it.
+        lane_preflight.check_lane(sdk_root_for(args.omp, args.sdk_root), effort=effort, backend=fallback)
         route = stack.enter_context(
             NativeLunaRoute(omp=args.omp, sdk_root=args.sdk_root, effort=effort, backend=fallback)
         )

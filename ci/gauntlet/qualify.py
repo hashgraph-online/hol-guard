@@ -460,7 +460,8 @@ def main(args: Any) -> int:
                     timeout=args.timeout,
                     max_rounds=args.max_inference_rounds,
                     fail_fast=getattr(args, "fail_fast", False),
-                    fallback_route=route.fallback,
+                    # Older candidates' runners have no mid-round switch and reject the option.
+                    fallback_route=route.fallback if (candidate / "ci/gauntlet/route_breaker.py").is_file() else None,
                 )
                 env = attempt_env(
                     dict(os.environ),

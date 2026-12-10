@@ -172,3 +172,36 @@ def test_the_retry_after_a_provider_failure_runs_on_the_fallback(
     assert providers == ["primary", "fallback"]
     assert [row["outcome"] for row in report["cases"]] == ["pass"]
     assert report["route_swap"]["to"] == "m/d"
+
+
+def test_a_fallback_that_cannot_answer_keeps_the_run_on_the_primary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import contextlib
+    from types import SimpleNamespace
+
+    from ci.gauntlet import __main__ as cli
+    from ci.gauntlet import lane_preflight, luna_route
+
+    def down(*_a: Any, **_kw: Any) -> dict[str, Any]:
+        raise RuntimeError("fallback provider is signed out")
+
+    monkeypatch.setattr(lane_preflight, "check_lane", down)
+    monkeypatch.setattr(luna_route, "sdk_root_for", lambda *_a: tmp_path)
+    started: list[int] = []
+    monkeypatch.setattr(luna_route, "NativeLunaRoute", lambda **_kw: started.append(1))
+    args = SimpleNamespace(
+        fallback_route="mistral/devstral-latest",
+        reasoning_effort="medium",
+        omp=None,
+        sdk_root=None,
+        max_inference_rounds=32,
+        timeout=300,
+    )
+    with contextlib.ExitStack() as stack:
+        breaker = cli._route_breaker(args, stack, PRIMARY, lambda: None, None)
+        breaker._window = 1
+        breaker._recent = __import__("collections").deque(maxlen=1)
+        breaker.observe(_result("inference-error"))
+    assert breaker.provider is PRIMARY and not started
+    assert breaker.swap["error"] == "fallback provider is signed out"
