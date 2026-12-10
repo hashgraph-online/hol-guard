@@ -25,6 +25,7 @@
       "src/browser_action_project.rs",
       "src/browser_action_target.rs",
       "src/browser_card.rs",
+      "src/browser_card_site.rs",
       "src/browser_cdp_methods.rs",
       "src/browser_driver_compile.rs",
       "src/browser_driver_compile_error.rs",

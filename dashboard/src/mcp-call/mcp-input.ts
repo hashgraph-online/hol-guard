@@ -159,7 +159,7 @@ function looksLikeCutObject(text: string): boolean {
 }
 
 /** Writes bidi controls as `\uXXXX` so the disclosure shows what they are instead of reordering the text. */
-function escapeBidi(text: string): string {
+export function escapeBidi(text: string): string {
   return text.replace(BIDI_CONTROLS, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
