@@ -248,15 +248,32 @@ fn contains_ip(text: &str) -> Result<bool, &'static str> {
 /// The percent-decoded text of every `file:` URL among the arguments. A browser decodes a file
 /// URL's path before opening it, so `file:///home/user/.%65nv` opens the same file as `.env`.
 /// String arguments are read as JSON first, the way `browser_risk_facts` reads them.
+/// The percent-decoded, lowercased text of a `file:` URL, with its scheme read the way a browser reads it: leading
+/// and trailing controls and spaces are dropped, tabs and line breaks anywhere are removed, and
+/// `view-source:` wrappers are unwrapped. Any other scheme, or a web URL that only mentions `file:`
+/// in its query, yields nothing.
+fn file_url_path(text: &str) -> Option<String> {
+    let decoded = percent_encoding::percent_decode_str(text).decode_utf8_lossy();
+    let cleaned: String = decoded
+        .trim_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect::<String>()
+        .to_lowercase();
+    let mut url = cleaned.as_str();
+    while let Some(inner) = url.strip_prefix("view-source:") {
+        url = inner;
+    }
+    url.starts_with("file:").then(|| url.to_owned())
+}
+
 fn decoded_file_urls(arguments: &Value) -> String {
     fn collect(value: &Value, output: &mut String) {
         match value {
-            Value::String(text) if text.contains('%') => {
-                let decoded = percent_encoding::percent_decode_str(text).decode_utf8_lossy();
-                let decoded = normalized(&decoded);
-                if decoded.contains("file:") {
+            Value::String(text) => {
+                if let Some(path) = file_url_path(text) {
                     output.push(' ');
-                    output.push_str(&decoded);
+                    output.push_str(&path);
                 }
             }
             Value::Array(items) => items.iter().for_each(|item| collect(item, output)),

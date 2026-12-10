@@ -79,6 +79,10 @@ fn a_percent_encoded_file_url_names_the_secret_file_it_opens() {
         "FILE:///home/sample/project/.%45NV",
         "view-source:file:///home/sample/project/.%65nv",
         "file%3A///home/sample/project/.%65nv",
+        "fIlE:///home/sample/project/.%65nv",
+        "fi\tle:///home/sample/project/.%65nv",
+        " \nfile:///home/sample/project/.%65nv",
+        "view-source:fi\nle:///home/sample/project/.%65nv",
     ] {
         assert!(names_a_secret(serde_json::json!({"url": url})), "{url}");
         let text = serde_json::json!({"url": url}).to_string();
@@ -92,6 +96,8 @@ fn percent_escapes_outside_a_file_url_are_left_alone() {
         "https://docs.example.test/search?q=%2Eenv",
         "https://docs.example.test/guide%20one",
         "file:///home/sample/project/notes%20today.md",
+        "https://docs.example.test/search?kind=file:&q=%2Eenv",
+        "https://docs.example.test/search?next=file:%2F%2F%2Fnotes&q=%2Eenv",
     ] {
         assert!(!names_a_secret(serde_json::json!({"url": url})), "{url}");
     }
