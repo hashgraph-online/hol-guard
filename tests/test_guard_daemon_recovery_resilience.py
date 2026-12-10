@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager_module
+from codex_plugin_scanner.guard.mdm import runtime_request
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +64,7 @@ def test_managed_daemon_launch_disables_idle_shutdown(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: False)
     monkeypatch.setattr(daemon_manager_module, "_guard_home_is_ephemeral", lambda _home: False)
 
     child_env = daemon_manager_module._daemon_launcher_env(
@@ -129,6 +131,7 @@ def test_ephemeral_daemon_launch_retains_server_idle_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: False)
     monkeypatch.setattr(daemon_manager_module, "_guard_home_is_ephemeral", lambda _home: True)
 
     child_env = daemon_manager_module._daemon_launcher_env(
@@ -137,3 +140,32 @@ def test_ephemeral_daemon_launch_retains_server_idle_default(
     )
 
     assert "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS" not in child_env
+
+
+def test_available_native_launcher_builds_the_detached_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guard_home = tmp_path / "guard-home"
+    monkeypatch.setenv("PATH", "example-tools")
+    monkeypatch.setenv("PYTHONPATH", "untrusted-imports")
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _: True)
+
+    def ask(op: str, home: Path, **args: object) -> dict[str, object]:
+        assert op == "launcher_environment"
+        assert home == guard_home
+        assert args["home_dir"] == str(tmp_path.resolve())
+        assert args["native_mode"] == "force"
+        assert args["idle_guard_home"] == str(guard_home)
+        inherited = args["inherited"]
+        assert isinstance(inherited, dict)
+        assert inherited["PATH"] == "example-tools"
+        assert "PYTHONPATH" not in inherited
+        return {"environment": {"HOME": str(tmp_path.resolve()), "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS": "0"}}
+
+    monkeypatch.setattr(daemon_manager_module, "_ask", ask)
+    assert daemon_manager_module._daemon_launcher_env(home_dir=tmp_path, guard_home=guard_home) == {
+        "HOME": str(tmp_path.resolve()),
+        "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS": "0",
+    }

@@ -46,8 +46,10 @@ _MANAGE_DEFAULT_SECONDS = 30.0
 _MANAGE_OUTPUT_LIMIT = 64 * 1024
 _EPHEMERAL_REAP_INTERVAL_SECONDS = 30.0
 _LAUNCH_NONCE_ENV = "HOL_GUARD_DAEMON_LAUNCH_NONCE"
+_LAUNCHER_ENV_FEATURE = "daemon-manage-launcher-environment-v1"
 _SHIM_TOOL_DIRS_ENV = "HOL_GUARD_SHIM_TOOL_DIRS"
 _DESKTOP_ENV_KEYS = ("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_RUNTIME_OWNER", "HOL_GUARD_DESKTOP_VERSION")
+_SOURCE_COMPILER_ENV_KEYS = ("HOL_GUARD_NATIVE_SOURCE_COMPILER", "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER")
 _LAUNCHER_ENV_KEYS = frozenset(
     {
         "APPDATA",
@@ -332,7 +334,36 @@ def _daemon_launcher_env(
     guard_home: Path | None = None,
     executable: Path | None = None,
 ) -> dict[str, str]:
-    """A minimal detached-daemon environment without Python startup hooks."""
+    """Ask the daemon manager for the detached launcher's environment."""
+    from .mdm.runtime_request import runtime_offers
+    from .native_runtime import native_mode
+
+    if not runtime_offers(_LAUNCHER_ENV_FEATURE):
+        return _legacy_daemon_launcher_env(home_dir=home_dir, guard_home=guard_home, executable=executable)
+
+    passed = _LAUNCHER_ENV_KEYS.union(_SOURCE_COMPILER_ENV_KEYS, {"HOL_GUARD_NATIVE_BINARY"})
+    inherited = {key: value for key, value in os.environ.items() if key.upper() in passed}
+    answer = _ask(
+        "launcher_environment",
+        guard_home or _implicit_daemon_guard_home(),
+        home_dir=str(_trusted_daemon_home(home_dir)),
+        frozen_launcher=getattr(sys, "frozen", False) is True or executable is not None,
+        idle_guard_home=str(guard_home) if guard_home is not None else None,
+        native_mode=native_mode(),
+        inherited=inherited,
+    )
+    environment = answer.get("environment")
+    if not isinstance(environment, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) for key, value in environment.items()
+    ):
+        raise RuntimeError("Guard daemon launcher environment is unavailable.")
+    return cast("dict[str, str]", environment)
+
+
+def _legacy_daemon_launcher_env(
+    *, home_dir: Path | None, guard_home: Path | None, executable: Path | None
+) -> dict[str, str]:
+    """Shape the launch request accepted by older native daemon managers."""
 
     env = {key: value for key, value in os.environ.items() if key.upper() in _LAUNCHER_ENV_KEYS}
     trusted_home = _trusted_daemon_home(home_dir)
@@ -372,7 +403,7 @@ def _bind_native_runtime_override(env: dict[str, str]) -> None:
     if binary and Path(binary).is_absolute() and mode in {"shadow", "force"}:
         env["HOL_GUARD_NATIVE"] = mode
         env["HOL_GUARD_NATIVE_BINARY"] = binary
-    for key in ("HOL_GUARD_NATIVE_SOURCE_COMPILER", "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER"):
+    for key in _SOURCE_COMPILER_ENV_KEYS:
         if (compiler := os.environ.get(key)) and Path(compiler).is_absolute():
             env[key] = compiler
 

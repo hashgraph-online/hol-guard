@@ -10,6 +10,8 @@
 //!   answers `{"repaired": true, "cleared": [...]}` or `{"error": code}`.
 //! - `ensure`: reuse, adopt or launch the home's daemon; answers
 //!   `{"url": url}` or `{"error": message, "kind": "timeout"|"runtime", "code": code}`.
+//! - `launcher_environment`: prepare the detached daemon's environment for a
+//!   trusted user home.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -31,6 +33,8 @@ mod exit_record_tests;
 mod failure;
 #[path = "daemon_manage_host.rs"]
 mod host;
+#[path = "daemon_manage_launcher_environment.rs"]
+mod launcher_environment;
 #[cfg(all(test, unix))]
 #[path = "daemon_manage_leftover_tests.rs"]
 mod leftover_tests;
@@ -182,6 +186,7 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
         "repair_locator" => Ok(repair_locator(&caller, deadline)),
         "reliability" => Ok(reliability::report(&caller, &request.args)),
         "record_repair" => Ok(reliability::record_repair(&caller)),
+        "launcher_environment" => launcher_environment::answer(&caller, &request.args),
         "ensure" | "recover" | "schedule_recovery" | "schedule_ensure" => {
             let ensure = ensure_of(request);
             let failure_kind = request.failure_kind.as_deref().unwrap_or("");
