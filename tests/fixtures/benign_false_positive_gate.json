@@ -7597,7 +7597,8 @@
         "command": "python3 -O - <<'EOF'\nimport os\nos.kill(1, 9)\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "unquoted-heredoc-printed-by-a-bare-cat",

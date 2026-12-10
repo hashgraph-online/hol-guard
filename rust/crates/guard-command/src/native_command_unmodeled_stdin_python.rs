@@ -42,9 +42,10 @@ pub(super) fn heredoc_python(command: &str) -> bool {
             return words.next().is_none();
         }
         if word == "-W" {
-            if !warning_filter(words.next().unwrap_or_default()) {
+            if seen.contains(&word) || !warning_filter(words.next().unwrap_or_default()) {
                 return false;
             }
+            seen.push(word);
             continue;
         }
         if !QUIET_FLAGS.contains(&word) || seen.contains(&word) {
@@ -59,8 +60,25 @@ pub(super) fn heredoc_python(command: &str) -> bool {
 /// prints.
 const QUIET_FLAGS: &[&str] = &["-I", "-B", "-O", "-OO", "-u", "-q"];
 
-/// A `-W` value of an action alone or an action and a built-in warning
-/// category (`error::DeprecationWarning`). A dotted category would make
+/// Python's built-in warning categories, which a `-W` filter names without
+/// importing a module.
+const WARNING_CATEGORIES: &[&str] = &[
+    "Warning",
+    "UserWarning",
+    "DeprecationWarning",
+    "PendingDeprecationWarning",
+    "SyntaxWarning",
+    "RuntimeWarning",
+    "FutureWarning",
+    "ImportWarning",
+    "UnicodeWarning",
+    "BytesWarning",
+    "ResourceWarning",
+    "EncodingWarning",
+];
+
+/// A `-W` value of an action alone or an action and one of the built-in
+/// warning categories (`error::DeprecationWarning`). A dotted category would make
 /// Python import its module, and a message or module pattern is kept out so
 /// the value stays this plain shape.
 fn warning_filter(value: &str) -> bool {
@@ -72,7 +90,7 @@ fn warning_filter(value: &str) -> bool {
         action,
         "default" | "error" | "ignore" | "always" | "module" | "once"
     ) && message.is_empty()
-        && category.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && (category.is_empty() || WARNING_CATEGORIES.contains(&category))
         && fields.next().is_none()
 }
 
@@ -361,6 +379,8 @@ mod tests {
             "python3 -W error:boom:UserWarning -",
             "python3 -W error::UserWarning:mod -",
             "python3 -W run -",
+            "python3 -W error -W ignore -",
+            "python3 -W error::NotAWarning -",
             "python3 -m pkg -",
             "python3 -i -",
             "python3 -E -",
