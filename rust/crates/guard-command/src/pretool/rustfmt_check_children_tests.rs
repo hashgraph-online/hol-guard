@@ -102,6 +102,9 @@ fn a_child_that_can_point_elsewhere_keeps_the_check_reviewed() {
         "mod a { /* } */ mod helper; }\n",
         "mod a;\nconst S: &str = \"never closed\n",
         "mod a;\n}\n",
+        "#!/usr/bin/env \"\nmod child;\nconst S: &str = \"\\\"\";\n",
+        "\u{feff}#!/usr/bin/env run-cargo-script\nmod child;\n",
+        "fn f() {\n    let s = \u{85}r\"\\\";\n}\nmod child;\nfn g() {\n    let c = '\"';\n}\n",
         "mod r#type;\n",
         "mod ℘;\n",
         "mod /* unterminated",
@@ -167,6 +170,9 @@ fn absent_and_inline_only_children_read_nothing_else() {
         "pub fn module() {}\n",
         "mod sibling;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ok() {\n        let _ = (\"{\", '{', r#\"}\"#);\n    }\n}\n",
         "// mod commented;\n/// mod documented;\nmod sibling;\n",
+        "#![allow(dead_code)]\nmod sibling;\n",
+        "#! [allow(dead_code)]\nmod sibling;\n",
+        "// #[path = \"x.rs\"]\nconst S: &str = \"#[path]\";\nmod sibling;\n",
         "fn f<'a>(text: &'a str) -> &'a str {\n    text\n}\nmod sibling;\n",
     ] {
         let target = tree.write("solo.rs", source);
@@ -195,6 +201,16 @@ fn a_cycle_or_a_wide_tree_stays_bounded() {
     assert!(check_reads_only_local_children(&target));
     tree.write("big.rs", &padded(limit + 1));
     assert!(!check_reads_only_local_children(&target));
+
+    // Every `#` sits in one line comment, so the attribute screen stays linear.
+    let target = tree.write(
+        "lib.rs",
+        &format!("mod sibling;\n// {}\n", "# // ".repeat(200_000)),
+    );
+    tree.write("sibling.rs", "pub fn sibling() {}\n");
+    let started = std::time::Instant::now();
+    assert!(check_reads_only_local_children(&target));
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
 
     let names: Vec<String> = (0..80).map(|index| format!("m{index}")).collect();
     let source: String = names.iter().map(|name| format!("mod {name};\n")).collect();

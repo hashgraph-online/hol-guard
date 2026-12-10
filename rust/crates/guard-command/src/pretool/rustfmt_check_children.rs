@@ -133,13 +133,12 @@ fn no_symlink_below(directory: &Path, root: &Path) -> bool {
 
 /// The names of the out-of-line children `source` declares, or `None` when
 /// any declaration is ambiguous, redirected by an attribute, or nested inside
-/// braces. `mod` inside comments and literals is skipped; the attribute
-/// screen still reads the whole text, which can only refuse.
+/// braces. `mod` and `#` inside comments and literals are skipped.
 fn plain_children(source: &str) -> Option<Vec<String>> {
-    if redirecting_attribute(source) {
+    let depths = brace_depths(source)?;
+    if redirecting_attribute(source, &depths) {
         return None;
     }
-    let depths = brace_depths(source)?;
     let identifier = |character: char| character.is_alphanumeric() || character == '_';
     let mut out_of_line = Vec::new();
     for (start, _) in source.match_indices("mod") {
@@ -180,8 +179,17 @@ fn plain_children(source: &str) -> Option<Vec<String>> {
 
 /// The brace depth of every byte of `source`, `NOT_CODE` inside comments and
 /// string, byte-string, raw-string and character literals, or `None` when a
-/// comment or literal is unterminated or the braces do not balance.
+/// comment or literal is unterminated, the braces do not balance, or the
+/// file starts with a shebang line, which rustc strips before lexing.
 fn brace_depths(source: &str) -> Option<Vec<u16>> {
+    let body = source.strip_prefix('\u{feff}').unwrap_or(source);
+    if body.starts_with("#!") {
+        let offset = source.len() - body.len() + 2;
+        let next = super::rustfmt_writes::skip_trivia(source, offset)?;
+        if !source[next..].starts_with('[') {
+            return None;
+        }
+    }
     let bytes = source.as_bytes();
     let mut depths = vec![NOT_CODE; bytes.len()];
     let mut depth: u16 = 0;
@@ -234,12 +242,8 @@ fn literal_or_comment_end(source: &str, index: usize) -> Option<usize> {
         }
         return None;
     }
-    let identifier_before = |at: usize| {
-        at > 0
-            && (bytes[at - 1].is_ascii_alphanumeric()
-                || bytes[at - 1] == b'_'
-                || bytes[at - 1] >= 0x80)
-    };
+    let identifier_before =
+        |at: usize| at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
     if rest.first() == Some(&b'r') && !identifier_before(index)
         || rest.starts_with(b"br") && !identifier_before(index)
         || rest.starts_with(b"cr") && !identifier_before(index)
@@ -250,6 +254,11 @@ fn literal_or_comment_end(source: &str, index: usize) -> Option<usize> {
             .take_while(|byte| **byte == b'#')
             .count();
         if bytes.get(after_r + hashes) == Some(&b'"') {
+            // A non-ASCII character before the prefix may be an identifier
+            // character or Unicode whitespace; refuse rather than guess.
+            if index > 0 && bytes[index - 1] >= 0x80 {
+                return None;
+            }
             let closing = format!("\"{}", "#".repeat(hashes)).into_bytes();
             let body = after_r + hashes + 1;
             return bytes[body..]
@@ -285,9 +294,13 @@ fn literal_or_comment_end(source: &str, index: usize) -> Option<usize> {
     Some(index)
 }
 
-/// Any `#[path ...]` or `#[cfg_attr ...]` (outer or inner attribute).
-fn redirecting_attribute(source: &str) -> bool {
+/// Any `#[path ...]` or `#[cfg_attr ...]` (outer or inner attribute) outside
+/// comments and literals. Skipping those keeps the scan linear.
+fn redirecting_attribute(source: &str, depths: &[u16]) -> bool {
     source.match_indices('#').any(|(start, _)| {
+        if depths[start] == NOT_CODE {
+            return false;
+        }
         let mut offset = start + 1;
         if source[offset..].starts_with('!') {
             offset += 1;
