@@ -290,7 +290,7 @@ fn validate_envelope_shape(envelope: &GuardHookEnvelopeV2) -> Result<(), String>
 
 /// Hold `lease` through verdict/evidence settlement; release before waiting on CIGAR.
 fn evaluate_validated_envelope<Lease>(
-    envelope: GuardHookEnvelopeV2,
+    mut envelope: GuardHookEnvelopeV2,
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
     origin_store: Option<&crate::policy_store::PolicySnapshotStore>,
     lease: Lease,
@@ -312,8 +312,16 @@ fn evaluate_validated_envelope<Lease>(
         execution_intent_digest: Some(&intent_digest),
         review_anchor_digest: Some(&anchor_digest),
     };
+    // A tool result too large to inline arrives as an encrypted reference.
+    // It is reviewed as the payload it names; the request identity above
+    // stays bound to the reference the hook sent. A pre-tool reference is
+    // still refused: its identity keys approvals the reference cannot carry.
     if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
-        return Err("native_hook_encrypted_payload_unsupported".to_owned());
+        if event_name != "PostToolUse" {
+            return Err("native_hook_encrypted_payload_unsupported".to_owned());
+        }
+        envelope.raw_payload =
+            crate::edge_payload_reference::resolve(&envelope.raw_payload, &std::env::temp_dir())?;
     }
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {

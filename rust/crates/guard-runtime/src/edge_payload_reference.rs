@@ -1,0 +1,93 @@
+//! Resolve the encrypted payload reference the Pi and Oh My Pi extensions
+//! send when a hook payload is too large to inline.
+//!
+//! The extension writes the serialized payload, sealed with AES-256-GCM under
+//! a one-time key, to a private `hol-guard-hook-payload-*` directory under the
+//! temporary root and sends only its path, digest, key and nonce. The file is
+//! read only where Guard's own writer could have put it, only up to the size
+//! the daemon reserved for it, and only when its digest and tag both verify.
+
+use std::io::Read;
+use std::path::Path;
+
+use base64ct::{Base64UrlUnpadded, Encoding};
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+
+/// The most ciphertext a reference may name, matching the daemon's
+/// admission reservation and the extension's writer cap.
+const MAX_REFERENCE_BYTES: u64 = 5 * 1024 * 1024;
+const KEY_BYTES: usize = 32;
+const NONCE_BYTES: usize = 12;
+const INVALID: &str = "native_hook_payload_ref_invalid";
+/// Fields the extension copies onto the reference payload; the resolved
+/// payload must agree with each one it carries.
+const BOUND_FIELDS: [&str; 2] = ["hook_event_name", "tool_name"];
+
+/// The inline payload a `guard_payload_ref` stands for.
+pub(crate) fn resolve(payload: &Value, temp_dir: &Path) -> Result<Value, String> {
+    let outer = payload.as_object().ok_or(INVALID)?;
+    let reference = outer
+        .get("guard_payload_ref")
+        .and_then(Value::as_object)
+        .ok_or(INVALID)?;
+    let text = |name: &str| reference.get(name).and_then(Value::as_str).ok_or(INVALID);
+    if reference.get("version").and_then(Value::as_u64) != Some(1)
+        || text("encoding")? != "json"
+        || text("encryption")? != "aes-256-gcm"
+    {
+        return Err(INVALID.to_owned());
+    }
+    let digest = text("sha256")?.trim().to_ascii_lowercase();
+    let key = decode_exact(text("key")?, KEY_BYTES)?;
+    let nonce = decode_exact(text("nonce")?, NONCE_BYTES)?;
+    let path = crate::hook_path_rules::trusted_payload_reference(text("path")?, temp_dir)
+        .ok_or("native_hook_payload_ref_untrusted")?;
+    let mut sealed = Vec::new();
+    std::fs::File::open(&path)
+        .and_then(|file| file.take(MAX_REFERENCE_BYTES + 1).read_to_end(&mut sealed))
+        .map_err(|_| "native_hook_payload_ref_unreadable")?;
+    if sealed.len() as u64 > MAX_REFERENCE_BYTES {
+        return Err("native_hook_payload_ref_too_large".to_owned());
+    }
+    if hex::encode(Sha256::digest(&sealed)) != digest {
+        return Err("native_hook_payload_ref_digest_mismatch".to_owned());
+    }
+    let opened = open(&key, &nonce, &mut sealed)?;
+    let resolved: Map<String, Value> =
+        serde_json::from_slice(opened).map_err(|_| "native_hook_payload_ref_payload_invalid")?;
+    // A reference names one inline payload; it never names another reference.
+    if resolved.contains_key("guard_payload_ref") || resolved.contains_key("guard_source_ref") {
+        return Err("native_hook_payload_ref_payload_invalid".to_owned());
+    }
+    for field in BOUND_FIELDS {
+        if let Some(expected) = outer.get(field) {
+            if resolved.get(field) != Some(expected) {
+                return Err("native_hook_payload_ref_mismatch".to_owned());
+            }
+        }
+    }
+    Ok(Value::Object(resolved))
+}
+
+fn decode_exact(value: &str, length: usize) -> Result<Vec<u8>, String> {
+    Base64UrlUnpadded::decode_vec(value)
+        .ok()
+        .filter(|bytes| bytes.len() == length)
+        .ok_or_else(|| INVALID.to_owned())
+}
+
+fn open<'a>(key: &[u8], nonce: &[u8], sealed: &'a mut [u8]) -> Result<&'a [u8], String> {
+    let failed = || "native_hook_payload_ref_decrypt_failed".to_owned();
+    let key = UnboundKey::new(&AES_256_GCM, key).map_err(|_| failed())?;
+    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| failed())?;
+    LessSafeKey::new(key)
+        .open_in_place(nonce, Aad::empty(), sealed)
+        .map(|plain| &*plain)
+        .map_err(|_| failed())
+}
+
+#[cfg(all(test, unix))]
+#[path = "edge_payload_reference_tests.rs"]
+pub(crate) mod tests;
