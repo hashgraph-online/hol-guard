@@ -10,7 +10,7 @@
     "conflicts": [],
     "delegated_protection": null,
     "dependencies": [],
-    "description": "Reviews hey-hi-hello commands that move skill folders, change agent prompt hooks, install or refresh entry skills, or upgrade the package. Read-only commands add no match from this extension and may still require Guard review.",
+    "description": "Reviews direct and npx launches of hey-hi-hello commands that move skill folders, change agent prompt hooks, install or refresh entry skills, or upgrade the package. Read-only commands add no match from this extension and may still require Guard review.",
     "ecosystem_ids": [
       "hey-hi-hello"
     ],
@@ -62,7 +62,7 @@
         "default_enabled": true,
         "dependencies": [],
         "deprecated": false,
-        "description": "Reviews `hey-hi-hello init --hook` when it wires or removes an agent prompt hook. `init --refresh` and mutating `update` calls can refresh existing hooks.",
+        "description": "Reviews prompt-hook wiring and removal, including the interactive setup wizard. `init --refresh` and mutating `update` calls can refresh existing hooks.",
         "example_command": "hey-hi-hello init --hook claude",
         "family": null,
         "fixed_reason": null,
@@ -116,7 +116,7 @@
         "default_enabled": true,
         "dependencies": [],
         "deprecated": false,
-        "description": "Reviews `hey-hi-hello update`, which can run `npm install -g` for a newer package version and then refresh installed entry skills and existing hooks.",
+        "description": "Reviews `hey-hi-hello update`. A global installation can upgrade the npm package and refresh entry skills and existing hooks. An npx launch can refresh entry skills and existing hooks from the cached package.",
         "example_command": "hey-hi-hello update --yes",
         "family": null,
         "fixed_reason": null,
@@ -158,41 +158,489 @@
         "description": "Identifies `hey-hi-hello vault move` or `vault restore` with --yes, which moves skill folders out of, or back into, agent skill directories. Without --yes the command is a dry run.",
         "family": null,
         "matcher": {
-          "config": {
-            "executables": [
-              "hey-hi-hello",
-              "hey-hi-hello.cmd",
-              "hey-hi-hello.exe"
-            ],
-            "interspersed_flags": [
-              "--all",
-              "--yes",
-              "--json",
-              "--pretty",
-              "-h",
-              "--help"
-            ],
-            "interspersed_options_with_values": [
-              "--keep",
-              "--agent",
-              "--config"
-            ],
-            "paths": [
-              [
-                "vault",
-                "move"
-              ],
-              [
-                "vault",
-                "restore"
-              ]
-            ],
-            "required_flags": [
-              "--yes"
-            ],
-            "required_flags_in_all_arguments": true
-          },
-          "op": "executable-path-set.v1"
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "executables": [
+                  "hey-hi-hello",
+                  "hey-hi-hello.cmd",
+                  "hey-hi-hello.exe"
+                ],
+                "interspersed_flags": [
+                  "--all",
+                  "--yes",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "paths": [
+                  [
+                    "vault",
+                    "move"
+                  ],
+                  [
+                    "vault",
+                    "restore"
+                  ]
+                ],
+                "required_flags": [
+                  "--yes"
+                ],
+                "required_flags_in_all_arguments": true
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [
+                  "--yes"
+                ],
+                "subcommands": [
+                  "vault",
+                  "move"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [
+                  "--yes"
+                ],
+                "subcommands": [
+                  "vault",
+                  "restore"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "--yes",
+                  "vault",
+                  "move"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [
+                  "--yes"
+                ],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "--yes",
+                  "vault",
+                  "move"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "vault",
+                  "--yes",
+                  "move"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [
+                  "--yes"
+                ],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "vault",
+                  "--yes",
+                  "move"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "--yes",
+                  "vault",
+                  "restore"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [
+                  "--yes"
+                ],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "--yes",
+                  "vault",
+                  "restore"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "vault",
+                  "--yes",
+                  "restore"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--all",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--keep",
+                  "--agent",
+                  "--config"
+                ],
+                "leading_subcommands": [
+                  "--yes"
+                ],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "vault",
+                  "--yes",
+                  "restore"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            }
+          ],
+          "op": "any.v1"
         },
         "native_capability": null,
         "permission_id": "command.hey-hi-hello.permission.vault-apply",
@@ -279,6 +727,530 @@
                     "required_flags_in_all_arguments": true
                   },
                   "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "vault",
+                      "move"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "vault",
+                      "restore"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "vault",
+                      "move"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "vault",
+                      "--help",
+                      "move"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "vault",
+                      "restore"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "vault",
+                      "--help",
+                      "restore"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "vault",
+                      "move"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "vault",
+                      "restore"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "vault",
+                      "move"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "vault",
+                      "-h",
+                      "move"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "vault",
+                      "restore"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--all",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "vault",
+                      "-h",
+                      "restore"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
                 }
               ],
               "op": "any.v1"
@@ -403,6 +1375,139 @@
                 "required_flags_in_all_arguments": true
               },
               "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--vault",
+                  "--remove",
+                  "--no-hooks",
+                  "--refresh",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--agents",
+                  "--hook"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [
+                  "--hook"
+                ],
+                "subcommands": [
+                  "init"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--vault",
+                  "--remove",
+                  "--no-hooks",
+                  "--refresh",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--agents",
+                  "--hook"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [
+                  "--refresh"
+                ],
+                "subcommands": [
+                  "init"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--check",
+                  "--dry-run",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--tag"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "update"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
             }
           ],
           "op": "any.v1"
@@ -552,6 +1657,354 @@
                     "required_flags_in_all_arguments": true
                   },
                   "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
                 }
               ],
               "op": "any.v1"
@@ -561,72 +2014,252 @@
           },
           {
             "matcher": {
-              "config": {
-                "executables": [
-                  "hey-hi-hello",
-                  "hey-hi-hello.cmd",
-                  "hey-hi-hello.exe"
-                ],
-                "interspersed_flags": [
-                  "-y",
-                  "--yes",
-                  "--check",
-                  "--dry-run",
-                  "--json",
-                  "--pretty",
-                  "-h",
-                  "--help"
-                ],
-                "interspersed_options_with_values": [
-                  "--tag"
-                ],
-                "paths": [
-                  [
-                    "update"
-                  ]
-                ],
-                "required_flags": [
-                  "--check"
-                ],
-                "required_flags_in_all_arguments": true
-              },
-              "op": "executable-path-set.v1"
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--tag"
+                    ],
+                    "paths": [
+                      [
+                        "update"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--check"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--check"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--check",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
             },
             "title": "Version check only",
             "variant_id": "check"
           },
           {
             "matcher": {
-              "config": {
-                "executables": [
-                  "hey-hi-hello",
-                  "hey-hi-hello.cmd",
-                  "hey-hi-hello.exe"
-                ],
-                "interspersed_flags": [
-                  "-y",
-                  "--yes",
-                  "--check",
-                  "--dry-run",
-                  "--json",
-                  "--pretty",
-                  "-h",
-                  "--help"
-                ],
-                "interspersed_options_with_values": [
-                  "--tag"
-                ],
-                "paths": [
-                  [
-                    "update"
-                  ]
-                ],
-                "required_flags": [
-                  "--dry-run"
-                ],
-                "required_flags_in_all_arguments": true
-              },
-              "op": "executable-path-set.v1"
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--tag"
+                    ],
+                    "paths": [
+                      [
+                        "update"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--dry-run",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
             },
             "title": "Dry run",
             "variant_id": "dry-run"
@@ -638,6 +2271,1038 @@
         ],
         "severity": "high",
         "title": "Agent prompt-hook wiring"
+      },
+      {
+        "action_classes": [
+          "hey-hi-hello agent hook change"
+        ],
+        "default_mode": "review",
+        "description": "Reviews wizard-capable `hey-hi-hello init` calls because the wizard can wire prompt hooks. Explicit skill-only setup skips the wizard.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "executables": [
+                  "hey-hi-hello",
+                  "hey-hi-hello.cmd",
+                  "hey-hi-hello.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--yes",
+                  "--vault",
+                  "--remove",
+                  "--no-hooks",
+                  "--refresh",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--agents",
+                  "--hook"
+                ],
+                "paths": [
+                  [
+                    "init"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--vault",
+                  "--remove",
+                  "--no-hooks",
+                  "--refresh",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--agents",
+                  "--hook"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "init"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.hey-hi-hello.permission.hook-wiring",
+        "risk_classes": [
+          "execution"
+        ],
+        "rule_id": "command.hey-hi-hello.interactive-init-hooks",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--yes"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-y"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--agents"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--hook"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--refresh"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--remove"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--json"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--yes"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--yes",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [
+                      "--yes"
+                    ],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--yes",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-y"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--agents"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--hook"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--refresh"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--remove"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--json"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Setup without the interactive wizard",
+            "variant_id": "skip-wizard"
+          }
+        ],
+        "safer_alternatives": [
+          "Use `hey-hi-hello init --agents <list>` to install the entry skill without opening the hook setup wizard."
+        ],
+        "severity": "high",
+        "title": "Agent prompt hooks in the interactive setup wizard"
       },
       {
         "action_classes": [
@@ -711,6 +3376,91 @@
                 "required_flags_in_all_arguments": true
               },
               "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--vault",
+                  "--remove",
+                  "--no-hooks",
+                  "--refresh",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--agents",
+                  "--hook"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "init"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--check",
+                  "--dry-run",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--tag"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "update"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
             }
           ],
           "op": "any.v1"
@@ -860,6 +3610,354 @@
                     "required_flags_in_all_arguments": true
                   },
                   "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
                 }
               ],
               "op": "any.v1"
@@ -869,112 +3967,345 @@
           },
           {
             "matcher": {
-              "config": {
-                "executables": [
-                  "hey-hi-hello",
-                  "hey-hi-hello.cmd",
-                  "hey-hi-hello.exe"
-                ],
-                "interspersed_flags": [
-                  "-y",
-                  "--yes",
-                  "--check",
-                  "--dry-run",
-                  "--json",
-                  "--pretty",
-                  "-h",
-                  "--help"
-                ],
-                "interspersed_options_with_values": [
-                  "--tag"
-                ],
-                "paths": [
-                  [
-                    "update"
-                  ]
-                ],
-                "required_flags": [
-                  "--check"
-                ],
-                "required_flags_in_all_arguments": true
-              },
-              "op": "executable-path-set.v1"
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--tag"
+                    ],
+                    "paths": [
+                      [
+                        "update"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--check"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--check"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--check",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
             },
             "title": "Version check only",
             "variant_id": "check"
           },
           {
             "matcher": {
-              "config": {
-                "executables": [
-                  "hey-hi-hello",
-                  "hey-hi-hello.cmd",
-                  "hey-hi-hello.exe"
-                ],
-                "interspersed_flags": [
-                  "-y",
-                  "--yes",
-                  "--check",
-                  "--dry-run",
-                  "--json",
-                  "--pretty",
-                  "-h",
-                  "--help"
-                ],
-                "interspersed_options_with_values": [
-                  "--tag"
-                ],
-                "paths": [
-                  [
-                    "update"
-                  ]
-                ],
-                "required_flags": [
-                  "--dry-run"
-                ],
-                "required_flags_in_all_arguments": true
-              },
-              "op": "executable-path-set.v1"
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--tag"
+                    ],
+                    "paths": [
+                      [
+                        "update"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--dry-run",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
             },
             "title": "Dry run",
             "variant_id": "dry-run"
           },
           {
             "matcher": {
-              "config": {
-                "executables": [
-                  "hey-hi-hello",
-                  "hey-hi-hello.cmd",
-                  "hey-hi-hello.exe"
-                ],
-                "interspersed_flags": [
-                  "-y",
-                  "--yes",
-                  "--vault",
-                  "--remove",
-                  "--no-hooks",
-                  "--refresh",
-                  "--json",
-                  "--pretty",
-                  "-h",
-                  "--help"
-                ],
-                "interspersed_options_with_values": [
-                  "--agents",
-                  "--hook"
-                ],
-                "paths": [
-                  [
-                    "init"
-                  ]
-                ],
-                "required_flags": [
-                  "--hook",
-                  "--remove"
-                ],
-                "required_flags_in_all_arguments": true
-              },
-              "op": "executable-path-set.v1"
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--hook",
+                      "--remove"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--vault",
+                      "--remove",
+                      "--no-hooks",
+                      "--refresh",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--agents",
+                      "--hook"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--hook",
+                      "--remove"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
             },
             "title": "Hook-only removal",
             "variant_id": "hook-removal"
@@ -992,37 +4323,84 @@
           "hey-hi-hello package update"
         ],
         "default_mode": "review",
-        "description": "Reviews `hey-hi-hello update`, which can run `npm install -g` for a newer package version and then refresh installed entry skills and existing hooks.",
+        "description": "Reviews `hey-hi-hello update`. A global installation can upgrade the npm package and refresh entry skills and existing hooks. An npx launch can refresh entry skills and existing hooks from the cached package.",
         "family": null,
         "matcher": {
-          "config": {
-            "executables": [
-              "hey-hi-hello",
-              "hey-hi-hello.cmd",
-              "hey-hi-hello.exe"
-            ],
-            "interspersed_flags": [
-              "-y",
-              "--yes",
-              "--check",
-              "--dry-run",
-              "--json",
-              "--pretty",
-              "-h",
-              "--help"
-            ],
-            "interspersed_options_with_values": [
-              "--tag"
-            ],
-            "paths": [
-              [
-                "update"
-              ]
-            ],
-            "required_flags": [],
-            "required_flags_in_all_arguments": true
-          },
-          "op": "executable-path-set.v1"
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "executables": [
+                  "hey-hi-hello",
+                  "hey-hi-hello.cmd",
+                  "hey-hi-hello.exe"
+                ],
+                "interspersed_flags": [
+                  "-y",
+                  "--yes",
+                  "--check",
+                  "--dry-run",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--tag"
+                ],
+                "paths": [
+                  [
+                    "update"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe"
+                ],
+                "interspersed_flags": [
+                  "--yes",
+                  "-y",
+                  "--no",
+                  "--quiet",
+                  "-q",
+                  "--silent",
+                  "--ignore-existing",
+                  "--no-install",
+                  "--check",
+                  "--dry-run",
+                  "--json",
+                  "--pretty",
+                  "-h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [
+                  "--package",
+                  "-p",
+                  "--cache",
+                  "--registry",
+                  "--prefix",
+                  "--userconfig",
+                  "--tag"
+                ],
+                "leading_subcommands": [],
+                "package": "hey-hi-hello",
+                "required_flags": [],
+                "subcommands": [
+                  "update"
+                ]
+              },
+              "op": "versioned-package-subcommand.v1"
+            }
+          ],
+          "op": "any.v1"
         },
         "native_capability": null,
         "permission_id": "command.hey-hi-hello.permission.self-update",
@@ -1100,6 +4478,174 @@
                     "required_flags_in_all_arguments": true
                   },
                   "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--help",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "-h",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
                 }
               ],
               "op": "any.v1"
@@ -1109,72 +4655,252 @@
           },
           {
             "matcher": {
-              "config": {
-                "executables": [
-                  "hey-hi-hello",
-                  "hey-hi-hello.cmd",
-                  "hey-hi-hello.exe"
-                ],
-                "interspersed_flags": [
-                  "-y",
-                  "--yes",
-                  "--check",
-                  "--dry-run",
-                  "--json",
-                  "--pretty",
-                  "-h",
-                  "--help"
-                ],
-                "interspersed_options_with_values": [
-                  "--tag"
-                ],
-                "paths": [
-                  [
-                    "update"
-                  ]
-                ],
-                "required_flags": [
-                  "--check"
-                ],
-                "required_flags_in_all_arguments": true
-              },
-              "op": "executable-path-set.v1"
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--tag"
+                    ],
+                    "paths": [
+                      [
+                        "update"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--check"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--check"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--check",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
             },
             "title": "Version check only",
             "variant_id": "check"
           },
           {
             "matcher": {
-              "config": {
-                "executables": [
-                  "hey-hi-hello",
-                  "hey-hi-hello.cmd",
-                  "hey-hi-hello.exe"
-                ],
-                "interspersed_flags": [
-                  "-y",
-                  "--yes",
-                  "--check",
-                  "--dry-run",
-                  "--json",
-                  "--pretty",
-                  "-h",
-                  "--help"
-                ],
-                "interspersed_options_with_values": [
-                  "--tag"
-                ],
-                "paths": [
-                  [
-                    "update"
-                  ]
-                ],
-                "required_flags": [
-                  "--dry-run"
-                ],
-                "required_flags_in_all_arguments": true
-              },
-              "op": "executable-path-set.v1"
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--yes",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--tag"
+                    ],
+                    "paths": [
+                      [
+                        "update"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": true
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--dry-run",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "-y",
+                      "--no",
+                      "--quiet",
+                      "-q",
+                      "--silent",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--check",
+                      "--json",
+                      "--pretty",
+                      "-h",
+                      "--help"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--package",
+                      "-p",
+                      "--cache",
+                      "--registry",
+                      "--prefix",
+                      "--userconfig",
+                      "--tag"
+                    ],
+                    "leading_subcommands": [],
+                    "package": "hey-hi-hello",
+                    "required_flags": [],
+                    "subcommands": [
+                      "--dry-run",
+                      "update"
+                    ]
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
             },
             "title": "Dry run",
             "variant_id": "dry-run"
