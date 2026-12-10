@@ -17,6 +17,8 @@ mod linked_tests;
 mod local_only_tests;
 #[path = "routine_local_runner_lockfile_tests.rs"]
 mod lockfile_tests;
+#[path = "routine_local_runner_platform_tests.rs"]
+mod platform_tests;
 #[path = "routine_local_runner_yarn_lockfile_tests.rs"]
 mod yarn_lockfile_tests;
 
