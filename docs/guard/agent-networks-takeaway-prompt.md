@@ -30,7 +30,7 @@ Portal files are `src/lib/guard/analytics/agent-network-analytics.ts`, `src/lib/
 
 For bounded work, reuse CIGAR's existing `host_bind_execution` and `host_take_execution_handoff` in `crates/cigar-context/src/broker/execution.rs`. A Network `plan` or `run` request may prepare an effect identity and intent digest, but it must stop at ordinary Guard approval until the reviewed CIGAR handoff is consumed. The Guard work record only stores approval and handoff digests and a result digest. Do not build a second execution authority in the Network adapter.
 
-The owner removes a leaf with `POST /v1/agent-network/members/remove` using `network_id`, `member_index`, `request_id`, and the observed MLS `epoch`. Create, add, remove, and apply-commit responses return `mls_epoch`. An identical removal retry returns the original commit and its resulting epoch. A stale request returns `409 network_mls_epoch_conflict` and `current_epoch`. Verify the target against the current group before issuing a new request because MLS can reuse a leaf index after removal.
+The owner removes a leaf with `POST /v1/agent-network/members/remove` using `network_id`, `member_index`, `request_id`, and the observed MLS `epoch`. Create, add, remove, and apply-commit responses return `mls_epoch`. Guard retains the latest 32 removal results per Network. An identical retry for a retained result returns the original commit and its resulting epoch. After eviction the original commit is unavailable through the retry route, and a stale request returns `409 network_mls_epoch_conflict` and `current_epoch`. Verify the target against the current group before issuing a new request because MLS can reuse a leaf index after removal.
 
 ## Required verification commands
 
