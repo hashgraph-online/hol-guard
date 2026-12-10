@@ -85,7 +85,7 @@ def test_secret_provider_generate_writes_a_complete_contribution_root(
         artifact_dir / "contributions" / "secret-providers" / "provider.example.json",
         artifact_dir / "contracts" / "secret-providers" / "provider.example.trust.v1.json",
         artifact_dir / "tests" / "fixtures" / "secret-providers" / "provider.example.v1.json",
-        artifact_dir / "docs" / "guard" / "secret-providers" / "example.md",
+        artifact_dir / "docs" / "guard" / "secret-providers" / "provider.example.md",
         artifact_dir / "tests" / "test_secret_provider_example_conformance.py",
     }
     assert set(Path(path) for path in result["artifacts"]) == expected
@@ -113,6 +113,13 @@ def test_secret_provider_generate_writes_a_complete_contribution_root(
     for invalid_index in ("/-1", "/01"):
         with pytest.raises(AssertionError):
             tests["follow_pointer"](["first", "second"], invalid_index)
+    tokens = {"~": "tilde", "slash/path": "slash", "~example": "literal tilde"}
+    assert tests["follow_pointer"](tokens, "/~0") == "tilde"
+    assert tests["follow_pointer"](tokens, "/slash~1path") == "slash"
+    assert tests["follow_pointer"](tokens, "/~0example") == "literal tilde"
+    for invalid_escape in ("/~", "/~example"):
+        with pytest.raises(AssertionError):
+            tests["follow_pointer"](tokens, invalid_escape)
 
 
 def test_artifact_directory_requires_secret_provider(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -144,7 +151,7 @@ def test_provider_artifacts_require_destinations_within_the_root(tmp_path: Path)
 def test_secret_provider_artifact_names_preserve_distinct_slugs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for slug in ("example-one", "example_one", "example.one"):
+    for slug in ("example-one", "example_one", "example.one", "con"):
         status, result = run(
             [
                 "generate",
@@ -161,7 +168,8 @@ def test_secret_provider_artifact_names_preserve_distinct_slugs(
             capsys,
         )
         assert status == 0, result
-    assert len(list((tmp_path / "tests").glob("test_*_conformance.py"))) == 3
+    assert len(list((tmp_path / "tests").glob("test_*_conformance.py"))) == 4
+    assert (tmp_path / "docs/guard/secret-providers/provider.con.md").is_file()
 
 
 def test_secret_provider_validate_uses_native_conformance(

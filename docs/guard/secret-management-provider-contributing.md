@@ -52,7 +52,7 @@ The normal contribution contains
 contributions/secret-providers/provider.<slug>.json
 contracts/secret-providers/provider.<slug>.trust.v1.json      generated
 tests/fixtures/secret-providers/provider.<slug>.v1.json
-docs/guard/secret-providers/<slug>.md
+docs/guard/secret-providers/provider.<slug>.md
 ```
 
 Typed adapter code belongs in the reviewed Rust crate selected by the implementation owner. Do not place

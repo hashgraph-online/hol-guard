@@ -96,7 +96,7 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
     manifest_path = root / "contributions" / "secret-providers" / f"provider.{slug}.json"
     trust_path = root / "contracts" / "secret-providers" / f"provider.{slug}.trust.v1.json"
     fixture_path = root / "tests" / "fixtures" / "secret-providers" / f"provider.{slug}.v1.json"
-    docs_path = root / "docs" / "guard" / "secret-providers" / f"{slug}.md"
+    docs_path = root / "docs" / "guard" / "secret-providers" / f"provider.{slug}.md"
     test_path = root / "tests" / f"test_secret_provider_{slug_file}_conformance.py"
     fixture_text = _fixture_text(manifest)
     trust = {
@@ -202,6 +202,7 @@ def _test_text(manifest_path: Path, fixture_path: Path) -> str:
     template = '''"""Synthetic conformance tests for a generated provider."""
 
 import json
+import re
 from pathlib import Path
 
 from codex_plugin_scanner.guard.cli.extension_builder_secret_provider import validate_secret_provider_manifest
@@ -214,6 +215,7 @@ FIXTURE = ROOT / "__FIXTURE_PATH__"
 def follow_pointer(value, pointer):
     assert pointer.startswith("/")
     for part in pointer.split("/")[1:]:
+        assert re.search(r"~(?![01])", part) is None
         key = part.replace("~1", "/").replace("~0", "~")
         if isinstance(value, list):
             assert key.isascii() and key.isdecimal() and (key == "0" or not key.startswith("0"))
