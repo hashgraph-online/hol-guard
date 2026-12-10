@@ -1,5 +1,5 @@
 import type { GuardApprovalRequest, GuardBrowserCardV1 } from "../guard-types";
-import { recordOf, selectToolInput } from "../mcp-call/mcp-input";
+import { CORE_STRING_LIMIT, recordOf, selectToolInput } from "../mcp-call/mcp-input";
 
 /** Argument names the shipped browser driver profiles read a file path from. */
 const FILE_KEYS = ["paths", "filePath", "filename", "files", "path"] as const;
@@ -10,8 +10,10 @@ const MAX_SHOWN_PART = 240;
 const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"] as const;
 const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"] as const;
 
-export type BrowserFile = { name: string; folder: string | null; looksSensitive: boolean };
-export type BrowserFiles = { direction: "sends" | "saves"; files: BrowserFile[]; more: number };
+/** `cut`: core kept only the start of this path, so its real name is unknown. */
+export type BrowserFile = { name: string; folder: string | null; looksSensitive: boolean; cut: boolean };
+/** `moreSensitive`: files past the shown ones that look like keys or were cut. */
+export type BrowserFiles = { direction: "sends" | "saves"; files: BrowserFile[]; more: number; moreSensitive: number };
 
 /**
  * Names and folders that usually hold keys or sign-in data. The card only words
@@ -25,7 +27,16 @@ function tail(text: string): string {
   return text.length > MAX_SHOWN_PART ? `…${text.slice(text.length - MAX_SHOWN_PART + 1)}` : text;
 }
 
+/** Core marks a string it cut at its limit with a final ellipsis. */
+function wasCut(path: string): boolean {
+  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
+}
+
 function split(path: string): BrowserFile {
+  if (wasCut(path)) {
+    // The end of the path, and so the file name, is gone. Show the start and treat it as worth a look.
+    return { name: "Name cut off", folder: tail(path), looksSensitive: true, cut: true };
+  }
   const trimmed = path.replace(/[\\/]+$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
@@ -35,6 +46,7 @@ function split(path: string): BrowserFile {
     name: tail(name || trimmed),
     folder: folder === null ? null : tail(folder),
     looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+    cut: false,
   };
 }
 
@@ -62,9 +74,12 @@ export function browserFiles(item: GuardApprovalRequest, card: GuardBrowserCardV
   if (key === undefined) return null;
   // No dedupe: redaction can give two different files the same text, and each still moves.
   const paths = pathsOf(input[key]);
+  // Every path is checked, so a key file past the shown ones still counts.
+  const all = paths.map(split);
   return {
     direction: card.verb === "upload" ? "sends" : "saves",
-    files: paths.slice(0, SHOWN).map(split),
-    more: Math.max(0, paths.length - SHOWN),
+    files: all.slice(0, SHOWN),
+    more: Math.max(0, all.length - SHOWN),
+    moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length,
   };
 }

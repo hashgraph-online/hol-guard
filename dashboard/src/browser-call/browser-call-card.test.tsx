@@ -390,9 +390,15 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(alias.includes(">a.txt<"), "T-BCC-51: Cline's server/tool aliases unwrap the same way");
 }
 {
-  const long = `/tmp/${"d".repeat(1500)}/.ssh/id_rsa`;
+  const long = `/tmp/${"d".repeat(400)}/.ssh/id_rsa`;
   const markup = render(item("browser_file_upload", { paths: ["/tmp/out/ok.txt", long] }, card({ verb: "upload" })));
   assert(markup.includes(">id_rsa<") && markup.split("data-browser-file-sensitive").length === 2, "T-BCC-52: an over-long path is still listed and hinted");
+  const cut = render(item("browser_file_upload", { paths: [`~/${"f".repeat(237)}…`] }, card({ verb: "upload" })));
+  assert(cut.includes("data-browser-file-cut") && cut.includes("Path too long for Guard to show in full"), "T-BCC-55: a path core cut short is flagged, not named");
+  const hidden = render(
+    item("browser_file_upload", { paths: [...Array.from({ length: 5 }, (_, index) => `/tmp/out/f${index}.txt`), "~/.ssh/id_rsa"] }, card({ verb: "upload" })),
+  );
+  assert(hidden.includes("data-browser-more-sensitive") && hidden.includes("One of them looks like a key"), "T-BCC-56: a key file past the shown five still warns");
   const row = markup.slice(markup.indexOf('data-browser-files="sends"'));
   const fileRow = row.slice(0, row.indexOf("</ul>"));
   assert(fileRow.includes("…") && !fileRow.includes("d".repeat(300)), "T-BCC-53: an over-long folder is shortened in the file row");
