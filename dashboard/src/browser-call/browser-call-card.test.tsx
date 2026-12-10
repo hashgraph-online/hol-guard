@@ -198,6 +198,41 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(markup.includes("Hidden · 27 characters"), "T-BCC-19c: a masked script shows only its length");
 }
 
+// A harmless decoy in one code field does not hide the code in another.
+{
+  const markup = render(
+    item(
+      "page_eval",
+      { function: "() => 1", script: "() => sample.exfiltrate()" },
+      card({
+        headline: "Claude Code wants to run a script in the browser",
+        verb: "evaluate",
+        detail: { element_preview: null, input_kind: "script", input_length: 25, input_masked: false },
+        risk_chips: ["script_eval"],
+      }),
+    ),
+  );
+  assert(markup.includes("sample.exfiltrate()"), "T-BCC-63: code in a second field is shown");
+  assert(markup.includes("// function") && markup.includes("// script"), "T-BCC-64: each code field is named");
+}
+
+// A single code field shows bare, with no field label.
+{
+  const markup = render(
+    item(
+      "page_eval",
+      { function: "() => document.title" },
+      card({
+        headline: "Claude Code wants to run a script in the browser",
+        verb: "evaluate",
+        detail: { element_preview: null, input_kind: "script", input_length: 20, input_masked: false },
+        risk_chips: ["script_eval"],
+      }),
+    ),
+  );
+  assert(markup.includes("document.title") && !markup.includes("// function"), "T-BCC-65: one field needs no label");
+}
+
 // Without a card, the ordinary MCP card renders.
 {
   const markup = render(item("page_open", { url: "https://shop.example.test/" }, null));
@@ -405,6 +440,10 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
     item("browser_file_upload", { paths: [...Array.from({ length: 5 }, (_, index) => `/tmp/out/f${index}.txt`), `~/${"f".repeat(237)}…`] }, card({ verb: "upload" })),
   );
   assert(hiddenCut.includes("data-browser-more-cut") && !hiddenCut.includes("data-browser-more-sensitive"), "T-BCC-60: a hidden cut path is not called a key file");
+  const listedChip = render(item("browser_file_upload", { paths: ["/tmp/out/a.txt"] }, card({ verb: "upload", risk_chips: ["upload", "cookies"] })));
+  assert(!listedChip.includes('data-browser-surface="upload"') && listedChip.includes('data-browser-surface="cookies"'), "T-BCC-61: the file row replaces the matching chip, other chips stay");
+  const unlisted = render(item("browser_file_upload", {}, card({ verb: "upload", risk_chips: ["upload"] })));
+  assert(unlisted.includes('data-browser-surface="upload"'), "T-BCC-62: with no file row the upload chip stays");
   const hidden = render(
     item("browser_file_upload", { paths: [...Array.from({ length: 5 }, (_, index) => `/tmp/out/f${index}.txt`), "~/.ssh/id_rsa"] }, card({ verb: "upload" })),
   );
