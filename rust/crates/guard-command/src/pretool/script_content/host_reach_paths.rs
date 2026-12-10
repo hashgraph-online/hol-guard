@@ -172,21 +172,25 @@ fn call_before(before: &str) -> Option<(&str, &str)> {
 /// path it is given first, as in `os.listdir(`. A method of a string literal,
 /// as `"".join(`, reads no path.
 pub(super) fn path_call_before(before: &str) -> bool {
-    call_before(before).is_some_and(|(receiver, name)| {
-        let string_receiver = receiver
-            .strip_suffix('.')
-            .is_some_and(|receiver| receiver.trim_end().ends_with(['"', '\'']));
-        PATH_CALLS.contains(&name) && !string_receiver
-    })
+    call_before(before)
+        .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
+}
+
+/// Whether a call's receiver is a string literal, as `"".` in `"".join(`:
+/// `os.replace(` or `Path(x).replace(` move files, a string's does not.
+fn string_receiver(receiver: &str) -> bool {
+    receiver
+        .strip_suffix('.')
+        .is_some_and(|receiver| receiver.trim_end().ends_with(['"', '\'']))
 }
 
 /// Whether a backslash literal is used as text, not as a path: the first
-/// argument of a string method such as `.split(`, or the key of a
+/// argument of a string literal's method such as `.split(`, or the key of a
 /// dictionary entry whose value is a single escape, as in an escape
 /// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value.
 pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
     let method = call_before(before)
-        .is_some_and(|(receiver, name)| receiver.ends_with('.') && TEXT_CALLS.contains(&name));
+        .is_some_and(|(receiver, name)| string_receiver(receiver) && TEXT_CALLS.contains(&name));
     method || partner.is_some_and(escape)
 }
 

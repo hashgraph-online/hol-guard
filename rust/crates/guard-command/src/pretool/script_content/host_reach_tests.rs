@@ -315,6 +315,20 @@ roots = {r"\\": "k"}
 for root in roots:
     print(os.listdir(root.replace(chr(92), "/")))
 "#,
+        // A value that only starts with an escape is no escape-table entry.
+        r#"import os
+roots = {r"\\": "\n" + "x"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // os.replace and Path.replace move files; only a string literal's
+        // replace takes text.
+        r#"import os
+os.replace(r"\\" + host + r"\share\f", "f")
+"#,
+        r#"from pathlib import Path
+Path("f").replace(r"\\" + host + r"\share\f")
+"#,
     ] {
         assert!(python_reaches_host(source), "{source}");
     }
