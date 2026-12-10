@@ -21,6 +21,9 @@ import { BrowserSiteLine } from "./browser-site-line";
 
 /** A masked step's typed text stays off the whole card, the exact input included. */
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
+/** A masked script keeps its code on the card; only secret-shaped values are hidden. */
+const MASKED_SCRIPT_NOTE =
+  "Guard hid values in this script that look like keys or card numbers. A long script may also be cut short, so what runs can differ from what is shown.";
 
 /**
  * A browser step, drawn from Core's native card (PRD 5.8 items 1 to 5 and 7).
@@ -102,7 +105,9 @@ export function BrowserCallCard(props: {
         item={item}
         explanation={explanation}
         reason={mcpCallReason(item, explanation)}
-        withheldInput={card.detail.input_masked ? MASKED_INPUT_NOTE : undefined}
+        withheldInput={
+          card.detail.input_masked ? (card.detail.input_kind === "script" ? MASKED_SCRIPT_NOTE : MASKED_INPUT_NOTE) : undefined
+        }
       />
     </section>
   );

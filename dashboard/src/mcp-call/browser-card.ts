@@ -149,6 +149,7 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
   const { input_kind: kind, input_length: length, input_masked: masked } = card.detail;
   if (kind === null) return null;
   const size = length === null ? null : `${length} ${length === 1 ? "character" : "characters"}`;
+  if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
@@ -167,6 +168,30 @@ function scriptText(input: Record<string, unknown> | null): string | null {
   if (fields.length === 0) return null;
   if (fields.length === 1) return fields[0].text;
   return fields.map(({ key, text }) => `// ${key}\n${text}`).join("\n\n");
+}
+
+const SECRET_PREFIXES = ["sk-", "sk_live_", "ghp_", "gho_", "github_pat_", "xox", "AKIA", "eyJ"];
+/** A word long enough to be a key: 20+ characters mixing letters and digits, or a known key prefix. */
+const KEY_WORD = /[A-Za-z0-9_\-+/=]{12,}/g;
+/** A run of 13 to 19 digits, spaced or dashed, the shape of a card number. */
+const CARD_DIGITS = /\d(?:[ -]?\d){12,18}/g;
+export const MASKED_VALUE = "•••• hidden";
+
+function keyLike(word: string): boolean {
+  if (SECRET_PREFIXES.some((prefix) => word.startsWith(prefix))) return true;
+  return word.length >= 20 && /[A-Za-z]/.test(word) && /\d/.test(word);
+}
+
+/**
+ * A script Core marked as holding a secret or card number still shows its
+ * code: the person approving must see what will run, so a value that merely
+ * looks like a key can never hide the rest of the script. Only the
+ * secret-shaped values are replaced.
+ */
+export function maskScriptSecrets(code: string): string {
+  return code
+    .replace(KEY_WORD, (word) => (keyLike(word) ? MASKED_VALUE : word))
+    .replace(CARD_DIGITS, MASKED_VALUE);
 }
 
 function fact(label: string, value: string | null, key: string, kind: McpFact["kind"] = "text"): McpFact[] {
@@ -193,7 +218,8 @@ export function explainBrowserCard(
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),
   ];
-  const code = card.verb === "evaluate" && card.detail.input_masked !== true ? scriptText(input) : null;
+  const script = card.verb === "evaluate" ? scriptText(input) : null;
+  const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;

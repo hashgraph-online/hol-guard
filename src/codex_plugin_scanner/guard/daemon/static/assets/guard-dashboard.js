@@ -14975,6 +14975,7 @@ function browserInputSummary(card) {
   const { input_kind: kind, input_length: length, input_masked: masked } = card.detail;
   if (kind === null) return null;
   const size = length === null ? null : `${length} ${length === 1 ? "character" : "characters"}`;
+  if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
@@ -14988,6 +14989,17 @@ function scriptText(input) {
   if (fields2.length === 1) return fields2[0].text;
   return fields2.map(({ key, text: text2 }) => `// ${key}
 ${text2}`).join("\n\n");
+}
+const SECRET_PREFIXES = ["sk-", "sk_live_", "ghp_", "gho_", "github_pat_", "xox", "AKIA", "eyJ"];
+const KEY_WORD = /[A-Za-z0-9_\-+/=]{12,}/g;
+const CARD_DIGITS = /\d(?:[ -]?\d){12,18}/g;
+const MASKED_VALUE = "•••• hidden";
+function keyLike(word) {
+  if (SECRET_PREFIXES.some((prefix) => word.startsWith(prefix))) return true;
+  return word.length >= 20 && /[A-Za-z]/.test(word) && /\d/.test(word);
+}
+function maskScriptSecrets(code) {
+  return code.replace(KEY_WORD, (word) => keyLike(word) ? MASKED_VALUE : word).replace(CARD_DIGITS, MASKED_VALUE);
 }
 function fact$1(label, value, key, kind = "text") {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
@@ -15007,7 +15019,8 @@ function explainBrowserCard(card, context) {
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
-  const code = card.verb === "evaluate" && card.detail.input_masked !== true ? scriptText(input) : null;
+  const script = card.verb === "evaluate" ? scriptText(input) : null;
+  const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
@@ -36380,7 +36393,7 @@ function BrowserInputPreview({ card, files = null }) {
     files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: summary }),
-      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard does not show what it types here." })
+      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: kind === "script" ? "Values that look like keys are hidden in the code below." : "Guard does not show what it types here." })
     ] })
   ] });
 }
@@ -36878,6 +36891,7 @@ function BrowserSiteLine({ site }) {
   ] });
 }
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
+const MASKED_SCRIPT_NOTE = "Guard hid values in this script that look like keys or card numbers. A long script may also be cut short, so what runs can differ from what is shown.";
 function listedChip(files) {
   if (files === null) return null;
   if (files.direction === "sends") return "upload";
@@ -36925,7 +36939,7 @@ function BrowserCallCard(props) {
             item,
             explanation,
             reason: mcpCallReason(item, explanation),
-            withheldInput: card.detail.input_masked ? MASKED_INPUT_NOTE : void 0
+            withheldInput: card.detail.input_masked ? card.detail.input_kind === "script" ? MASKED_SCRIPT_NOTE : MASKED_INPUT_NOTE : void 0
           }
         )
       ]
