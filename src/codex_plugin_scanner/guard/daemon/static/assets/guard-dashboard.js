@@ -14867,23 +14867,46 @@ function slugLabel(slug) {
   return app !== null ? `${app} · ${action}` : action;
 }
 const MASKED_VALUE = "•••• hidden";
-const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9])(?:(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA)[A-Za-z0-9_-]*|eyJ[A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+){0,2})", "g");
-const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-])[A-Za-z0-9_\\-]{24,}(?![A-Za-z0-9_\\-])", "g");
+const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*", "g");
+const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
 const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
-const URL_USERINFO = /(\/\/)[^\s/?#@'"`\\]+@/g;
-const URL_ORIGIN = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/?#'"`\\]*/g;
+const URL_AUTHORITY = new RegExp("([A-Za-z][A-Za-z0-9+.-]*:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
+const CODE_IN_USERINFO = /[${}+()]/;
 function opaque(word) {
   return /[A-Za-z]/.test(word) && /\d/.test(word);
 }
+function keyShaped(word) {
+  if (!word.includes("-")) {
+    return word.length >= 12;
+  }
+  return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
+}
+function called(text2, end) {
+  return /^\s*\(/.test(text2.slice(end));
+}
 function maskWords(text2) {
-  return text2.replace(PREFIXED_KEY, MASKED_VALUE).replace(OPAQUE_WORD, (word) => opaque(word) ? MASKED_VALUE : word).replace(CARD_DIGITS, MASKED_VALUE);
+  const mask = (pattern, keep) => (source) => source.replace(
+    pattern,
+    (word, at) => keep(word) && !called(source, at + word.length) ? MASKED_VALUE : word
+  );
+  return [mask(PREFIXED_KEY, keyShaped), mask(OPAQUE_WORD, opaque), mask(CARD_DIGITS, () => true)].reduce(
+    (source, step) => step(source),
+    text2
+  );
+}
+function maskAuthority(authority) {
+  const at = authority.lastIndexOf("@");
+  if (at < 0 || CODE_IN_USERINFO.test(authority.slice(0, at))) {
+    return authority;
+  }
+  return `${MASKED_VALUE}${authority.slice(at)}`;
 }
 function maskScriptSecrets(code) {
   let shown = "";
   let last = 0;
-  for (const match of code.matchAll(URL_ORIGIN)) {
+  for (const match of code.matchAll(URL_AUTHORITY)) {
     const at = match.index ?? 0;
-    shown += maskWords(code.slice(last, at)) + match[0].replace(URL_USERINFO, `$1${MASKED_VALUE}@`);
+    shown += maskWords(code.slice(last, at)) + match[1] + maskAuthority(match[2]);
     last = at + match[0].length;
   }
   return shown + maskWords(code.slice(last));

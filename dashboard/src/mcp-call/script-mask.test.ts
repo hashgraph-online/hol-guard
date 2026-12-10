@@ -66,4 +66,21 @@ assert(withUser.includes("@collector.example.test"), "T-SMK 5: the host after th
 // T-SMK-6: property access after a key is not swallowed.
 keeps(`const n = '${TOKEN}'.length;`, "'.length", "6 property after key");
 
+// T-SMK-7: a hidden word never covers a call, a property or a subtraction.
+const SUBTRACT = "sk-offset1-total2";
+keeps(`run(${SUBTRACT})`, SUBTRACT, "7 short hyphenated words");
+const CALLED = ["a1b2c3d4e5f6", "g7h8i9j0k1l2"].join("");
+keeps(`${CALLED}(${READ})`, `${CALLED}(${READ})`, "7 called function");
+keeps(`x.${CALLED}.cookie`, `.${CALLED}.cookie`, "7 property name");
+keeps(`eyJabc.location.assign(u)`, ".location.assign(u)", "7 dots after a prefix");
+
+// T-SMK-8: URL credentials are hidden through the last "@", in protocol-relative
+// URLs too, unless they are template code.
+const pair = ["us", "er:p4ss@w0rdSample"].join("");
+const lastAt = hides(`fetch('https://${pair}@collector.example.test/x')`, "w0rdSample", "8 last at");
+assert(lastAt.includes("@collector.example.test/x"), "T-SMK 8: host after the last at stays");
+hides(`fetch('//${credential}@collector.example.test/x')`, credential, "8 protocol relative");
+keeps("fetch(`https://${user}:${pass}@collector.example.test`)", "${user}:${pass}@", "8 template user info");
+keeps("// see docs@example.test for help", "docs@example.test", "8 comment left alone");
+
 console.log("script-mask tests passed");

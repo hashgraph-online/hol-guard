@@ -1,47 +1,80 @@
 /**
  * Masks secret-shaped values in a browser script while keeping its code
  * readable. Masking works on single opaque words, never on ranges of text:
- * a hidden span can only stand for one key-shaped word or one run of card
- * digits. Operators, property accesses, calls, quotes, comments and brackets
- * are never part of a masked word, so however the script is written, the
- * person approving still sees what it reads, what it calls and where it
- * sends data. The script is not parsed, so comments, regular expressions,
- * template literals and joined fields cannot shift what gets hidden.
+ * a hidden span can only stand for one key-shaped word, one run of card
+ * digits or the user name and password of a URL. A hidden word never holds
+ * a `.`, never names a property and is never the name of a called function,
+ * so the person approving still sees what the script reads, what it calls
+ * and where it sends data. The script is not parsed, so comments, regular
+ * expressions, template literals and joined fields cannot shift what gets
+ * hidden.
  */
 
 export const MASKED_VALUE = "•••• hidden";
 
-/** A word that starts with a known key prefix, after any non-word character. A JWT keeps its dots. */
-const PREFIXED_KEY =
-  /(?<![A-Za-z0-9])(?:(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA)[A-Za-z0-9_-]*|eyJ[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){0,2})/g;
-/** An opaque word: letters, digits, `_` and `-` only, 24 or more. */
-const OPAQUE_WORD = /(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{24,}(?![A-Za-z0-9_\-])/g;
+/** A word that starts with a known key prefix, after any non-word character. */
+const PREFIXED_KEY = /(?<![A-Za-z0-9_\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*/g;
+/** An opaque word: letters, digits and `_` only, 24 or more. */
+const OPAQUE_WORD = /(?<![A-Za-z0-9_\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])/g;
 /** A run of 13 to 19 digits, spaced or dashed, the shape of a card number. */
 const CARD_DIGITS = /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g;
-/** The user name and password in a URL, between `//` and `@`. */
-const URL_USERINFO = /(\/\/)[^\s/?#@'"`\\]+@/g;
-/** A URL's scheme, user name and host, which names where a script sends data. */
-const URL_ORIGIN = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/?#'"`\\]*/g;
+/**
+ * A URL authority, with or without a scheme: everything after `//` up to the
+ * path, query or fragment. A protocol-relative URL is matched only after a
+ * quote, `(`, `=`, `,` or the start of a line, so a `//` comment is left alone.
+ */
+const URL_AUTHORITY = /([A-Za-z][A-Za-z0-9+.-]*:\/\/|(?<=^|['"`(=,])\/\/)([^\s/?#'"`\\]*)/gm;
+/** Characters that make a URL's user info template or expression code rather than a literal value. */
+const CODE_IN_USERINFO = /[${}+()]/;
 
 /** A random-looking word mixes letters and digits; a long name like `get_user_profile_settings` does not. */
 function opaque(word: string): boolean {
   return /[A-Za-z]/.test(word) && /\d/.test(word);
 }
 
+/**
+ * A key is at least 12 characters. A key with `-` in it also needs a digit and
+ * one random part of 16 or more, or `sk-offset1-total2` would hide a subtraction.
+ */
+function keyShaped(word: string): boolean {
+  if (!word.includes("-")) {
+    return word.length >= 12;
+  }
+  return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
+}
+
+/** A word right before `(` names the function being called and always stays visible. */
+function called(text: string, end: number): boolean {
+  return /^\s*\(/.test(text.slice(end));
+}
+
 function maskWords(text: string): string {
-  return text
-    .replace(PREFIXED_KEY, MASKED_VALUE)
-    .replace(OPAQUE_WORD, (word) => (opaque(word) ? MASKED_VALUE : word))
-    .replace(CARD_DIGITS, MASKED_VALUE);
+  const mask = (pattern: RegExp, keep: (word: string) => boolean) => (source: string) =>
+    source.replace(pattern, (word: string, at: number) =>
+      keep(word) && !called(source, at + word.length) ? MASKED_VALUE : word,
+    );
+  return [mask(PREFIXED_KEY, keyShaped), mask(OPAQUE_WORD, opaque), mask(CARD_DIGITS, () => true)].reduce(
+    (source, step) => step(source),
+    text,
+  );
+}
+
+/** Hides the user name and password up to the authority's final `@`, unless they are code. */
+function maskAuthority(authority: string): string {
+  const at = authority.lastIndexOf("@");
+  if (at < 0 || CODE_IN_USERINFO.test(authority.slice(0, at))) {
+    return authority;
+  }
+  return `${MASKED_VALUE}${authority.slice(at)}`;
 }
 
 /** Masks secret-shaped words and URL passwords, leaving each URL's scheme and host as written. */
 export function maskScriptSecrets(code: string): string {
   let shown = "";
   let last = 0;
-  for (const match of code.matchAll(URL_ORIGIN)) {
+  for (const match of code.matchAll(URL_AUTHORITY)) {
     const at = match.index ?? 0;
-    shown += maskWords(code.slice(last, at)) + match[0].replace(URL_USERINFO, `$1${MASKED_VALUE}@`);
+    shown += maskWords(code.slice(last, at)) + match[1] + maskAuthority(match[2]);
     last = at + match[0].length;
   }
   return shown + maskWords(code.slice(last));
