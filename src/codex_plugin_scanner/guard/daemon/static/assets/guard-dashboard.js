@@ -14978,6 +14978,17 @@ function browserInputSummary(card) {
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
+function scriptText(input) {
+  if (input === null) return null;
+  const fields2 = CODE_KEYS.flatMap((key) => {
+    const text2 = codeOf(input[key]);
+    return text2 === null ? [] : [{ key, text: text2 }];
+  });
+  if (fields2.length === 0) return null;
+  if (fields2.length === 1) return fields2[0].text;
+  return fields2.map(({ key, text: text2 }) => `// ${key}
+${text2}`).join("\n\n");
+}
 function fact$1(label, value, key, kind = "text") {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
 }
@@ -14996,8 +15007,7 @@ function explainBrowserCard(card, context) {
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
-  const codeKey = card.verb === "evaluate" && input !== null && card.detail.input_masked !== true ? CODE_KEYS.find((key) => typeof input[key] === "string" && input[key].trim().length > 0) ?? null : null;
-  const code = codeKey !== null ? codeOf(input?.[codeKey]) : null;
+  const code = card.verb === "evaluate" && card.detail.input_masked !== true ? scriptText(input) : null;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
