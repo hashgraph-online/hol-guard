@@ -20,7 +20,7 @@ Critical findings and a failed policy set the weighted score to zero and block t
 ## Check the evidence before relying on a result
 
 - Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
-- Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable date means freshness is unknown.
+- Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable expiry leaves that entry's age unverified. The report can still show fresh static evidence after a runtime check times out.
 - Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
 - Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
 
