@@ -30,17 +30,24 @@ function pathsOf(value: unknown): string[] {
   return list.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0 && entry.length <= MAX_PATH);
 }
 
+/** A Cline MCP call wraps the browser tool's own arguments in `arguments`, as core reads it. */
+function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
+  const inner = recordOf(input?.arguments);
+  return inner !== null && typeof input?.server_name === "string" && typeof input?.tool_name === "string" ? inner : input;
+}
+
 /**
  * The files an upload sends or a download saves, read from the live request the
  * way the card reads code it runs. Masked input stays hidden.
  */
 export function browserFiles(item: GuardApprovalRequest, card: GuardBrowserCardV1): BrowserFiles | null {
   if ((card.verb !== "upload" && card.verb !== "download") || card.detail.input_masked) return null;
-  const input = selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record;
+  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
   if (input === null) return null;
   const key = FILE_KEYS.find((candidate) => pathsOf(input[candidate]).length > 0);
   if (key === undefined) return null;
-  const paths = [...new Set(pathsOf(input[key]))];
+  // No dedupe: redaction can give two different files the same text, and each still moves.
+  const paths = pathsOf(input[key]);
   return {
     direction: card.verb === "upload" ? "sends" : "saves",
     files: paths.slice(0, SHOWN).map(split),

@@ -27,6 +27,13 @@ pub(crate) fn origin_host(origin: &str) -> Option<String> {
             })
     };
     let host = host.trim_end_matches('.').to_ascii_lowercase();
+    // A page can report a Unicode host; classify its ASCII (`xn--`) form so a look-alike is flagged
+    // and its owner found exactly as when the driver sent the encoded name.
+    let host = if host.is_ascii() {
+        host
+    } else {
+        idna::domain_to_ascii(&host).ok()?
+    };
     (!host.is_empty()).then_some(host)
 }
 
@@ -60,7 +67,9 @@ pub(crate) fn address_flags(host: &str) -> Vec<BrowserSiteAddressFlagV1> {
         .strip_prefix('[')
         .and_then(|host| host.strip_suffix(']'));
     let local = if let Some(address) = bracketed.and_then(|host| host.parse::<Ipv6Addr>().ok()) {
-        flags.push(BrowserSiteAddressFlagV1::IpAddress);
+        if !address.is_loopback() && !address.is_unspecified() {
+            flags.push(BrowserSiteAddressFlagV1::IpAddress);
+        }
         ipv6_is_local_network(address)
     } else if let Ok(address) = host.parse::<Ipv4Addr>() {
         if !address.is_loopback() && !address.is_unspecified() {
@@ -105,6 +114,17 @@ mod tests {
     }
 
     #[test]
+    fn a_unicode_host_is_classified_in_its_ascii_form() {
+        let host = origin_host("https://login.ex\u{e4}mple.test").expect("host");
+        assert_eq!(host, "login.xn--exmple-cua.test");
+        assert_eq!(address_flags(&host), vec![International]);
+        assert_eq!(
+            registrable_domain(&host).as_deref(),
+            Some("xn--exmple-cua.test")
+        );
+    }
+
+    #[test]
     fn a_long_host_names_its_registrable_domain() {
         assert_eq!(
             registrable_domain("login.example.com.other.org").as_deref(),
@@ -146,6 +166,8 @@ mod tests {
             "127.0.0.1",
             "0.0.0.0",
             "app.localhost",
+            "[::1]",
+            "[::]",
         ] {
             assert!(address_flags(host).is_empty(), "{host}");
         }

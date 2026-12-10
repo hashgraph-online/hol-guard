@@ -1,6 +1,7 @@
 import { HiMiniCursorArrowRays, HiMiniDocumentArrowDown, HiMiniDocumentArrowUp, HiMiniLockClosed, HiMiniPencilSquare } from "react-icons/hi2";
 import type { GuardBrowserCardV1 } from "../guard-types";
 import { browserInputSummary } from "../mcp-call/browser-card";
+import { escapeBidi } from "../mcp-call/mcp-input";
 import { CardRow, Flag } from "./browser-call-parts";
 import type { BrowserFiles } from "./browser-files";
 
@@ -43,9 +44,9 @@ function BrowserFileRow({ files }: { files: BrowserFiles }) {
       <ul className="flex min-w-0 flex-col gap-1" data-browser-files={files.direction}>
         {files.files.map((file, index) => (
           <li key={`${index}:${file.name}`} className="min-w-0">
-            <span className="break-all font-mono text-[13px] font-semibold text-brand-dark">{file.name}</span>
+            <span className="break-all font-mono text-[13px] font-semibold text-brand-dark">{escapeBidi(file.name)}</span>
             {file.folder !== null && (
-              <span className="block break-all font-mono text-xs text-brand-dark/60">in {file.folder}</span>
+              <span className="block break-all font-mono text-xs text-brand-dark/60">in {escapeBidi(file.folder)}</span>
             )}
             {file.looksSensitive && files.direction === "sends" && (
               <span className="mt-1 block" data-browser-file-sensitive="">

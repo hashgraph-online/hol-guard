@@ -36311,13 +36311,17 @@ function pathsOf(value) {
   const list = Array.isArray(value) ? value : [value];
   return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0 && entry.length <= MAX_PATH);
 }
+function driverArguments(input) {
+  const inner = recordOf(input?.arguments);
+  return inner !== null && typeof input?.server_name === "string" && typeof input?.tool_name === "string" ? inner : input;
+}
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
-  const input = selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record;
+  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
   if (input === null) return null;
   const key = FILE_KEYS.find((candidate) => pathsOf(input[candidate]).length > 0);
   if (key === void 0) return null;
-  const paths = [...new Set(pathsOf(input[key]))];
+  const paths = pathsOf(input[key]);
   return {
     direction: card.verb === "upload" ? "sends" : "saves",
     files: paths.slice(0, SHOWN).map(split),
@@ -36358,10 +36362,10 @@ function BrowserFileRow({ files }) {
   const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
     files.files.map((file, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] font-semibold text-brand-dark", children: file.name }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] font-semibold text-brand-dark", children: escapeBidi(file.name) }),
       file.folder !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block break-all font-mono text-xs text-brand-dark/60", children: [
         "in ",
-        file.folder
+        escapeBidi(file.folder)
       ] }),
       file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
     ] }, `${index}:${file.name}`)),
@@ -36798,8 +36802,9 @@ function BrowserRiskChips({ chips }) {
   ] });
 }
 function SiteName({ label, domain }) {
-  const host = label.split(/[/:]/, 1)[0] ?? label;
-  const owned = domain !== null && host.endsWith(`.${domain}`);
+  const shown = label.split(/[/:]/, 1)[0] ?? label;
+  const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
+  const owned = domain !== null && host.toLowerCase().endsWith(`.${domain}`);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -39919,19 +39924,19 @@ function ContextReviewPanel({ item }) {
 }
 function ReviewLastTimeCard({ detail }) {
   const { item, receipt, diff } = detail;
-  if (!receipt || Number.isNaN(Date.parse(receipt.timestamp)) || !receiptDescribesRequest(item, receipt)) return null;
+  if (!receipt || !receiptDescribesRequest(item, receipt)) return null;
+  const when = Number.isNaN(Date.parse(receipt.timestamp)) ? "" : ` ${formatRelativeTime(receipt.timestamp)}`;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-100 p-4 sm:p-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Last time" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-muted-foreground", children: approvalLeftActionStopped(receipt) ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      "You approved a similar action once ",
-      formatRelativeTime(receipt.timestamp),
+      "You approved a similar action once",
+      when,
       ", but it stayed stopped."
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       "You previously ",
       pastDecisionVerb(receipt.policy_decision),
       " a similar action",
-      " ",
-      formatRelativeTime(receipt.timestamp),
+      when,
       "."
     ] }) }),
     diff && diff.changed_fields.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-xl border border-slate-200/70 bg-slate-50 p-4", children: [

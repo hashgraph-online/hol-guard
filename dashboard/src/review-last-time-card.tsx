@@ -8,15 +8,16 @@ import type { ReviewViewModel } from "./review-workspace";
 
 export function ReviewLastTimeCard({ detail }: { detail: ReviewViewModel }) {
   const { item, receipt, diff } = detail;
-  // A receipt without a readable time says nothing a person can act on.
-  if (!receipt || Number.isNaN(Date.parse(receipt.timestamp)) || !receiptDescribesRequest(item, receipt)) return null;
+  if (!receipt || !receiptDescribesRequest(item, receipt)) return null;
+  // A receipt without a readable time keeps its sentence and changes, with no time named.
+  const when = Number.isNaN(Date.parse(receipt.timestamp)) ? "" : ` ${formatRelativeTime(receipt.timestamp)}`;
   return <div className="rounded-xl border border-slate-100 p-4 sm:p-5">
     <SectionLabel>Last time</SectionLabel>
     <p className="mt-2 text-sm text-muted-foreground">
       {approvalLeftActionStopped(receipt) ? <>
-        You approved a similar action once {formatRelativeTime(receipt.timestamp)}, but it stayed stopped.
+        You approved a similar action once{when}, but it stayed stopped.
       </> : <>
-        You previously {pastDecisionVerb(receipt.policy_decision)} a similar action{" "}{formatRelativeTime(receipt.timestamp)}.
+        You previously {pastDecisionVerb(receipt.policy_decision)} a similar action{when}.
       </>}
     </p>
     {diff && diff.changed_fields.length > 0 && <div className="mt-3 rounded-xl border border-slate-200/70 bg-slate-50 p-4">

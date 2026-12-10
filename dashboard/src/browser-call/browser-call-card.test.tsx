@@ -315,7 +315,7 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   );
   assert(markup.includes('data-browser-files="sends"'), "T-BCC-36: an upload lists the files it sends");
   assert(markup.includes(">cat.png<") && markup.includes("in /home/dev/photos"), "T-BCC-37: each file shows its name and folder");
-  assert(markup.split(">cat.png<").length === 2, "T-BCC-38: a repeated path shows once");
+  assert(markup.split(">cat.png<").length === 3, "T-BCC-38: a repeated path is still counted, since redaction can merge two files");
   assert(markup.split("data-browser-file-sensitive").length === 2, "T-BCC-39: only the key file carries the hint");
   assert(markup.includes("Looks like a key or sign-in file"), "T-BCC-40: the key-file hint is in words");
   assert(!markup.includes("characters of file path"), "T-BCC-41: the file list replaces the path length");
@@ -337,4 +337,33 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(markup.includes("and 2 more files"), "T-BCC-44: files past five are counted");
   const env = render(item("browser_file_upload", { paths: ["/srv/app/.env", "/srv/app/.env.example"] }, card({ verb: "upload" })));
   assert(env.split("data-browser-file-sensitive").length === 2, "T-BCC-45: a .env file is hinted and its example is not");
+}
+{
+  const markup = render(
+    item(
+      "browser_navigate",
+      { url: "https://login.example.com.other.test./" },
+      card({
+        site: {
+          origin: "https://login.example.com.other.test.",
+          first_visit_in_task: false,
+          left_granted_site: false,
+          registrable_domain: "other.test",
+        },
+      }),
+    ),
+  );
+  assert(/data-browser-site-owner=""[^>]*>other\.test</.test(markup), "T-BCC-46: a host ending in a dot still names its owner");
+}
+{
+  const markup = render(item("browser_file_upload", { paths: ["/tmp/out/invoice\u202efdp.exe"] }, card({ verb: "upload" })));
+  assert(!markup.includes("\u202e") && markup.includes("invoice\\u202efdp.exe"), "T-BCC-47: direction controls in a file name are shown as escapes");
+  const cline = render(
+    item(
+      "use_mcp_tool",
+      { server_name: "playwright", tool_name: "browser_file_upload", arguments: { paths: ["/tmp/out/notes.txt"] } },
+      card({ verb: "upload" }),
+    ),
+  );
+  assert(cline.includes(">notes.txt<"), "T-BCC-48: a Cline MCP upload names its files from the wrapped arguments");
 }

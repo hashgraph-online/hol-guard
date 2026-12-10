@@ -8,8 +8,10 @@ import { CardRow, Flag } from "./browser-call-parts";
  * `login.example.com.other.test` reads as `other.test`, not as the name at its start.
  */
 function SiteName({ label, domain }: { label: string; domain: string | null }) {
-  const host = label.split(/[/:]/, 1)[0] ?? label;
-  const owned = domain !== null && host.endsWith(`.${domain}`);
+  const shown = label.split(/[/:]/, 1)[0] ?? label;
+  // DNS treats `other.test.` and `other.test` as one name; compare without the final dot, show it as sent.
+  const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
+  const owned = domain !== null && host.toLowerCase().endsWith(`.${domain}`);
   return (
     <>
       {owned && (
