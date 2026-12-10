@@ -36868,10 +36868,15 @@ function BrowserSiteLine({ site }) {
   ] });
 }
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
+function listedChip(files) {
+  if (files === null) return null;
+  if (files.direction === "sends") return "upload";
+  return "download";
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
   const files = browserFiles(item, card);
-  const listed = files === null ? null : files.direction === "sends" ? "upload" : "download";
+  const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",

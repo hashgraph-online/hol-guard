@@ -1,5 +1,10 @@
 import { isWatchOnlyObservation } from "../approval-center-utils";
-import type { GuardApprovalGatePublicConfig, GuardApprovalRequest, GuardBrowserCardV1 } from "../guard-types";
+import type {
+  GuardApprovalGatePublicConfig,
+  GuardApprovalRequest,
+  GuardBrowserCardV1,
+  GuardBrowserSurfaceV1,
+} from "../guard-types";
 import { McpAppMark } from "../mcp-call/mcp-app-mark";
 import { actingApp, mcpMarkName } from "../mcp-call/mcp-brand";
 import { CodePanel, McpCallFooter, mcpCallReason, subtitleOf } from "../mcp-call/mcp-call-card";
@@ -7,7 +12,7 @@ import { ConsequenceNote, EffectPill } from "../mcp-call/mcp-call-parts";
 import type { McpCallExplanation } from "../mcp-call/mcp-call-types";
 import { BrowserBurstSteps } from "./browser-burst-steps";
 import { BrowserGatePrompt, browserGateNeedsSetup } from "./browser-gate-prompt";
-import { browserFiles } from "./browser-files";
+import { type BrowserFiles, browserFiles } from "./browser-files";
 import { BrowserInputPreview } from "./browser-input-preview";
 import { BrowserProfileLine } from "./browser-profile-line";
 import { BrowserProviderFindings } from "./browser-provider-findings";
@@ -23,6 +28,13 @@ const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does no
  * then the site, the browser, the element and input, and what the
  * step can reach. The decision choices sit below the card, unchanged.
  */
+/** The chip the file row already covers, if the card shows one. */
+function listedChip(files: BrowserFiles | null): GuardBrowserSurfaceV1 | null {
+  if (files === null) return null;
+  if (files.direction === "sends") return "upload";
+  return "download";
+}
+
 export function BrowserCallCard(props: {
   item: GuardApprovalRequest;
   card: GuardBrowserCardV1;
@@ -32,7 +44,7 @@ export function BrowserCallCard(props: {
   const { item, card, explanation } = props;
   const files = browserFiles(item, card);
   // The file row already says a file moves, so its matching chip would say it twice.
-  const listed = files === null ? null : files.direction === "sends" ? "upload" : "download";
+  const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
   return (
     <section
