@@ -38,13 +38,36 @@ pub(super) fn pinned_platform_binary(
     })
 }
 
-/// A single release such as `0.28.1` or `1.0.0-rc.2`, never a range, tag,
-/// path or URL.
+/// A single complete release such as `0.28.1`, `1.0.0-rc.2` or
+/// `1.0.0+build.5`: three numeric components with optional prerelease and
+/// build identifiers. Never a range, wildcard, tag, path or URL.
 fn exact_version(version: &str) -> bool {
-    version.starts_with(|first: char| first.is_ascii_digit())
-        && version.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '+')
+    let (rest, build) = match version.split_once('+') {
+        Some((rest, build)) => (rest, Some(build)),
+        None => (version, None),
+    };
+    let (core, prerelease) = match rest.split_once('-') {
+        Some((core, prerelease)) => (core, Some(prerelease)),
+        None => (rest, None),
+    };
+    let numeric = |part: &str| {
+        !part.is_empty()
+            && part.chars().all(|character| character.is_ascii_digit())
+            && (part == "0" || !part.starts_with('0'))
+    };
+    let identifiers = |text: &str| {
+        text.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || character == '-')
         })
+    };
+    let parts: Vec<&str> = core.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| numeric(part))
+        && prerelease.is_none_or(identifiers)
+        && build.is_none_or(identifiers)
 }
 
 /// A registry package name: one plain component, or `@scope/name`.

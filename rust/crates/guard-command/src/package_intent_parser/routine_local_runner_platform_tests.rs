@@ -61,6 +61,25 @@ fn a_platform_pin_that_is_a_range_or_source_proves_nothing() {
     }
 }
 
+/// A malformed release matched on both sides is still not one exact release.
+#[test]
+fn a_matching_wildcard_or_partial_release_is_not_routine() {
+    for version in ["9.1.x", "9.1", "9.1.0.0", "09.1.0", "9.1.0-", "9.1.0+"] {
+        let dir = TempDir::new().unwrap();
+        let value = platform_workspace(dir.path(), version, version);
+        assert!(!routine_local_runner(&value), "{version}");
+    }
+}
+
+#[test]
+fn prerelease_and_build_metadata_still_pin_one_release() {
+    for version in ["9.1.0-rc.2", "9.1.0+build.5", "9.1.0-beta-1+sha.0a1"] {
+        let dir = TempDir::new().unwrap();
+        let value = platform_workspace(dir.path(), version, version);
+        assert!(routine_local_runner(&value), "{version}");
+    }
+}
+
 #[test]
 fn a_binary_in_a_package_the_runner_does_not_pin_is_not_routine() {
     let dir = TempDir::new().unwrap();
