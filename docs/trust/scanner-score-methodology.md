@@ -11,7 +11,7 @@ The scanner multiplies each dimension's score by its weight and rounds the total
 | Security behavior | 30% | The effective scanner score from its checks and policy. |
 | Package and protocol conformance | 20% | Points earned on applicable checks, as a percentage of available points. |
 | Source and dependency provenance | 15% | Whether a source revision or package digest was supplied. Verify that identity against the artifact you plan to install. |
-| Runtime behavior | 15% | A passing local stdio verification with a recorded behavior receipt. The dimension scores zero when that evidence is missing. An HTTP reachability receipt has its own evidence entry. |
+| Runtime behavior | 15% | A recorded local stdio behavior receipt and an overall passing verification run. The dimension scores zero if the receipt is missing or any required verification check fails. An HTTP reachability receipt has its own evidence entry. |
 | Maintenance reliability | 10% | Whether applicable scanner integrations completed. This measures the run's integrations. |
 | Transparency | 10% | Whether the redacted report carries a source revision or package digest. |
 
@@ -20,7 +20,7 @@ Critical findings and a failed policy set the weighted score to zero and block t
 ## Check the evidence before relying on a result
 
 - Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
-- Freshness measures the age of the evidence. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. A missing or unreadable date means freshness is unknown.
+- Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable date means freshness is unknown.
 - Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
 - Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
 
