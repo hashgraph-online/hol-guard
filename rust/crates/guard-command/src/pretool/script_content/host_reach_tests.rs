@@ -284,6 +284,13 @@ fn an_escape_table_backslash_names_no_network_share() {
         "import json\nprint(\"\".join(\"\\x5c\"))\n",
         // Backslashes split on are text, raw or not.
         r#"print(r'a\\b'.split(r'\\'))"#,
+        // The escape sequence text an escape table writes, as JSON does.
+        r#"ESCAPES = {"\\\\": "\\u005c", "\\t": "\\u0009"}
+print(sorted(ESCAPES))
+"#,
+        r#"ESCAPES = {"\\\\": "\\\\", "\\\"": "\\x22"}
+print(sorted(ESCAPES))
+"#,
     ] {
         assert!(!python_reaches_host(source), "{source}");
     }
@@ -312,6 +319,17 @@ print(os.listdir(roots["k"].replace(chr(92), "/")))
 "#,
         r#"import os
 roots = {r"\\": "k"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // Text that only looks like an escape sequence is no escape.
+        r#"import os
+roots = {r"\\": "\\u005cx"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\\q"}
 for root in roots:
     print(os.listdir(root.replace(chr(92), "/")))
 "#,

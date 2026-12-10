@@ -195,11 +195,38 @@ pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
 }
 
 /// A value an escape table maps to: one backslash, quote or control
-/// character, as `"\\u005c"` or `"\\n"` give.
+/// character, as `"\"` or `"\n"` give, or the escape sequence text
+/// that writes one, as `"\\u005c"`, `"\\\\"` or `"\\t"` give.
 fn escape(value: &str) -> bool {
     let mut chars = value.chars();
-    chars
+    let single = chars
         .next()
         .is_some_and(|c| c == '\\' || c == '"' || c == '\'' || c.is_control())
-        && chars.next().is_none()
+        && chars.next().is_none();
+    single || escape_sequence(value)
+}
+
+/// The text of one escape sequence: a backslash and one escape letter or
+/// quote, or `\x`, `\u` or `\U` with exactly 2, 4 or 8 hex digits.
+fn escape_sequence(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix('\\') else {
+        return false;
+    };
+    let mut chars = rest.chars();
+    let Some(kind) = chars.next() else {
+        return false;
+    };
+    let digits = chars.as_str();
+    let hex = |count: usize| {
+        digits.len() == count && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
+    };
+    match kind {
+        'x' => hex(2),
+        'u' => hex(4),
+        'U' => hex(8),
+        '\\' | '"' | '\'' | '/' | '0' | 'a' | 'b' | 'f' | 'n' | 'r' | 't' | 'v' => {
+            digits.is_empty()
+        }
+        _ => false,
+    }
 }
