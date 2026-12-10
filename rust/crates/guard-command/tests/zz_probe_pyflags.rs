@@ -50,7 +50,14 @@ fn zz_probe() {
         "python3 -c 'from pkg import f; print(f(3))' | head -5",
         "python3 -m pytest -q 2>&1 | tail -5",
     ] {
-        let command = if head.contains(" -c ") { head.to_string() } else { format!("{head}{body}") };
+        let command = if head.contains("<< 'EOF'") {
+            format!("{head}{body}")
+        } else {
+            head.to_string()
+        };
+        if head == "python3 -m pytest -q 2>&1 | tail -5" {
+            assert_eq!(command, head, "pytest probe must not append a heredoc");
+        }
         let r = evaluate_pre_tool_envelope_with_context(
             "claude-code", "PreToolUse",
             &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
