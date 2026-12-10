@@ -25,6 +25,8 @@ struct PairedGrant {
     token: String,
     scopes: Vec<String>,
     expires_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_uaid: Option<String>,
 }
 
 impl Drop for PairedGrant {
@@ -54,6 +56,10 @@ impl PairedGrant {
             && valid_bearer(&self.token, "hol_agt_", 43)
             && self.scopes == ["network:relay"]
             && not_expired(&self.expires_at)
+            && self
+                .relay_uaid
+                .as_deref()
+                .is_none_or(membership_outbox::valid_recipient_uaid)
     }
 }
 
@@ -147,7 +153,8 @@ fn store_grant(store: &mut EncryptedFileSecretStore, grant: &PairedGrant) -> Rep
         "runtime_id": &grant.runtime_id,
         "grant_id": &grant.grant_id,
         "expires_at": &grant.expires_at,
-        "state": "paired"
+        "state": "paired",
+        "relay_uaid": &grant.relay_uaid
     }))
 }
 
@@ -156,12 +163,30 @@ fn load_grant(home: &Path, body: &Value) -> Result<PairedGrant, (u16, Value)> {
     else {
         return Err((400, json!({"error":"broker_runtime_id_required"})));
     };
-    EncryptedFileSecretStore::new(home)
-        .get_secret(&grant_key(&runtime_id))
+    read_grant(&mut EncryptedFileSecretStore::new(home), &runtime_id)
+        .ok_or_else(|| (409, json!({"error":"broker_pairing_required"})))
+}
+
+fn read_grant(store: &mut EncryptedFileSecretStore, runtime_id: &str) -> Option<PairedGrant> {
+    store
+        .get_secret(&grant_key(runtime_id))
         .map(Zeroizing::new)
         .and_then(|stored| serde_json::from_str::<PairedGrant>(&stored).ok())
         .filter(|grant| grant.runtime_id == runtime_id && grant.validate())
-        .ok_or_else(|| (409, json!({"error":"broker_pairing_required"})))
+}
+
+fn preferred_addressed_grant(home: &Path, state: &State) -> Option<PairedGrant> {
+    let mut store = EncryptedFileSecretStore::new(home);
+    state
+        .membership_runtimes
+        .iter()
+        .rev()
+        .filter_map(|id| read_grant(&mut store, id))
+        .find(|grant| grant.relay_uaid.is_some())
+}
+
+pub(super) fn preferred_relay_address(home: &Path, state: &State) -> Option<String> {
+    preferred_addressed_grant(home, state).and_then(|mut grant| grant.relay_uaid.take())
 }
 
 #[derive(Deserialize)]
@@ -281,6 +306,7 @@ mod tests {
             token: format!("hol_agt_{}", "A".repeat(43)),
             scopes: vec!["network:relay".to_owned()],
             expires_at: (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(),
+            relay_uaid: None,
         };
         assert!(grant.validate());
         let mut store = EncryptedFileSecretStore::new(home.path());
@@ -294,7 +320,78 @@ mod tests {
         let restored = Zeroizing::new(store.get_secret(&secret_id).unwrap());
         let restored: PairedGrant = serde_json::from_str(&restored).unwrap();
         assert!(restored.token == grant.token);
+        assert_eq!(restored.relay_uaid, None);
+        grant.relay_uaid = Some("uaid:aid:linked-runtime".to_owned());
+        assert!(grant.validate());
+        assert_eq!(
+            store_grant(&mut store, &grant).unwrap()["relay_uaid"],
+            "uaid:aid:linked-runtime"
+        );
+        relay_worker::record_membership_runtime(home.path(), &grant.runtime_id).unwrap();
+        assert_eq!(
+            preferred_relay_address(home.path(), &core::load(home.path())),
+            grant.relay_uaid
+        );
+        grant.relay_uaid = Some("uaid:".to_owned());
+        assert!(!grant.validate());
+        grant.relay_uaid = None;
         grant.scopes.push("message:send".to_owned());
         assert!(!grant.validate());
+    }
+
+    #[test]
+    fn confirmed_invite_routes_the_next_commit_to_existing_members_only() {
+        use crate::agent_network_mls::LocalMlsMember;
+        use openmls::prelude::tls_codec::Serialize as _;
+
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let (status, created) = core::create_enabled(home, &json!({"display_name":"Test"}));
+        assert_eq!(status, 201);
+        let network_id = created["network_id"].as_str().unwrap();
+        let invite = |identity: &str, address: &str| {
+            let member = LocalMlsMember::new(identity.as_bytes()).unwrap();
+            let package = member.key_package().unwrap();
+            let wire = package.key_package().tls_serialize_detached().unwrap();
+            json!({
+                "network_id":network_id,
+                "key_package":base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(wire),
+                "confirmed_relay_uaid":address
+            })
+        };
+        let alice = invite("alice-device", "uaid:aid:alice");
+        assert_eq!(mls_lifecycle::add_member_enabled(home, &alice).0, 409);
+        assert!(core::load(home).networks[0].mls_add_updates.is_empty());
+
+        let grant = PairedGrant {
+            grant_id: "6a370b6e-842b-40fe-9b76-2f1fa66c4132".to_owned(),
+            runtime_id: "68294d43-217b-4e5b-8fac-1ef6759653a8".to_owned(),
+            token: format!("hol_agt_{}", "A".repeat(43)),
+            scopes: vec!["network:relay".to_owned()],
+            expires_at: (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(),
+            relay_uaid: Some("uaid:aid:owner".to_owned()),
+        };
+        store_grant(&mut EncryptedFileSecretStore::new(home), &grant).unwrap();
+        relay_worker::record_membership_runtime(home, &grant.runtime_id).unwrap();
+        let (status, first) = mls_lifecycle::add_member_enabled(home, &alice);
+        assert_eq!(status, 201, "{first}");
+        assert_eq!(first["relay_enabled"], true);
+        assert!(core::load(home).membership_outbox.is_empty());
+
+        let bob = invite("bob-device", "uaid:aid:bob");
+        let (status, second) = mls_lifecycle::add_member_enabled(home, &bob);
+        assert_eq!(status, 201, "{second}");
+        let duplicated_address = invite("different-device", "uaid:aid:alice");
+        assert_eq!(
+            mls_lifecycle::add_member_enabled(home, &duplicated_address).0,
+            409
+        );
+        let state = core::load(home);
+        assert_eq!(state.networks[0].mls_add_updates.len(), 2);
+        assert_eq!(state.membership_outbox.len(), 1);
+        let queued = serde_json::to_value(&state.membership_outbox[0]).unwrap();
+        assert_eq!(queued["recipient_uaid"], "uaid:aid:alice");
+        assert_eq!(queued["envelope"]["recipient_key_id"], "alice-device");
+        assert_eq!(queued["envelope"]["ciphertext"], second["commit"]);
     }
 }

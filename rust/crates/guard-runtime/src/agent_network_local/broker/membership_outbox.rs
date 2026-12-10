@@ -100,12 +100,57 @@ fn refresh_envelope(
         .map_err(|_| failure(400, "network_membership_envelope_invalid"))
 }
 
-fn valid_recipient_uaid(uaid: &str) -> bool {
-    uaid.len() <= 512
+pub(in crate::agent_network_local) fn valid_recipient_uaid(uaid: &str) -> bool {
+    (6..=512).contains(&uaid.len())
         && uaid.starts_with("uaid:")
         && uaid
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-'))
+}
+
+pub(in crate::agent_network_local) fn attach_invited_peer(
+    home: &Path,
+    state: &mut State,
+    network_id: &str,
+    peer: &str,
+    uaid: &str,
+) -> Result<(), (u16, Value)> {
+    let existing = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .and_then(|network| network.membership_routing.as_ref());
+    let grant = match existing {
+        Some(route) => read_grant(&mut EncryptedFileSecretStore::new(home), &route.runtime_id),
+        None => preferred_addressed_grant(home, state),
+    }
+    .ok_or_else(|| failure(409, "broker_pairing_required"))?;
+    let network = state
+        .networks
+        .iter_mut()
+        .find(|network| network.network_id == network_id)
+        .ok_or_else(|| failure(404, "network_not_found"))?;
+    let route = network
+        .membership_routing
+        .get_or_insert_with(|| MembershipRouting {
+            runtime_id: grant.runtime_id.clone(),
+            recipients: Vec::new(),
+        });
+    if !valid_recipient_uaid(uaid)
+        || grant.relay_uaid.as_deref() == Some(uaid)
+        || route.recipients.len() >= PEER_ROUTE_LIMIT
+        || route
+            .recipients
+            .iter()
+            .any(|recipient| recipient.recipient_key_id == peer || recipient.recipient_uaid == uaid)
+    {
+        return Err(failure(409, "network_membership_route_invalid"));
+    }
+    route.recipients.push(MembershipDestination {
+        recipient_key_id: peer.to_owned(),
+        recipient_uaid: uaid.to_owned(),
+    });
+    Ok(())
 }
 
 fn configure(home: &Path, body: &Value) -> Reply {

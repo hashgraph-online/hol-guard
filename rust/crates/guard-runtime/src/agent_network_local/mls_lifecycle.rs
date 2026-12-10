@@ -1,4 +1,7 @@
-use super::broker::membership_outbox::queue_configured_membership;
+use super::broker::membership_outbox::{
+    attach_invited_peer, queue_configured_membership, valid_recipient_uaid,
+};
+use super::broker::preferred_relay_address;
 use super::core::{gate, invite_key_pair, load, make_invite, save};
 use super::delivery::{bounded_ascii, envelope_signing_bytes};
 use super::*;
@@ -141,16 +144,22 @@ pub(crate) fn key_package(home: &Path) -> (u16, Value) {
     let Ok(serialized) = bundle.key_package().tls_serialize_detached() else {
         return (500, json!({"error":"network_mls_key_package_failed"}));
     };
-    (
-        200,
-        json!({"key_package":encode(&serialized),"device_key_id":state.device_key_id}),
-    )
+    let mut response =
+        json!({"key_package":encode(&serialized),"device_key_id":state.device_key_id});
+    if let Some(address) = preferred_relay_address(home, &state) {
+        response["relay_uaid"] = json!(address);
+    }
+    (200, response)
 }
 
 pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    add_member_enabled(home, body)
+}
+
+pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -186,6 +195,27 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
         Ok(key_package) => key_package,
         Err(_) => return (400, json!({"error":"network_mls_key_package_invalid"})),
     };
+    let relay_peer = if let Some(address) = body.get("confirmed_relay_uaid") {
+        let credential = key_package.leaf_node().credential();
+        let peer = std::str::from_utf8(credential.serialized_content())
+            .ok()
+            .filter(|peer| {
+                !peer.is_empty()
+                    && peer.len() <= 128
+                    && peer.bytes().all(|byte| byte.is_ascii_graphic())
+                    && *peer != state.device_key_id
+                    && !group.contains_peer(peer.as_bytes())
+            });
+        match (
+            peer,
+            address.as_str().filter(|uaid| valid_recipient_uaid(uaid)),
+        ) {
+            (Some(peer), Some(uaid)) => Some((peer, uaid)),
+            _ => return (400, json!({"error":"network_membership_route_invalid"})),
+        }
+    } else {
+        None
+    };
     let Ok((commit, welcome)) = group.add_member_with_commit(&key_package) else {
         return (409, json!({"error":"network_mls_membership_change_failed"}));
     };
@@ -201,6 +231,15 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
         queue_configured_membership(&mut state, &network_id, &group, &update.commit, &signer)
     {
         return answer;
+    }
+    // The new member starts from its Welcome. Only existing members get this commit.
+    if let Some((peer, uaid)) = relay_peer {
+        if !group.contains_peer(peer.as_bytes()) {
+            return (400, json!({"error":"network_membership_recipient_invalid"}));
+        }
+        if let Err(answer) = attach_invited_peer(home, &mut state, &network_id, peer, uaid) {
+            return answer;
+        }
     }
     if let Some(network) = network_mut(&mut state, &network_id) {
         network.mls_snapshot = Some(encode(&snapshot));
@@ -221,7 +260,7 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
             "mls_commit_signature":update.mls_commit_signature,
             "welcome":encode(&welcome),"ratchet_tree":encode(&tree),
             "mls_material_signature":sign_owner_mls(&signer, &network_id, &[invite_id.as_bytes(), &welcome, &tree]),
-            "mls_epoch":mls_epoch,"plaintext":false
+            "mls_epoch":mls_epoch,"plaintext":false,"relay_enabled":relay_peer.is_some()
         }),
     )
 }

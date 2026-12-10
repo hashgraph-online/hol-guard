@@ -49,7 +49,10 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
             headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
             "https://hol.org/registry/api/v1/agent-network/runtimes/register"
         }
-        BrokerOperation::Pair => "https://hol.org/registry/api/v1/agent-network/connections/pair",
+        BrokerOperation::Pair => {
+            headers.insert("X-HOL-Network-Relay-Address".to_owned(), "1".to_owned());
+            "https://hol.org/registry/api/v1/agent-network/connections/pair"
+        }
         BrokerOperation::MembershipInbox { token } => {
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
             return exchange(
@@ -142,6 +145,7 @@ mod tests {
         assert_eq!(need.method, "POST");
         assert_eq!(need.max_redirects, 0);
         assert_eq!(need.headers["X-HOL-Network-Capability"], "test-capability");
+        assert_eq!(need.headers["X-HOL-Network-Relay-Address"], "1");
         assert!(!need.headers.contains_key("X-API-Key"));
     }
 }

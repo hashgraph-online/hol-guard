@@ -126,6 +126,27 @@ fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
             true,
         ),
         ("POST", "members", "http://127.0.0.1:5474", &dashboard, true),
+        (
+            "POST",
+            "connect-relay",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            true,
+        ),
+        (
+            "POST",
+            "connect-relay",
+            "http://127.0.0.1:5474",
+            &approval_link,
+            false,
+        ),
+        (
+            "POST",
+            "connect-relay",
+            "https://example.com",
+            &dashboard,
+            false,
+        ),
         ("POST", "join", "http://127.0.0.1:5474", &dashboard, true),
         ("GET", "status", "https://hol.org", &dashboard, false),
         (

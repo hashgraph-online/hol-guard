@@ -2564,9 +2564,20 @@ export type AgentNetworkMembershipUpdate = {
 export type AgentNetworkPreparedInvite = {
   invite: AgentNetworkJoinInvite;
   membershipUpdate: AgentNetworkMembershipUpdate;
+  relayEnabled: boolean;
 };
 
-export async function createAgentNetworkJoinRequest(): Promise<{ key_package: string }> {
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+
+export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
+  return readJson("/v1/agent-network/connect-relay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pairing_code: pairingCode }),
+  });
+}
+
+export async function createAgentNetworkJoinRequest(): Promise<AgentNetworkJoinRequest> {
   return readJson("/v1/agent-network/key-package", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2574,18 +2585,28 @@ export async function createAgentNetworkJoinRequest(): Promise<{ key_package: st
   });
 }
 
-export async function prepareAgentNetworkInvite(networkId: string, keyPackage: string): Promise<AgentNetworkPreparedInvite> {
+export async function prepareAgentNetworkInvite(
+  networkId: string,
+  keyPackage: string,
+  confirmedRelayUaid?: string,
+): Promise<AgentNetworkPreparedInvite> {
   const response = await readJson<AgentNetworkMembershipUpdate & {
     invite: AgentNetworkInvite;
     welcome: string;
     ratchet_tree: string;
     mls_material_signature: string;
+    relay_enabled?: boolean;
   }>("/v1/agent-network/members", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ network_id: networkId, key_package: keyPackage }),
+    body: JSON.stringify({
+      network_id: networkId,
+      key_package: keyPackage,
+      confirmed_relay_uaid: confirmedRelayUaid,
+    }),
   });
   return {
+    relayEnabled: response.relay_enabled === true,
     invite: {
       ...response.invite,
       mls_welcome: response.welcome,

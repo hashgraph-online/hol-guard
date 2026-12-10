@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ActionButton } from "./approval-center-primitives";
 import {
   applyAgentNetworkMembershipUpdate,
+  connectAgentNetworkRelay,
   createAgentNetworkJoinRequest,
   joinAgentNetwork,
   listAgentNetworkMembershipUpdates,
   prepareAgentNetworkInvite,
   type AgentNetworkJoinInvite,
+  type AgentNetworkJoinRequest,
   type AgentNetworkMembershipUpdate,
   type AgentNetworkPreparedInvite,
 } from "./guard-api";
@@ -27,6 +29,74 @@ const inviteFields = {
   mls_material_signature: 128,
 } satisfies Record<keyof AgentNetworkJoinInvite, number>;
 const maxInviteLength = 260 * 1024;
+const maxKeyPackageLength = Math.ceil(32 * 1024 * 4 / 3);
+const maxJoinRequestLength = maxKeyPackageLength + 640;
+
+function validKeyPackage(value: unknown): value is string {
+  return typeof value === "string" && value.length <= maxKeyPackageLength && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+export function readNetworkJoinRequest(text: string): AgentNetworkJoinRequest | null {
+  if (text.length > maxJoinRequestLength) return null;
+  const input = text.trim();
+  if (validKeyPackage(input)) return { key_package: input };
+  try {
+    const value: unknown = JSON.parse(input);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const fields = value as Record<string, unknown>;
+    const { key_package, relay_uaid } = fields;
+    if (Object.keys(fields).length !== 2 || !validKeyPackage(key_package) ||
+      typeof relay_uaid !== "string" || relay_uaid.length > 512 || !/^uaid:[A-Za-z0-9:._-]+$/.test(relay_uaid)) return null;
+    return { key_package, relay_uaid };
+  } catch {
+    return null;
+  }
+}
+
+function NetworkRelayConnect({ onConnected }: { onConnected?: (address: string) => void }) {
+  const id = useId();
+  const [code, setCode] = useState("");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<{ text: string; failed: boolean }>();
+  const valid = /^hol_pair_[A-Za-z0-9_-]{32}$/.test(code.trim());
+
+  async function connect() {
+    if (!valid || pending) return;
+    const submitted = code.trim();
+    setPending(true);
+    setCode("");
+    setResult(undefined);
+    try {
+      const { relay_uaid } = await connectAgentNetworkRelay(submitted);
+      if (relay_uaid) onConnected?.(relay_uaid);
+      setResult({
+        text: relay_uaid ? "Relay connected." : "Device paired. Share membership updates manually until a relay address is available.",
+        failed: false,
+      });
+    } catch {
+      setResult({ text: "Guard couldn’t connect to the relay. Check your connection and get a fresh pairing code, or continue manually.", failed: true });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <details className="mt-4 text-sm text-brand-dark">
+      <summary className="cursor-pointer font-medium">Connect a relay for automatic membership updates</summary>
+      <form className="mt-3" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
+        <label htmlFor={id} className={labelClass}>One-time relay pairing code</label>
+        <input id={id} className={fieldClass} type="password" autoComplete="off" maxLength={128}
+          disabled={pending} value={code} onChange={(event) => { setCode(event.target.value); setResult(undefined); }} />
+        <div className="mt-3">
+          <ActionButton variant="outline" type="submit" disabled={!valid || pending}>
+            {pending ? "Connecting…" : "Connect relay"}
+          </ActionButton>
+        </div>
+        {result ? <p className="mt-2" role={result.failed ? "alert" : "status"}>{result.text}</p> : null}
+      </form>
+    </details>
+  );
+}
 
 function readInvite(input: string): AgentNetworkJoinInvite | null {
   if (input.length > maxInviteLength) return null;
@@ -69,7 +139,7 @@ function CopyValue({ id, label, value }: { id: string; label: string; value: str
 }
 
 export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) => void }) {
-  const [request, setRequest] = useState("");
+  const [request, setRequest] = useState<AgentNetworkJoinRequest | null>(null);
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"request" | "join" | null>(null);
@@ -83,7 +153,7 @@ export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) =
     setError("");
     try {
       const reply = await createAgentNetworkJoinRequest();
-      setRequest(reply.key_package);
+      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid });
     } catch {
       setError("Guard could not create a join request. Try again.");
     } finally {
@@ -111,10 +181,19 @@ export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) =
         <h3 id="network-request-title" className={labelClass}>Request an invite</h3>
         <p className="my-2 text-sm text-brand-dark/80">Send a join request to the Network owner through a channel you trust.</p>
         {request
-          ? <CopyValue id="network-join-request" label="Join request" value={request} />
+          ? <CopyValue id="network-join-request" label="Join request"
+              value={request.relay_uaid ? JSON.stringify(request) : request.key_package} />
           : <ActionButton variant="outline" disabled={pending !== null} onClick={() => void requestInvite()}>
             {pending === "request" ? "Creating request…" : "Create join request"}
           </ActionButton>}
+        <NetworkRelayConnect onConnected={(address) => setRequest((current) =>
+          current ? { ...current, relay_uaid: address } : current)} />
+        {request?.relay_uaid ? (
+          <details className="mt-4 text-sm text-brand-dark">
+            <summary className="cursor-pointer font-medium">Share a manual join request</summary>
+            <CopyValue id="network-join-request-manual" label="Manual join request" value={request.key_package} />
+          </details>
+        ) : null}
       </section>
       <section className="border-t border-brand-dark/15 pt-5" aria-labelledby="network-invite-label">
         <label id="network-invite-label" htmlFor="network-invite" className={labelClass}>Paste the invite from the owner</label>
@@ -150,21 +229,24 @@ export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) =
 
 export function NetworkInvitePanel({ networkId }: { networkId: string }) {
   const [request, setRequest] = useState("");
+  const [relayConfirmed, setRelayConfirmed] = useState(false);
   const [prepared, setPrepared] = useState<AgentNetworkPreparedInvite | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const keyPackage = request.trim();
-  const requestValid = /^[A-Za-z0-9_-]+$/.test(keyPackage);
+  const joinRequest = readNetworkJoinRequest(request);
 
   async function prepare() {
-    if (!requestValid) return;
+    if (!joinRequest) return;
     setPending(true);
     setError("");
     try {
-      const reply = await prepareAgentNetworkInvite(networkId, keyPackage);
+      const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
+        relayConfirmed ? joinRequest.relay_uaid : undefined);
       setPrepared(reply);
     } catch {
-      setError("Guard could not prepare this invite. Check the join request and your access to this Network.");
+      setError(relayConfirmed
+        ? "Guard couldn’t set up relay delivery for this invite. Check your relay connection, or uncheck automatic delivery to prepare a manual invite."
+        : "Guard could not prepare this invite. Check the join request and your access to this Network.");
     } finally {
       setPending(false);
     }
@@ -181,19 +263,34 @@ export function NetworkInvitePanel({ networkId }: { networkId: string }) {
           <CopyValue id="network-owner-fingerprint" label="Owner fingerprint" value={prepared.invite.owner_fingerprint_sha256} />
           <p className="mt-4 text-sm text-brand-dark/80">If the Network already has members, send them this membership update so they can continue receiving messages.</p>
           <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
-          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); }}>Invite another member</ActionButton>
+          {prepared.relayEnabled ? <p className="mt-3 text-sm text-brand-dark" role="status">Future membership updates will be sent to this member through the relay.</p> : null}
+          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); setRelayConfirmed(false); }}>Invite another member</ActionButton>
         </>
       ) : (
         <>
           <p className="my-2 text-sm text-brand-dark/80">Paste the join request you received from this member.</p>
           <label htmlFor="network-peer-request" className={labelClass}>Member’s join request</label>
           <textarea id="network-peer-request" className={`${fieldClass} resize-y font-mono`} rows={3}
-            maxLength={32 * 1024} value={request} disabled={pending} onChange={(event) => {
+            maxLength={maxJoinRequestLength} value={request} disabled={pending} onChange={(event) => {
               setRequest(event.target.value);
+              setRelayConfirmed(false);
               setError("");
             }} />
+          {request && !joinRequest ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete join request.</p> : null}
+          {joinRequest?.relay_uaid ? (
+            <div className="mt-3 rounded-lg bg-surface-2 p-3">
+              <p className={labelClass}>Member’s relay address</p>
+              <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
+              <label className="mt-3 flex items-start gap-2 text-sm text-brand-dark">
+                <input type="checkbox" className="mt-1" checked={relayConfirmed} disabled={pending}
+                  onChange={(event) => { setRelayConfirmed(event.target.checked); setError(""); }} />
+                I confirmed this address directly with the member. Send their future membership updates automatically.
+              </label>
+              <NetworkRelayConnect />
+            </div>
+          ) : null}
           <div className="mt-3">
-            <ActionButton variant="outline" disabled={pending || !requestValid} onClick={() => void prepare()}>
+            <ActionButton variant="outline" disabled={pending || !joinRequest} onClick={() => void prepare()}>
               {pending ? "Preparing invite…" : "Prepare signed invite"}
             </ActionButton>
           </div>

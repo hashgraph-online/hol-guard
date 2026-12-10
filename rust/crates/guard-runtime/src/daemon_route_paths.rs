@@ -408,7 +408,14 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
         "POST" => {
             if matches!(
                 path,
-                "networks" | "key-package" | "members" | "commits" | "join" | "agents" | "recovery"
+                "networks"
+                    | "key-package"
+                    | "members"
+                    | "commits"
+                    | "join"
+                    | "agents"
+                    | "recovery"
+                    | "connect-relay"
             ) {
                 return true;
             }

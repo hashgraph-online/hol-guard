@@ -102,6 +102,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/encrypt"
                 | "/v1/agent-network/decrypt"
                 | "/v1/agent-network/broker/pair"
+                | "/v1/agent-network/connect-relay"
                 | "/v1/agent-network/broker/quote"
                 | "/v1/agent-network/broker/register"
                 | "/v1/agent-network/broker/membership/poll"
@@ -139,7 +140,10 @@ pub(super) fn respond(
             crate::agent_network_local::encrypt(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/decrypt" {
             crate::agent_network_local::decrypt_message(config.guard_home(), &payload)
-        } else if request.path == "/v1/agent-network/broker/pair" {
+        } else if matches!(
+            request.path,
+            "/v1/agent-network/broker/pair" | "/v1/agent-network/connect-relay"
+        ) {
             crate::agent_network_local::broker_pair(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/quote" {
             crate::agent_network_local::broker_quote(config.guard_home(), &payload)
