@@ -2555,6 +2555,17 @@ export type AgentNetworkJoinInvite = AgentNetworkInvite & {
   mls_material_signature: string;
 };
 
+export type AgentNetworkMembershipUpdate = {
+  network_id: string;
+  commit: string;
+  mls_commit_signature: string;
+};
+
+export type AgentNetworkPreparedInvite = {
+  invite: AgentNetworkJoinInvite;
+  membershipUpdate: AgentNetworkMembershipUpdate;
+};
+
 export async function createAgentNetworkJoinRequest(): Promise<{ key_package: string }> {
   return readJson("/v1/agent-network/key-package", {
     method: "POST",
@@ -2563,8 +2574,8 @@ export async function createAgentNetworkJoinRequest(): Promise<{ key_package: st
   });
 }
 
-export async function prepareAgentNetworkInvite(networkId: string, keyPackage: string): Promise<AgentNetworkJoinInvite> {
-  const response = await readJson<{
+export async function prepareAgentNetworkInvite(networkId: string, keyPackage: string): Promise<AgentNetworkPreparedInvite> {
+  const response = await readJson<AgentNetworkMembershipUpdate & {
     invite: AgentNetworkInvite;
     welcome: string;
     ratchet_tree: string;
@@ -2575,11 +2586,33 @@ export async function prepareAgentNetworkInvite(networkId: string, keyPackage: s
     body: JSON.stringify({ network_id: networkId, key_package: keyPackage }),
   });
   return {
-    ...response.invite,
-    mls_welcome: response.welcome,
-    mls_ratchet_tree: response.ratchet_tree,
-    mls_material_signature: response.mls_material_signature,
+    invite: {
+      ...response.invite,
+      mls_welcome: response.welcome,
+      mls_ratchet_tree: response.ratchet_tree,
+      mls_material_signature: response.mls_material_signature,
+    },
+    membershipUpdate: {
+      network_id: response.network_id,
+      commit: response.commit,
+      mls_commit_signature: response.mls_commit_signature,
+    },
   };
+}
+
+export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate): Promise<{ mls_epoch: number }> {
+  return readJson("/v1/agent-network/commits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+}
+
+export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{
+  items: (AgentNetworkMembershipUpdate & { mls_epoch: number })[];
+}> {
+  const query = new URLSearchParams({ network_id: networkId });
+  return readJson(`/v1/agent-network/membership-updates?${query}`);
 }
 
 export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {

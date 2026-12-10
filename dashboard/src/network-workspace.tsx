@@ -3,7 +3,7 @@ import QRCode from "react-qr-code";
 import { HiMiniBeaker, HiMiniLockClosed, HiMiniShieldCheck } from "react-icons/hi2";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
 import { acknowledgeAgentNetworkRecovery, createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkAudit, fetchAgentNetworkContextProposals, fetchAgentNetworkRecovery, fetchAgentNetworkStatus, fetchAgentNetworkWork, registerAgentNetworkAgent, updateAgentNetworkAgent, updateAgentNetworkContextProposal, updateAgentNetworkWork, type AgentNetworkAgent, type AgentNetworkAuditRecord, type AgentNetworkContextProposal, type AgentNetworkLocalStatus, type AgentNetworkRecovery, type AgentNetworkWorkItem } from "./guard-api";
-import { NetworkInvitePanel, NetworkJoinPanel } from "./network-pairing";
+import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
 import { WorkspacePageHeader } from "./workspace-page-header";
 
 export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
@@ -111,14 +111,15 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
             <p className="mt-2 text-sm text-brand-dark/80">Create a private space or connect to one you’ve been invited to.</p>
           ) : null}
         </div>
-        {routeNetworkId || route === "/networks/join" ? (
+        {(routeNetworkId || route === "/networks/join") && (
           <ActionButton variant="quiet" onClick={() => props.onNavigate("/networks")}>All Networks</ActionButton>
-        ) : route === "/networks" ? (
+        )}
+        {!routeNetworkId && route === "/networks" && (
           <div className="flex flex-wrap gap-2">
             <ActionButton variant="quiet" onClick={() => props.onNavigate("/networks/join")}>Join a Network</ActionButton>
             <ActionButton onClick={() => setOpen(true)}>Create a Network</ActionButton>
           </div>
-        ) : null}
+        )}
       </div>
       {route === "/networks/join" ? <NetworkJoinPanel onJoined={openNetwork} /> : null}
       {route === "/networks" && localNetworks.length > 0 ? (
@@ -133,6 +134,7 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
       {selectedNetwork?.can_invite ? (
         <>
           <NetworkInvitePanel key={selectedNetwork.network_id} networkId={selectedNetwork.network_id} />
+          <NetworkMembershipUpdateHistory key={`updates-${selectedNetwork.network_id}`} networkId={selectedNetwork.network_id} />
           <details className="mt-4 text-sm text-brand-dark">
             <summary className="cursor-pointer font-medium">Open the join screen on another device</summary>
             <div className="mt-3 inline-block rounded-lg bg-white p-3">
@@ -141,6 +143,9 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
             </div>
           </details>
         </>
+      ) : null}
+      {selectedNetwork && !selectedNetwork.can_invite ? (
+        <NetworkMembershipUpdatePanel key={selectedNetwork.network_id} networkId={selectedNetwork.network_id} />
       ) : null}
       {(open && route === "/networks") || route === "/networks/new" ? (
         <form className="mt-5 border-t border-brand-dark/15 pt-5" onSubmit={(event) => {

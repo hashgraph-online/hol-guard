@@ -2,10 +2,14 @@ import { useState } from "react";
 
 import { ActionButton } from "./approval-center-primitives";
 import {
+  applyAgentNetworkMembershipUpdate,
   createAgentNetworkJoinRequest,
   joinAgentNetwork,
+  listAgentNetworkMembershipUpdates,
   prepareAgentNetworkInvite,
   type AgentNetworkJoinInvite,
+  type AgentNetworkMembershipUpdate,
+  type AgentNetworkPreparedInvite,
 } from "./guard-api";
 
 const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
@@ -146,7 +150,7 @@ export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) =
 
 export function NetworkInvitePanel({ networkId }: { networkId: string }) {
   const [request, setRequest] = useState("");
-  const [invite, setInvite] = useState<AgentNetworkJoinInvite | null>(null);
+  const [prepared, setPrepared] = useState<AgentNetworkPreparedInvite | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const keyPackage = request.trim();
@@ -158,7 +162,7 @@ export function NetworkInvitePanel({ networkId }: { networkId: string }) {
     setError("");
     try {
       const reply = await prepareAgentNetworkInvite(networkId, keyPackage);
-      setInvite(reply);
+      setPrepared(reply);
     } catch {
       setError("Guard could not prepare this invite. Check the join request and your access to this Network.");
     } finally {
@@ -169,13 +173,15 @@ export function NetworkInvitePanel({ networkId }: { networkId: string }) {
   return (
     <section className="mt-5 border-t border-brand-dark/15 pt-5" aria-labelledby="network-invite-title">
       <h3 id="network-invite-title" className={labelClass}>Invite a member</h3>
-      {invite ? (
+      {prepared ? (
         <>
           <p className="mt-2 text-sm text-brand-dark/80">Send the invite back to the member. It expires in ten minutes.</p>
-          <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(invite)} />
+          <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
           <p className="mt-4 text-sm text-brand-dark/80">Compare this fingerprint with the member through another trusted channel.</p>
-          <CopyValue id="network-owner-fingerprint" label="Owner fingerprint" value={invite.owner_fingerprint_sha256} />
-          <ActionButton variant="quiet" onClick={() => { setInvite(null); setRequest(""); }}>Invite another member</ActionButton>
+          <CopyValue id="network-owner-fingerprint" label="Owner fingerprint" value={prepared.invite.owner_fingerprint_sha256} />
+          <p className="mt-4 text-sm text-brand-dark/80">If the Network already has members, send them this membership update so they can continue receiving messages.</p>
+          <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
+          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); }}>Invite another member</ActionButton>
         </>
       ) : (
         <>
@@ -195,5 +201,79 @@ export function NetworkInvitePanel({ networkId }: { networkId: string }) {
       )}
       {error ? <p className="mt-3 text-sm text-brand-dark" role="alert">{error}</p> : null}
     </section>
+  );
+}
+
+export function NetworkMembershipUpdatePanel({ networkId }: { networkId: string }) {
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState("");
+
+  async function applyUpdate() {
+    setPending(true);
+    setResult("");
+    try {
+      const value: Partial<AgentNetworkMembershipUpdate> | null = JSON.parse(text);
+      if (!value || value.network_id !== networkId || typeof value.commit !== "string" ||
+          typeof value.mls_commit_signature !== "string") {
+        setResult("Paste a complete membership update for this Network.");
+        return;
+      }
+      const { network_id, commit, mls_commit_signature } = value;
+      await applyAgentNetworkMembershipUpdate({ network_id, commit, mls_commit_signature });
+      setText("");
+      setResult("Membership updated.");
+    } catch {
+      setResult("Guard could not apply this update. Ask the owner for the next update for this Network.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <details className="mt-5 border-t border-brand-dark/15 pt-5 text-sm text-brand-dark">
+      <summary className="cursor-pointer font-medium">Apply a membership update</summary>
+      <label className={`${labelClass} mt-4`} htmlFor="network-update-input">Signed update from the owner</label>
+      <textarea id="network-update-input" className={`${fieldClass} resize-y font-mono`} rows={3}
+        maxLength={132 * 1024} value={text} disabled={pending}
+        onChange={(event) => { setText(event.target.value); setResult(""); }} />
+      <div className="mt-3">
+        <ActionButton variant="outline" disabled={pending || !text.trim()} onClick={() => void applyUpdate()}>
+          {pending ? "Applying update…" : "Apply update"}
+        </ActionButton>
+      </div>
+      {result ? <p className="mt-3" role="status">{result}</p> : null}
+    </details>
+  );
+}
+
+export function NetworkMembershipUpdateHistory({ networkId }: { networkId: string }) {
+  const [updates, setUpdates] = useState<(AgentNetworkMembershipUpdate & { mls_epoch: number })[] | null>(null);
+  const [error, setError] = useState(false);
+
+  async function refresh() {
+    setUpdates(null);
+    setError(false);
+    try {
+      const response = await listAgentNetworkMembershipUpdates(networkId);
+      setUpdates(response.items);
+    } catch {
+      setError(true);
+    }
+  }
+
+  return (
+    <details className="mt-4 text-sm text-brand-dark" onToggle={(event) => {
+      if (event.currentTarget.open) void refresh();
+    }}>
+      <summary className="cursor-pointer font-medium">Recent membership updates</summary>
+      {error ? <p role="alert" className="mt-3">Guard could not read these updates. Close and reopen this section to retry.</p> : null}
+      {!error && updates === null ? <p role="status" className="mt-3">Loading updates…</p> : null}
+      {updates?.length === 0 ? <p className="mt-3">No membership updates yet.</p> : null}
+      {updates?.map(({ mls_epoch, ...update }) => (
+        <CopyValue key={mls_epoch} id={`network-update-${mls_epoch}`}
+          label={`Membership update for epoch ${mls_epoch}`} value={JSON.stringify(update)} />
+      ))}
+    </details>
   );
 }

@@ -156,11 +156,12 @@ fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
             &dashboard,
             false,
         ),
+        ("POST", "commits", "http://127.0.0.1:5474", &dashboard, true),
         (
             "POST",
             "commits",
             "http://127.0.0.1:5474",
-            &dashboard,
+            &approval_link,
             false,
         ),
     ] {

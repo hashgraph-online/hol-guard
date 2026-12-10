@@ -397,12 +397,18 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
     match method {
         "GET" => matches!(
             path,
-            "status" | "context/proposals" | "work" | "agents" | "audit" | "recovery"
+            "status"
+                | "context/proposals"
+                | "work"
+                | "agents"
+                | "audit"
+                | "recovery"
+                | "membership-updates"
         ),
         "POST" => {
             if matches!(
                 path,
-                "networks" | "key-package" | "members" | "join" | "agents" | "recovery"
+                "networks" | "key-package" | "members" | "commits" | "join" | "agents" | "recovery"
             ) {
                 return true;
             }

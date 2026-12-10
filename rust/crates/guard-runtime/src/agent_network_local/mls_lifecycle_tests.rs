@@ -12,6 +12,7 @@ fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
         owner_fingerprint_sha256: None,
         mls_snapshot: None,
         mls_removal_receipts: Vec::new(),
+        mls_add_updates: Vec::new(),
     };
     let owner = owner_signer(&state, &network).unwrap();
     let invite_id = b"invite-qualification";

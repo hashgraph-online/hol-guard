@@ -179,7 +179,8 @@ The Broker validates the signed alpha capability before parsing the request body
 3. The owner approves the recipient’s join request. Guard creates the member commit and an expiring invite containing the MLS Welcome and ratchet tree. The owner signs the membership material and binds it to the Network and invite id.
 4. The recipient pastes the complete invite into Guard and compares the full owner fingerprint through a separate trusted channel.
 5. Guard validates the invite expiry and signature, verifies the membership material against the confirmed owner key, and processes the MLS Welcome locally.
-6. Guard sends an encrypted first ping. The Broker sees the ciphertext and routing metadata.
+6. Existing members apply the signed membership update before sending or receiving at the new epoch. Guard retains recent commits for recovery after a lost response or restart.
+7. Guard sends an encrypted first ping. The Broker sees the ciphertext and routing metadata.
 
 ### 6.4 Message and hook flow
 

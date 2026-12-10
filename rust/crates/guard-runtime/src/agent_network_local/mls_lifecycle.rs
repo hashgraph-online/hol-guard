@@ -7,6 +7,8 @@ use crate::agent_network_mls::{
 use base64::Engine;
 use openmls::prelude::tls_codec::Serialize as TlsSerialize;
 
+const MEMBERSHIP_UPDATE_LIMIT: usize = 32;
+
 fn decode(value: Option<&Value>, max: usize) -> Option<Vec<u8>> {
     let value = bounded_ascii(value, max)?;
     base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -42,6 +44,20 @@ fn sign_owner_mls(signer: &Ed25519KeyPair, network_id: &str, artifacts: &[&[u8]]
             .sign(&owner_mls_signing_bytes(network_id, artifacts))
             .as_ref(),
     )
+}
+
+fn signed_update(
+    signer: &Ed25519KeyPair,
+    network_id: &str,
+    mls_epoch: u64,
+    commit: &[u8],
+) -> MlsMembershipUpdate {
+    MlsMembershipUpdate {
+        network_id: network_id.to_owned(),
+        mls_epoch,
+        commit: encode(commit),
+        mls_commit_signature: sign_owner_mls(signer, network_id, &[commit]),
+    }
 }
 
 fn owner_mls_signature_valid(network: &Network, artifacts: &[&[u8]], signature: &[u8]) -> bool {
@@ -173,8 +189,13 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
     let mls_epoch = group.current_epoch();
+    let update = signed_update(&signer, &network_id, mls_epoch, &commit);
     if let Some(network) = network_mut(&mut state, &network_id) {
         network.mls_snapshot = Some(encode(&snapshot));
+        network.mls_add_updates.push(update.clone());
+        if network.mls_add_updates.len() > MEMBERSHIP_UPDATE_LIMIT {
+            network.mls_add_updates.remove(0);
+        }
     } else {
         return (404, json!({"error":"network_not_found"}));
     }
@@ -184,8 +205,8 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     (
         201,
         json!({
-            "network_id":network_id,"invite":invite,"commit":encode(&commit),
-            "mls_commit_signature":sign_owner_mls(&signer, &network_id, &[&commit]),
+            "network_id":network_id,"invite":invite,"commit":update.commit,
+            "mls_commit_signature":update.mls_commit_signature,
             "welcome":encode(&welcome),"ratchet_tree":encode(&tree),
             "mls_material_signature":sign_owner_mls(&signer, &network_id, &[invite_id.as_bytes(), &welcome, &tree]),
             "mls_epoch":mls_epoch,"plaintext":false
@@ -274,7 +295,7 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
         commit: commit.clone(),
     };
     network.mls_removal_receipts.push(receipt);
-    if network.mls_removal_receipts.len() > 32 {
+    if network.mls_removal_receipts.len() > MEMBERSHIP_UPDATE_LIMIT {
         network.mls_removal_receipts.remove(0);
     }
     if save(home, &state).is_err() {
@@ -285,6 +306,10 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
         json!({"network_id":network_id,"commit":commit,"mls_commit_signature":commit_signature,"mls_epoch":committed_epoch,"state":"member_removed","deduplicated":false,"plaintext":false}),
     )
 }
+
+#[path = "mls_update_history.rs"]
+mod update_history;
+pub(crate) use update_history::membership_updates;
 
 #[cfg(test)]
 #[path = "mls_lifecycle_tests.rs"]

@@ -33,6 +33,9 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 
 ## Guard and hooks
 
+- [ ] Connect native Guard registration to the Broker runtime quote, registration, and scoped pairing routes. Persist the grant in Guard’s existing encrypted secret store and keep the runtime usable offline when the Broker is unavailable.
+- [ ] Deliver retained signed membership updates through the Broker automatically. Use the same updates the dashboard can share and apply locally. Retry against the original epoch and retain the commit until the intended members have it.
+- [ ] Connect approved outbound and verified inbound hook receipts to Broker delivery and local CIGAR admission. Qualify the flow through real agents with an approved send, recipient quarantine, and a durable acknowledgment.
 - [x] Add native status, encrypted local identity state, create, send/receive admission, and typed hook-review methods. Broker owns delivery/decrypted/displayed/acknowledged receipt endpoints.
 - [x] Add typed prepare/submit/receive/context-proposal/delegation/execute hook-effect contracts.
 - [x] Bind Allow once/Always allow inputs to Network, recipient, capability, content class, policy generation, and effect digest in the shared contract.
@@ -67,3 +70,5 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 - [ ] Verify packaged/installed alpha and stable artifacts, including signed capability trust-bundle qualification. The installed macOS arm64 `3.62.0a79` alpha and `3.61.0` stable wheels passed the native release verifier. Direct HTTP checks confirmed that alpha defaults off and stable returns `404` for Network status, capability, and create with the configuration forced on. Source-level trust-bundle and crafted-payload suites passed. The packaged capability still needs qualification with the deployment trust bundle.
 - [x] Run no-plaintext and public-surface scans over the complete dedicated-worktree diffs. The scan found only the intentionally isolated legacy `agent_network_messages.content_text` schema and test fixtures that assert plaintext rejection.
 - [ ] Complete review threads, rollout docs, merge gates, and deployment evidence through `github-pr-review-loop`. Dedicated signed review branches and PRs are now open for Guard, Registry Broker, CIGAR, Desktop, and Portal analytics. Merge and deployment remain blocked on reviewer decisions, required checks, and installed artifact qualification.
+
+Local removal qualification used two daemons from the same candidate build, an isolated Broker database, and a test release signer. The endpoints exchanged only MLS ciphertext through the relay. The owner received the same removal commit on retry, and the removed endpoint could not decrypt ciphertext from the new epoch. Repeat removal on the published alpha artifact with its deployed trust bundle before closing the release gate.
