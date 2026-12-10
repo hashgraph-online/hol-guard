@@ -48,6 +48,19 @@ fn pytest_runs_get_quiet_flags_after_the_command_word() {
             "pytest -q --no-header -k sequence -v",
         ),
         ("(pytest tests)", "(pytest -q --no-header tests)"),
+        // Another command's arguments and flags are its own.
+        (
+            "pytest tests && echo python -m pytest",
+            "pytest -q --no-header tests && echo python -m pytest",
+        ),
+        (
+            "pytest tests && git diff --quiet",
+            "pytest -q --no-header tests && git diff --quiet",
+        ),
+        (
+            "pytest tests_a && pytest -q tests_b",
+            "pytest -q --no-header tests_a && pytest -q tests_b",
+        ),
     ] {
         assert_eq!(quiet(command).as_deref(), Some(expected), "{command}");
     }
@@ -72,6 +85,11 @@ fn commands_it_cannot_quiet_keep_their_bytes() {
         "grep -rn pytest setup.cfg",
         "echo 'unbalanced; pytest",
         "cat tox.ini; rg pytest",
+        "pytest -q; echo done",
+        "pytest '-q' tests",
+        "echo python -m pytest tests",
+        "pytest tests && printf '%s\\n' foo\\;pytest tests",
+        "echo $(pytest tests)",
     ] {
         assert_eq!(quiet(command), None, "{command}");
     }

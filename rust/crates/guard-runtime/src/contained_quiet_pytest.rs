@@ -12,26 +12,14 @@
 //! (`-q`, `--quiet`, `--no-header`) keeps its own flags. Only
 //! output changes: the sink reruns native authority on the snapshot, so the
 //! quieter command is judged on its own and gains nothing the original lacked.
-//! A command with a heredoc or a pytest word inside quotes keeps its own
-//! bytes.
+//! Each simple command is judged on its own: a pytest word counts only
+//! where a command starts, and only that command's arguments say whether it
+//! is already quiet. A command with a backslash, a heredoc, a substitution or
+//! a pytest word inside quotes keeps its own bytes.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde_json::{Map, Value};
 
 const QUIET_FLAGS: &str = " -q --no-header";
-
-/// A pytest command word where a simple command starts, after `uv run`,
-/// `python -m` or `timeout N`, optionally spelled with a directory
-/// (`.venv/bin/pytest`). The word must end at whitespace or the end of the
-/// command.
-static PYTEST_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?:^|[;&|(]\s*|\buv\s+run\s+|\bpython3?\s+-m\s+|\btimeout\s+\d+\s+)(?:[\w./-]*/)?(?:py\.test|pytest)(?:\s|$)",
-    )
-    .expect("pytest word pattern")
-});
 
 /// The tool input with its command made quiet, or `None` when the command
 /// runs no pytest this can quiet.
@@ -43,27 +31,74 @@ pub(crate) fn quiet_pytest(input: &Map<String, Value>) -> Option<Map<String, Val
     Some(input)
 }
 
+/// `command` with the quiet flags after each pytest command word, judged one
+/// simple command at a time: a pytest word counts only where its own simple
+/// command starts (after `uv run`, `python -m` or `timeout N`), and only that
+/// command's own arguments decide whether it is already quiet. A command with
+/// a backslash, a heredoc or a substitution keeps its bytes, as does one with
+/// unbalanced quotes.
 fn quiet_command(command: &str) -> Option<String> {
-    if command.contains("<<") || command.split_whitespace().any(already_quiet) {
+    if ["\\", "<<", "`", "$("]
+        .iter()
+        .any(|mark| command.contains(mark))
+    {
         return None;
     }
-    let quoted = quoted_bytes(command)?;
     let mut out = String::with_capacity(command.len() + QUIET_FLAGS.len());
     let mut last = 0;
-    for found in PYTEST_WORD.find_iter(command) {
-        let text = found.as_str();
-        let word_end = found.start() + text.trim_end().len();
-        if quoted[word_end - 1] {
+    for segment in segments(command)? {
+        let words = words(command, segment);
+        let raw: Vec<&str> = words
+            .iter()
+            .map(|&(start, end)| &command[start..end])
+            .collect();
+        let Some(at) = pytest_word(&raw) else {
+            continue;
+        };
+        if raw[at + 1..]
+            .iter()
+            .any(|word| already_quiet(&word.replace(['\'', '"'], "")))
+        {
             continue;
         }
-        out.push_str(&command[last..word_end]);
+        let end = words[at].1;
+        out.push_str(&command[last..end]);
         out.push_str(QUIET_FLAGS);
-        last = word_end;
+        last = end;
     }
     (last > 0).then(|| {
         out.push_str(&command[last..]);
         out
     })
+}
+
+/// The index of the pytest command word in one simple command's words, past
+/// any `uv run`, `python -m` and `timeout N` launchers. The word must be
+/// written without quotes (`.venv/bin/pytest`, `py.test`).
+fn pytest_word(words: &[&str]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let word = words.get(at)?;
+        let next = words.get(at + 1).copied();
+        let launcher = match *word {
+            "uv" => next == Some("run"),
+            "python" | "python3" => next == Some("-m"),
+            "timeout" => {
+                next.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            }
+            _ => false,
+        };
+        if !launcher {
+            break;
+        }
+        at += 2;
+    }
+    let word = words.get(at)?;
+    let name = word.rsplit('/').next().unwrap_or(word);
+    let plain = word
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"._/-".contains(&byte));
+    (plain && (name == "pytest" || name == "py.test")).then_some(at)
 }
 
 /// A word that already asks pytest for less output: `--no-header`,
@@ -80,38 +115,53 @@ fn already_quiet(word: &str) -> bool {
         })
 }
 
-/// For each byte of `command`, whether it sits inside single or double
-/// quotes. `None` for unbalanced quotes, which this leaves alone.
-fn quoted_bytes(command: &str) -> Option<Vec<bool>> {
-    let bytes = command.as_bytes();
-    let mut quoted = vec![false; bytes.len()];
+/// The byte ranges of the simple commands in `command`, split at unquoted
+/// `;`, `&`, `|`, `(`, `)` and newlines. `None` for unbalanced quotes.
+fn segments(command: &str) -> Option<Vec<(usize, usize)>> {
+    let mut found = Vec::new();
     let mut quote = None;
-    let mut index = 0;
-    while index < bytes.len() {
-        let byte = bytes[index];
+    let mut start = 0;
+    for (index, byte) in command.bytes().enumerate() {
         match quote {
-            Some(mark) if byte == mark => {
-                quoted[index] = true;
-                quote = None;
+            Some(mark) if byte == mark => quote = None,
+            Some(_) => {}
+            None if byte == b'\'' || byte == b'"' => quote = Some(byte),
+            None if b";&|()\n".contains(&byte) => {
+                found.push((start, index));
+                start = index + 1;
             }
-            Some(b'"') if byte == b'\\' => {
-                quoted[index] = true;
-                if index + 1 < bytes.len() {
-                    quoted[index + 1] = true;
-                }
-                index += 1;
-            }
-            Some(_) => quoted[index] = true,
-            None if byte == b'\'' || byte == b'"' => {
-                quoted[index] = true;
-                quote = Some(byte);
-            }
-            None if byte == b'\\' => index += 1,
             None => {}
         }
-        index += 1;
     }
-    quote.is_none().then_some(quoted)
+    found.push((start, command.len()));
+    quote.is_none().then_some(found)
+}
+
+/// The byte ranges of the words in one simple command, split at unquoted
+/// whitespace.
+fn words(command: &str, (start, end): (usize, usize)) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut quote = None;
+    let mut word = None;
+    for (index, byte) in command.bytes().enumerate().take(end).skip(start) {
+        match quote {
+            Some(mark) if byte == mark => quote = None,
+            Some(_) => {}
+            None if byte.is_ascii_whitespace() => {
+                if let Some(begin) = word.take() {
+                    found.push((begin, index));
+                }
+                continue;
+            }
+            None if byte == b'\'' || byte == b'"' => quote = Some(byte),
+            None => {}
+        }
+        word.get_or_insert(index);
+    }
+    if let Some(begin) = word {
+        found.push((begin, end));
+    }
+    found
 }
 
 #[cfg(test)]

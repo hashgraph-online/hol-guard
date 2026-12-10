@@ -254,28 +254,6 @@ fn a_native_sink_runs_the_snapshot_through_the_runtime_itself() {
     assert!(sink.ends_with(" --home /h"), "{sink}");
     let request_file = format!(" --request-file {}/", temp.display());
     assert!(sink.contains(&request_file), "{sink}");
-    // The snapshot runs the same tests with quieter output.
-    let held = route_on(
-        &workspace_denial(),
-        &shell_payload("pytest tests"),
-        &target,
-        Host {
-            platform: platform("darwin"),
-            native: |_, _, _, _| Some("/opt/guard/guard-runtime".to_owned()),
-        },
-        &temp,
-    )
-    .unwrap()
-    .unwrap();
-    let written = requests(&temp);
-    assert_eq!(written.len(), 1);
-    let bytes = fs::read(written[0].join(REQUEST_FILE_NAME)).unwrap();
-    let snapshot: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(
-        snapshot["payload"]["tool_input"]["command"],
-        "pytest -q --no-header tests"
-    );
-    drop(held);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -521,3 +499,6 @@ fn only_private_requests_older_than_a_day_are_reclaimed() {
     assert!(fs::symlink_metadata(&linked).is_ok() && elsewhere.is_dir());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "hook_direct_contained_quiet_tests.rs"]
+mod quiet;
