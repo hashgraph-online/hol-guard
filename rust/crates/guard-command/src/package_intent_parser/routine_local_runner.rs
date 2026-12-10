@@ -153,8 +153,8 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
     let Ok(package_root) = std::fs::canonicalize(node_modules.join(dependency_name)) else {
         return false;
     };
-    if package_root.strip_prefix(&node_modules).is_err()
-        || executable_path.strip_prefix(&package_root).is_err()
+    if !(package_root.starts_with(&node_modules) || linked_install(&package_root, dependency_name))
+        || !executable_path.starts_with(&package_root)
     {
         return false;
     }
@@ -177,6 +177,29 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
             &installed_version,
             &execution.lockfiles,
         )
+}
+
+/// Whether `package_root`, already canonical, is another project's install of
+/// `dependency_name`: `<dir>/node_modules/<dependency_name>`.
+///
+/// A worktree often links single entries of its `node_modules` to the main
+/// checkout's install instead of linking the whole directory. A whole-directory
+/// link already resolves `node_modules` itself to that checkout and passes the
+/// containment check above, so an entry-level link to the same kind of
+/// location is given the same standing. A link to anywhere else, such as a
+/// workspace package's source directory, still fails. The installed
+/// `package.json` read through the link must still satisfy the declared range
+/// and this workspace's lockfiles, so the bin that runs is the pinned release.
+pub(super) fn linked_install(package_root: &Path, dependency_name: &str) -> bool {
+    let mut install_root = package_root;
+    for _ in dependency_name.split('/') {
+        let Some(parent) = install_root.parent() else {
+            return false;
+        };
+        install_root = parent;
+    }
+    install_root.file_name() == Some(std::ffi::OsStr::new("node_modules"))
+        && package_root.strip_prefix(install_root) == Ok(Path::new(dependency_name))
 }
 
 /// Whether the runner's own options forbid a registry fetch. `npx` reads
