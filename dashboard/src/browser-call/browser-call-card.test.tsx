@@ -367,3 +367,26 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   );
   assert(cline.includes(">notes.txt<"), "T-BCC-48: a Cline MCP upload names its files from the wrapped arguments");
 }
+{
+  const markup = render(
+    item(
+      "browser_navigate",
+      { url: "https://login.ex\u00e4mple.test/" },
+      card({
+        site: {
+          origin: "https://login.ex\u00e4mple.test",
+          first_visit_in_task: false,
+          left_granted_site: false,
+          registrable_domain: "xn--exmple-cua.test",
+        },
+      }),
+    ),
+  );
+  assert(/data-browser-site-owner=""[^>]*>xn--exmple-cua\.test</.test(markup), "T-BCC-49: a Unicode host names its owner in ASCII form");
+  assert(markup.includes(">login.ex\u00e4mple.test<") && !markup.includes("<strong"), "T-BCC-50: the Unicode host shows unsplit");
+  const alias = render(
+    item("use_mcp_tool", { server: "playwright", tool: "browser_file_upload", arguments: { paths: ["/tmp/out/a.txt"] } }, card({ verb: "upload" })),
+  );
+  assert(alias.includes(">a.txt<"), "T-BCC-51: Cline's server/tool aliases unwrap the same way");
+}
+

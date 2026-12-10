@@ -30,10 +30,12 @@ function pathsOf(value: unknown): string[] {
   return list.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0 && entry.length <= MAX_PATH);
 }
 
-/** A Cline MCP call wraps the browser tool's own arguments in `arguments`, as core reads it. */
+/** A Cline MCP call (`server_name`/`tool_name` or `server`/`tool`) wraps the browser tool's own arguments in `arguments`, as core reads it. */
 function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
   const inner = recordOf(input?.arguments);
-  return inner !== null && typeof input?.server_name === "string" && typeof input?.tool_name === "string" ? inner : input;
+  const server = input?.server_name ?? input?.server;
+  const tool = input?.tool_name ?? input?.tool;
+  return inner !== null && typeof server === "string" && typeof tool === "string" ? inner : input;
 }
 
 /**

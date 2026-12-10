@@ -3,6 +3,15 @@ import type { GuardBrowserCardV1 } from "../guard-types";
 import { browserAddressFlagLabel, browserSiteLabel } from "../mcp-call/browser-card";
 import { CardRow, Flag } from "./browser-call-parts";
 
+/** The host in ASCII (`xn--`) form, as core names its owner. */
+function asciiHost(host: string): string {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return host.toLowerCase();
+  }
+}
+
 /**
  * The full host, with its registrable domain (who owns the site) set apart, so a long host such as
  * `login.example.com.other.test` reads as `other.test`, not as the name at its start.
@@ -11,7 +20,9 @@ function SiteName({ label, domain }: { label: string; domain: string | null }) {
   const shown = label.split(/[/:]/, 1)[0] ?? label;
   // DNS treats `other.test.` and `other.test` as one name; compare without the final dot, show it as sent.
   const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
-  const owned = domain !== null && host.toLowerCase().endsWith(`.${domain}`);
+  const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
+  // A Unicode host matches its owner only in ASCII form, so name the owner without marking letters in it.
+  const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
   return (
     <>
       {owned && (
@@ -23,7 +34,7 @@ function SiteName({ label, domain }: { label: string; domain: string | null }) {
         className={owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark"}
         title={label}
       >
-        {owned ? (
+        {marked ? (
           <>
             {host.slice(0, host.length - domain.length)}
             <strong className="font-semibold text-brand-dark">{domain}</strong>

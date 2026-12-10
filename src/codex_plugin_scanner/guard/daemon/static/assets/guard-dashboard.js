@@ -36313,7 +36313,9 @@ function pathsOf(value) {
 }
 function driverArguments(input) {
   const inner = recordOf(input?.arguments);
-  return inner !== null && typeof input?.server_name === "string" && typeof input?.tool_name === "string" ? inner : input;
+  const server = input?.server_name ?? input?.server;
+  const tool = input?.tool_name ?? input?.tool;
+  return inner !== null && typeof server === "string" && typeof tool === "string" ? inner : input;
 }
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
@@ -36801,10 +36803,18 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function asciiHost(host) {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return host.toLowerCase();
+  }
+}
 function SiteName({ label, domain }) {
   const shown = label.split(/[/:]/, 1)[0] ?? label;
   const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
-  const owned = domain !== null && host.toLowerCase().endsWith(`.${domain}`);
+  const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
+  const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -36812,7 +36822,7 @@ function SiteName({ label, domain }) {
       {
         className: owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark",
         title: label,
-        children: owned ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        children: marked ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           host.slice(0, host.length - domain.length),
           /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: domain }),
           label.slice(host.length)
