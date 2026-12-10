@@ -274,3 +274,47 @@ fn docstring_prose_is_no_code_run_from_a_string() {
         assert!(!beyond(source), "{source}");
     }
 }
+
+#[test]
+fn an_escape_table_backslash_names_no_network_share() {
+    for source in [
+        "ESCAPES = {\n    \"\\\\\\\\\": \"\\u005c\",  # backslash\n    \"\\\\n\": \"\\n\",\n}\nprint(len(ESCAPES))\n",
+        "print('a\\\\\\\\b'.split('\\\\\\\\'))\n",
+    ] {
+        assert!(!python_reaches_host(source), "{source}");
+    }
+    for source in [
+        "import os\nprint(os.listdir('\\\\\\\\server\\\\share'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\' 'server\\\\share'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\?\\\\C:\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\.\\\\pipe'))\n",
+    ] {
+        assert!(python_reaches_host(source), "{source}");
+    }
+}
+
+#[test]
+fn a_licence_comment_leaves_docstrings_skipped_in_the_joined_copy() {
+    // A doctest continued with a backslash adds the joined copy; the
+    // licence comment's `; ... )` must not unbalance its brackets there, or
+    // the reStructuredText target in the next docstring reads as a path.
+    let library = concat!(
+        "# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED\n",
+        "\"\"\"Text helpers.\"\"\"\n\n",
+        "def slug(text):\n    \"\"\"Make a slug.\n\n",
+        "    >>> slug('a b') == \\\n    ...     'a_b'\n    True\n    \"\"\"\n    return text\n\n",
+        "def a10n(text):\n    \"\"\"Shorten it, a form of `numeronym`_.\n\n",
+        "    .. _numeronym: http://example.invalid/wiki/Numeronym\n    \"\"\"\n    return text\n",
+    );
+    assert!(!python_reaches_host(library), "{library}");
+    for source in [
+        // A comment line still holds no code; the line after it does.
+        "x = 1 + \\\n    2\n# PROFITS; OR INTERRUPTION)\nimport psutil\n",
+        "x = 1 + \\\n    2\n# a note\nprint(1); import psutil\n",
+        "x = '''a\\\nb'''\n# '''; import psutil\n",
+    ] {
+        assert!(python_reaches_host(source), "{source}");
+    }
+}

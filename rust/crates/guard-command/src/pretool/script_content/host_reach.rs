@@ -175,14 +175,17 @@ fn word_reaches(word: &str, alone: bool) -> bool {
 }
 
 /// A Windows drive or network path (`C:/x`, `C:\x`, `\\host\share`,
-/// `//host/share`): it names the host as an absolute path does.
+/// `//host/share`): it names the host as an absolute path does. Backslashes
+/// alone (an escape table's `"\\\\"`) name no host; see `root_alone`.
 fn windows_host_path(path: &str) -> bool {
     let mut chars = path.chars();
     let (first, second, third) = (chars.next(), chars.next(), chars.next());
     (first.is_some_and(|c| c.is_ascii_alphabetic())
         && second == Some(':')
         && matches!(third, Some('/' | '\\')))
-        || path.starts_with("\\\\")
+        || path
+            .strip_prefix("\\\\")
+            .is_some_and(|rest| !rest.trim_start_matches('\\').is_empty())
         || path.strip_prefix("//").is_some_and(|rest| {
             rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.contains('/')
         })
@@ -219,6 +222,12 @@ fn literal_reaches(text: &str) -> bool {
         || text
             .split_whitespace()
             .any(|word| word_reaches(word, alone))
+}
+
+/// A string that is only a root, `/` or a run of backslashes: it names the
+/// host only when a call that reads a path is given it (`path_call_before`).
+fn root_alone(value: &str) -> bool {
+    value == "/" || (!value.is_empty() && value.bytes().all(|byte| byte == b'\\'))
 }
 
 /// Whether the text before a literal ends in a call that reads or walks the
@@ -470,10 +479,11 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
             .filter_map(|literal| literal.value.as_deref())
             .collect();
         let before = code[..first.start].trim_end();
-        let alone_root =
-            |value: &str, start: usize| value == "/" && path_call_before(code[..start].trim_end());
+        let alone_root = |value: &str, start: usize| {
+            root_alone(value) && path_call_before(code[..start].trim_end())
+        };
         if chain.iter().zip(&values).any(|(literal, value)| {
-            alone_root(value, literal.start) || (*value != "/" && literal_reaches(value))
+            alone_root(value, literal.start) || (!root_alone(value) && literal_reaches(value))
         }) {
             return true;
         }
