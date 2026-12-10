@@ -145,6 +145,30 @@ fn the_readers_after_the_program_are_its_tail() {
     assert!(!Readers::Tail(tail).spelled_in("python3 - <<'PY'\nprint(1)\nPY\nls pkg2"));
 }
 
+/// Readers piped from the program on the heredoc's own first line run after
+/// it just as readers after the body do; a redirect, another command after
+/// the body or readers in front of the heredoc keep the chain bar.
+#[test]
+fn readers_on_the_heredoc_line_are_its_tail() {
+    let projected = "python3 | grep -v DeprecationWarning";
+    let Some(Readers::Tail(tail)) = readers_text(projected) else {
+        panic!("a tail");
+    };
+    for command in [
+        "python3 <<'EOF' | grep -v DeprecationWarning\nprint(1)\nEOF",
+        "python3 <<'EOF' 2>&1 | grep -v DeprecationWarning\nprint(1)\nEOF\n",
+    ] {
+        assert!(Readers::Tail(tail).spelled_in(command), "{command:?}");
+    }
+    for command in [
+        "python3 <<'EOF' | grep -v DeprecationWarning > out.txt\nprint(1)\nEOF",
+        "python3 | grep -v DeprecationWarning <<'EOF'\nprint(1)\nEOF",
+        "python3 <<'EOF' | grep -v DeprecationWarning\nprint(1)\nEOF\nrm -rf pkg",
+    ] {
+        assert!(!Readers::Tail(tail).spelled_in(command), "{command:?}");
+    }
+}
+
 #[test]
 fn the_program_starts_after_the_last_separator() {
     let projected = "ls pkg; python3 -";
