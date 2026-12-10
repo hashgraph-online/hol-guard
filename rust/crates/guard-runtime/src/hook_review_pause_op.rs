@@ -51,11 +51,7 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
         "saved_decision"
     } else if request.custom_response {
         "custom_response"
-    } else if request.retry_peek {
-        "retry"
-    } else if request.reuse.as_deref() == Some("pending") {
-        "retry"
-    } else if request.reuse.is_some() {
+    } else if request.retry_peek || request.reuse.is_some() {
         "reuse"
     } else if request.containment_receipt_only {
         "containment"
@@ -77,6 +73,17 @@ pub(crate) fn render_response(harness: &str, verdict: &Object, status: &str) -> 
     let mut response = pre_tool(harness, verdict);
     response.insert("approval_reuse_status".to_owned(), json!(status));
     Value::Object(response)
+}
+
+pub(crate) fn containment_response(harness: &str, verdict: &Object) -> Object {
+    let mut response = pre_tool(harness, verdict);
+    // The sink needs the review marker to re-ask as the issued call.
+    if verdict.get("policy_action").and_then(Value::as_str) == Some("review")
+        && response.get("decision").and_then(Value::as_str) != Some("allow")
+    {
+        response.insert("policy_action".into(), json!("review"));
+    }
+    response
 }
 
 #[cfg(test)]

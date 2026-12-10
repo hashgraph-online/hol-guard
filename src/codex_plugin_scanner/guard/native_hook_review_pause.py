@@ -21,7 +21,6 @@ _ACTIONS = frozenset(
         "exact_command_block",
         "saved_decision",
         "custom_response",
-        "retry",
         "reuse",
         "containment",
         "package_response",

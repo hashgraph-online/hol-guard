@@ -512,6 +512,13 @@ fn render_edge(request: &HookRenderRequestV1) -> Result<Object, &'static str> {
             response.insert("approval_reuse_status".into(), json!("accepted"));
             Ok(response)
         }
+        "containment_review" => {
+            let verdict =
+                object_of(request.verdict.as_ref()).ok_or("native_hook_render_invalid")?;
+            Ok(crate::hook_review_pause_op::containment_response(
+                harness, verdict,
+            ))
+        }
         "pre_tool" => {
             let verdict =
                 object_of(request.verdict.as_ref()).ok_or("native_hook_render_invalid")?;
