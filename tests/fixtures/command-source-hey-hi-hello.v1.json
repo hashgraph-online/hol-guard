@@ -5865,6 +5865,21 @@
       "rule_id": "command.hey-hi-hello.self-update"
     },
     {
+      "command": "npx --package=hey-hi-hello@1.0.0 -- hey-hi-hello --help update",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.entry-skill-install",
+        "command.hey-hi-hello.permission.hook-wiring",
+        "command.hey-hi-hello.permission.self-update"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npx-launcher-terminator-update-leading-help-disabled",
+      "rule_id": "command.hey-hi-hello.self-update"
+    },
+    {
       "command": "hey-hi-hello init",
       "disabled_permissions": [
         "command.hey-hi-hello.permission.hook-wiring"
