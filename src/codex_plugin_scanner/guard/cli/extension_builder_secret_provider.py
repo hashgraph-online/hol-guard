@@ -114,7 +114,7 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
         "conformance_digest": _digest(fixture_text),
     }
     docs_text = _docs_text(manifest)
-    test_text = _test_text(slug, manifest_path.relative_to(root), fixture_path.relative_to(root))
+    test_text = _test_text(manifest_path.relative_to(root), fixture_path.relative_to(root))
     artifacts = {
         manifest_path: manifest_text,
         trust_path: json.dumps(trust, indent=2, sort_keys=True) + "\n",
@@ -198,10 +198,8 @@ pull request. Add public setup, privacy, lease, rotation, revocation and disconn
 """
 
 
-def _test_text(slug: str, manifest_path: Path, fixture_path: Path) -> str:
-    manifest_name = manifest_path.as_posix()
-    fixture_name = fixture_path.as_posix()
-    return f'''"""Synthetic conformance template for provider.{slug}."""
+def _test_text(manifest_path: Path, fixture_path: Path) -> str:
+    template = '''"""Synthetic conformance tests for a generated provider."""
 
 import json
 from pathlib import Path
@@ -209,8 +207,8 @@ from pathlib import Path
 from codex_plugin_scanner.guard.cli.extension_builder_secret_provider import validate_secret_provider_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "{manifest_name}"
-FIXTURE = ROOT / "{fixture_name}"
+MANIFEST = ROOT / "__MANIFEST_PATH__"
+FIXTURE = ROOT / "__FIXTURE_PATH__"
 
 
 def follow_pointer(value, pointer):
@@ -252,6 +250,9 @@ def test_generated_secret_provider_fixture_matches_manifest() -> None:
     assert isinstance(follow_pointer(body, pointers["value_pointer"]), str)
     assert follow_pointer(body, pointers["version_pointer"]) == fixture["expected"]["version"]
 '''
+    return template.replace('"__MANIFEST_PATH__"', repr(manifest_path.as_posix())).replace(
+        '"__FIXTURE_PATH__"', repr(fixture_path.as_posix()),
+    )
 
 
 def _write_artifacts(root: Path, artifacts: dict[Path, str]) -> None:
