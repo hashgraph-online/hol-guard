@@ -156,6 +156,27 @@ fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
             &dashboard,
             false,
         ),
+        (
+            "POST",
+            "broker/pair",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            false,
+        ),
+        (
+            "POST",
+            "broker/quote",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            false,
+        ),
+        (
+            "POST",
+            "broker/register",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            false,
+        ),
         ("POST", "commits", "http://127.0.0.1:5474", &dashboard, true),
         (
             "POST",

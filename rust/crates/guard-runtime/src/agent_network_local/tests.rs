@@ -141,7 +141,13 @@ fn replay_ledger_rejects_stale_epoch_and_conflicting_reuse() {
             signature: "A".repeat(16),
         };
     assert_eq!(record_envelope(&mut state, envelope("m1", "k1", 4)).0, 202);
+    let home = tempdir().unwrap();
+    save(home.path(), &state).unwrap();
+    let mut state = load(home.path());
     assert_eq!(record_envelope(&mut state, envelope("m1", "k1", 4)).0, 202);
+    let mut changed = envelope("m1", "k1", 4);
+    changed.ciphertext = "AQ==".into();
+    assert_eq!(record_envelope(&mut state, changed).0, 409);
     assert_eq!(record_envelope(&mut state, envelope("m2", "k1", 4)).0, 409);
     assert_eq!(record_envelope(&mut state, envelope("m2", "k2", 3)).0, 409);
 }

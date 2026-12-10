@@ -34,6 +34,24 @@ The owner removes a leaf with `POST /v1/agent-network/members/remove` using `net
 
 For dashboard pairing, `POST /v1/agent-network/key-package` returns the recipient’s join request. `POST /v1/agent-network/members` takes the owner’s `network_id` and the recipient’s `key_package`. It returns the signed invite metadata, the `welcome`, `ratchet_tree`, and `mls_material_signature`. The dashboard joins using the signed invite metadata plus `mls_welcome`, `mls_ratchet_tree`, `mls_material_signature`, and `confirmed_owner_fingerprint_sha256`. The join-material signature binds the invite id and both MLS artifacts to the Network. The owner’s dashboard retains the signed commit for the other members. `GET /v1/agent-network/membership-updates?network_id=...` returns the latest 32 add updates and retained removal receipts in epoch order from encrypted local state. Existing members apply the updates in order using `POST /v1/agent-network/commits`, which verifies `mls_commit_signature` against the pinned owner key. Local dashboard sessions can apply signed updates. Encryption, decryption, and transport admission stay on the authenticated native-client path.
 
+## Native Broker enrollment
+
+Keep enrollment on the authenticated native daemon surface. The runtime checks the compiled alpha channel and Experimental setting before using any credential. It sends each request through managed egress to the fixed Registry API, with the release assertion in `X-HOL-Network-Capability` and redirects disabled.
+
+| Native route | Request fields | Result |
+| --- | --- | --- |
+| `POST /v1/agent-network/broker/quote` | `owner_key` | Quote ID, expiry, and registration fee preview. |
+| `POST /v1/agent-network/broker/register` | `owner_key`, `display_name`, `declared_provider`, `link_existing_uaid` | Runtime ID and the verified owned UAID. Repeating the same link returns the existing runtime. |
+| `POST /v1/agent-network/broker/pair` | `pairing_code` | Runtime ID, grant ID, and expiry. The daemon saves the bearer in the existing encrypted secret store. |
+
+The owner requests a code through the Registry API at `POST /api/v1/agent-network/connections` with `runtimeId`, owner authentication, and a signed alpha capability. The code expires in ten minutes and can be redeemed once. The resulting 30-day grant has only `network:relay` scope for ciphertext send, inbox read, and receipts. Keep credentials out of UI state, logs, and telemetry. If the pairing response is lost after redemption, the owner can revoke the unused grant and issue another code.
+
+New paid registrations still need explicit fee consent and durable idempotency across registry publication and credit settlement. Automatic membership delivery and hook receipts must use the encrypted grant without exposing it to the dashboard or a harness.
+
+For relay retries, `agent_network_local/mls_lifecycle.rs` verifies the pinned owner signature and saves the received commit digest with the MLS snapshot before returning a receipt. The same signed commit returns the original epoch after restart. `agent_network_local/delivery.rs` binds new envelope replay records to the full signed envelope digest. A receipt must follow the corresponding durable local write.
+
+For outbound hook integration, `guard_hook_core::review_agent_network_effect` checks the typed binding. Before dispatch, consume a real local approval for that binding and exact ciphertext digest. Use the authenticated handoff pattern in `rust/crates/guard-runtime/src/relay_approved_call.rs` to verify and claim approval under the resident's integrity key. Persist the ciphertext and delivery idempotency key before sending. On the receiving side, verify Network membership and the sender, decrypt locally, then hand the typed proposal to quarantine. A peer message never grants approval to execute its contents.
+
 ## Required verification commands
 
 From Guard `rust`, run `cargo fmt --all -- --check`, `cargo check -p hol-guard-runtime`, `cargo test -p guard-contracts agent_network --lib`, `cargo test -p hol-guard-runtime agent_network_local --lib`, `cargo test -p hol-guard-runtime --features agent_network_mls agent_network_mls --lib`, and `cargo test -p guard-hook-core agent_network_hook_effect --lib`. Run the dashboard `tsx` tests for Network capability, workspace, routing, settings, and shell navigation. Run the Broker Jest contract and authority analytics specs. Run the Portal focused Vitest analytics specs. From the CIGAR worktree, run `cargo test -p hol-cigar --features broker network::tests --lib` with the Xcode SDK selected when the host Command Line Tools SDK is malformed. Run `python3 scripts/verify_agent_network_release.py` assertions for canonical alpha and stable denial. Full suites may have unrelated generated-artifact or memory-pressure baselines. Record those separately instead of weakening gates.

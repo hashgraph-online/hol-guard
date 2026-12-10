@@ -214,6 +214,8 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
         mls_removal_receipts: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
         mls_add_updates: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_received_updates: Vec::new(),
     });
     if let Err(error) = save(home, &state) {
         return (500, json!({"error":error}));
@@ -400,6 +402,8 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
         mls_removal_receipts: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
         mls_add_updates: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_received_updates: Vec::new(),
     });
     #[cfg(feature = "agent_network_mls")]
     if let Err(answer) = crate::agent_network_local::join_material(

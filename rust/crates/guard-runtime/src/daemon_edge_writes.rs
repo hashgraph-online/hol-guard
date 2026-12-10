@@ -101,6 +101,9 @@ pub(super) fn respond(
                 | "/v1/agent-network/commits"
                 | "/v1/agent-network/encrypt"
                 | "/v1/agent-network/decrypt"
+                | "/v1/agent-network/broker/pair"
+                | "/v1/agent-network/broker/quote"
+                | "/v1/agent-network/broker/register"
         ) || request
             .path
             .strip_prefix("/v1/agent-network/context/proposals/")
@@ -132,6 +135,12 @@ pub(super) fn respond(
             crate::agent_network_local::encrypt(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/decrypt" {
             crate::agent_network_local::decrypt_message(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/pair" {
+            crate::agent_network_local::broker_pair(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/quote" {
+            crate::agent_network_local::broker_quote(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/register" {
+            crate::agent_network_local::broker_register(config.guard_home(), &payload)
         } else if request.path.ends_with("/join") {
             crate::agent_network_local::join(config.guard_home(), &payload)
         } else if request.path.ends_with("/agents") {

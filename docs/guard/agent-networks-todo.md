@@ -33,7 +33,7 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 
 ## Guard and hooks
 
-- [ ] Connect native Guard registration to the Broker runtime quote, registration, and scoped pairing routes. Persist the grant in Guard’s existing encrypted secret store and keep the runtime usable offline when the Broker is unavailable.
+- [ ] Connect native Guard registration to the Broker runtime quote, registration, and scoped pairing routes. The native quote, owned-UAID enrollment, and pairing handlers reuse managed egress and the encrypted secret store. Complete new paid registration with explicit fee consent, then verify enrollment and offline behavior on the installed alpha.
 - [ ] Deliver retained signed membership updates through the Broker automatically. Use the same updates the dashboard can share and apply locally. Retry against the original epoch and retain the commit until the intended members have it.
 - [ ] Connect approved outbound and verified inbound hook receipts to Broker delivery and local CIGAR admission. Qualify the flow through real agents with an approved send, recipient quarantine, and a durable acknowledgment.
 - [x] Add native status, encrypted local identity state, create, send/receive admission, and typed hook-review methods. Broker owns delivery/decrypted/displayed/acknowledged receipt endpoints.

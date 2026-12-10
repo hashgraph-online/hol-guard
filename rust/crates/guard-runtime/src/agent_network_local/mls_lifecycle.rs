@@ -319,6 +319,10 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    apply_membership_update(home, body)
+}
+
+fn apply_membership_update(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -345,6 +349,17 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     if !owner_mls_signature_valid(network, &[&commit], &signature) {
         return (403, json!({"error":"network_mls_commit_signature_invalid"}));
     }
+    let commit_sha256 = hex::encode(Sha256::digest(&commit));
+    if let Some(receipt) = network
+        .mls_received_updates
+        .iter()
+        .find(|update| update.commit_sha256 == commit_sha256)
+    {
+        return (
+            202,
+            json!({"network_id":network_id,"mls_epoch":receipt.epoch,"state":"committed","deduplicated":true,"plaintext":false}),
+        );
+    }
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
@@ -358,13 +373,20 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     };
     if let Some(network) = network_mut(&mut state, &network_id) {
         network.mls_snapshot = Some(encode(&snapshot));
+        network.mls_received_updates.push(MlsReceivedUpdate {
+            commit_sha256,
+            epoch: mls_epoch,
+        });
+        if network.mls_received_updates.len() > MEMBERSHIP_UPDATE_LIMIT {
+            network.mls_received_updates.remove(0);
+        }
     }
     if save(home, &state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
     }
     (
         202,
-        json!({"network_id":network_id,"mls_epoch":mls_epoch,"state":"committed","plaintext":false}),
+        json!({"network_id":network_id,"mls_epoch":mls_epoch,"state":"committed","deduplicated":false,"plaintext":false}),
     )
 }
 

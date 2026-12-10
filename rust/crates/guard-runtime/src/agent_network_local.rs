@@ -85,6 +85,9 @@ struct Network {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mls_add_updates: Vec<MlsMembershipUpdate>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_received_updates: Vec<MlsReceivedUpdate>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -115,6 +118,14 @@ struct MlsMembershipUpdate {
     mls_epoch: u64,
 }
 
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MlsReceivedUpdate {
+    commit_sha256: String,
+    epoch: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReplayRecord {
@@ -122,6 +133,8 @@ struct ReplayRecord {
     message_id: String,
     idempotency_key: String,
     epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    envelope_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,6 +198,8 @@ struct RecoveryState {
 }
 
 mod agents;
+#[cfg(feature = "agent_network_mls")]
+mod broker;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
@@ -193,6 +208,8 @@ mod mls_lifecycle;
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use broker::{broker_pair, broker_quote, broker_register};
 pub(crate) use core::{capability, create, join, status};
 pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
@@ -204,6 +221,18 @@ pub(crate) use mls_lifecycle::{
     membership_updates, remove_member,
 };
 
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_quote(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_register(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
     (404, json!({"error":"not_found"}))

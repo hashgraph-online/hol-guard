@@ -82,10 +82,19 @@ pub(crate) fn record_envelope(
     if current_epoch.is_some_and(|epoch| envelope.epoch < epoch) {
         return (409, json!({"error":"stale_epoch"}), false);
     }
+    let Ok(encoded) = serde_json::to_vec(&envelope) else {
+        return (400, json!({"error":"validation_failed"}), false);
+    };
+    let envelope_sha256 = hex::encode(Sha256::digest(encoded));
     if let Some(existing) = state.replay.iter().find(|item| {
         item.network_id == envelope.network_id && item.idempotency_key == envelope.idempotency_key
     }) {
-        if existing.message_id == envelope.message_id {
+        if existing.message_id == envelope.message_id
+            && existing
+                .envelope_sha256
+                .as_ref()
+                .is_none_or(|digest| digest == &envelope_sha256)
+        {
             return (
                 202,
                 json!({"message_id":existing.message_id,"deduplicated":true,"state":"accepted"}),
@@ -94,18 +103,10 @@ pub(crate) fn record_envelope(
         }
         return (409, json!({"error":"idempotency_conflict"}), false);
     }
-    if let Some(existing) = state.replay.iter().find(|item| {
+    if state.replay.iter().any(|item| {
         item.network_id == envelope.network_id && item.message_id == envelope.message_id
     }) {
-        return if existing.idempotency_key == envelope.idempotency_key {
-            (
-                202,
-                json!({"message_id":existing.message_id,"deduplicated":true,"state":"accepted"}),
-                false,
-            )
-        } else {
-            (409, json!({"error":"message_replay_conflict"}), false)
-        };
+        return (409, json!({"error":"message_replay_conflict"}), false);
     }
     if state.pending.len() >= MAX_PENDING_ENVELOPES {
         state.pending.remove(0);
@@ -131,6 +132,7 @@ pub(crate) fn record_envelope(
         message_id: envelope.message_id.clone(),
         idempotency_key: envelope.idempotency_key.clone(),
         epoch: envelope.epoch,
+        envelope_sha256: Some(envelope_sha256),
     });
     state.pending.push(envelope);
     (
