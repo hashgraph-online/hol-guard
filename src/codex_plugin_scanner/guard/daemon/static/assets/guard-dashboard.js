@@ -36295,7 +36295,7 @@ function BrowserGatePrompt() {
     }
   );
 }
-const FILE_KEYS = ["paths", "filePath", "filename", "files", "path"];
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
 const SHOWN = 5;
 const MAX_SHOWN_PART = 240;
 const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
@@ -36305,13 +36305,10 @@ const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|s
 function tail(text2) {
   return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
 }
-function wasCut(path) {
+function mayBeCut(path) {
   return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
 }
 function split(path) {
-  if (wasCut(path)) {
-    return { name: "Name cut off", folder: tail(path), looksSensitive: true, cut: true };
-  }
   const trimmed = path.replace(/[\\/]+$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
@@ -36320,7 +36317,7 @@ function split(path) {
     name: tail(name || trimmed),
     folder: folder === null ? null : tail(folder),
     looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
-    cut: false
+    cut: mayBeCut(path)
   };
 }
 function pathsOf(value) {
@@ -36336,15 +36333,15 @@ function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
   const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
   if (input === null) return null;
-  const key = FILE_KEYS.find((candidate) => pathsOf(input[candidate]).length > 0);
-  if (key === void 0) return null;
-  const paths = pathsOf(input[key]);
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
   const all = paths.map(split);
   return {
     direction: card.verb === "upload" ? "sends" : "saves",
     files: all.slice(0, SHOWN),
     more: Math.max(0, all.length - SHOWN),
-    moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length
+    moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN).filter((file) => file.cut).length
   };
 }
 function CardRow(props) {
@@ -36386,7 +36383,8 @@ function BrowserFileRow({ files }) {
         "in ",
         escapeBidi(file.folder)
       ] }),
-      file.cut ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path too long for Guard to show in full" }) }) : file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
+      file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
+      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
     ] }, `${index}:${file.name}`)),
     files.more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "text-xs text-brand-dark/60", children: [
       "and ",
@@ -36396,6 +36394,10 @@ function BrowserFileRow({ files }) {
       files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
         files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
         " like a key or sign-in file"
+      ] }) }),
+      files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+        files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
+        " may be cut short, so the real name may differ"
       ] }) })
     ] })
   ] }) });

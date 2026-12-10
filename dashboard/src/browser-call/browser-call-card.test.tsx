@@ -394,7 +394,17 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   const markup = render(item("browser_file_upload", { paths: ["/tmp/out/ok.txt", long] }, card({ verb: "upload" })));
   assert(markup.includes(">id_rsa<") && markup.split("data-browser-file-sensitive").length === 2, "T-BCC-52: an over-long path is still listed and hinted");
   const cut = render(item("browser_file_upload", { paths: [`~/${"f".repeat(237)}…`] }, card({ verb: "upload" })));
-  assert(cut.includes("data-browser-file-cut") && cut.includes("Path too long for Guard to show in full"), "T-BCC-55: a path core cut short is flagged, not named");
+  assert(cut.includes("data-browser-file-cut") && cut.includes("Path may be cut short"), "T-BCC-55: a path core may have cut short is flagged");
+  const exact = render(item("browser_file_upload", { paths: [`${"a".repeat(229)}/notes.txt…`] }, card({ verb: "upload" })));
+  assert(exact.includes(">notes.txt…<") && !exact.includes("data-browser-file-sensitive"), "T-BCC-57: a cut-looking path keeps its recorded name and no key hint");
+  const decoy = render(item("browser_file_upload", { filePath: "~/.ssh/id_rsa", paths: ["/tmp/out/notes.txt"] }, card({ verb: "upload" })));
+  assert(decoy.includes(">notes.txt<") && decoy.includes(">id_rsa<") && decoy.includes("data-browser-file-sensitive"), "T-BCC-58: every file field is listed, so a decoy field cannot hide the real one");
+  const plural = render(item("browser_file_upload", { filePaths: ["~/.aws/credentials"] }, card({ verb: "upload" })));
+  assert(plural.includes(">credentials<"), "T-BCC-59: filePaths is read");
+  const hiddenCut = render(
+    item("browser_file_upload", { paths: [...Array.from({ length: 5 }, (_, index) => `/tmp/out/f${index}.txt`), `~/${"f".repeat(237)}…`] }, card({ verb: "upload" })),
+  );
+  assert(hiddenCut.includes("data-browser-more-cut") && !hiddenCut.includes("data-browser-more-sensitive"), "T-BCC-60: a hidden cut path is not called a key file");
   const hidden = render(
     item("browser_file_upload", { paths: [...Array.from({ length: 5 }, (_, index) => `/tmp/out/f${index}.txt`), "~/.ssh/id_rsa"] }, card({ verb: "upload" })),
   );

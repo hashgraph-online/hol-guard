@@ -48,17 +48,15 @@ function BrowserFileRow({ files }: { files: BrowserFiles }) {
             {file.folder !== null && (
               <span className="block break-all font-mono text-xs text-brand-dark/60">in {escapeBidi(file.folder)}</span>
             )}
-            {file.cut ? (
+            {file.cut && (
               <span className="mt-1 block" data-browser-file-cut="">
-                <Flag tone="attention">Path too long for Guard to show in full</Flag>
+                <Flag tone="attention">Path may be cut short. The real name may differ.</Flag>
               </span>
-            ) : (
-              file.looksSensitive &&
-              files.direction === "sends" && (
-                <span className="mt-1 block" data-browser-file-sensitive="">
-                  <Flag tone="attention">Looks like a key or sign-in file</Flag>
-                </span>
-              )
+            )}
+            {file.looksSensitive && files.direction === "sends" && (
+              <span className="mt-1 block" data-browser-file-sensitive="">
+                <Flag tone="attention">Looks like a key or sign-in file</Flag>
+              </span>
             )}
           </li>
         ))}
@@ -69,6 +67,13 @@ function BrowserFileRow({ files }: { files: BrowserFiles }) {
               <span className="mt-1 block" data-browser-more-sensitive="">
                 <Flag tone="attention">
                   {files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`} like a key or sign-in file
+                </Flag>
+              </span>
+            )}
+            {files.moreCut > 0 && (
+              <span className="mt-1 block" data-browser-more-cut="">
+                <Flag tone="attention">
+                  {files.moreCut === 1 ? "One path" : `${files.moreCut} paths`} may be cut short, so the real name may differ
                 </Flag>
               </span>
             )}

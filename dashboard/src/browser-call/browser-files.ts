@@ -1,8 +1,12 @@
 import type { GuardApprovalRequest, GuardBrowserCardV1 } from "../guard-types";
 import { CORE_STRING_LIMIT, recordOf, selectToolInput } from "../mcp-call/mcp-input";
 
-/** Argument names the shipped browser driver profiles read a file path from. */
-const FILE_KEYS = ["paths", "filePath", "filename", "files", "path"] as const;
+/**
+ * Argument names a browser driver may read a file path from. The card lists the
+ * paths in every one of them, so an extra field cannot stand in for the file the
+ * driver really reads.
+ */
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"] as const;
 const SHOWN = 5;
 /** Longest folder or name shown in full; the rest is cut at the start with an ellipsis. */
 const MAX_SHOWN_PART = 240;
@@ -10,10 +14,16 @@ const MAX_SHOWN_PART = 240;
 const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"] as const;
 const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"] as const;
 
-/** `cut`: core kept only the start of this path, so its real name is unknown. */
+/** `cut`: the path is as long as core keeps and ends in an ellipsis, so its end may be missing. */
 export type BrowserFile = { name: string; folder: string | null; looksSensitive: boolean; cut: boolean };
-/** `moreSensitive`: files past the shown ones that look like keys or were cut. */
-export type BrowserFiles = { direction: "sends" | "saves"; files: BrowserFile[]; more: number; moreSensitive: number };
+/** `moreSensitive` and `moreCut` count the files past the shown ones that look like keys or may be cut. */
+export type BrowserFiles = {
+  direction: "sends" | "saves";
+  files: BrowserFile[];
+  more: number;
+  moreSensitive: number;
+  moreCut: number;
+};
 
 /**
  * Names and folders that usually hold keys or sign-in data. The card only words
@@ -27,16 +37,16 @@ function tail(text: string): string {
   return text.length > MAX_SHOWN_PART ? `…${text.slice(text.length - MAX_SHOWN_PART + 1)}` : text;
 }
 
-/** Core marks a string it cut at its limit with a final ellipsis. */
-function wasCut(path: string): boolean {
+/**
+ * Core cuts a long string to its limit and ends it with an ellipsis. A path that
+ * long ending in one may have been cut, or may really end that way, so the card
+ * keeps the recorded name and says the end may be missing.
+ */
+function mayBeCut(path: string): boolean {
   return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
 }
 
 function split(path: string): BrowserFile {
-  if (wasCut(path)) {
-    // The end of the path, and so the file name, is gone. Show the start and treat it as worth a look.
-    return { name: "Name cut off", folder: tail(path), looksSensitive: true, cut: true };
-  }
   const trimmed = path.replace(/[\\/]+$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
@@ -46,7 +56,7 @@ function split(path: string): BrowserFile {
     name: tail(name || trimmed),
     folder: folder === null ? null : tail(folder),
     looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
-    cut: false,
+    cut: mayBeCut(path),
   };
 }
 
@@ -70,10 +80,9 @@ export function browserFiles(item: GuardApprovalRequest, card: GuardBrowserCardV
   if ((card.verb !== "upload" && card.verb !== "download") || card.detail.input_masked) return null;
   const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
   if (input === null) return null;
-  const key = FILE_KEYS.find((candidate) => pathsOf(input[candidate]).length > 0);
-  if (key === undefined) return null;
   // No dedupe: redaction can give two different files the same text, and each still moves.
-  const paths = pathsOf(input[key]);
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
   // Every path is checked, so a key file past the shown ones still counts.
   const all = paths.map(split);
   return {
@@ -81,5 +90,6 @@ export function browserFiles(item: GuardApprovalRequest, card: GuardBrowserCardV
     files: all.slice(0, SHOWN),
     more: Math.max(0, all.length - SHOWN),
     moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN).filter((file) => file.cut).length,
   };
 }
