@@ -22,8 +22,12 @@ pub(super) fn prove(
     // `git fetch origin main && git worktree add ... origin/main` refreshes
     // the start point first; the worktree proof then admits only the
     // standard LFS filter, since the fetched tree is not the one it read.
+    // A strict-mode `set` and a shell-local literal assignment do not.
+    let literal_end = super::super::inert_literal_prefix(model, start)
+        .unwrap_or(start)
+        .min(add);
     let mut fetch_before = false;
-    for segment in &segments[start..add] {
+    for segment in &segments[literal_end..add] {
         let proven = if segment.pipeline_index == 0 {
             super::super::super::git_remote_ops::proven_fetch(
                 segment,

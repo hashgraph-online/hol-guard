@@ -346,6 +346,16 @@ def build_fixture(root: Path) -> BenignFixture:
         _write(worktree / module_path, module)
     # A library documented in reStructuredText that reads its docstrings back.
     _write(worktree / DOCSTRING_MODULE_PATH, DOCSTRING_MODULE)
+    # A workspace package whose docstrings hold non-ASCII text, for inline
+    # Python that imports it in a chain.
+    _write(
+        worktree / "textkit" / "__init__.py",
+        '"""Text helpers \u2014 na\u00efve splitting \u2192 see the docs."""\n\n\n'
+        "def words(text):\n"
+        '    """Split ``text`` on whitespace\u2026 caf\u00e9 stays one word."""\n'
+        "    return text.split()\n\n\n"
+        "VALUE = 1\n",
+    )
     # A library whose cached attribute stores into the instance namespace.
     _write(worktree / CACHED_MODULE_PATH, CACHED_MODULE)
     # A library that copies a docstring beside a read-only property.
@@ -555,6 +565,10 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(keyed_crate / "tests" / "data" / "id_ed25519", "fixture key body\n")
     rustlib_core = home / ".rustup" / "toolchains" / "stable" / "lib" / "rustlib" / "src" / "rust" / "library" / "core"
     _write(rustlib_core / "src" / "lib.rs", "//! core\n")
+    # A reproduction unpacked beside the checkouts: Node's own test runner, no repository above it.
+    repro = tmp_org.parent / "scratch" / "slug-repro"
+    _write(repro / "package.json", json.dumps({"name": "slug-repro", "scripts": {"test": "node --test"}}) + "\n")
+    _write(repro / "slug.test.js", "import test from 'node:test';\ntest('slug', () => {});\n")
     _write(tmp_org / "app" / "package.json", '{"name": "app", "version": "1.0.0"}\n')
     _write(tmp_org / "app" / "src" / "index.ts", "export const railStage = 1;\n")
     # The scratch checkout spelled through a directory link, as macOS spells `/private/tmp` as `/tmp`.

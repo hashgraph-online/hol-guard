@@ -260,10 +260,17 @@ class NativePolicySnapshotPublisher(
             self._condition.notify_all()
         self._publish_event.set()
 
-    def request_control_binding_refresh(self, rejected_generation: int | None) -> None:
-        """Coalesce rejected admission refreshes without withdrawing a newer ACK."""
+    def request_control_binding_refresh(
+        self, rejected_generation: int | None, *, deadline: float | None = None
+    ) -> None:
+        """Coalesce rejected admission refreshes without withdrawing a newer ACK.
+
+        An expired hook must not withdraw an acknowledged snapshot that it can
+        no longer use. Check the caller's absolute deadline while holding the
+        publisher condition immediately before changing readiness.
+        """
         with self._condition:
-            if self._closed or not self._acked:
+            if self._closed or not self._acked or (deadline is not None and self._monotonic_clock() >= deadline):
                 return
             generation = self._snapshot.get("generation") if self._snapshot is not None else None
             if rejected_generation is not None and isinstance(generation, int) and generation > rejected_generation:

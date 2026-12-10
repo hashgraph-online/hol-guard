@@ -538,6 +538,17 @@ pub(super) fn admitted_workspace(context: PathContext<'_>) -> Option<std::path::
     workspace_admissible(Path::new(context.cwd?), context.home_dir.map(Path::new))
 }
 
+/// The directory the sandbox runs a program in, whose absolute spelling a
+/// fed Python program may use for the working directory. Windows plans its
+/// own sandbox root (`windows_workspace`), which `admitted_workspace` does not
+/// see.
+pub(super) fn sandbox_directory(context: PathContext<'_>) -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return super::windows_workspace::admitted_root(Path::new(context.cwd?), context.home_dir);
+    }
+    admitted_workspace(context)
+}
+
 /// Convert a generic review into a workspace sandbox requirement when every
 /// condition holds. `pre_floor` is the reason and action before the Git
 /// execution-context floor ran.

@@ -1,0 +1,205 @@
+//! Which strings in a Python source name a path outside the workspace: an
+//! absolute or home path, a Windows drive or network share, a relative path
+//! that climbs out, or a `.git` directory.
+
+use super::super::system_files::lexical;
+use super::shell::{command_reaches, unquote};
+
+/// Calls that read or walk the path they are given first.
+const PATH_CALLS: &[&str] = &[
+    "listdir",
+    "scandir",
+    "walk",
+    "chdir",
+    "Path",
+    "PurePath",
+    "PosixPath",
+    "glob",
+    "iglob",
+    "open",
+    "join",
+    "rmtree",
+    "iterdir",
+    "stat",
+    "lstat",
+    "exists",
+    "isdir",
+    "access",
+];
+
+/// Absolute paths a contained program may name: the shared temporary
+/// directory and the standard streams.
+fn absolute_path_stays_local(path: &str) -> bool {
+    let resolved = lexical(path);
+    matches!(
+        resolved.as_str(),
+        "/tmp" | "/private/tmp" | "/dev/null" | "/dev/stdin" | "/dev/stdout" | "/dev/stderr"
+    ) || resolved.starts_with("/tmp/")
+        || resolved.starts_with("/private/tmp/")
+}
+
+/// Whether a relative path climbs above the directory it starts from once
+/// its `..` components are applied, as `..`, `../x` and `pkg/../..` do.
+fn climbs_out(path: &str) -> bool {
+    let mut depth = 0usize;
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => match depth.checked_sub(1) {
+                Some(up) => depth = up,
+                None => return true,
+            },
+            _ => depth += 1,
+        }
+    }
+    false
+}
+
+/// Whether one word of a string names a path outside the workspace or inside
+/// a `.git` directory, the latter even under the temporary directory. A bare
+/// `~name` counts only as the whole string, so prose such as `'~ approx'`
+/// does not.
+fn word_reaches(word: &str, alone: bool) -> bool {
+    // Checked before shell unquoting, which would drop the backslashes.
+    if word
+        .split('=')
+        .any(|path| windows_host_path(path) || (path.contains("..\\") && climbs_out(path)))
+    {
+        return true;
+    }
+    let word = unquote(word);
+    let word = word.as_str();
+    word.split(['/', '=']).any(|part| part == ".git")
+        || word.split('=').any(|path| path_reaches(path, alone))
+}
+
+/// A Windows drive or network path (`C:/x`, `C:\x`, `\\host\share`,
+/// `//host/share`): it names the host as an absolute path does. Backslashes
+/// used as text, as in an escape table, are let through by `text_use`.
+fn windows_host_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    let (first, second, third) = (chars.next(), chars.next(), chars.next());
+    (first.is_some_and(|c| c.is_ascii_alphabetic())
+        && second == Some(':')
+        && matches!(third, Some('/' | '\\')))
+        || path.starts_with("\\\\")
+        || path.strip_prefix("//").is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.contains('/')
+        })
+}
+
+fn path_reaches(path: &str, alone: bool) -> bool {
+    let mut chars = path.chars();
+    let first = chars.next();
+    let second = chars.next();
+    if first == Some('/')
+        && second.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+    {
+        return !absolute_path_stays_local(path);
+    }
+    if windows_host_path(path) {
+        return true;
+    }
+    if let Some(rest) = path.strip_prefix('~') {
+        let name_end = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.' || c == '-'))
+            .unwrap_or(rest.len());
+        return rest[name_end..].starts_with('/') || (alone && name_end == rest.len());
+    }
+    path.contains("..") && climbs_out(path)
+}
+
+/// Whether one string value reaches past the workspace: through any shell
+/// command in it that signals processes, writes Git configuration or lists
+/// the root directory, or through any word that names an outside path.
+pub(super) fn literal_reaches(text: &str) -> bool {
+    let alone = text.split_whitespace().count() == 1;
+    text.split([';', '&', '|', '\n', '(', ')', '`', '{', '}'])
+        .any(command_reaches)
+        || text
+            .split_whitespace()
+            .any(|word| word_reaches(word, alone))
+}
+
+/// A string that is only a root, `/` or a run of backslashes: it names the
+/// host only when a call that reads a path is given it (`path_call_before`),
+/// or, for backslashes, unless it is used as text (`text_use`).
+pub(super) fn root_alone(value: &str) -> bool {
+    value == "/" || backslashes(value)
+}
+
+/// A non-empty run of backslashes only.
+pub(super) fn backslashes(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte == b'\\')
+}
+
+/// String methods whose first argument is text to find, split on or strip,
+/// never a path.
+const TEXT_CALLS: &[&str] = &[
+    "split",
+    "rsplit",
+    "count",
+    "find",
+    "rfind",
+    "index",
+    "rindex",
+    "strip",
+    "lstrip",
+    "rstrip",
+    "startswith",
+    "endswith",
+    "partition",
+    "rpartition",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+];
+
+/// The receiver text and the name of the call a literal is the first
+/// argument of, as `os` and `listdir` in `os.listdir(`.
+fn call_before(before: &str) -> Option<(&str, &str)> {
+    let rest = before.trim_end().strip_suffix('(')?.trim_end();
+    let name_start = rest
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
+        .last()
+        .map_or(rest.len(), |(index, _)| index);
+    Some((rest[..name_start].trim_end(), &rest[name_start..]))
+}
+
+/// Whether the text before a literal ends in a call that reads or walks the
+/// path it is given first, as in `os.listdir(`. A method of a string literal,
+/// as `"".join(`, reads no path.
+pub(super) fn path_call_before(before: &str) -> bool {
+    call_before(before)
+        .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
+}
+
+/// Whether a call's receiver is a string literal, as `"".` in `"".join(`:
+/// `os.replace(` or `Path(x).replace(` move files, a string's does not.
+fn string_receiver(receiver: &str) -> bool {
+    receiver
+        .strip_suffix('.')
+        .is_some_and(|receiver| receiver.trim_end().ends_with(['"', '\'']))
+}
+
+/// Whether a backslash literal is used as text, not as a path: the first
+/// argument of a string literal's method such as `.split(`, or the key of a
+/// dictionary entry whose value is a single escape, as in an escape
+/// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value.
+pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
+    let method = call_before(before)
+        .is_some_and(|(receiver, name)| string_receiver(receiver) && TEXT_CALLS.contains(&name));
+    method || partner.is_some_and(escape)
+}
+
+/// A value an escape table maps to: one backslash, quote or control
+/// character, as `"\\u005c"` or `"\\n"` give.
+fn escape(value: &str) -> bool {
+    let mut chars = value.chars();
+    chars
+        .next()
+        .is_some_and(|c| c == '\\' || c == '"' || c == '\'' || c.is_control())
+        && chars.next().is_none()
+}

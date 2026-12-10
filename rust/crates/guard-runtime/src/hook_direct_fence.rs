@@ -41,7 +41,12 @@ pub(super) fn evaluate(
     let budget = Duration::from_millis(envelope.deadline_budget_ms.unwrap_or(0));
     poll_through_fence(
         fence_wait(budget),
-        || crate::edge::evaluate_envelope_with_store(envelope.clone(), policy_store),
+        || {
+            crate::edge::evaluate_envelope_with_store_deferred_handoff(
+                envelope.clone(),
+                policy_store,
+            )
+        },
         std::thread::sleep,
     )
 }

@@ -17,6 +17,7 @@ from ..native_hook_edge import review_evidence_parts, review_payload_facts
 from ..native_hook_render import (
     native_exact_command_block_response,
     native_render_cli,
+    native_render_containment_review,
     native_render_fail_closed_verdict,
     native_saved_decision_response,
 )
@@ -354,12 +355,11 @@ def pause_native_pre_tool_for_approval(
             relay_launch=launch,
         )
     if disposition == "containment":
-        # The contained sink asks only for the receipt its run must carry. It
-        # never prompts, and a review answer is either re-asked as the issued
-        # call or refused, so a row queued here is one nobody can act on.
-        # Unqueued, the harness rendering of a review is a plain block with no
-        # approval to wait on, which the sink would refuse outright, so the
-        # answer keeps naming the review the verdict asked for.
+        resident_response = native_render_containment_review(
+            harness, native_result, guard_home=guard_home, deadline=deadline
+        )
+        if resident_response is not None:
+            return resident_response
         rendered = render_pre_tool(harness, native_result, guard_home=guard_home, deadline=deadline)
         if native_result.get("policy_action") == "review" and rendered.get("decision") != "allow":
             return {**rendered, "policy_action": "review"}
