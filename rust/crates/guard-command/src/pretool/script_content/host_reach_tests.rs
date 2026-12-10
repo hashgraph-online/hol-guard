@@ -322,6 +322,23 @@ roots = {r"\\": "k"}
 for root in roots:
     print(os.listdir(root.replace(chr(92), "/")))
 "#,
+        // An escape-table key is text only in a program that reads no path:
+        // otherwise its keys could be looked up and given to a path call.
+        r#"import os
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\n"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
         // Text that only looks like an escape sequence is no escape.
         r#"import os
 roots = {r"\\": "\\u005cx"}

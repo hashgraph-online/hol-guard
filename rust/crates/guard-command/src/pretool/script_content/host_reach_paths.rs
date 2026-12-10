@@ -176,6 +176,14 @@ pub(super) fn path_call_before(before: &str) -> bool {
         .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
 }
 
+/// Whether any call in `code` reads or walks a path (`path_call_before`).
+/// An escape-table key is let through only in a program with no such call,
+/// since its keys could otherwise be looked up and given to one.
+pub(super) fn calls_a_path(code: &str) -> bool {
+    code.match_indices('(')
+        .any(|(index, _)| path_call_before(&code[..=index]))
+}
+
 /// Whether a call's receiver is a string literal, as `"".` in `"".join(`:
 /// `os.replace(` or `Path(x).replace(` move files, a string's does not.
 fn string_receiver(receiver: &str) -> bool {
@@ -187,7 +195,8 @@ fn string_receiver(receiver: &str) -> bool {
 /// Whether a backslash literal is used as text, not as a path: the first
 /// argument of a string literal's method such as `.split(`, or the key of a
 /// dictionary entry whose value is a single escape, as in an escape
-/// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value.
+/// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value, given
+/// only when the program makes no path call (`calls_a_path`).
 pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
     let method = call_before(before)
         .is_some_and(|(receiver, name)| string_receiver(receiver) && TEXT_CALLS.contains(&name));
