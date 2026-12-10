@@ -68,7 +68,8 @@ fn quiet_command(command: &str) -> Option<String> {
 
 /// A word that already asks pytest for less output: `--no-header`,
 /// `--quiet`, or a short flag cluster with `q` in it (`-q`, `-xq`, `-qq`).
-/// Such a run keeps its own flags.
+/// Such a run keeps its own flags: one more `-q` makes it `-qq`, where pytest
+/// drops the "N failed, M passed" line an agent reads the result from.
 fn already_quiet(word: &str) -> bool {
     word == "--no-header"
         || word == "--quiet"
