@@ -98,6 +98,7 @@ pub(crate) struct MlsRemovalReceipt {
     pub(crate) request_id: String,
     pub(crate) member_index: u32,
     pub(crate) epoch: u64,
+    pub(crate) committed_epoch: u64,
     pub(crate) commit: String,
 }
 

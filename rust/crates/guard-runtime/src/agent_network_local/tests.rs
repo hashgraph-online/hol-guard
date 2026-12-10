@@ -59,6 +59,7 @@ fn owner_group_is_created_and_restored_from_encrypted_network_state() {
         .expect("restore group from saved Network state");
     assert!(group.encrypt(b"test message").is_ok());
     assert_eq!(response["network_id"], network.network_id);
+    assert_eq!(response["mls_epoch"], group.current_epoch());
     assert!(!response.to_string().contains(encoded));
     let encrypted_file =
         std::fs::read_to_string(dir.path().join("secrets/agent_network_local_state_v1.enc"))

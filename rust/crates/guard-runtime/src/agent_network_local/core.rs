@@ -175,16 +175,24 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
     };
     let owner_fingerprint_sha256 = invite_public_key_fingerprint(&owner_public_key);
     #[cfg(feature = "agent_network_mls")]
-    let mls_snapshot = {
+    let (mls_snapshot, mls_epoch) = {
         use crate::agent_network_mls::LocalMlsMember;
-        let Ok(snapshot) = LocalMlsMember::new(state.device_key_id.as_bytes())
+        let Ok((snapshot, epoch)) = LocalMlsMember::new(state.device_key_id.as_bytes())
             .and_then(|member| member.create_group(id.as_bytes()))
-            .and_then(|group| group.snapshot())
+            .and_then(|group| {
+                let epoch = group.current_epoch();
+                group.snapshot().map(|snapshot| (snapshot, epoch))
+            })
         else {
             return (500, json!({"error":"network_group_create_failed"}));
         };
-        Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(snapshot.as_slice()))
+        (
+            Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(snapshot.as_slice())),
+            Some(epoch),
+        )
     };
+    #[cfg(not(feature = "agent_network_mls"))]
+    let mls_epoch: Option<u64> = None;
     state.networks.push(Network {
         network_id: id.clone(),
         display_name: name.into(),
@@ -214,6 +222,7 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
             "network_id": id,
             "device_key_id": state.device_key_id,
             "device_fingerprint": hex::encode(fingerprint.finalize()),
+            "mls_epoch": mls_epoch,
             "join_uri": "hol-guard-desktop://networks/join",
             "invite": {"network_id": id, "display_name": name, "invite_id": invite_id, "expires_at": expires_at, "owner_public_key": owner_public_key, "owner_fingerprint_sha256": owner_fingerprint_sha256, "signature": signature}
         }),
