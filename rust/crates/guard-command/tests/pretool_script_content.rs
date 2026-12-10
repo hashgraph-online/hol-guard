@@ -430,7 +430,10 @@ fn a_module_that_only_could_reach_urllib_dynamically_keeps_the_sandbox() {
         assert_ne!(result.reason_code, EXFILTRATION, "{harness}");
         if cfg!(target_os = "macos") {
             assert_eq!(result.minimum_action, "sandbox-required", "{harness}");
-            assert_eq!(result.reason_code, CONTAINED, "{harness}");
+            assert_eq!(
+                result.reason_code, "native_python_eval_readonly_containment_required",
+                "{harness}"
+            );
         }
     }
     fixture.write(
