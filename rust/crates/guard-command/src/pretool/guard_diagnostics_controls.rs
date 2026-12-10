@@ -36,10 +36,12 @@ pub(super) fn controls_inspection(words: &[&str]) -> bool {
         }
 }
 
-/// The free-text search: one word the parser takes as the positional query.
-/// A leading dash is refused so it can never be read as an option.
+/// The free-text search: one plain word the parser takes as the positional
+/// query, held to the extension-id spelling. A leading dash or dot, a
+/// backslash a Windows shell keeps, and any `$`, backtick or glob the shell
+/// would expand after the decision are all refused.
 fn pattern_query(query: &str) -> bool {
-    !query.starts_with(['-', '.']) && query.len() <= 128 && super::inspected_text(query)
+    super::extension_id(query)
 }
 
 #[cfg(test)]
