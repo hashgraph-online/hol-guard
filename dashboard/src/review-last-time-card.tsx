@@ -8,7 +8,8 @@ import type { ReviewViewModel } from "./review-workspace";
 
 export function ReviewLastTimeCard({ detail }: { detail: ReviewViewModel }) {
   const { item, receipt, diff } = detail;
-  if (!receipt || !receiptDescribesRequest(item, receipt)) return null;
+  // A receipt without a readable time says nothing a person can act on.
+  if (!receipt || Number.isNaN(Date.parse(receipt.timestamp)) || !receiptDescribesRequest(item, receipt)) return null;
   return <div className="rounded-xl border border-slate-100 p-4 sm:p-5">
     <SectionLabel>Last time</SectionLabel>
     <p className="mt-2 text-sm text-muted-foreground">

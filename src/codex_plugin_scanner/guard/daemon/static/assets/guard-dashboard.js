@@ -39919,7 +39919,7 @@ function ContextReviewPanel({ item }) {
 }
 function ReviewLastTimeCard({ detail }) {
   const { item, receipt, diff } = detail;
-  if (!receipt || !receiptDescribesRequest(item, receipt)) return null;
+  if (!receipt || Number.isNaN(Date.parse(receipt.timestamp)) || !receiptDescribesRequest(item, receipt)) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-100 p-4 sm:p-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Last time" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-muted-foreground", children: approvalLeftActionStopped(receipt) ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
