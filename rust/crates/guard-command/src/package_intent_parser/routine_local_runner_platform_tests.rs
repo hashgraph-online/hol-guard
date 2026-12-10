@@ -124,6 +124,33 @@ fn a_pinned_name_that_leaves_node_modules_is_not_routine() {
     assert!(!routine_local_runner(&value));
 }
 
+/// The build tools a project pins and runs on every change qualify like its
+/// test runners: none of them installs anything when it starts.
+#[test]
+fn pinned_build_tools_are_routine() {
+    for name in ["esbuild", "rollup", "tsup", "vite"] {
+        let dir = TempDir::new().unwrap();
+        runner_workspace(dir.path(), name, name);
+        assert!(
+            routine_local_runner(&runner_intent(dir.path(), name, name)),
+            "{name}"
+        );
+    }
+}
+
+/// `webpack` offers to install `webpack-cli` when it is missing, so it is not
+/// a runner that can only start the pinned install.
+#[test]
+fn webpack_stays_out_of_the_routine_set() {
+    let dir = TempDir::new().unwrap();
+    runner_workspace(dir.path(), "webpack", "webpack");
+    assert!(!routine_local_runner(&runner_intent(
+        dir.path(),
+        "webpack",
+        "webpack"
+    )));
+}
+
 /// Biome is published as `@biomejs/biome` and links `.bin/biome`, the same
 /// alias shape as `tsc` inside `typescript`.
 #[test]

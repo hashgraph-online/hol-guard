@@ -203,18 +203,7 @@ fn runner_intent(root: &Path, name: &str, package: &str) -> PackageIntent {
 
 #[test]
 fn every_routine_runner_name_qualifies_and_no_other_does() {
-    for name in [
-        "eslint",
-        "esbuild",
-        "jest",
-        "lint-staged",
-        "mocha",
-        "rollup",
-        "tsup",
-        "tsx",
-        "vite",
-        "vitest",
-    ] {
+    for name in ["eslint", "jest", "lint-staged", "mocha", "tsx", "vitest"] {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         runner_workspace(root, name, name);
