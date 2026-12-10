@@ -280,6 +280,10 @@ fn an_escape_table_backslash_names_no_network_share() {
     for source in [
         "ESCAPES = {\n    \"\\\\\\\\\": \"\\u005c\",  # backslash\n    \"\\\\n\": \"\\n\",\n}\nprint(len(ESCAPES))\n",
         "print('a\\\\\\\\b'.split('\\\\\\\\'))\n",
+        // A method of a string literal reads no path.
+        "import json\nprint(\"\".join(\"\\x5c\"))\n",
+        // Backslashes split on are text, raw or not.
+        r#"print(r'a\\b'.split(r'\\'))"#,
     ] {
         assert!(!python_reaches_host(source), "{source}");
     }
@@ -290,6 +294,16 @@ fn an_escape_table_backslash_names_no_network_share() {
         "import os\nprint(os.listdir('\\\\'))\n",
         "import os\nprint(os.listdir('\\\\\\\\?\\\\C:\\\\'))\n",
         "import os\nprint(os.listdir('\\\\\\\\.\\\\pipe'))\n",
+        // Backslashes kept in a name, or beside a longer dictionary value,
+        // may still be given to a path call later.
+        r#"import os
+root = r"\\"
+print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {"share": "\\\\"}
+print(os.listdir(roots["share"] + "srv"))
+"#,
     ] {
         assert!(python_reaches_host(source), "{source}");
     }

@@ -75,16 +75,14 @@ fn word_reaches(word: &str, alone: bool) -> bool {
 
 /// A Windows drive or network path (`C:/x`, `C:\x`, `\\host\share`,
 /// `//host/share`): it names the host as an absolute path does. Backslashes
-/// alone (an escape table's `"\\\\"`) name no host; see `root_alone`.
+/// used as text, as in an escape table, are let through by `text_use`.
 fn windows_host_path(path: &str) -> bool {
     let mut chars = path.chars();
     let (first, second, third) = (chars.next(), chars.next(), chars.next());
     (first.is_some_and(|c| c.is_ascii_alphabetic())
         && second == Some(':')
         && matches!(third, Some('/' | '\\')))
-        || path
-            .strip_prefix("\\\\")
-            .is_some_and(|rest| !rest.trim_start_matches('\\').is_empty())
+        || path.starts_with("\\\\")
         || path.strip_prefix("//").is_some_and(|rest| {
             rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.contains('/')
         })
@@ -124,23 +122,70 @@ pub(super) fn literal_reaches(text: &str) -> bool {
 }
 
 /// A string that is only a root, `/` or a run of backslashes: it names the
-/// host only when a call that reads a path is given it (`path_call_before`).
+/// host only when a call that reads a path is given it (`path_call_before`),
+/// or, for backslashes, unless it is used as text (`text_use`).
 pub(super) fn root_alone(value: &str) -> bool {
-    value == "/" || (!value.is_empty() && value.bytes().all(|byte| byte == b'\\'))
+    value == "/" || backslashes(value)
 }
 
-/// Whether the text before a literal ends in a call that reads or walks the
-/// path it is given first, as in `os.listdir(`.
-pub(super) fn path_call_before(before: &str) -> bool {
-    let Some(rest) = before.trim_end().strip_suffix('(') else {
-        return false;
-    };
-    let rest = rest.trim_end();
+/// A non-empty run of backslashes only.
+pub(super) fn backslashes(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte == b'\\')
+}
+
+/// String methods whose first argument is text to find, split on or strip,
+/// never a path.
+const TEXT_CALLS: &[&str] = &[
+    "split",
+    "rsplit",
+    "count",
+    "find",
+    "rfind",
+    "index",
+    "rindex",
+    "strip",
+    "lstrip",
+    "rstrip",
+    "startswith",
+    "endswith",
+    "partition",
+    "rpartition",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+];
+
+/// The receiver text and the name of the call a literal is the first
+/// argument of, as `os` and `listdir` in `os.listdir(`.
+fn call_before(before: &str) -> Option<(&str, &str)> {
+    let rest = before.trim_end().strip_suffix('(')?.trim_end();
     let name_start = rest
         .char_indices()
         .rev()
         .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
         .last()
         .map_or(rest.len(), |(index, _)| index);
-    PATH_CALLS.contains(&&rest[name_start..])
+    Some((rest[..name_start].trim_end(), &rest[name_start..]))
+}
+
+/// Whether the text before a literal ends in a call that reads or walks the
+/// path it is given first, as in `os.listdir(`. A method of a string literal,
+/// as `"".join(`, reads no path.
+pub(super) fn path_call_before(before: &str) -> bool {
+    call_before(before).is_some_and(|(receiver, name)| {
+        let string_receiver = receiver
+            .strip_suffix('.')
+            .is_some_and(|receiver| receiver.trim_end().ends_with(['"', '\'']));
+        PATH_CALLS.contains(&name) && !string_receiver
+    })
+}
+
+/// Whether a backslash literal is used as text, not as a path: the first
+/// argument of a string method such as `.split(`, or one side of a
+/// dictionary entry whose other side is a single escape, as in an escape
+/// table `{"\\\\": "\\u005c"}`. `partner` is that other side's value.
+pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
+    let method = call_before(before)
+        .is_some_and(|(receiver, name)| receiver.ends_with('.') && TEXT_CALLS.contains(&name));
+    method || partner.is_some_and(|value| value.chars().count() <= 2)
 }

@@ -71,7 +71,7 @@ mod workspace;
 
 use super::{code_line_views, Language};
 use literals::{format_template, literal_value, spec_fill};
-use paths::{literal_reaches, path_call_before, root_alone};
+use paths::{backslashes, literal_reaches, path_call_before, root_alone, text_use};
 use shell::git_config_list_writes;
 use signals::signals_processes;
 
@@ -343,12 +343,21 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
             .filter_map(|literal| literal.value.as_deref())
             .collect();
         let before = code[..first.start].trim_end();
-        let alone_root = |value: &str, start: usize| {
-            root_alone(value) && path_call_before(code[..start].trim_end())
+        let held = |position: usize, value: &str| {
+            let literal = &found[position];
+            let before = code[..literal.start].trim_end();
+            if path_call_before(before) {
+                return root_alone(value) || literal_reaches(value);
+            }
+            if value == "/" || !literal_reaches(value) {
+                return false;
+            }
+            !backslashes(value) || !text_use(before, entry_partner(code, &found, position))
         };
-        if chain.iter().zip(&values).any(|(literal, value)| {
-            alone_root(value, literal.start) || (!root_alone(value) && literal_reaches(value))
-        }) {
+        if (index..=last)
+            .zip(&values)
+            .any(|(position, value)| held(position, value))
+        {
             return true;
         }
         if chain.len() > 1 {
@@ -365,6 +374,20 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
         index = last + 1;
     }
     false
+}
+
+/// The value on the other side of the dictionary entry a literal is one side
+/// of, as `"b"` for `"a"` in `{"a": "b"}`.
+fn entry_partner<'a>(code: &str, found: &'a [Literal], position: usize) -> Option<&'a str> {
+    let literal = &found[position];
+    let next = found
+        .get(position + 1)
+        .filter(|next| code[literal.end..next.start].trim() == ":");
+    let previous = position
+        .checked_sub(1)
+        .map(|previous| &found[previous])
+        .filter(|previous| code[previous.end..literal.start].trim() == ":");
+    next.or(previous)?.value.as_deref()
 }
 
 /// What one source's screen needs to know about every source the program
