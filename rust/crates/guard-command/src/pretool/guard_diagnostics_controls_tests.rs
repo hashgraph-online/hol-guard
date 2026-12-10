@@ -24,6 +24,8 @@ fn command_controls_reads_are_admitted_and_changes_are_not() {
     }
     for refused in [
         "command controls",
+        "command controls patterns .env",
+        "command controls patterns .env --tool command.git",
         "command controls set command.git.push allow",
         "command controls enable command.git",
         "command controls disable command.git",

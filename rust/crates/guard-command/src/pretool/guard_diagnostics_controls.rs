@@ -39,7 +39,7 @@ pub(super) fn controls_inspection(words: &[&str]) -> bool {
 /// The free-text search: one word the parser takes as the positional query.
 /// A leading dash is refused so it can never be read as an option.
 fn pattern_query(query: &str) -> bool {
-    !query.starts_with('-') && query.len() <= 128 && super::inspected_text(query)
+    !query.starts_with(['-', '.']) && query.len() <= 128 && super::inspected_text(query)
 }
 
 #[cfg(test)]

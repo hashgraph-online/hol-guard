@@ -29,6 +29,7 @@ fn other_words_keep_the_keyword_screen() {
         "hol-guard command controls set command.kubernetes-secrets off",
         "SECRETS=1 hol-guard command controls show command.kubernetes-secrets",
         "hol-guard command controls patterns 'secrets*' --json",
+        "hol-guard command controls patterns .env --json",
         "hol-guard command extensions command.kubernetes-secrets && cat ~/.aws/credentials",
         "hol-guard command extensions command.kubernetes-secrets; cat .env",
         "hol-guard explain ~/.ssh/id_rsa",
