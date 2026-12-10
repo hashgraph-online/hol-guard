@@ -288,7 +288,7 @@ fn an_escape_table_backslash_names_no_network_share() {
         r#"ESCAPES = {"\\\\": "\\u005c", "\\t": "\\u0009"}
 print(sorted(ESCAPES))
 "#,
-        r#"ESCAPES = {"\\\\": "\\\\", "\\\"": "\\x22"}
+        r#"ESCAPES = {"\\\\": "\\x5c", "\\\"": "\\x22"}
 print(sorted(ESCAPES))
 "#,
     ] {

@@ -217,9 +217,8 @@ fn escape_sequence(value: &str) -> bool {
         return false;
     };
     let digits = chars.as_str();
-    let hex = |count: usize| {
-        digits.len() == count && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
-    };
+    let hex =
+        |count: usize| digits.len() == count && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
     match kind {
         'x' => hex(2),
         'u' => hex(4),
