@@ -14901,6 +14901,17 @@ const SURFACES = {
   network_intercept: "Network traffic",
   password_field: "Password field"
 };
+const ADDRESS_FLAGS = {
+  international: "Uses international letters. Check the spelling",
+  ip_address: "A bare IP address, not a site name",
+  local_network: "On a private network, not the public web"
+};
+function hostOrNull(value) {
+  return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
+}
+function browserAddressFlagLabel(flag) {
+  return ADDRESS_FLAGS[flag];
+}
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" };
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
@@ -14929,7 +14940,9 @@ function parseBrowserCard(value) {
     site: {
       origin: stringOrNull(site.origin),
       first_visit_in_task: site.first_visit_in_task === true,
-      left_granted_site: site.left_granted_site === true
+      left_granted_site: site.left_granted_site === true,
+      registrable_domain: hostOrNull(site.registrable_domain),
+      address_flags: Array.isArray(site.address_flags) ? [...new Set(site.address_flags.filter((flag) => typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))] : []
     },
     profile_line: profile,
     detail: {
@@ -36727,11 +36740,33 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function SiteName({ label, domain }) {
+  const host = label.split(/[/:]/, 1)[0] ?? label;
+  const owned = domain !== null && host.endsWith(`.${domain}`);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "span",
+      {
+        className: owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark",
+        title: label,
+        children: owned ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          host.slice(0, host.length - domain.length),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: domain }),
+          label.slice(host.length)
+        ] }) : label
+      }
+    )
+  ] });
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
+  const addressFlags = site.address_flags ?? [];
+  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
-    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] text-brand-dark", title: site.origin ?? void 0, children: label }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
-    (site.first_visit_in_task || site.left_granted_site) && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
+    showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+      addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })

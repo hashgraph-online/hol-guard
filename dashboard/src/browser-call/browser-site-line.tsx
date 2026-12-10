@@ -1,22 +1,59 @@
 import { HiMiniGlobeAlt } from "react-icons/hi2";
 import type { GuardBrowserCardV1 } from "../guard-types";
-import { browserSiteLabel } from "../mcp-call/browser-card";
+import { browserAddressFlagLabel, browserSiteLabel } from "../mcp-call/browser-card";
 import { CardRow, Flag } from "./browser-call-parts";
 
-/** The site the step acts on, and whether the task has been there before. */
+/**
+ * The full host, with its registrable domain (who owns the site) set apart, so a long host such as
+ * `login.example.com.other.test` reads as `other.test`, not as the name at its start.
+ */
+function SiteName({ label, domain }: { label: string; domain: string | null }) {
+  const host = label.split(/[/:]/, 1)[0] ?? label;
+  const owned = domain !== null && host.endsWith(`.${domain}`);
+  return (
+    <>
+      {owned && (
+        <span data-browser-site-owner="" className="font-mono text-[13px] font-semibold text-brand-dark">
+          {domain}
+        </span>
+      )}
+      <span
+        className={owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark"}
+        title={label}
+      >
+        {owned ? (
+          <>
+            {host.slice(0, host.length - domain.length)}
+            <strong className="font-semibold text-brand-dark">{domain}</strong>
+            {label.slice(host.length)}
+          </>
+        ) : (
+          label
+        )}
+      </span>
+    </>
+  );
+}
+
+/** The site the step acts on, who owns it, and anything about its address worth a second look. */
 export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) {
   const label = browserSiteLabel(site.origin);
+  const addressFlags = site.address_flags ?? [];
+  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">
       {label !== null ? (
-        <span className="break-all font-mono text-[13px] text-brand-dark" title={site.origin ?? undefined}>
-          {label}
-        </span>
+        <SiteName label={label} domain={site.registrable_domain ?? null} />
       ) : (
         <span className="text-brand-dark/80">Guard could not tell which site</span>
       )}
-      {(site.first_visit_in_task || site.left_granted_site) && (
+      {showFlags && (
         <span className="mt-1.5 flex flex-wrap gap-1.5">
+          {addressFlags.map((flag) => (
+            <Flag key={flag} tone={flag === "ip_address" ? "note" : "attention"}>
+              <span data-browser-address-flag={flag}>{browserAddressFlagLabel(flag)}</span>
+            </Flag>
+          ))}
           {site.first_visit_in_task && <Flag tone="note">First visit in this task</Flag>}
           {site.left_granted_site && <Flag tone="attention">Outside the site you allowed</Flag>}
         </span>

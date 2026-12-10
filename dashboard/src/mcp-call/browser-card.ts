@@ -1,6 +1,7 @@
 import type {
   GuardBrowserCardV1,
   GuardBrowserProfileLineV1,
+  GuardBrowserSiteAddressFlagV1,
   GuardBrowserSurfaceV1,
   GuardBrowserVerbV1,
 } from "../guard-types";
@@ -62,6 +63,21 @@ const SURFACES: Record<GuardBrowserSurfaceV1, string> = {
   password_field: "Password field",
 };
 
+const ADDRESS_FLAGS: Record<GuardBrowserSiteAddressFlagV1, string> = {
+  international: "Uses international letters. Check the spelling",
+  ip_address: "A bare IP address, not a site name",
+  local_network: "On a private network, not the public web",
+};
+
+/** A plain host name (letters, digits, dots, hyphens), or null. */
+function hostOrNull(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
+}
+
+export function browserAddressFlagLabel(flag: GuardBrowserSiteAddressFlagV1): string {
+  return ADDRESS_FLAGS[flag];
+}
+
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" } as const;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
@@ -98,6 +114,11 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       origin: stringOrNull(site.origin),
       first_visit_in_task: site.first_visit_in_task === true,
       left_granted_site: site.left_granted_site === true,
+      registrable_domain: hostOrNull(site.registrable_domain),
+      address_flags: Array.isArray(site.address_flags)
+        ? [...new Set(site.address_flags.filter((flag): flag is GuardBrowserSiteAddressFlagV1 =>
+            typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))]
+        : [],
     },
     profile_line: profile as GuardBrowserProfileLineV1,
     detail: {

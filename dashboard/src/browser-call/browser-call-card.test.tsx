@@ -257,3 +257,49 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   );
   assert(browserGatePromptShown(plain, gate(false)), "T-BCC-27d: a drawn shared card carries the prompt");
 }
+
+// Site identity: the owning domain is set apart, and look-alike, IP and private addresses are said in words.
+{
+  const markup = render(
+    item(
+      "page_open",
+      { url: "https://login.example.com.other.test/" },
+      card({
+        headline: "Claude Code wants to open login.example.com.other.test",
+        site: {
+          origin: "https://login.example.com.other.test",
+          first_visit_in_task: false,
+          left_granted_site: false,
+          registrable_domain: "other.test",
+          address_flags: ["international", "local_network", "unknown_flag" as never, "international"],
+        },
+      }),
+    ),
+  );
+  assert(/data-browser-site-owner=""[^>]*>other\.test</.test(markup), "T-BCC-28: the owning domain is named on its own");
+  assert(markup.includes("login.example.com.<strong"), "T-BCC-29: the full host keeps the owning domain marked");
+  assert(markup.includes("Check the spelling"), "T-BCC-30: an international address asks for a spelling check");
+  assert(markup.includes("On a private network"), "T-BCC-31: a private-network address is said");
+  assert(markup.split('data-browser-address-flag="international"').length === 2, "T-BCC-32: a repeated flag shows once");
+  assert(!markup.includes("unknown_flag"), "T-BCC-33: an unknown flag is dropped");
+}
+
+// A registrable domain that is not the end of the host is ignored rather than shown as the owner.
+{
+  const markup = render(
+    item(
+      "page_open",
+      { url: "https://shop.example.test/" },
+      card({
+        site: {
+          origin: "https://shop.example.test",
+          first_visit_in_task: false,
+          left_granted_site: false,
+          registrable_domain: "trusted.test",
+        },
+      }),
+    ),
+  );
+  assert(!markup.includes("data-browser-site-owner"), "T-BCC-34: a mismatched owner is never shown");
+  assert(markup.includes(">shop.example.test<"), "T-BCC-35: the host still shows in full");
+}
