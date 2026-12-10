@@ -29,6 +29,7 @@ pub(super) struct Screened {
     pub(super) credential_store: bool,
     pub(super) host_reach: bool,
     pub(super) host_reach_beyond_dynamic_code: bool,
+    pub(super) host_reach_beyond_library_text: bool,
 }
 
 /// Everything besides the source text a screen's answer depends on: the
