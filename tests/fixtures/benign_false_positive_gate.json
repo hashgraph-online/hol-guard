@@ -40319,6 +40319,74 @@
       "expect": "allow"
     },
     {
+      "id": "queue-rustfmt-check-module-with-plain-children",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --edition 2021 --check ${ORG}/service-api/rust/crates/catalog/src/routes.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-check-module-children-and-sibling-files",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --edition 2021 --check ${ORG}/service-api/rust/crates/catalog/src/routes.rs ${ORG}/service-api/rust/crates/catalog/src/lib.rs ${ORG}/service-api/rust/crates/catalog/src/routes/health.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-format-module-with-children-stays-reviewed",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --edition 2021 ${ORG}/service-api/rust/crates/catalog/src/routes.rs"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "queue-rustfmt-check-path-redirected-child-stays-reviewed",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --edition 2021 --check ${ORG}/service-api/rust/crates/catalog/src/settings.rs"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "gh-api-job-logs-stderr-merge-filter",
       "fix_area": "gh",
       "harnesses": [
