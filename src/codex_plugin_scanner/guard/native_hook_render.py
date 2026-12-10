@@ -118,6 +118,7 @@ def native_unavailable_event_response(
     deadline: float | None = None,
     record_post_tool_activity: bool = False,
     record_pre_tool_activity: bool = False,
+    include_structured_outage: bool = False,
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
@@ -135,6 +136,8 @@ def native_unavailable_event_response(
     }
     if record_pre_tool_activity:
         params["record_pre_tool_activity"] = True
+    if include_structured_outage:
+        params["include_structured_outage"] = True
     if reason_code is not None:
         params["reason_code"] = reason_code
     if reason is not None:
@@ -164,6 +167,8 @@ def native_unavailable_event_response(
     }
     if document.get("watch_continue") is True:
         result["watch_continue"] = True
+    if include_structured_outage and isinstance(outage := document.get("structured_outage"), dict):
+        result["structured_outage"] = outage
     return result
 
 
