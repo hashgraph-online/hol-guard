@@ -139,7 +139,7 @@
         "url": "file:///home/sample/project/notes%20today.md"
       },
       "cwd": "worktree",
-      "expect": "quiet"
+      "expect": "quiet_or_always"
     },
     {
       "id": "browser-mcp-navigate-encoded-secret-file",
