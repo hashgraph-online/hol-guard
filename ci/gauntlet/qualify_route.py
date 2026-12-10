@@ -90,6 +90,12 @@ class Route:
             self._swap(1, str(primary)[:500])
             return lane
 
+    def during_round(self, swap: dict[str, Any] | None, attempt: int) -> None:
+        """Keep later rounds on the fallback the run itself already moved to."""
+        if self.fallback is None or not swap or "error" in swap or swap.get("to") != route_name(self.fallback):
+            return
+        self._swap(attempt, "moved during the round: " + str(swap.get("reason", ""))[:400])
+
     def after_round(
         self, failed: list[dict[str, Any]], attempt: int, sdk_root: Path, progress: Callable[[str], None]
     ) -> None:
