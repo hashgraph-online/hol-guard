@@ -24,17 +24,6 @@ use crate::bounded_hook_bridge_render::failure_output_for;
 use crate::claude_hook_bridge_render::py_strip;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
-const DECIDING_EVENTS: [&str; 8] = [
-    "pretool",
-    "pretoolcall",
-    "pretooluse",
-    "copilotpermissionrequest",
-    "permissionrequest",
-    "permissionrequestv2",
-    "userpromptsubmit",
-    "userpromptsubmitted",
-];
-const DECIDING_EVENT_PREFIXES: [&str; 1] = ["before"];
 const GROK_OBSERVE_EVENTS: [&str; 6] = [
     "sessionstart",
     "sessionend",
@@ -76,11 +65,10 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
 }
 
 pub(crate) fn is_deciding_event(event_name: &str) -> bool {
-    let compact = event_name.trim().replace(['_', '-'], "").to_lowercase();
-    DECIDING_EVENTS.contains(&compact.as_str())
-        || DECIDING_EVENT_PREFIXES
-            .iter()
-            .any(|prefix| compact.starts_with(prefix))
+    matches!(
+        guard_command::hook_responses::fail_closed::event_kind(event_name),
+        "pre_tool" | "permission" | "prompt"
+    )
 }
 
 fn text<'a>(fields: &'a Map<String, Value>, key: &str) -> Result<&'a str, &'static str> {

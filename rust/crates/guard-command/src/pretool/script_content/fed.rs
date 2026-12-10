@@ -66,6 +66,20 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
     })
 }
 
+/// Whether `command` is Python fed on standard input whose only reach past
+/// the workspace is code loaded under a computed name, or what the text of a
+/// local module it imports says (code run from a string, a string that names
+/// a path), with every local module read. The program's own text is held to
+/// the computed name alone.
+pub(in crate::pretool) fn text_reaches_host_only_by_computed_import_or_library_text(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    assessed(command, context, |found| {
+        found.host_reach && !found.host_reach_beyond_library_text
+    })
+}
+
 fn assessed(
     command: &str,
     context: crate::pretool::PathContext<'_>,

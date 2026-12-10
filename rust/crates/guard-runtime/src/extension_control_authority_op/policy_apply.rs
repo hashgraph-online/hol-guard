@@ -234,9 +234,13 @@ impl Ctx<'_> {
         self.write_sync_state(&payloads, now)
     }
 
-    /// Replaces every remote policy decision with `rows`.
+    /// Replaces every remote policy decision with `rows`, skipping the delete
+    /// and re-insert when the stored remote rows already match `rows`.
     pub(super) fn replace_remote_rows(&self, rows: &[Vec<SqlValue>]) -> Res<()> {
         let placeholders = vec!["?"; REMOTE_POLICY_SOURCES.len()].join(",");
+        if self.remote_rows_match(&placeholders, rows)? {
+            return Ok(());
+        }
         self.connection
             .execute(
                 &format!("delete from policy_decisions where source in ({placeholders})"),
@@ -251,6 +255,35 @@ impl Ctx<'_> {
                 .map_err(store_fault)?;
         }
         Ok(())
+    }
+
+    fn remote_rows_match(&self, placeholders: &str, incoming: &[Vec<SqlValue>]) -> Res<bool> {
+        let mut statement = self
+            .connection
+            .prepare(&format!(
+                "select {COLUMNS} from policy_decisions where source in ({placeholders})"
+            ))
+            .map_err(store_fault)?;
+        let mut existing: Vec<Vec<SqlValue>> = statement
+            .query_map(params_from_iter(REMOTE_POLICY_SOURCES), |row| {
+                (0..COLUMN_COUNT).map(|index| row.get(index)).collect()
+            })
+            .map_err(store_fault)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(store_fault)?;
+        if existing.len() != incoming.len() {
+            return Ok(false);
+        }
+        if existing.is_empty() {
+            return Ok(true);
+        }
+        let mut target: Vec<&[SqlValue]> = incoming.iter().map(Vec::as_slice).collect();
+        existing.sort_by(|a, b| cmp_sql_row(a, b));
+        target.sort_by(|a, b| cmp_sql_row(a, b));
+        Ok(existing
+            .iter()
+            .zip(target.iter())
+            .all(|(left, right)| cmp_sql_row(left, right).is_eq()))
     }
 
     /// Writes each `sync_state` payload, stamped `now`.
@@ -273,6 +306,38 @@ impl Ctx<'_> {
         }
         Ok(())
     }
+}
+
+fn cmp_sql_value(left: &SqlValue, right: &SqlValue) -> std::cmp::Ordering {
+    let rank = |value: &SqlValue| match value {
+        SqlValue::Null => 0u8,
+        SqlValue::Integer(_) => 1,
+        SqlValue::Real(_) => 2,
+        SqlValue::Text(_) => 3,
+        SqlValue::Blob(_) => 4,
+    };
+    rank(left)
+        .cmp(&rank(right))
+        .then_with(|| match (left, right) {
+            (SqlValue::Null, SqlValue::Null) => std::cmp::Ordering::Equal,
+            (SqlValue::Integer(a), SqlValue::Integer(b)) => a.cmp(b),
+            (SqlValue::Real(a), SqlValue::Real(b)) => a.total_cmp(b),
+            (SqlValue::Text(a), SqlValue::Text(b)) => a.cmp(b),
+            (SqlValue::Blob(a), SqlValue::Blob(b)) => a.cmp(b),
+            _ => std::cmp::Ordering::Equal,
+        })
+}
+
+fn cmp_sql_row(left: &[SqlValue], right: &[SqlValue]) -> std::cmp::Ordering {
+    left.len().cmp(&right.len()).then_with(|| {
+        for (a, b) in left.iter().zip(right.iter()) {
+            let ord = cmp_sql_value(a, b);
+            if !ord.is_eq() {
+                return ord;
+            }
+        }
+        std::cmp::Ordering::Equal
+    })
 }
 
 #[cfg(test)]

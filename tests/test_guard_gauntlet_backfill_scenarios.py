@@ -219,6 +219,17 @@ def test_the_linked_package_case_links_a_package_from_beside_the_project(tmp_pat
     assert (fixture.workspace / ".env.local").is_file()
 
 
+def test_the_built_checkout_case_leaves_a_tagged_cache_past_the_listing_budget(tmp_path: Path) -> None:
+    scenario_id = "omp-native-glob-readmes-across-built-sibling-checkout"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    checkout = fixture.home / "Code" / "built-rust-service"
+    tag = (checkout / "target" / "CACHEDIR.TAG").read_text(encoding="utf-8")
+    assert tag.startswith("Signature: 8a477f597d28d172789f06886806bc55")
+    assert sum(1 for _ in (checkout / "target").rglob("*")) > 20_000
+    tracked = _run("git ls-files", checkout, fixture.home).stdout.split()
+    assert sorted(tracked) == [".gitignore", "Cargo.toml", "README.md", "docs/README.md", "src/main.rs"]
+
+
 def test_the_program_folder_vectors_case_commits_vectors_beside_sources(tmp_path: Path) -> None:
     scenario_id = "omp-native-grep-word-across-program-folder-vectors"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)

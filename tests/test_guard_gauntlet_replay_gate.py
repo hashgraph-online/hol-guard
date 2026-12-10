@@ -14,9 +14,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tempfile
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
@@ -24,9 +22,11 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_projects import host_tool_path
+from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
     GATE_DOCUMENT,
@@ -76,7 +76,7 @@ def replay_environment(
     # macOS pytest temp dirs sit under /private/var, which real sessions never use for sibling
     # worktrees; root the fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
-        Path(tempfile.mkdtemp(prefix=f"gauntlet-replay-{request.param}-", dir="/tmp")).resolve()
+        claim_fixture_root(f"gauntlet-replay-{request.param}-")
         if sys.platform == "darwin"
         else tmp_path_factory.mktemp(f"gauntlet-replay-{request.param}")
     )
@@ -113,6 +113,8 @@ def replay_environment(
         patch.undo()
         fixture.cleanup()
         if sys.platform == "darwin":
+            # Anything worker.close() missed must not outlive the run.
+            stop_processes_naming(root)
             shutil.rmtree(root, ignore_errors=True)
 
 
@@ -124,7 +126,7 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
         "hook_event_name": case.event,
         "tool_name": case.tool_name,
         "tool_input": payload_input(case, resolved),
-        "session_id": "gauntlet-replay",
+        "session_id": GATE_SESSION,
         "tool_call_id": case.case_id,
         "cwd": str(fixture.cwd(case.cwd)),
         "guard_execution_environment": collect_hook_execution_environment(),

@@ -16,8 +16,9 @@ from codex_plugin_scanner.guard.hook_review.hook_fail_closed import fail_closed_
 def test_bridge_harness_prints_the_resident_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, dict[str, object], str, float | None]] = []
 
-    def rendered(harness, response, *, event_name, guard_home=None, deadline=None):
+    def rendered(harness, response, *, event_name, guard_home=None, deadline=None, document=False):
         del guard_home
+        assert document
         calls.append((harness, dict(response), event_name, deadline))
         return {"stdout": '{"decision":"deny"}', "stderr": "", "exit_code": 2}
 
@@ -44,6 +45,28 @@ def test_bridge_harness_fails_closed_without_a_rendering(monkeypatch: pytest.Mon
 
 def _fail_closed_line(harness: str, event_name: str) -> str:
     return json.dumps(fail_closed_response(harness, event_name), ensure_ascii=True, separators=(",", ":")) + "\n"
+
+
+def test_empty_passive_output_uses_one_resident_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    def rendered(*_args, document=False, **_kwargs):
+        assert document
+        return {"stdout": "", "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(cli, "native_cli_hook_emit", rendered)
+    monkeypatch.setattr(cli, "hook_event_pauses_when_unavailable", lambda *_a, **_kw: pytest.fail("extra lookup"))
+    stream = io.StringIO()
+    assert cli.emit_hook_review("codex", {}, event_name="Stop", output_stream=stream) == 0
+    assert stream.getvalue() == ""
+
+
+def test_previous_resident_empty_passive_document_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        cli, "native_cli_hook_emit", lambda *_a, **_kw: {"stdout": "{}", "policy_action": "allow", "exit_code": 0}
+    )
+    monkeypatch.setattr(cli, "hook_event_pauses_when_unavailable", lambda *_a, **_kw: False)
+    stream = io.StringIO()
+    assert cli.emit_hook_review("codex", {}, event_name="Stop", output_stream=stream) == 0
+    assert stream.getvalue() == ""
 
 
 @pytest.mark.parametrize("exit_code", (0, 2))

@@ -145,13 +145,14 @@ fn without_the_switch_or_an_endpoint_the_launch_is_unchanged() {
     ] {
         let mut launch = launch_for(args);
         let before = launch.clone();
-        manage(
+        let managed = manage(
             args,
             &mut launch,
             &environment(switch),
             Path::new("/project"),
         )
         .unwrap();
+        assert!(!managed);
         assert_eq!(launch, before);
     }
 }
@@ -164,7 +165,7 @@ fn managed_mode_points_the_driver_at_the_relay_it_starts() {
     let mut launch = launch_for(&args);
     let before = launch.clone();
     let mut started = None;
-    manage_with(
+    let managed = manage_with(
         &args,
         &mut launch,
         &environment(Some("managed")),
@@ -174,6 +175,7 @@ fn managed_mode_points_the_driver_at_the_relay_it_starts() {
         },
     )
     .unwrap();
+    assert!(managed);
     assert_eq!(launch.argv[..3], before.argv[..3]);
     assert_eq!(launch.argv[3], RELAY);
     let (options, upstream) = started.expect("the relay was started");

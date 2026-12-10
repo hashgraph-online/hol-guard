@@ -15,6 +15,7 @@ pub(crate) enum Kind {
 pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     "settle_claimed_native_allow",
     "settle_claimed_native_review",
+    "finish_claimed_native_review",
     "codex_live_allow_authority",
     "complete_codex_live_decision",
     "record_codex_live_completion",
@@ -131,7 +132,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "settle_claimed_native_allow" => Kind::Read,
         // The same, followed by an approve-once spend that takes the write
         // lock itself once the claim has committed.
-        "settle_claimed_native_review" => Kind::Read,
+        "settle_claimed_native_review" | "finish_claimed_native_review" => Kind::Read,
         // Its exact Cloud read takes its own snapshot and its lookup opens its
         // own connection, so no transaction is held around them.
         "codex_live_allow_authority" => Kind::Read,
@@ -210,9 +211,14 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "peek_waited_exact_cloud_package_allow" => Kind::Snapshot,
         "consume_waited_exact_cloud_package_allow" => Kind::Write,
         "workflow_capability_commit" => Kind::Write,
+        // The native schema chain (BP-T040): every step in one write
+        // transaction, so a failed check leaves the store as it was.
+        "ensure_native_schema" => Kind::Write,
         "consume_native_review_approval"
         | "settle_native_review_reuse"
-        | "record_native_admitted_call"
+        | "spend_native_review_live_resume"
+        | crate::native_admitted_call::RECORD_METHOD
+        | crate::native_admitted_call::REVIEW_METHOD
         | "resolve_matching_approval_requests"
         | "resolve_approval_request"
         | "resolve_one_request_only"
@@ -230,6 +236,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "add_silent_native_review_approval_request"
         | "add_claude_native_review_approval_request"
         | "add_claude_approval_request"
+        | crate::hook_review_pause_effect_op::METHOD
         | "refresh_review_event_outbox_binding_for_identity"
         | "refresh_review_event_outbox_binding"
         | "reassign_quarantined_review_events"

@@ -25,6 +25,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -46,11 +47,13 @@ from tests.benign_fp_gate_browser import (
     lead_case,
     row_counts,
     seed_call,
+    site_grant_cleared,
     start_page,
     unwired_state,
     validate_browser_fields,
     write_browser_servers,
 )
+from tests.benign_fp_gate_provider import lead_failures, provider_leads, provider_seeded, without_lead_rows
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -233,7 +236,7 @@ def allow_ready_server(store: GuardStore, identity: McpServerIdentity) -> None:
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
     """The session's messages; the case's call is the last, after the call a row leads with."""
-    calls = [lead for lead in (lead_case(case),) if lead is not None] + [case]
+    calls = [*provider_leads(case), *(lead for lead in (lead_case(case),) if lead is not None), case]
     return [
         {
             "jsonrpc": "2.0",
@@ -379,13 +382,14 @@ def replay(
         allow_ready_server(store, identity)
     command = _relay_command(case, fixture)
     before = row_counts(store)
-    with start_page(fixture.home, case.page):
+    regenerate = partial(_republish, worker, "generation")
+    with start_page(fixture.home, case.page), site_grant_cleared(case, store, regenerate), provider_seeded(case, store):
         seed, before = seed_call(
             case,
             store,
             before,
             lambda seeded: _decide(command, fixture, seeded),
-            lambda: _republish(worker, "generation"),
+            regenerate,
         )
         if seed is not None:
             return seed, [], identity.identity_hash
@@ -397,7 +401,7 @@ def replay(
         retried=case.state == PENDING_SAME_CALL,
         changed_from=before,
     )
-    return response, rows, identity.identity_hash
+    return response, without_lead_rows(case, store, before, rows), identity.identity_hash
 
 
 def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[str, Any]:
@@ -424,7 +428,7 @@ def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[s
     if warming:
         # Name why the relay never decided, so a failing case says more than the refusal.
         return {**response, "relay_defer": defers}
-    lead_errors = [responses[call]["error"] for call in calls[:-1] if "error" in responses.get(call, {})]
+    lead_errors = lead_failures(case, [responses.get(call, {}) for call in calls[:-1]])
     if lead_errors:
         # A refused lead call leaves the row's call on a page it never opened; name it.
         return {**response, "lead_error": lead_errors}
@@ -453,6 +457,12 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
     is_setup = data.get("guardReasonCode") == RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
     groups = [CONNECTOR_GROUP_ID.fullmatch(str(row["queue_group_id"])) for row in rows]
     if case.expect == "block":
+        if case.state == "site-blocked":  # a saved site block forwards nothing, offers no approval
+            held = data.get("approvalRequests") or any(row.get("allow_scopes") for row in rows)
+            forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
+            if held or forwarded or data.get("guardPolicyAction") != "block":
+                return f"expected the saved site block to stop the call, got {error} {rows}"
+            return None
         # A baseline row for a call main answers with a policy block: never forwarded, not held as
         # setup, and the agent is told not to retry while one per-call review row is still queued.
         if is_setup or any(groups):

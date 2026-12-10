@@ -37,6 +37,17 @@ pub(super) fn workspace() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn run_python(workspace: &Path, code: &str, timeout: Duration) -> Option<CapturedOutput> {
+    run_python_as(workspace, code, timeout, false)
+}
+
+/// Runs `code` with an installed Python; `build` runs it the way a
+/// workspace-contained Python launch does, on a writable copy.
+fn run_python_as(
+    workspace: &Path,
+    code: &str,
+    timeout: Duration,
+    build: bool,
+) -> Option<CapturedOutput> {
     let Some(python) = installed_python() else {
         eprintln!("skipped: no Python installed under Program Files");
         return None;
@@ -52,6 +63,12 @@ fn run_python(workspace: &Path, code: &str, timeout: Duration) -> Option<Capture
         .filter_map(|name| std::env::var_os(name).map(|value| ((*name).into(), value)))
         .collect();
     let withhold = |path: &Path| path.file_name().is_some_and(|name| name == ".env");
+    let mut limits = build_limits(&[], &[], &withhold);
+    limits.workspace_writes = Some(crate::WorkspaceWrites {
+        max_entries: 100,
+        max_bytes: 1024 * 1024,
+    });
+    limits.executable_in_place = true;
     Some(
         run_readonly_snapshot(ReadonlySnapshotRun {
             workspace,
@@ -69,9 +86,11 @@ fn run_python(workspace: &Path, code: &str, timeout: Duration) -> Option<Capture
                 active_processes: Some(8),
                 ..Default::default()
             },
-            build: None,
+            build: build.then_some(limits),
             stage_executable: false,
             staged_environment: None,
+            git_metadata: None,
+            winsock: false,
         })
         .unwrap(),
     )
@@ -115,6 +134,8 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         build: None,
         stage_executable: false,
         staged_environment: None,
+        git_metadata: None,
+        winsock: false,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -171,6 +192,23 @@ fn profile_files_outside_the_snapshot_are_unreadable() {
     }
 }
 
+/// A workspace-contained Python run takes the build path and holds
+/// `registryRead`, but its restricted token still cannot open the user's hive.
+#[test]
+fn a_python_build_cannot_read_the_user_registry() {
+    let (_directory, workspace) = workspace();
+    let code = "import winreg\ntry:\n    winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment')\n    print('read')\nexcept PermissionError:\n    print('denied')";
+    let Some(output) = run_python_as(&workspace, code, Duration::from_secs(60), true) else {
+        return;
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "denied",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn private_temp_is_writable() {
     let (_directory, workspace) = workspace();
@@ -198,8 +236,8 @@ fn user_registry_is_unreadable() {
     }
 }
 
-/// Without a registry capability Winsock cannot even start, which is stricter
-/// than a denied connection; either outcome leaves the network unreachable.
+/// The container holds no network capability, so a connection is refused even
+/// though Winsock starts; an import or start failure would also be a denial.
 #[test]
 fn network_is_unavailable() {
     let (_directory, workspace) = workspace();
@@ -251,6 +289,8 @@ fn snapshot_budget_fails_closed() {
         build: None,
         stage_executable: false,
         staged_environment: None,
+        git_metadata: None,
+        winsock: false,
     });
     assert!(result.is_err());
 }
@@ -304,6 +344,7 @@ fn build_limits<'a>(
         max_output_entries: 100,
         max_output_bytes: 1024 * 1024,
         workspace_writes: None,
+        executable_in_place: false,
     }
 }
 
@@ -369,8 +410,10 @@ fn build_run_publishes_only_declared_output() {
             ..Default::default()
         },
         build: Some(build_limits(&dependencies, &outputs, &withhold_dependency)),
-        stage_executable: false,
+        stage_executable: true,
         staged_environment: None,
+        git_metadata: None,
+        winsock: false,
     })
     .unwrap();
     assert_eq!(
@@ -431,8 +474,10 @@ fn failed_build_publishes_nothing() {
         cancel: &cancel,
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
-        stage_executable: false,
+        stage_executable: true,
         staged_environment: None,
+        git_metadata: None,
+        winsock: false,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -480,8 +525,10 @@ fn build_network_is_unavailable() {
         cancel: &cancel,
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
-        stage_executable: false,
+        stage_executable: true,
         staged_environment: None,
+        git_metadata: None,
+        winsock: false,
     })
     .unwrap();
     assert_eq!(

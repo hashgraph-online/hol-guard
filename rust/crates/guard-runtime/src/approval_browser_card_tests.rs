@@ -204,3 +204,29 @@ fn a_cursor_call_takes_its_server_from_the_launched_package() {
     let other_harness = cursor_envelope("npx -y @playwright/mcp@latest");
     assert!(approval_browser_card(&other_harness, "claude-code").is_none());
 }
+
+/// Guard's relay wraps the server and the stored launch command is cut short, so it no longer
+/// names the package. The card takes the server the hook filed on the browser intent.
+#[test]
+fn a_relayed_cursor_call_takes_its_server_from_the_filed_intent() {
+    let mut envelope = cursor_envelope(
+        "/opt/guard/bin/hol-guard-runtime mcp-relay /opt/guard/bin/python3 -m \
+         codex_plugin_scanner.cli guard cursor-mcp-proxy --guard-home /opt/guard/home \
+         --server-name playwright --source-scope glob…",
+    );
+    envelope["raw_payload_redacted"]["hook_event_name"] = json!("PreToolUse");
+    envelope["raw_payload_redacted"]["cursor_source_hook_event"] = json!("beforeMCPExecution");
+    assert!(approval_browser_card(&envelope, "cursor").is_none());
+    let intent = json!({"mcp_server_name": "@playwright/mcp", "mcp_tool_name": "browser_navigate"});
+    let card = filed_card(&envelope, "cursor", &intent).expect("card");
+    assert_eq!(card["headline"], "Cursor wants to open shop.example.com");
+    // An intent filed for another tool, another harness, or a call that is not Cursor's MCP event
+    // names no server.
+    let other_tool =
+        json!({"mcp_server_name": "@playwright/mcp", "mcp_tool_name": "browser_click"});
+    assert!(filed_card(&envelope, "cursor", &other_tool).is_none());
+    assert!(filed_card(&envelope, "claude-code", &intent).is_none());
+    let mut shell = envelope.clone();
+    shell["raw_payload_redacted"]["cursor_source_hook_event"] = json!("beforeShellExecution");
+    assert!(filed_card(&shell, "cursor", &intent).is_none());
+}

@@ -19,9 +19,9 @@ mod input;
 mod join;
 #[path = "redirect_leading_chain.rs"]
 mod leading_chain;
-pub(super) use join::join;
 #[cfg(test)]
 use join::rank;
+pub(super) use join::{join, windows_test_route};
 #[path = "redirect_rewrite.rs"]
 mod rewrite;
 pub(super) use rewrite::{boundary, remove_quoted_heredoc, skip_heredoc_bodies, trailing_word};
@@ -63,6 +63,9 @@ pub(super) struct RedirectProjection {
     /// write to a scratch log, and writes that file itself, so the core runs
     /// contained and the redirect never reaches the sandbox.
     pub(super) sink_log: bool,
+    /// On Windows, the workspace planner reads the raw text, `> file`
+    /// included, into a chain whose run writes that file inside the root.
+    pub(super) windows_log: bool,
 }
 
 impl RedirectProjection {
@@ -139,6 +142,10 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // so another step could run before the shell opens the file.
     let mut separated = false;
     let mut late_write = false;
+    // Whether anything follows a file write, so a later step could read it.
+    let mut followed_write = false;
+    // The last character that is not whitespace: a separator before it has text after it.
+    let last_text = chars.iter().rposition(|value| !value.is_whitespace());
     // Set once the text is not one pipeline whose last command alone writes.
     let mut beyond_pipeline = false;
     let mut index = 0usize;
@@ -167,6 +174,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                 }
                 let opens = substitution(&chars, index);
                 separated |= opens;
+                followed_write |= opens && !targets.is_empty();
                 if opens {
                     input_site.opaque();
                 }
@@ -186,6 +194,10 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                 || (current == '&' && chars.get(index + 1) != Some(&'>'))
                 || substitution(&chars, index));
         separated |= separates;
+        // A separator marks a later step only when text follows it, so a
+        // trailing newline after the write still ends the line.
+        followed_write |=
+            separates && !targets.is_empty() && last_text.is_some_and(|last| last > index);
         if separates {
             input_site.separator(&chars, index, &out);
         }
@@ -207,6 +219,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                 // further on is no longer the leading write of the chain.
                 if chars[index..].iter().any(|value| !value.is_whitespace()) {
                     separated = true;
+                    followed_write |= !targets.is_empty();
                     stdin_separated = true;
                     beyond_pipeline = true;
                 }
@@ -292,7 +305,14 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // Plain peers cannot change directory, rename a file or create a link,
     // so a write that follows one still opens the file the target check
     // proved: `cp /tmp/a.ts /tmp/b.ts && cat /tmp/a.ts > src/c.ts`.
-    let peer_write = chain && bounded_writes && super::super::chain_temporary::peers_only(&model);
+    // A plain `mkdir` and a headless dump on no named profile make no link
+    // either: `mkdir -p docs && t=$(chromium --headless --dump-dom ...) &&
+    // printf '%s\n' "$t" > docs/pages.md`. The write must end the line, so no
+    // dump reads a page the line itself wrote.
+    let peer_write = chain
+        && bounded_writes
+        && (super::super::chain_temporary::peers_only(&model)
+            || (!followed_write && super::super::headless_browser_peers::write_after_dump(&model)));
     // `gh api ... | base64 -d > /tmp/a.json` saves a pipeline's output the
     // way the same redirect on one command does. See `final_pipeline_write`.
     let pipe_write = chain
@@ -334,8 +354,13 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // session's directory, which lie outside that sandbox. Agent instruction
     // files such as AGENTS.md keep the sandbox route either way, since the
     // sandbox denies writing them.
+    let bare_cat = stdin::is_bare_cat(&model);
+    // After a leading `cd`, only an absolute temporary target is taken: a
+    // relative one would land wherever the `cd` leads, not where the target
+    // check looked. The `cd` stays, so the rest of the pipeline proves it.
+    let cd_then_cat = temporary_chain && stdin::is_cd_then_bare_cat(&model);
     let command = if saw_stdin_data
-        && stdin::is_bare_cat(&model)
+        && (bare_cat || cd_then_cat)
         && bounded_writes
         && writes_file
         && targets.iter().all(|target| {
@@ -344,7 +369,11 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
                     || plan_note_output_target(target, context)
                     || sibling_heredoc_target(target, context))
         }) {
-        NO_OP.to_owned()
+        if bare_cat {
+            NO_OP.to_owned()
+        } else {
+            without_trailing_cat(&command)?
+        }
     } else {
         command
     };
@@ -362,7 +391,18 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         init_chain,
         written: targets,
         sink_log: false,
+        windows_log: false,
     })
+}
+
+/// `cd DIR && cat` with the final bare `cat` replaced by the no-op, or `None`
+/// when the projected text does not end in that word.
+fn without_trailing_cat(command: &str) -> Option<String> {
+    let head = command.trim_end().strip_suffix("cat")?;
+    if !head.ends_with([' ', '\t', '&', ';', '|', '\n']) {
+        return None;
+    }
+    Some(format!("{head}{NO_OP}"))
 }
 
 /// The command model of the projected text, reading the shell control flow

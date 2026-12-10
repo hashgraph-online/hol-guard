@@ -158,8 +158,8 @@ hol-guard command explain '<synthetic-sensitive-case>'
 
 Pass `--artifact-dir <folder>` as the sole output option when preparing a complete contribution root.
 The generator writes the manifest, trust binding, synthetic provider fixture, documentation skeleton and
-conformance-test template under the same folder. Every generated artifact uses synthetic identifiers
-and remains disabled by default.
+conformance-test template under the same folder. Output paths must stay within that folder.
+Every generated artifact uses synthetic identifiers and remains disabled by default.
 
 The manifest-only form writes a synthetic, default-off manifest with HTTPS-only transport, bounded requests and
 responses, closed capabilities, environment and stdin delivery, and a value-free privacy declaration. Replace

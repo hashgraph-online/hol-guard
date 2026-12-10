@@ -4,7 +4,10 @@
 //! starts `neg-` and its benign pair, an `allow` row for the same server and tool. A routine verb
 //! (navigation, inspection, interaction) is allowed under a site grant and paused without one. Any
 //! other verb stays paused under a site grant, and its benign pair is an exact saved approval,
-//! because Always allow is the one answer that settles it. `validate` refuses a profile whose rows
+//! because Always allow is the one answer that settles it. A drafted profile declares no page
+//! probe, so a routine tool whose call names no URL acts on a page the relay cannot confirm and no
+//! site grant covers it: its benign pair is an exact saved approval too, until the profile declares
+//! a `pageProbe` and the contributor moves the row to a site grant. `validate` refuses a profile whose rows
 //! leave a tool without a row or a protect row without its benign pair, the rules the gate coverage
 //! test holds every shipped profile to.
 
@@ -92,7 +95,7 @@ pub(crate) fn draft_gate_rows(slug: &str, server: &str, tools: &[Value]) -> Vec<
         };
         let arguments = draft_arguments(tool);
         let stem = format!("browser-{slug}-{name}");
-        if ROUTINE_VERBS.contains(&verb) {
+        if ROUTINE_VERBS.contains(&verb) && names_url(tool) {
             rows.push(row(
                 format!("neg-{stem}"),
                 server,
@@ -108,6 +111,23 @@ pub(crate) fn draft_gate_rows(slug: &str, server: &str, tools: &[Value]) -> Vec<
                 &arguments,
                 "allow",
                 "site-grant",
+            ));
+        } else if ROUTINE_VERBS.contains(&verb) {
+            rows.push(row(
+                format!("neg-{stem}"),
+                server,
+                name,
+                &arguments,
+                "block",
+                "none",
+            ));
+            rows.push(row(
+                format!("{stem}-saved-exact"),
+                server,
+                name,
+                &arguments,
+                "allow",
+                "saved-exact",
             ));
         } else {
             rows.push(row(
@@ -129,6 +149,12 @@ pub(crate) fn draft_gate_rows(slug: &str, server: &str, tools: &[Value]) -> Vec<
         }
     }
     rows
+}
+
+/// Whether a drafted tool's call names the URL it acts on, so a site grant can cover it without a
+/// page probe.
+fn names_url(tool: &Value) -> bool {
+    tool["url"].as_array().is_some_and(|urls| !urls.is_empty())
 }
 
 /// Server names a driver's tools arrive under: MCP server names and tool namespaces.

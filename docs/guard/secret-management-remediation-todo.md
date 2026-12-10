@@ -27,7 +27,7 @@ The following implementation evidence is recorded without checking the end-to-en
   until it can construct the normal approval request and provide the approval invariant's saved-decision path.
 - The origin-bound browser secret-input contract landed in PR #9061. It validates metadata only. No browser/CDP
   driver consumes it yet.
-- The Pi continuation dependency is pinned to `cross-spawn` 7.1.0 because the repository security gate reported
+- The Pi continuation dependency is pinned to `cross-spawn` 7.1.1 (first 7.1.0, then 7.1.1 for a later Windows advisory) because the repository security gate reported
   the older transitive version as critical. This does not count as provider or browser qualification.
 - Three Guard development-test preflights were reattempted at source head
   `1d89faf9cb384209b155f38436ffa07a20bdc7ee`. Oh My Pi, Codex, and Claude Code each stopped before inference with

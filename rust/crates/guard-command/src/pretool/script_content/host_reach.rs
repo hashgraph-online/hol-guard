@@ -50,19 +50,29 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[path = "host_reach_computed.rs"]
+mod computed;
+#[path = "host_reach_fold.rs"]
+mod fold;
 #[path = "host_reach_literals.rs"]
 mod literals;
+#[path = "host_reach_paths.rs"]
+mod paths;
 #[path = "host_reach_shell.rs"]
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
+
+pub(in crate::pretool) use computed::{
+    python_reaches_host_beyond_dynamic_code, python_reaches_host_beyond_library_text,
+};
 #[path = "host_reach_workspace.rs"]
 mod workspace;
 
-use super::system_files::lexical;
-use super::{code_lines, Language};
+use super::{code_line_views, Language};
 use literals::{format_template, literal_value, spec_fill};
-use shell::{command_reaches, git_config_list_writes, unquote};
+use paths::{backslashes, literal_reaches, path_call_before, root_alone, text_use};
+use shell::git_config_list_writes;
 use signals::signals_processes;
 
 const HOST_MODULES: &str = "psutil|pyperclip|pynput|pyautogui|mss|ctypes|PIL|keyboard|mouse|Xlib|Quartz|AppKit|win32api|win32gui|win32con|winreg";
@@ -99,113 +109,6 @@ static STRING: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
-
-/// Calls that read or walk the path they are given first.
-const PATH_CALLS: &[&str] = &[
-    "listdir",
-    "scandir",
-    "walk",
-    "chdir",
-    "Path",
-    "PurePath",
-    "PosixPath",
-    "glob",
-    "iglob",
-    "open",
-    "join",
-    "rmtree",
-    "iterdir",
-    "stat",
-    "lstat",
-    "exists",
-    "isdir",
-    "access",
-];
-
-/// Absolute paths a contained program may name: the shared temporary
-/// directory and the standard streams.
-fn absolute_path_stays_local(path: &str) -> bool {
-    let resolved = lexical(path);
-    matches!(
-        resolved.as_str(),
-        "/tmp" | "/private/tmp" | "/dev/null" | "/dev/stdin" | "/dev/stdout" | "/dev/stderr"
-    ) || resolved.starts_with("/tmp/")
-        || resolved.starts_with("/private/tmp/")
-}
-
-/// Whether a relative path climbs above the directory it starts from once
-/// its `..` components are applied, as `..`, `../x` and `pkg/../..` do.
-fn climbs_out(path: &str) -> bool {
-    let mut depth = 0usize;
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => match depth.checked_sub(1) {
-                Some(up) => depth = up,
-                None => return true,
-            },
-            _ => depth += 1,
-        }
-    }
-    false
-}
-
-/// Whether one word of a string names a path outside the workspace or inside
-/// a `.git` directory, the latter even under the temporary directory. A bare
-/// `~name` counts only as the whole string, so prose such as `'~ approx'`
-/// does not.
-fn word_reaches(word: &str, alone: bool) -> bool {
-    let word = unquote(word);
-    let word = word.as_str();
-    word.split(['/', '=']).any(|part| part == ".git")
-        || word.split('=').any(|path| path_reaches(path, alone))
-}
-
-fn path_reaches(path: &str, alone: bool) -> bool {
-    let mut chars = path.chars();
-    let first = chars.next();
-    let second = chars.next();
-    if first == Some('/')
-        && second.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-    {
-        return !absolute_path_stays_local(path);
-    }
-    if let Some(rest) = path.strip_prefix('~') {
-        let name_end = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.' || c == '-'))
-            .unwrap_or(rest.len());
-        return rest[name_end..].starts_with('/') || (alone && name_end == rest.len());
-    }
-    path.contains("..") && climbs_out(path)
-}
-
-/// Whether one string value reaches past the workspace: through any shell
-/// command in it that signals processes, writes Git configuration or lists
-/// the root directory, or through any word that names an outside path.
-fn literal_reaches(text: &str) -> bool {
-    let alone = text.split_whitespace().count() == 1;
-    text.split([';', '&', '|', '\n', '(', ')', '`', '{', '}'])
-        .any(command_reaches)
-        || text
-            .split_whitespace()
-            .any(|word| word_reaches(word, alone))
-}
-
-/// Whether the text before a literal ends in a call that reads or walks the
-/// path it is given first, as in `os.listdir(`.
-fn path_call_before(before: &str) -> bool {
-    let Some(rest) = before.trim_end().strip_suffix('(') else {
-        return false;
-    };
-    let rest = rest.trim_end();
-    let name_start = rest
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
-        .last()
-        .map_or(rest.len(), |(index, _)| index);
-    PATH_CALLS.contains(&&rest[name_start..])
-}
 
 /// One string literal in the source: where it starts (its prefix
 /// included) and ends, and its value, `None` when the scan cannot resolve
@@ -316,30 +219,65 @@ fn formatted_value(body: &str, raw: bool, reaches: &mut bool) -> Option<String> 
     Some(fill(&vec![0; fields.len()]))
 }
 
+/// One string literal `STRING` matched: where its prefix starts, the prefix
+/// (`rb`, `f`, or the identifier the scan ran into), the body between its
+/// quotes, and where it ends.
+struct Matched<'a> {
+    start: usize,
+    word: &'a str,
+    body: &'a str,
+    end: usize,
+}
+
+/// The string literals `STRING` matches in `code`, split from the matched
+/// text rather than through capture groups. Resolving the groups runs the
+/// regex crate's slower capturing engine over every long docstring; the
+/// split is exact because the prefix holds no quote, and a match that opens
+/// with three quotes can only be the triple-quoted branch (a one-quote match
+/// opening that way is `""`, two characters).
+fn matched(code: &str) -> impl Iterator<Item = Matched<'_>> {
+    STRING.find_iter(code).map(|found| {
+        let text = found.as_str();
+        let open = text.find(['"', '\'']).unwrap_or(text.len());
+        let (word, quoted) = text.split_at(open);
+        let quotes = if quoted.starts_with("\"\"\"") || quoted.starts_with("\'\'\'") {
+            3
+        } else {
+            1
+        };
+        let body = quoted
+            .get(quotes..quoted.len().saturating_sub(quotes))
+            .unwrap_or_default();
+        Matched {
+            start: found.start(),
+            word,
+            body,
+            end: found.end(),
+        }
+    })
+}
+
 /// The string literals in `code`, read as the values Python gives them. A
 /// formatted string's field expressions are scanned as code of their own;
 /// `reaches` records one that reaches past the workspace.
 fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
-    STRING
-        .captures_iter(code)
-        .filter_map(|captures| {
-            let word = captures.get(1)?;
-            let whole = captures.get(0)?;
-            let body = captures.iter().skip(2).flatten().next()?;
-            let prefix = word.len() <= 2 && word.as_str().chars().all(|c| "rbufRBUF".contains(c));
-            let raw = prefix && word.as_str().contains(['r', 'R']);
-            let formatted = prefix && word.as_str().contains(['f', 'F']);
-            let bytes = prefix && word.as_str().contains(['b', 'B']);
+    matched(code)
+        .map(|literal| {
+            let word = literal.word;
+            let prefix = word.len() <= 2 && word.chars().all(|c| "rbufRBUF".contains(c));
+            let raw = prefix && word.contains(['r', 'R']);
+            let formatted = prefix && word.contains(['f', 'F']);
+            let bytes = prefix && word.contains(['b', 'B']);
             let value = if formatted {
-                formatted_value(body.as_str(), raw, reaches)
+                formatted_value(literal.body, raw, reaches)
             } else {
-                literal_value(body.as_str(), raw, bytes)
+                literal_value(literal.body, raw, bytes)
             };
-            Some(Literal {
-                start: word.start(),
-                end: whole.end(),
+            Literal {
+                start: literal.start,
+                end: literal.end,
                 value,
-            })
+            }
         })
         .collect()
 }
@@ -347,9 +285,7 @@ fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
 /// The byte span of every string literal `STRING` finds in `code`, in
 /// source order.
 pub(super) fn literal_spans(code: &str) -> Vec<(usize, usize)> {
-    let mut unused = false;
-    literals(code, &mut unused)
-        .iter()
+    matched(code)
         .map(|literal| (literal.start, literal.end))
         .collect()
 }
@@ -407,11 +343,21 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
             .filter_map(|literal| literal.value.as_deref())
             .collect();
         let before = code[..first.start].trim_end();
-        let alone_root =
-            |value: &str, start: usize| value == "/" && path_call_before(code[..start].trim_end());
-        if chain.iter().zip(&values).any(|(literal, value)| {
-            alone_root(value, literal.start) || (*value != "/" && literal_reaches(value))
-        }) {
+        let held = |position: usize, value: &str| {
+            let literal = &found[position];
+            let before = code[..literal.start].trim_end();
+            if path_call_before(before) {
+                return root_alone(value) || literal_reaches(value);
+            }
+            if value == "/" || !literal_reaches(value) {
+                return false;
+            }
+            !backslashes(value) || !text_use(before, entry_partner(code, &found, position))
+        };
+        if (index..=last)
+            .zip(&values)
+            .any(|(position, value)| held(position, value))
+        {
             return true;
         }
         if chain.len() > 1 {
@@ -428,6 +374,20 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
         index = last + 1;
     }
     false
+}
+
+/// The value of the dictionary entry a literal is the key of, as `"b"` for
+/// `"a"` in `{"a": "b"}`, when `"b"` is the whole value. A literal that is a value has no partner: a stored
+/// value can still be looked up and given to a path call.
+fn entry_partner<'a>(code: &str, found: &'a [Literal], position: usize) -> Option<&'a str> {
+    let literal = &found[position];
+    let value = found
+        .get(position + 1)
+        .filter(|next| code[literal.end..next.start].trim() == ":")?;
+    // The literal must be the whole value, as in `"\\": "\n",`, not the
+    // start of `"\n" + "x"`.
+    let ends = code[value.end..].trim_start().starts_with([',', '}']);
+    value.value.as_deref().filter(|_| ends)
 }
 
 /// What one source's screen needs to know about every source the program
@@ -460,6 +420,16 @@ impl Graph {
         self.workspace = workspace::spellings(workspace);
         self
     }
+
+    /// Every fact here, as a value two programs share exactly when a source
+    /// screens the same in both (`screen_cache`).
+    pub(in crate::pretool) fn facts(&self) -> (bool, bool, Vec<String>) {
+        (
+            self.docstrings_read,
+            self.imports_unshadowed,
+            self.workspace.clone(),
+        )
+    }
 }
 
 /// Whether the Python `source` reaches past the workspace in a way the
@@ -467,18 +437,35 @@ impl Graph {
 /// the program loads.
 pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bool {
     let source = workspace::localize(source, &graph.workspace);
-    let code = code_lines(Language::Python, &source);
-    HOST_MODULE.is_match(&code)
-        || super::constant_import::held(&code, |imports| HOST_MODULE.is_match(imports))
-        || signals_processes(&code)
-        || DYNAMIC_CODE.is_match(&super::constant_import::without_constant_imports(
-            &code,
-            graph.imports_unshadowed,
+    let views = code_line_views(Language::Python, &source);
+    let code = views.join("\n");
+    reaches_beyond_dynamic_code(&code, &views, graph)
+        || DYNAMIC_CODE.is_match(&fold::ascii(
+            &super::constant_import::without_constant_imports(&code, graph.imports_unshadowed),
         ))
-        || git_config_list_writes(&code)
-        || names_outside_path(&code, graph.docstrings_read)
+}
+
+/// The path screen reads each of `code`'s `views` apart (`code_line_views`).
+fn reaches_beyond_dynamic_code(code: &str, views: &[String], graph: &Graph) -> bool {
+    reaches_by_module_or_command(code)
+        || views
+            .iter()
+            .any(|view| names_outside_path(view, graph.docstrings_read))
+}
+
+/// A host module imported, a signal sent, or Git configuration written: the
+/// reach that does not depend on what a string says (`names_outside_path`).
+fn reaches_by_module_or_command(code: &str) -> bool {
+    HOST_MODULE.is_match(&fold::ascii(code))
+        || super::constant_import::held(code, |imports| HOST_MODULE.is_match(&fold::ascii(imports)))
+        || signals_processes(code)
+        || git_config_list_writes(code)
 }
 
 #[cfg(test)]
 #[path = "host_reach_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "host_reach_decode_tests.rs"]
+mod decode_tests;

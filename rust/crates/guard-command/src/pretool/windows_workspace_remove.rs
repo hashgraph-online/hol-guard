@@ -53,7 +53,7 @@ pub(super) fn remove(
 
 /// Whether Windows would open `name` as Git's own directory: it drops
 /// trailing dots and spaces from a name and compares without case.
-fn git_name(name: &std::ffi::OsStr) -> bool {
+pub(super) fn git_name(name: &std::ffi::OsStr) -> bool {
     name.to_str().is_none_or(|name| {
         name.trim_end_matches(['.', ' '])
             .eq_ignore_ascii_case(".git")
@@ -61,7 +61,12 @@ fn git_name(name: &std::ffi::OsStr) -> bool {
 }
 
 /// The entry one `rm` operand names, when it may be removed (see [`remove`]).
-fn removable(operand: &str, current: &Path, root: &Path, recursive: bool) -> Option<PathBuf> {
+pub(super) fn removable(
+    operand: &str,
+    current: &Path,
+    root: &Path,
+    recursive: bool,
+) -> Option<PathBuf> {
     // A drive prefix (`C:x`) names a directory other than the current one,
     // and a separator or `.` at the end (`dir/.`, `file\`) names something
     // other than the last word, so neither is read.
@@ -109,7 +114,8 @@ fn removable(operand: &str, current: &Path, root: &Path, recursive: bool) -> Opt
     Some(python_resolved(&entry, entry.clone()))
 }
 
-fn linked(found: &std::fs::Metadata) -> bool {
+/// Whether the entry is a symbolic link or a reparse point.
+pub(super) fn linked(found: &std::fs::Metadata) -> bool {
     if found.file_type().is_symlink() {
         return true;
     }

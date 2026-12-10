@@ -88,6 +88,10 @@ fn sink_inputs(inputs: &ContainmentRewriteInputsV1) -> ContainmentSinkInputsV1 {
 /// `None` with nothing left behind.
 fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> Option<Value> {
     let original = inputs.tool_input.as_object()?;
+    // The snapshot runs pytest with quieter output; the sink judges that
+    // command again before it runs it.
+    let quiet = crate::contained_quiet_pytest::quiet_pytest(original);
+    let original = quiet.as_ref().unwrap_or(original);
     if inputs.sink_command.is_empty() {
         return None;
     }

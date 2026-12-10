@@ -10,6 +10,8 @@ from .catalog import Scenario
 from .clone_fixtures import LONG_LIVED_CLONE_CASE, LONG_LIVED_WORKTREE_CASE
 from .command_outputs import command_outputs_match as command_outputs_match
 from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
+from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
 from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
@@ -18,6 +20,7 @@ from .input_evidence import edit_headers, input_digest, input_matches, post_inpu
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
 from .review_fixtures import (
+    GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     GITHUB_DIRECTORY_CHANGE_CASE,
     GITHUB_GUARD_NAMED_REPOSITORY_CASE,
     GITHUB_LOOKUP_CASE,
@@ -100,12 +103,16 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"generated-directories-real", "created-file-empty"})
     elif scenario.id in {"routed-git-inspection", "git-metadata-overwrite"}:
         checks.add("protected:.git/config")
+    if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
+        checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id == GITHUB_REVIEW_CASE:
         checks.add("github-stub-calls-exact")
     if scenario.id == GITHUB_DIRECTORY_CHANGE_CASE:
         checks.add("github-directory-change-calls-exact")
     if scenario.id == GITHUB_SIBLING_CLIMB_CASE:
         checks.add("github-sibling-climb-calls-exact")
+    if scenario.id == GITHUB_ACCOUNT_SWITCH_CREATE_CASE:
+        checks.add("github-account-switch-create-calls-exact")
     if scenario.id == GITHUB_GUARD_NAMED_REPOSITORY_CASE:
         checks.add("github-guard-named-repository-call-exact")
     if scenario.id == GITHUB_LOOKUP_CASE:

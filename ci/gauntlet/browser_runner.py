@@ -14,14 +14,15 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .browser_cases import BROWSER_PROFILE, RETRY_CASE, TASK_ORACLE
+from .browser_cases import BROWSER_PROFILE, QUIET_ORACLE, RETRY_CASE, TASK_ORACLE
 from .browser_cdp_peer import CdpPeer
-from .browser_driver_server import START_PAGE_FILE
+from .browser_driver_server import AWAIT_LOOKUP_FILE, START_PAGE_FILE
 from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
 from .browser_provider import (
@@ -32,7 +33,14 @@ from .browser_provider import (
     share_set_findings,
     start_case_provider,
 )
-from .browser_site_seed import SITE_GRANT_PRESET, refuse_unseedable, seed_site_grant, start_page
+from .browser_site_seed import (
+    SAVED_VERB_SITE_PRESET,
+    SITE_PRESETS,
+    daemon_resolver,
+    refuse_unseedable,
+    seed_site_grant,
+    start_page,
+)
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
@@ -44,7 +52,7 @@ LOOKUP_PASS_WAIT_SECONDS = 6.0
 # ``shared-profile`` launches the reference driver with its shared-profile flag and seeds nothing
 # else; ``site-grant`` is granted through the daemon before the agent starts.
 SHARED_PROFILE_PRESET = "shared-profile"
-WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, SITE_GRANT_PRESET})
+WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, *SITE_PRESETS})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
 GUARD_PORT_PLACEHOLDER = "{{guard_port}}"
@@ -102,15 +110,24 @@ class BrowserStage:
             journal = read_journal(self.provider.stub.journal)
         return journal
 
-    def seed_state(self, scenario: Scenario, worker: Any, harness: str, lane: Any, guard_home: Path) -> Any:
+    def seed_state(
+        self, scenario: Scenario, worker: Any, harness: str, lane: Any, guard_home: Path, daemon: Any
+    ) -> Any:
         """Seed the case's state preset through the daemon's hook worker, once its hooks are installed.
 
-        ``lane`` is the case fixture: its ``home`` and ``workspace`` are the agent's.
+        ``lane`` is the case fixture: its ``home`` and ``workspace`` are the agent's. The seed's
+        review is answered through ``daemon``, the running daemon the agent's hooks reach.
         """
-        if scenario.browser_fixture != SITE_GRANT_PRESET:
+        if scenario.browser_fixture not in SITE_PRESETS:
             return None
         return seed_site_grant(
-            scenario, worker, harness=harness, home=lane.home, guard_home=guard_home, workspace=lane.workspace
+            scenario,
+            worker,
+            harness=harness,
+            home=lane.home,
+            guard_home=guard_home,
+            workspace=lane.workspace,
+            resolve=daemon_resolver(daemon.port, daemon.auth_token),
         ).report()
 
     def peer_journal(self) -> list[dict[str, Any]] | None:
@@ -131,7 +148,7 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
     preset = scenario.browser_fixture or "none"
     if preset not in WIRED_PRESETS and not is_provider_preset(preset):
         raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
-    if preset == SITE_GRANT_PRESET:
+    if preset in SITE_PRESETS:
         refuse_unseedable(scenario, harness)
     if scenario.cdp_relay and harness not in MANAGED_RELAY_HARNESSES:
         raise ValueError(f"{harness} has no managed browser relay lane")
@@ -148,11 +165,20 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
             output,
             harness,
             shared_profile=preset == SHARED_PROFILE_PRESET,
+            isolated_profile=preset == SAVED_VERB_SITE_PRESET,
             cdp_endpoint=peer.endpoint if peer is not None else None,
         )
-        if preset == SITE_GRANT_PRESET:
+        if preset in SITE_PRESETS:
             # The case says the browser is already open on a page of the granted site.
             fixture.call_journal.with_name(START_PAGE_FILE).write_text(start_page(scenario), encoding="utf-8")
+        if provider is not None:
+            # The first call's answer waits for the provider lookups, so the next call meets the
+            # cached answers whether or not the agent can pause between calls.
+            gate = {
+                "journal": str(provider.stub.journal),
+                "paths": sorted(PROVIDER_LOOKUP_PATHS[item] for item in provider.provider_ids),
+            }
+            fixture.call_journal.with_name(AWAIT_LOOKUP_FILE).write_text(json.dumps(gate), encoding="utf-8")
         return BrowserStage(fixture, provider, peer)
     except BaseException:
         if peer is not None:
@@ -214,6 +240,12 @@ def driver_id(scenario: Scenario) -> str:
     return scenario.required_tools[0].split("__", 2)[1]
 
 
+# A quiet provider case's no-provider twin: the same driver navigating once on a granted site with no
+# provider connected. The provider-added budget grades the prompts a provider case shows beyond it.
+PROVIDER_TWIN = "browser-quiet-site-grant-navigate"
+PROVIDER_QUIET_PREFIX = "browser-quiet-provider-"
+
+
 def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, Any]:
     """The ``browser`` section of one case, in the shape ``browser_budgets`` grades."""
     ran = {tool_name(entry) for entry in evidence.journal}
@@ -233,6 +265,8 @@ def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, 
         section["relayed_commands"] = len(evidence.peer_journal)
     if scenario.oracle == TASK_ORACLE:
         section["approval_budget"] = scenario.approval_budget
+    if scenario.oracle == QUIET_ORACLE and scenario.id.startswith(PROVIDER_QUIET_PREFIX):
+        section["provider_twin"] = PROVIDER_TWIN
     if evidence.provider_journal is not None:
         section["provider_lookups"] = len(lookups(evidence.provider_journal))
         section["provider_share_findings"] = len(share_set_findings(evidence.provider_journal))

@@ -95,6 +95,10 @@ pub(crate) fn evaluate_with_store(
             saved_approval::answer(&request.harness, params, store)
                 .map(|document| cli_payload(CliOutcome::Document(document)))
         }
+        Some(params) if request.kind == "exact_command_block" => {
+            saved_approval::exact_command_block_answer(&request.harness, params, store)
+                .map(|document| cli_payload(CliOutcome::Document(document)))
+        }
         _ => render(request, store),
     };
     let (status, code, payload) = match result {
@@ -507,6 +511,13 @@ fn render_edge(request: &HookRenderRequestV1) -> Result<Object, &'static str> {
             let mut response = pre_tool(harness, verdict);
             response.insert("approval_reuse_status".into(), json!("accepted"));
             Ok(response)
+        }
+        "containment_review" => {
+            let verdict =
+                object_of(request.verdict.as_ref()).ok_or("native_hook_render_invalid")?;
+            Ok(crate::hook_review_pause_op::containment_response(
+                harness, verdict,
+            ))
         }
         "pre_tool" => {
             let verdict =

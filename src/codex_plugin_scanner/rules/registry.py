@@ -16,6 +16,14 @@ CATEGORY_WEIGHTS: dict[str, int] = {
 }
 
 _DOC_ROOT = "https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules"
+_PUBLISHED_RULE_DOCS = {
+    "gcloud-service-account-impersonation",
+    "runtime-credential-access",
+    "uninspected-packaged-binary",
+}
+_PUBLISHED_RULE_LINKS_BY_ID = {
+    "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
+}
 
 
 def _rule(
@@ -36,8 +44,12 @@ def _rule(
         docs_slug=docs_slug,
         description=f"{title} was detected.",
         remediation=f"Review and remediate {title.lower()}.",
-        docs_url=f"{_DOC_ROOT}/{docs_slug}.md",
+        docs_url=(
+            f"{_DOC_ROOT}/{docs_slug}.md" if docs_slug in _PUBLISHED_RULE_DOCS else f"{_DOC_ROOT}/README.md#{docs_slug}"
+        ),
         fixable=fixable,
+        safe_example=f"Use a documented safe configuration that avoids {title.lower()}, then rerun the scanner.",
+        dangerous_example=f"Ship with {title.lower()} present or enabled without reviewing its impact.",
     )
 
 
@@ -57,6 +69,7 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
         "GCLOUD_SERVICE_ACCOUNT_IMPERSONATION", "security", Severity.MEDIUM, 0, "gcloud-service-account-impersonation"
     ),
     _rule("DANGEROUS_MCP_COMMAND", "security", Severity.HIGH, 4, "dangerous-mcp-command"),
+    _rule("MCP_CREDENTIAL_PATH_ACCESS", "security", Severity.HIGH, 0, "mcp-credential-path-access"),
     _rule("MCP_CONFIG_INVALID_JSON", "security", Severity.HIGH, 4, "mcp-config-invalid-json"),
     _rule("MCP_REMOTE_URL_INSECURE", "security", Severity.HIGH, 4, "mcp-remote-url-insecure"),
     _rule("RISKY_APPROVAL_DEFAULT", "security", Severity.MEDIUM, 2, "risky-approval-default"),
@@ -99,6 +112,18 @@ def list_rule_specs() -> tuple[RuleSpec, ...]:
 
 def get_rule_spec(rule_id: str) -> RuleSpec | None:
     return _RULES_BY_ID.get(rule_id)
+
+
+def get_rule_docs_url(rule_id: str) -> str:
+    """Return a public guidance URL for a registered or known external rule."""
+
+    spec = get_rule_spec(rule_id)
+    if spec is not None:
+        return spec.docs_url
+    published_slug = _PUBLISHED_RULE_LINKS_BY_ID.get(rule_id)
+    if published_slug is not None:
+        return f"{_DOC_ROOT}/{published_slug}.md"
+    return f"{_DOC_ROOT}/README.md#external-rule"
 
 
 def has_rule_spec(rule_id: str) -> bool:

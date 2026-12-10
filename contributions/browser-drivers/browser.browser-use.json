@@ -118,5 +118,9 @@
         "task"
       ]
     }
-  ]
+  ],
+  "pageProbe": {
+    "tool": "browser_get_state",
+    "arguments": {}
+  }
 }

@@ -81,6 +81,11 @@ FIXED = {
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # Abstract tools upstream Pi also ships; omp-only tools (eval, task, todo, glob, ...) are not mirrored.
 PI_TOOLS = frozenset({"shell", "read", "write", "grep", "ls"})
@@ -204,6 +209,9 @@ def expand() -> list[ReplayCase]:
         # The replay runs every case in one environment, so it cannot model
         # a case that depends on an inherited variable.
         if entry.get("environment"):
+            continue
+        # A submitted prompt has no tool call to replay; the benign gate sends it.
+        if entry["tool"] == "prompt":
             continue
         # The workspace sandbox exists on macOS and on Linux only where the
         # host offers it. A case it is the only allow route for would measure

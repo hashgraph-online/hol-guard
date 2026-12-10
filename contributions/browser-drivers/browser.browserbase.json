@@ -116,5 +116,9 @@
       "name": "start",
       "verb": "Attach"
     }
-  ]
+  ],
+  "pageProbe": {
+    "tool": "browserbase_stagehand_get_url",
+    "arguments": {}
+  }
 }

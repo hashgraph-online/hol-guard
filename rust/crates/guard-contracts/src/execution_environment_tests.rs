@@ -244,3 +244,50 @@ fn the_default_cargo_home_is_the_same_directory_in_every_windows_spelling() {
         );
     }
 }
+
+#[test]
+fn only_the_profile_roaming_folder_is_a_default_appdata() {
+    let home = if cfg!(windows) {
+        "C:\\Users\\fixture"
+    } else {
+        "/home/fixture"
+    };
+    let roaming = if cfg!(windows) {
+        "c:\\users\\FIXTURE\\AppData\\Roaming\\"
+    } else {
+        "/home/fixture/AppData/Roaming/"
+    };
+    assert!(appdata_default(Some(home), Some(roaming)));
+    for other in [
+        None,
+        Some(""),
+        Some("AppData\\Roaming"),
+        Some("/elsewhere/AppData/Roaming"),
+        Some("C:\\elsewhere\\AppData\\Roaming"),
+    ] {
+        assert!(!appdata_default(Some(home), other), "{other:?}");
+    }
+    assert!(!appdata_default(None, Some(roaming)));
+    // Relative values on both sides still end the same way, but neither names
+    // the profile's folder.
+    let relative = if cfg!(windows) {
+        "profile\\AppData\\Roaming"
+    } else {
+        "profile/AppData/Roaming"
+    };
+    assert!(!appdata_default(Some("profile"), Some(relative)));
+}
+
+#[test]
+fn the_appdata_flag_is_omitted_when_false() {
+    let stamp = GuardExecutionEnvironmentV1::unavailable();
+    let text = serde_json::to_string(&stamp).unwrap();
+    assert!(!text.contains("appdata_default"), "{text}");
+    let stamp = GuardExecutionEnvironmentV1 {
+        appdata_default: true,
+        ..stamp
+    };
+    let text = serde_json::to_string(&stamp).unwrap();
+    let read: GuardExecutionEnvironmentV1 = serde_json::from_str(&text).unwrap();
+    assert!(read.appdata_default, "{text}");
+}

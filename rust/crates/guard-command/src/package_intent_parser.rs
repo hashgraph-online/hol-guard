@@ -173,7 +173,7 @@ static PACKAGE_COMMAND_NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(||
 /// The package a locally installed executable is published under, where the
 /// two differ: `tsc` ships inside `typescript` and `lab` inside `@hapi/lab`.
 /// An executable published under its own name is its own package.
-fn local_executable_package_alias(name: &str) -> &str {
+pub(crate) fn local_executable_package_alias(name: &str) -> &str {
     match name {
         "tsc" => "typescript",
         "lab" => "@hapi/lab",

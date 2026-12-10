@@ -26,7 +26,7 @@ use guard_contracts::{
     ClaimEvidenceBindingV1, PolicyDecisionLookupRequestV1, POLICY_DECISION_LOOKUP_REQUEST_SCHEMA,
 };
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::claim_reuse::{claim_approval_reuse_decisions_then, ClaimEvidence};
 use crate::guard_store_args::Args;
@@ -190,16 +190,18 @@ pub(crate) fn settle_review(
     guard_home: &str,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
+    let normalized = normalized_args(args)?;
+    let args = Args(&normalized);
     use crate::guard_store_native_review_consume as consume;
-    if consume::matching_block(connection, args)? == Value::Bool(true) {
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
         return Ok(json!("blocked"));
     }
     let claim = args.flag("claim_saved_approval")?;
-    if !(claim && consume::past_spend_deadline(args)?) {
+    if !(claim && consume::past_spend_deadline(&args)?) {
         // A claimed allow that cannot be read is no allow; the approve-once
         // spend still runs, as it did when the daemon asked for each step on
         // its own.
-        if claimed_allow(connection, guard_home, args, claim)? {
+        if claimed_allow(connection, guard_home, &args, claim)? {
             return Ok(json!("allowed"));
         }
         if !claim {
@@ -209,10 +211,10 @@ pub(crate) fn settle_review(
         // so does the answer-by time: a spend that waited out the deadline
         // for the write lock spends nothing.
         connection.execute_batch("BEGIN IMMEDIATE")?;
-        let settled = if consume::past_spend_deadline(args).unwrap_or(true) {
+        let settled = if consume::past_spend_deadline(&args).unwrap_or(true) {
             Ok(None)
         } else {
-            consume::settled(connection, args, true).map(Some)
+            consume::settled(connection, &args, true).map(Some)
         };
         connection.execute_batch(if matches!(settled, Ok(Some(_))) {
             "COMMIT"
@@ -225,9 +227,9 @@ pub(crate) fn settle_review(
     }
     // Late: only read. Either approval stays for the next retry, unless a
     // Keep blocked was resolved while this retry was being answered.
-    let waiting = claimed_allow(connection, guard_home, args, false)?
-        || consume::unspent_allow(connection, args)? == Value::Bool(true);
-    if consume::matching_block(connection, args)? == Value::Bool(true) {
+    let waiting = claimed_allow(connection, guard_home, &args, false)?
+        || consume::unspent_allow(connection, &args)? == Value::Bool(true);
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
         return Ok(json!("blocked"));
     }
     Ok(if waiting {
@@ -235,6 +237,46 @@ pub(crate) fn settle_review(
     } else {
         Value::Null
     })
+}
+
+/// A reviewed response only needs a final spend if the caller can claim and
+/// the resident actually granted an approval. A distinct method prevents an
+/// older store from treating missing review evidence as an authorized spend.
+pub(crate) fn finish_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let status = args
+        .raw("final_review")
+        .and_then(|review| review.get("approval_reuse_status"));
+    if !args.flag("claim_saved_approval")? || !crate::native_admitted_call::accepted(status) {
+        return Ok(json!("unchanged"));
+    }
+    settle_review(connection, guard_home, args)
+}
+
+/// Normalize the raw hook payload used by the daemon retry adapter into the
+/// same identity fields the established claimed-review owner consumes.
+fn normalized_args(args: &Args<'_>) -> StoreResult<Map<String, Value>> {
+    let mut normalized = args.0.clone();
+    let Some(payload) = args.raw("payload") else {
+        return Ok(normalized);
+    };
+    let harness = args.str("harness")?;
+    let facts = crate::hook_payload_facts_op::review_facts(
+        payload
+            .as_object()
+            .ok_or(StoreError::Invalid("native_hook_payload_facts_invalid"))?,
+        harness,
+        None,
+    );
+    let identity = args.str("identity")?;
+    normalized.insert("artifact_id".to_owned(), json!(facts.artifact_id));
+    normalized.insert("artifact_name".to_owned(), json!(facts.tool_name));
+    normalized.insert("launch_target".to_owned(), json!(facts.launch_target));
+    normalized.insert("artifact_hash".to_owned(), json!(identity));
+    Ok(normalized)
 }
 
 /// `settle_with`, with a failure read as no claimed allow and any transaction

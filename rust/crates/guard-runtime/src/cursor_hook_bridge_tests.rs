@@ -360,7 +360,7 @@ fn reviews_and_prompts_match_the_client_in_either_guard_home() {
     // A link the client leaves unsigned is shown as it is.
     let odd = r#"{"policy_action":"review","reason":"r","approval_url":"https://guard.example/approvals/a?b=c"}"#;
     let (stdout, code) = answer(Kind::PreToolUse, "beforeShellExecution", odd, &tokened).unwrap();
-    assert_eq!(code, 0);
+    assert_eq!(code, 2);
     assert!(stdout.contains("a?b=c.") && !stdout.contains("guard-token"));
     FIXED_NOW.with(|now| now.set(None));
     std::fs::remove_dir_all(untokened).unwrap();

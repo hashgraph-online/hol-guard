@@ -122,7 +122,7 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
         docs_path: docs_text,
         test_path: test_text,
     }
-    _write_artifacts(artifacts)
+    _write_artifacts(root, artifacts)
     return {
         "generated": True,
         "secret_provider": True,
@@ -254,10 +254,16 @@ def test_generated_secret_provider_fixture_matches_manifest() -> None:
 '''
 
 
-def _write_artifacts(artifacts: dict[Path, str]) -> None:
+def _write_artifacts(root: Path, artifacts: dict[Path, str]) -> None:
+    resolved_root = root.resolve()
     created: list[Path] = []
     try:
         for path in artifacts:
+            if not path.parent.resolve().is_relative_to(resolved_root):
+                raise BuilderError(
+                    "output_outside_root",
+                    "A generated provider artifact would leave its artifact directory.",
+                )
             if path.exists() or path.is_symlink():
                 raise BuilderError(
                     "output_exists",

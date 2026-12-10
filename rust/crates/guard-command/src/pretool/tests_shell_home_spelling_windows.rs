@@ -47,7 +47,7 @@ fn a_backslash_shell_home_is_the_declared_home() {
 
 #[test]
 fn a_shell_started_without_home_expands_the_tilde_to_the_user_profile() {
-    let lookup = |home: Option<&str>| {
+    let lookup = |home: Option<&'static str>| {
         move |name: &str| match name {
             "HOME" => home.map(str::to_owned),
             "USERPROFILE" => Some(r"C:\Users\dev".to_owned()),

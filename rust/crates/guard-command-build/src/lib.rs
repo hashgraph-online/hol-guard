@@ -237,6 +237,8 @@ mod parser_segments;
 mod parser_wrappers;
 #[path = "../../guard-command/src/parser_xargs_signal.rs"]
 mod parser_xargs_signal;
+#[path = "../../guard-command/src/passthrough_launcher.rs"]
+pub mod passthrough_launcher;
 #[path = "../../guard-command/src/powershell_command.rs"]
 mod powershell_command;
 #[path = "../../guard-command/src/powershell_effects.rs"]
@@ -385,6 +387,8 @@ mod tsc_project;
 pub mod typescript_launch_evidence;
 #[path = "../../guard-command/src/vite_output.rs"]
 pub mod vite_output;
+#[path = "../../guard-command/src/windows_path_spelling.rs"]
+pub mod windows_path_spelling;
 #[cfg(windows)]
 #[path = "../../guard-command/src/windows_script_ops.rs"]
 pub mod windows_script_ops;

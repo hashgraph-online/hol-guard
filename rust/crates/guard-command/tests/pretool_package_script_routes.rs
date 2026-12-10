@@ -417,3 +417,57 @@ fn a_test_run_in_a_scratch_project_outside_the_session_takes_the_package_route()
     }
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// The same reproduction run through Node's own test runner, the body its
+/// `test` script names: `cd <scratch> && node --test` takes the read-only
+/// Node test sandbox the package script already reaches there, instead of a
+/// review prompt. A directory with no manifest and no repository has no root,
+/// and any other program run in the scratch project keeps its review.
+#[test]
+fn node_test_in_a_scratch_project_outside_the_session_takes_the_node_test_route() {
+    let root = root();
+    let session = project(&root, "session", json!({"test": "node --test"}), &[]);
+    let scratch = root.join("scratch/slug-repro");
+    std::fs::create_dir_all(&scratch).unwrap();
+    std::fs::write(
+        scratch.join("package.json"),
+        json!({"name": "slug-repro", "scripts": {"test": "node --test"}}).to_string(),
+    )
+    .unwrap();
+    let plain = root.join("scratch/plain-dir");
+    std::fs::create_dir_all(&plain).unwrap();
+    let scratch_text = scratch.to_str().unwrap();
+    let chained = classify(
+        &session,
+        "omp",
+        &format!("cd {scratch_text} && node --test 2>&1"),
+    );
+    let in_tool_cwd = classify_in(&session, "omp", "node --test", scratch_text);
+    for result in [&chained, &in_tool_cwd] {
+        assert_ne!(result.decision, "allow");
+        assert_ne!(result.minimum_action, "allow");
+    }
+    let unrooted = classify(
+        &session,
+        "omp",
+        &format!("cd {} && node --test 2>&1", plain.to_str().unwrap()),
+    );
+    assert_ne!(unrooted.reason_code, NODE_TEST);
+    assert_ne!(unrooted.decision, "allow");
+    let script = classify(
+        &session,
+        "omp",
+        &format!("cd {scratch_text} && node build.js"),
+    );
+    assert_ne!(script.reason_code, NODE_TEST);
+    assert_ne!(script.decision, "allow");
+    if guard_command::pretool::workspace_sandbox_available() {
+        for result in [&chained, &in_tool_cwd] {
+            assert_eq!(
+                (result.minimum_action.as_str(), result.reason_code.as_str()),
+                ("sandbox-required", NODE_TEST)
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(root);
+}

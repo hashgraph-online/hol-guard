@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BFSU3UFg.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-BKZ9Qm0m.js","assets/chunks/index-DCI43qpH.js","assets/chunks/home-dashboard-CRfhXK2h.js","assets/chunks/home-protection-module-BaHQp8r0.js","assets/chunks/supply-chain-protection-stats-Ca6eo_dR.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-Ch1xxloB.js","assets/chunks/harness-version-label-CTq3seZk.js","assets/chunks/connect-guard-cloud-button-D0soqWxO.js","assets/chunks/guard-repair-control-BPvQFuua.js","assets/chunks/settings-workspace-B809pWnP.js","assets/chunks/integrations-workspace-DfGd2kVI.js","assets/chunks/vault-workspace-llEFqhiO.js","assets/chunks/extensions-workspace-SVdBsiGq.js","assets/chunks/app-detail-workspace-s3YY3K5_.js","assets/chunks/harness-action-errors-DQ0CjIcp.js","assets/chunks/supply-chain-hub-workspace-Tsr4lwRW.js","assets/chunks/policy-workspace-page-6kFaPU0X.js","assets/chunks/about-workspace-Ce52cepC.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-CzQz2645.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-BKZ9Qm0m.js","assets/chunks/index-DCI43qpH.js","assets/chunks/home-dashboard-D4FopMVx.js","assets/chunks/home-protection-module-Df9AQn1h.js","assets/chunks/supply-chain-protection-stats-qvaBPZvI.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-DZ73izqI.js","assets/chunks/harness-version-label-BdCpcfjE.js","assets/chunks/connect-guard-cloud-button-BnaZUWZO.js","assets/chunks/guard-repair-control-BPvQFuua.js","assets/chunks/settings-workspace-C1DGlyEY.js","assets/chunks/integrations-workspace-sUltjfm_.js","assets/chunks/vault-workspace-D1Y1w2X1.js","assets/chunks/extensions-workspace-BplG390Z.js","assets/chunks/app-detail-workspace-BRoi7WN7.js","assets/chunks/harness-action-errors-R-olxggL.js","assets/chunks/supply-chain-hub-workspace-BtEo6CWK.js","assets/chunks/policy-workspace-page-DhFsL5QO.js","assets/chunks/about-workspace-C_TLRL3E.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -5979,17 +5979,17 @@ function requireReactDomClient_production() {
     null !== alternate && (alternate.lanes |= renderLanes2);
     scheduleContextWorkOnParentPath(fiber.return, renderLanes2, propagationRoot);
   }
-  function initSuspenseListRenderState(workInProgress2, isBackwards, tail, lastContentRow, tailMode, treeForkCount2) {
+  function initSuspenseListRenderState(workInProgress2, isBackwards, tail2, lastContentRow, tailMode, treeForkCount2) {
     var renderState = workInProgress2.memoizedState;
     null === renderState ? workInProgress2.memoizedState = {
       isBackwards,
       rendering: null,
       renderingStartTime: 0,
       last: lastContentRow,
-      tail,
+      tail: tail2,
       tailMode,
       treeForkCount: treeForkCount2
-    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
+    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail2, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
   }
   function updateSuspenseListComponent(current, workInProgress2, renderLanes2) {
     var nextProps = workInProgress2.pendingProps, revealOrder = nextProps.revealOrder, tailMode = nextProps.tail;
@@ -12915,6 +12915,12 @@ function HiMiniDocumentPlus(props) {
 function HiMiniDocumentMagnifyingGlass(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M8 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Z" }, "child": [] }, { "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm5 5a3 3 0 1 0 1.524 5.585l1.196 1.195a.75.75 0 1 0 1.06-1.06l-1.195-1.196A3 3 0 0 0 9.5 7Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
+function HiMiniDocumentArrowUp(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 11.25a.75.75 0 0 0 1.5 0v-2.546l.943 1.048a.75.75 0 1 0 1.114-1.004l-2.25-2.5a.75.75 0 0 0-1.114 0l-2.25 2.5a.75.75 0 1 0 1.114 1.004l.943-1.048v2.546Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
+function HiMiniDocumentArrowDown(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 6.75a.75.75 0 0 1 1.5 0v2.546l.943-1.048a.75.75 0 0 1 1.114 1.004l-2.25 2.5a.75.75 0 0 1-1.114 0l-2.25-2.5a.75.75 0 1 1 1.114-1.004l.943 1.048V8.75Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
 function HiMiniCursorArrowRays(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M10 1a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 1ZM5.05 3.05a.75.75 0 0 1 1.06 0l1.062 1.06A.75.75 0 1 1 6.11 5.173L5.05 4.11a.75.75 0 0 1 0-1.06ZM14.95 3.05a.75.75 0 0 1 0 1.06l-1.06 1.062a.75.75 0 0 1-1.062-1.061l1.061-1.06a.75.75 0 0 1 1.06 0ZM3 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 3 8ZM14 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 14 8ZM7.172 10.828a.75.75 0 0 1 0 1.061L6.11 12.95a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0ZM10.766 7.51a.75.75 0 0 0-1.37.365l-.492 6.861a.75.75 0 0 0 1.204.65l1.043-.799.985 3.678a.75.75 0 0 0 1.45-.388l-.978-3.646 1.292.204a.75.75 0 0 0 .74-1.16l-3.874-5.764Z" }, "child": [] }] })(props);
 }
@@ -13520,7 +13526,7 @@ const STATES = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS = ["observe", "tighten", "enforce"];
 const PROVIDER_ID$1 = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-function isRecord$f(value) {
+function isRecord$g(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function strings(value) {
@@ -13530,12 +13536,12 @@ function strings(value) {
     return item;
   });
 }
-function text$5(value) {
+function text$6(value) {
   if (typeof value !== "string") throw new Error("Invalid provider text field");
   return value;
 }
 function optionalText$1(value) {
-  return value === null || value === void 0 ? null : text$5(value);
+  return value === null || value === void 0 ? null : text$6(value);
 }
 function safeHttpsUrl(value) {
   if (!value) return null;
@@ -13553,10 +13559,10 @@ function isReasonCode(value) {
   return REASON_CODE.test(value);
 }
 function normalizeProviderSummary(value) {
-  if (!isRecord$f(value)) throw new Error("Invalid provider summary");
-  const id2 = text$5(value.id);
+  if (!isRecord$g(value)) throw new Error("Invalid provider summary");
+  const id2 = text$6(value.id);
   if (!isProviderId(id2)) throw new Error("Invalid provider id");
-  const state = text$5(value.state);
+  const state = text$6(value.state);
   if (!STATES.includes(state)) throw new Error("Invalid provider state");
   if (typeof value.verified !== "boolean") throw new Error("Invalid provider verification");
   if (value.fixture !== void 0 && typeof value.fixture !== "boolean") {
@@ -13564,8 +13570,8 @@ function normalizeProviderSummary(value) {
   }
   return {
     id: id2,
-    name: text$5(value.name),
-    summary: text$5(value.summary),
+    name: text$6(value.name),
+    summary: text$6(value.summary),
     verified: value.verified,
     fixture: value.fixture === true,
     state,
@@ -13573,22 +13579,22 @@ function normalizeProviderSummary(value) {
   };
 }
 function normalizeProviderList(value) {
-  if (!isRecord$f(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
+  if (!isRecord$g(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
   return value.providers.map(normalizeProviderSummary);
 }
 function normalizeSetting(value) {
-  if (!isRecord$f(value)) throw new Error("Invalid provider setting");
-  const effect = text$5(value.effect);
+  if (!isRecord$g(value)) throw new Error("Invalid provider setting");
+  const effect = text$6(value.effect);
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
-  return { capability: text$5(value.capability), effect, requireFreshCheck: value.require_fresh_check };
+  return { capability: text$6(value.capability), effect, requireFreshCheck: value.require_fresh_check };
 }
 function count$3(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function normalizeProviderNoise(value) {
-  const noise = isRecord$f(value) ? value : {};
-  const codes = isRecord$f(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  const noise = isRecord$g(value) ? value : {};
+  const codes = isRecord$g(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
   return {
     windowDays: count$3(noise.window_days) || 7,
     reviews: count$3(noise.reviews),
@@ -13599,17 +13605,17 @@ function normalizeProviderNoise(value) {
   };
 }
 function normalizeProviderDetail(value) {
-  if (!isRecord$f(value)) throw new Error("Invalid provider detail");
+  if (!isRecord$g(value)) throw new Error("Invalid provider detail");
   if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
   const verifiedAt = value.last_verified_at_ms;
   return {
     summary: normalizeProviderSummary(value.summary),
-    publisherName: text$5(value.publisher_name),
+    publisherName: text$6(value.publisher_name),
     publisherUrl: safeHttpsUrl(optionalText$1(value.publisher_url)),
     surfaces: strings(value.surfaces),
     hosts: strings(value.hosts),
-    privacyUrl: text$5(value.privacy_url),
-    termsUrl: text$5(value.terms_url),
+    privacyUrl: text$6(value.privacy_url),
+    termsUrl: text$6(value.terms_url),
     obtainUrl: safeHttpsUrl(optionalText$1(value.obtain_url)),
     shares: strings(value.shares),
     enabledOptInFacts: strings(value.enabled_opt_in_facts),
@@ -13622,7 +13628,7 @@ function normalizeProviderDetail(value) {
 function quietedReasons(settings) {
   const codes = /* @__PURE__ */ new Set();
   for (const setting of settings) {
-    const listed = isRecord$f(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    const listed = isRecord$g(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
     for (const code of listed) {
       if (typeof code === "string" && isReasonCode(code)) codes.add(code);
     }
@@ -13632,7 +13638,7 @@ function quietedReasons(settings) {
 async function readProviderJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const code = isRecord$f(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
+    const code = isRecord$g(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
     throw new ProviderIntegrationApiError(code, response.status);
   }
   return payload;
@@ -13646,14 +13652,14 @@ async function fetchProviderDetail(providerId) {
   return normalizeProviderDetail(await readProviderJson(response));
 }
 function normalizeConnectPreview(value) {
-  if (!isRecord$f(value)) throw new Error("Invalid connect preview");
-  const challenge = text$5(value.challenge);
+  if (!isRecord$g(value)) throw new Error("Invalid connect preview");
+  const challenge = text$6(value.challenge);
   const expiresAtMs = value.expires_at_ms;
   if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
     throw new Error("Invalid connect preview proof");
   }
   return {
-    providerId: text$5(value.provider_id),
+    providerId: text$6(value.provider_id),
     shares: strings(value.shares),
     optInFacts: strings(value.opt_in_facts),
     hosts: strings(value.hosts),
@@ -13687,17 +13693,17 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
   const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
-  const challenge = isRecord$f(preview) ? text$5(preview.challenge) : "";
+  const challenge = isRecord$g(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
   const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
-  return isRecord$f(payload) && payload.quieted === true;
+  return isRecord$g(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
-  return isRecord$f(payload) && payload.undone === true;
+  return isRecord$g(payload) && payload.undone === true;
 }
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const MAX_REASON_LABELS = 3;
@@ -13722,7 +13728,7 @@ const CAPABILITY_TEXT = {
   "browser.download-reputation": "Download reputation",
   "browser.site-policy": "Site policy"
 };
-function isRecord$e(value) {
+function isRecord$f(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function plainText(value) {
@@ -13732,7 +13738,7 @@ function plainText(value) {
   return text2;
 }
 function parseRow(value) {
-  if (!isRecord$e(value)) return null;
+  if (!isRecord$f(value)) return null;
   const id2 = value.provider_id;
   const name = plainText(value.provider_name);
   const capability = value.capability;
@@ -13762,7 +13768,7 @@ function parseQuietOffers(value) {
   if (!Array.isArray(value)) return [];
   const offers = [];
   for (const item of value) {
-    if (!isRecord$e(item)) continue;
+    if (!isRecord$f(item)) continue;
     const code = item.reason_code;
     const label = plainText(item.reason_label);
     if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
@@ -14229,14 +14235,14 @@ function sentenceCase(identifier2) {
 }
 function splitToolSlug(slug) {
   const words = nameWords(slug);
-  const split = firstActionWordIndex(words);
-  if (split <= 0) {
+  const split2 = firstActionWordIndex(words);
+  if (split2 <= 0) {
     return { app: null, action: sentenceCase(slug) };
   }
-  const action = words.slice(split);
+  const action = words.slice(split2);
   action[0] = PLAIN_VERBS.get(action[0]) ?? action[0];
   return {
-    app: serviceDisplayName(words.slice(0, split).join("_")),
+    app: serviceDisplayName(words.slice(0, split2).join("_")),
     action: capitalize(action.join(" "))
   };
 }
@@ -14901,10 +14907,22 @@ const SURFACES = {
   network_intercept: "Network traffic",
   password_field: "Password field"
 };
+const ADDRESS_FLAGS = {
+  international: "Uses international letters. Check the spelling",
+  ip_address: "A bare IP address, not a site name",
+  local_network: "On a private network, not the public web"
+};
+function hostOrNull(value) {
+  return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
+}
+function browserAddressFlagLabel(flag) {
+  return ADDRESS_FLAGS[flag];
+}
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" };
+const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" };
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
-function isRecord$d(value) {
+function isRecord$e(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stringOrNull(value) {
@@ -14914,13 +14932,13 @@ function lengthOrNull(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 function parseBrowserCard(value) {
-  if (!isRecord$d(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
+  if (!isRecord$e(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
   if (typeof verb !== "string" || !(verb in VERBS)) return null;
   const profile = value.profile_line;
   if (typeof profile !== "string" || !(profile in PROFILES)) return null;
-  const site = isRecord$d(value.site) ? value.site : {};
-  const detail = isRecord$d(value.detail) ? value.detail : {};
+  const site = isRecord$e(value.site) ? value.site : {};
+  const detail = isRecord$e(value.detail) ? value.detail : {};
   const inputKind = detail.input_kind;
   const chips = Array.isArray(value.risk_chips) ? value.risk_chips.filter((chip) => typeof chip === "string" && Object.hasOwn(SURFACES, chip)) : [];
   return {
@@ -14929,7 +14947,9 @@ function parseBrowserCard(value) {
     site: {
       origin: stringOrNull(site.origin),
       first_visit_in_task: site.first_visit_in_task === true,
-      left_granted_site: site.left_granted_site === true
+      left_granted_site: site.left_granted_site === true,
+      registrable_domain: hostOrNull(site.registrable_domain),
+      address_flags: Array.isArray(site.address_flags) ? [...new Set(site.address_flags.filter((flag) => typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))] : []
     },
     profile_line: profile,
     detail: {
@@ -14958,6 +14978,17 @@ function browserInputSummary(card) {
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
+function scriptText(input) {
+  if (input === null) return null;
+  const fields2 = CODE_KEYS.flatMap((key) => {
+    const text2 = codeOf(input[key]);
+    return text2 === null ? [] : [{ key, text: text2 }];
+  });
+  if (fields2.length === 0) return null;
+  if (fields2.length === 1) return fields2[0].text;
+  return fields2.map(({ key, text: text2 }) => `// ${key}
+${text2}`).join("\n\n");
+}
 function fact$1(label, value, key, kind = "text") {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
 }
@@ -14972,12 +15003,11 @@ function explainBrowserCard(card, context) {
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
-    ...fact$1(card.detail.input_kind === "script" ? "Code" : "What it types", browserInputSummary(card), "browser_input"),
+    ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
-  const codeKey = card.verb === "evaluate" && input !== null && card.detail.input_masked !== true ? CODE_KEYS.find((key) => typeof input[key] === "string" && input[key].trim().length > 0) ?? null : null;
-  const code = codeKey !== null ? codeOf(input?.[codeKey]) : null;
+  const code = card.verb === "evaluate" && card.detail.input_masked !== true ? scriptText(input) : null;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
@@ -18010,11 +18040,11 @@ function computePeriodComparison(receipts, days, now2) {
 function nonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
-function isRecord$c(value) {
+function isRecord$d(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function normalizeOperatorHealth(raw) {
-  if (!isRecord$c(raw)) {
+  if (!isRecord$d(raw)) {
     return void 0;
   }
   const state = raw["state"];
@@ -18124,7 +18154,7 @@ const PROTECTION_CHECK_IDS = [
 ];
 const CORE_CHECK_IDS = PROTECTION_CHECK_IDS.filter((checkId) => checkId !== "decision_stream");
 const STABLE_ID$1 = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
-function isRecord$b(value) {
+function isRecord$c(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function copyForState(state) {
@@ -18157,7 +18187,7 @@ function deriveState(checks) {
   return byId.get("decision_stream")?.status === "pass" ? "protected" : "partial";
 }
 function normalizeCheck(value) {
-  if (!isRecord$b(value)) return null;
+  if (!isRecord$c(value)) return null;
   const checkId = value.check_id;
   const status = value.status;
   const reasonCode = value.reason_code;
@@ -18248,7 +18278,7 @@ function useProtectionPresentationState(health) {
   });
 }
 function normalizeApp(value) {
-  if (!isRecord$b(value)) return null;
+  if (!isRecord$c(value)) return null;
   const harness = value.harness;
   if (typeof harness !== "string" || harness.length > 64 || !STABLE_ID$1.test(harness)) return null;
   const checks = normalizeChecks(value.checks);
@@ -18256,7 +18286,7 @@ function normalizeApp(value) {
   return { harness, ...healthFromChecks(checks) };
 }
 function normalizeProtectionHealth(value) {
-  if (!isRecord$b(value) || value.schema_version !== "guard.protection-health.v1") {
+  if (!isRecord$c(value) || value.schema_version !== "guard.protection-health.v1") {
     return unavailableProtectionHealth();
   }
   const checks = normalizeChecks(value.checks);
@@ -18354,12 +18384,12 @@ function remainingProtectionRepairMessage(health, displayName) {
     message: `${remaining} Open the repair details below for the exact check.`
   };
 }
-function isRecord$a(value) {
+function isRecord$b(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 const REASON_CODE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 function checkReasonMapValue(value) {
-  if (!isRecord$a(value)) return {};
+  if (!isRecord$b(value)) return {};
   const reasons2 = {};
   for (const [checkId, reason] of Object.entries(value)) {
     if (!REASON_CODE_ID.test(checkId) || checkId.length > 96) continue;
@@ -18368,7 +18398,7 @@ function checkReasonMapValue(value) {
   }
   return reasons2;
 }
-function isRecord$9(value) {
+function isRecord$a(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function stringValue$2(value) {
@@ -18395,7 +18425,7 @@ function normalizeSupplyChainRepairResult(result) {
   const failures = [];
   if (Array.isArray(result.failed_steps)) {
     for (const candidate of result.failed_steps) {
-      if (!isRecord$9(candidate)) continue;
+      if (!isRecord$a(candidate)) continue;
       const parsed = failedStep(candidate);
       if (parsed !== null) failures.push(parsed);
     }
@@ -18403,7 +18433,7 @@ function normalizeSupplyChainRepairResult(result) {
   const remaining = [];
   if (Array.isArray(result.remaining_steps)) {
     for (const candidate of result.remaining_steps) {
-      if (!isRecord$9(candidate)) continue;
+      if (!isRecord$a(candidate)) continue;
       const parsed = remainingStep(candidate);
       if (parsed !== null) remaining.push(parsed);
     }
@@ -18572,7 +18602,7 @@ const MAX_SEGMENT_INDEX = 255;
 const CATALOG_ID$1 = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$4 = /^[0-9a-f]{64}$/;
 const EXECUTABLE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
-function isRecord$8(value) {
+function isRecord$9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText$1(value, limit) {
@@ -18584,7 +18614,7 @@ function catalogId$1(value) {
   return typeof value === "string" && CATALOG_ID$1.test(value) ? value : null;
 }
 function normalizeExtension(raw) {
-  if (!isRecord$8(raw)) return null;
+  if (!isRecord$9(raw)) return null;
   const extensionId = catalogId$1(raw.extension_id);
   const name = boundedText$1(raw.name, 120);
   if (extensionId === null || name === null) return null;
@@ -18595,7 +18625,7 @@ function normalizeExtension(raw) {
 const MAX_RULE_TEXT = 240;
 const MAX_SAFER_ALTERNATIVES = 2;
 function normalizeRule(raw) {
-  if (!isRecord$8(raw)) return null;
+  if (!isRecord$9(raw)) return null;
   const ruleId = catalogId$1(raw.rule_id);
   const title = raw.title === null || raw.title === void 0 ? null : boundedText$1(raw.title, 120);
   const severity = boundedText$1(raw.severity, 32);
@@ -18615,7 +18645,7 @@ function normalizeRule(raw) {
   return rule2;
 }
 function normalizePermission$1(raw) {
-  if (!isRecord$8(raw)) return null;
+  if (!isRecord$9(raw)) return null;
   const permissionId = catalogId$1(raw.permission_id);
   const label = boundedText$1(raw.label, 120);
   if (permissionId === null || label === null || typeof raw.configurable !== "boolean") return null;
@@ -18628,7 +18658,7 @@ function normalizeList(raw, normalize) {
   return items.slice(0, MAX_PER_SEGMENT);
 }
 function normalizeSegment(raw) {
-  if (!isRecord$8(raw)) return null;
+  if (!isRecord$9(raw)) return null;
   const { index } = raw;
   if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > MAX_SEGMENT_INDEX) return null;
   const executable = raw.executable === null || raw.executable === void 0 ? null : typeof raw.executable === "string" && EXECUTABLE.test(raw.executable) ? raw.executable : void 0;
@@ -18640,7 +18670,7 @@ function normalizeSegment(raw) {
   return { index, executable, extensions, rules, permissions };
 }
 function normalizeApprovalExtensionCoverage(raw) {
-  if (!isRecord$8(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
+  if (!isRecord$9(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
   if (typeof raw.catalog_digest !== "string" || !DIGEST$4.test(raw.catalog_digest)) return null;
   if (typeof raw.compound !== "boolean" || !Array.isArray(raw.segments)) return null;
   if (raw.segments.length === 0) return null;
@@ -18691,7 +18721,7 @@ const MAX_PERMISSIONS$1 = 3;
 const CATALOG_ID = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$3 = /^[0-9a-f]{64}$/;
 const CAUTION_REASONS = /* @__PURE__ */ new Set(["critical", "remote_execution", "destructive", "sensitive"]);
-function isRecord$7(value) {
+function isRecord$8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText(value, limit) {
@@ -18703,7 +18733,7 @@ function catalogId(value) {
   return typeof value === "string" && CATALOG_ID.test(value) ? value : null;
 }
 function normalizePermission(raw) {
-  if (!isRecord$7(raw)) return null;
+  if (!isRecord$8(raw)) return null;
   const permissionId = catalogId(raw.permission_id);
   const extensionId = catalogId(raw.extension_id);
   const label = boundedText(raw.label, 120);
@@ -18730,7 +18760,7 @@ function normalizePermission(raw) {
   };
 }
 function normalizeApprovalExtensionRecommendation(raw) {
-  if (!isRecord$7(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
+  if (!isRecord$8(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
   if (raw.status !== "available" && raw.status !== "authority_unavailable") return null;
   if (!Array.isArray(raw.permissions) || raw.permissions.length === 0 || raw.permissions.length > MAX_PERMISSIONS$1) {
     return null;
@@ -18797,20 +18827,20 @@ function approvalExtensionRecommendationCopy(recommendation) {
   };
 }
 const RUNTIME_UPGRADE_ADVICE_SCHEMA = "guard.runtime-upgrade-advice.v1";
-function isRecord$6(value) {
+function isRecord$7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function text$4(value) {
+function text$5(value) {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 const MANAGERS = ["nvm", "homebrew", "other"];
 const NODE_DOWNLOAD_URL = "https://nodejs.org/en/download";
 function normalizeRuntimeUpgradeAdvice(raw) {
-  if (!isRecord$6(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
-  const currentVersion = text$4(raw.current_version);
-  const currentPath = text$4(raw.current_path);
-  const advisoryId = text$4(raw.advisory_id);
-  const severity = text$4(raw.severity);
+  if (!isRecord$7(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
+  const currentVersion = text$5(raw.current_version);
+  const currentPath = text$5(raw.current_path);
+  const advisoryId = text$5(raw.advisory_id);
+  const severity = text$5(raw.severity);
   if (currentVersion === null || currentPath === null || advisoryId === null || severity === null) return null;
   const manager = MANAGERS.find((candidate) => candidate === raw.manager) ?? "other";
   return {
@@ -18820,11 +18850,11 @@ function normalizeRuntimeUpgradeAdvice(raw) {
     severity,
     known_exploited: raw.known_exploited === true,
     manager,
-    patched_version: text$4(raw.patched_version),
-    installed_version: text$4(raw.installed_version),
-    switch_version: manager === "nvm" ? text$4(raw.switch_version) : null,
+    patched_version: text$5(raw.patched_version),
+    installed_version: text$5(raw.installed_version),
+    switch_version: manager === "nvm" ? text$5(raw.switch_version) : null,
     switched: raw.switched === true,
-    command: text$4(raw.command),
+    command: text$5(raw.command),
     download_url: NODE_DOWNLOAD_URL
   };
 }
@@ -19133,6 +19163,11 @@ function dashboardSessionScope(token) {
   const record2 = claims;
   const expires = typeof record2["expires_at"] === "string" ? Date.parse(record2["expires_at"]) : Number.NaN;
   const expiresAtMs = Number.isFinite(expires) ? expires : null;
+  if (record2["surface"] === "browser-connect") {
+    const driver = typeof record2["driver"] === "string" ? record2["driver"] : null;
+    const harness = typeof record2["harness"] === "string" ? record2["harness"] : null;
+    return { kind: "connect", driver, harness, expiresAtMs };
+  }
   const bound = record2["request_id"];
   if (typeof bound === "string" && REQUEST_ID$1.test(bound)) {
     return { kind: "request", requestId: bound, expiresAtMs };
@@ -19192,6 +19227,7 @@ function rememberLinkedGuardSession(guardToken) {
   const ended = scope?.kind === "request" && dashboardSessionExpired(scope, now2);
   const firstSeen = lastLinkedSession !== guardToken && !ended;
   lastLinkedSession = guardToken;
+  if (scope?.kind === "connect") return guardToken;
   if (scope?.kind === "request" && scope.requestId) {
     if (firstSeen) {
       forgetExpiredRequestSessions(now2);
@@ -19254,7 +19290,7 @@ function decisionSessionCandidates(requestId, current) {
       live.push({ token, scope });
       continue;
     }
-    if (scope.kind === "request" && scope.requestId !== requestId) continue;
+    if (scope.kind === "connect" || scope.kind === "request" && scope.requestId !== requestId) continue;
     if (!dashboardSessionExpired(scope, now2)) {
       live.push({ token, scope });
     } else if (scope.kind === "full") {
@@ -19799,7 +19835,7 @@ function nextPulseToasts(current, detail) {
 function dropFinishedPulseToast(current, requestId) {
   return current.filter((entry) => entry.requestId !== requestId || entry.status === "pending");
 }
-function isRecord$5(value) {
+function isRecord$6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString$1(value) {
@@ -19810,18 +19846,18 @@ function readString$1(value) {
   return trimmed.length > 0 ? trimmed : null;
 }
 function isSupplyChainAuditIncomplete(detail) {
-  if (!isRecord$5(detail)) {
+  if (!isRecord$6(detail)) {
     return false;
   }
   return readString$1(detail.audit_status) === "incomplete";
 }
 function resolveSupplyChainAuditFailure(detail) {
-  if (!isRecord$5(detail) || !isSupplyChainAuditIncomplete(detail)) {
+  if (!isRecord$6(detail) || !isSupplyChainAuditIncomplete(detail)) {
     return null;
   }
   const outcome = readString$1(detail.audit_outcome);
   const message = readString$1(detail.message);
-  const supplyChain = isRecord$5(detail.supply_chain) ? detail.supply_chain : null;
+  const supplyChain = isRecord$6(detail.supply_chain) ? detail.supply_chain : null;
   const supplyStatus = readString$1(supplyChain?.status);
   if (outcome === "sync_required" || supplyStatus === "sync_required") {
     return message ?? "Guard supply-chain intel is not synced on this device. Run Sync, then audit again.";
@@ -19905,7 +19941,7 @@ function fetchLocalProtectionJson(input, init, timeoutMs, message) {
 async function requestErrorMessage(response, fallback) {
   try {
     const payload = await response.clone().json();
-    if (!isRecord$4(payload)) {
+    if (!isRecord$5(payload)) {
       return fallback;
     }
     const message = payload["message"];
@@ -20091,7 +20127,7 @@ async function probeGuardDaemonHealth(origin) {
     if (!response.ok) {
       return false;
     }
-    if (!isRecord$4(payload)) {
+    if (!isRecord$5(payload)) {
       return false;
     }
     return payload.ok === true && payload.compatibility_version === 2;
@@ -20197,7 +20233,7 @@ function constantTimeHexEqual(left, right) {
   return difference === 0;
 }
 function parseReconnectAuthorization(payload) {
-  if (!isRecord$4(payload)) {
+  if (!isRecord$5(payload)) {
     return null;
   }
   if (payload["protocol_version"] !== GUARD_DAEMON_RECONNECT_PROTOCOL_VERSION || payload["surface"] !== "dashboard" || !isHexDigest(payload["reconnect_id"]) || !isHexDigest(payload["verifier"]) || !isHexDigest(payload["installation_id"]) || !isHexDigest(payload["guard_home_id"]) || typeof payload["issued_at_ms"] !== "number" || typeof payload["expires_at_ms"] !== "number" || payload["expires_at_ms"] <= payload["issued_at_ms"]) {
@@ -20219,7 +20255,7 @@ function parseReconnectAuthorization(payload) {
   };
 }
 function parseReconnectChallenge(payload, authorization, candidateOrigin, clientNonce) {
-  if (!isRecord$4(payload)) {
+  if (!isRecord$5(payload)) {
     return null;
   }
   const stringFields = ["state_id"];
@@ -20355,7 +20391,7 @@ async function authenticateGuardDaemonCandidate(origin, authorization) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
-    if (!isRecord$4(verificationPayload) || verificationPayload["verified"] !== true) {
+    if (!isRecord$5(verificationPayload) || verificationPayload["verified"] !== true) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
@@ -20542,7 +20578,7 @@ async function isBusyRefusal(response) {
   }
   try {
     const payload = await response.clone().json();
-    return isRecord$4(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
+    return isRecord$5(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
   } catch {
     return false;
   }
@@ -20665,7 +20701,7 @@ async function fetchReleaseFeedApi(input, init) {
   return fetchWithGuardAuth(input, init);
 }
 async function fetchBrowserProtectionApi(input, init) {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|(?:grants\/revoke|sites\/(?:forget|block))(?:\/preview)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|drivers\/connections|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -20684,7 +20720,7 @@ function guardAuthHeadersForToken(guardToken) {
   return guardToken ? { "X-Guard-Dashboard-Session": guardToken } : {};
 }
 function parseDashboardSessionToken(payload) {
-  if (!isRecord$4(payload)) {
+  if (!isRecord$5(payload)) {
     return null;
   }
   const dashboardSessionToken = payload["dashboard_session_token"];
@@ -20737,7 +20773,7 @@ function guardAwareHref(href) {
   }
   return `${url.pathname}${url.search}${url.hash}`;
 }
-function isRecord$4(value) {
+function isRecord$5(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function isGuardActionType(value) {
@@ -20759,7 +20795,7 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 function isGuardHarnessActionErrorPayload(value) {
-  return isRecord$4(value) && isNonEmptyString(value["error"]);
+  return isRecord$5(value) && isNonEmptyString(value["error"]);
 }
 function isApprovalPageStatus(value) {
   return value === "pending" || value === "resolved" || value === "all";
@@ -20773,7 +20809,7 @@ function matchingAliasedField(raw, snakeKey, camelKey) {
   return { matches: true, value: hasSnake ? raw[snakeKey] : raw[camelKey] };
 }
 function parseActionEnvelope(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set([
@@ -20833,7 +20869,7 @@ function parseActionEnvelope(raw) {
   if (!isStringArray(targetPaths) || !isStringArray(networkHosts) || packageTargets !== void 0 && !isStringArray(packageTargets)) {
     return null;
   }
-  if (!isRecord$4(rawPayloadRedacted)) {
+  if (!isRecord$5(rawPayloadRedacted)) {
     return null;
   }
   const nativeOrigin = parseNativeDecisionSelector(raw["native_origin_receipt"], harness, eventName);
@@ -20885,14 +20921,14 @@ function isRiskSignalV2Array(value) {
     return false;
   }
   return value.every((item) => {
-    if (!isRecord$4(item)) {
+    if (!isRecord$5(item)) {
       return false;
     }
     return isNonEmptyString(item["signal_id"]) && isRiskSignalV2Category(item["category"]) && isRiskSignalV2Severity(item["severity"]) && isDecisionV2Confidence(item["confidence"]) && isNonEmptyString(item["detector"]) && isNonEmptyString(item["title"]) && isNonEmptyString(item["plain_reason"]) && isStringOrNull(item["technical_detail"]) && isStringOrNull(item["evidence_ref"]) && isRiskSignalV2RedactionLevel(item["redaction_level"]) && isStringOrNull(item["false_positive_hint"]) && isStringOrNull(item["advisory_id"]);
   });
 }
 function parseDecisionV2(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set(["guard_action", "action"]);
@@ -20928,7 +20964,7 @@ function parseDecisionV2(raw) {
   };
 }
 function parseLegacyPackageActionMetadata(raw) {
-  if (!isRecord$4(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
+  if (!isRecord$5(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
     return { recognized: false, action: null };
   }
   if (Object.keys(raw).some((key) => isActionBearingKey(key) && key !== "policy_action")) {
@@ -21002,9 +21038,9 @@ function normalizeApprovalRequest(item) {
   const scopeContractVersion = parseOptionalString(item.scope_contract_version);
   const scopeContractDigest = parseOptionalString(item.scope_contract_digest);
   const hasCompleteScopeContract = scopeContractVersion !== null && scopeContractDigest !== null;
-  const rawAllowedByAction = isRecord$4(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
-  const rawRecommendedByAction = isRecord$4(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
-  const rawTaskEligibility = isRecord$4(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
+  const rawAllowedByAction = isRecord$5(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
+  const rawRecommendedByAction = isRecord$5(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
+  const rawTaskEligibility = isRecord$5(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
   const taskReasonCodes = parseStringList(rawTaskEligibility?.reason_codes);
   const taskCapabilityEligibility = typeof rawTaskEligibility?.eligible === "boolean" && taskReasonCodes !== null ? {
     eligible: rawTaskEligibility.eligible,
@@ -21045,7 +21081,7 @@ function normalizeApprovalRequests(items) {
   return items.map(normalizeApprovalRequest);
 }
 function normalizeOptionalApprovalRequest(item) {
-  return isRecord$4(item) ? normalizeApprovalRequest(item) : null;
+  return isRecord$5(item) ? normalizeApprovalRequest(item) : null;
 }
 function normalizeApprovalPage(payload, statusFallback = "pending") {
   recordBusinessQueueReadResult(payload);
@@ -21058,7 +21094,7 @@ function normalizeApprovalPage(payload, statusFallback = "pending") {
   };
 }
 function normalizeQueueSummary(raw, pendingCount) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return {
       active_request_id: null,
       next_request_id: null,
@@ -21084,7 +21120,7 @@ function normalizeProcessPathStatus(value) {
   return "missing";
 }
 function normalizePackageManagerProtection(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return void 0;
   }
   const pathStatus = raw["path_status"] === "in_path" ? "in_path" : raw["path_status"] === "restart_required" ? "restart_required" : "missing_from_path";
@@ -21109,7 +21145,7 @@ function normalizePackageManagerProtection(raw) {
   };
 }
 function normalizeSupplyChainSnapshot(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return void 0;
   }
   const packageManagerProtection = normalizePackageManagerProtection(raw["package_manager_protection"]);
@@ -21121,7 +21157,7 @@ function normalizeSupplyChainSnapshot(raw) {
   };
 }
 function normalizeManagedInstall(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return void 0;
   }
   const harness = raw["harness"];
@@ -21130,7 +21166,7 @@ function normalizeManagedInstall(raw) {
   }
   const active = raw["active"] === true;
   const workspace = isStringOrNull(raw["workspace"]) ? raw["workspace"] : null;
-  const manifest = isRecord$4(raw["manifest"]) ? raw["manifest"] : {};
+  const manifest = isRecord$5(raw["manifest"]) ? raw["manifest"] : {};
   const updatedAt = typeof raw["updated_at"] === "string" ? raw["updated_at"] : "";
   return {
     harness,
@@ -21154,11 +21190,11 @@ function normalizeManagedInstalls(raw) {
   return result;
 }
 function normalizeCloudCommandCapability(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return void 0;
   }
   const pending = Array.isArray(raw["pending_commands"]) ? raw["pending_commands"].flatMap((item) => {
-    if (!isRecord$4(item)) return [];
+    if (!isRecord$5(item)) return [];
     const id2 = item["id"];
     const operation = item["operation"];
     const issuer = item["issuer"];
@@ -21209,7 +21245,7 @@ function normalizeRuntimeSnapshot(snapshot) {
   };
 }
 function normalizeRuntimeState(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return null;
   }
   const sessionId = raw["session_id"];
@@ -21258,7 +21294,7 @@ function isMatchingRuntimeUrl(value, daemonHost, daemonPort) {
   }
 }
 function normalizeQueueCopy(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return null;
   }
   const title = raw["title"];
@@ -21272,7 +21308,7 @@ function isCodexResumeStatus(value) {
   return typeof value === "string" && CODEX_RESUME_STATUSES.some((s) => s === value);
 }
 function normalizeCodexResume(raw) {
-  if (!isRecord$4(raw)) {
+  if (!isRecord$5(raw)) {
     return null;
   }
   const status = raw["status"];
@@ -21838,7 +21874,7 @@ async function fetchReceipts() {
   return normalizeReceipts(payload.items);
 }
 function normalizeReceiptAnalyticsBucket(raw) {
-  if (!isRecord$4(raw)) return null;
+  if (!isRecord$5(raw)) return null;
   const dateKey = raw["date_key"];
   const label = raw["label"];
   if (typeof dateKey !== "string" || typeof label !== "string") return null;
@@ -21851,13 +21887,13 @@ function normalizeReceiptAnalyticsBucket(raw) {
   };
 }
 function normalizeReceiptAnalytics(raw) {
-  if (!isRecord$4(raw)) return null;
+  if (!isRecord$5(raw)) return null;
   const dailyRaw = raw["daily_activity"];
   const trendRaw = raw["trend_buckets"];
   const harnessRaw = raw["by_harness"];
   const artifactRaw = raw["top_artifacts"];
   const daily_activity = Array.isArray(dailyRaw) ? dailyRaw.map((entry) => {
-    if (!isRecord$4(entry) || typeof entry["date_key"] !== "string") return null;
+    if (!isRecord$5(entry) || typeof entry["date_key"] !== "string") return null;
     return {
       date_key: entry["date_key"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0
@@ -21865,7 +21901,7 @@ function normalizeReceiptAnalytics(raw) {
   }).filter((entry) => entry !== null) : [];
   const trend_buckets = Array.isArray(trendRaw) ? trendRaw.map(normalizeReceiptAnalyticsBucket).filter((entry) => entry !== null) : [];
   const by_harness = Array.isArray(harnessRaw) ? harnessRaw.map((entry) => {
-    if (!isRecord$4(entry) || typeof entry["harness"] !== "string") return null;
+    if (!isRecord$5(entry) || typeof entry["harness"] !== "string") return null;
     return {
       harness: entry["harness"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -21874,7 +21910,7 @@ function normalizeReceiptAnalytics(raw) {
     };
   }).filter((entry) => entry !== null) : [];
   const top_artifacts = Array.isArray(artifactRaw) ? artifactRaw.map((entry) => {
-    if (!isRecord$4(entry) || typeof entry["name"] !== "string") return null;
+    if (!isRecord$5(entry) || typeof entry["name"] !== "string") return null;
     return {
       name: entry["name"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -21998,7 +22034,7 @@ async function publishInsightsShare(input) {
   throw new Error("Invalid insights share response");
 }
 function normalizeGuardCloudConnectStatus(value) {
-  if (!isRecord$4(value)) {
+  if (!isRecord$5(value)) {
     return { connect_required: false, connect_flow: null };
   }
   return {
@@ -22326,7 +22362,7 @@ async function resolveRequestWithQueueResult(input) {
     let payload2 = null;
     try {
       const candidate = await response.clone().json();
-      payload2 = isRecord$4(candidate) ? candidate : null;
+      payload2 = isRecord$5(candidate) ? candidate : null;
     } catch {
       payload2 = null;
     }
@@ -22437,9 +22473,9 @@ async function repairProtectionCheck(checkId) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new GuardProtectionRepairError(response.status, isRecord$4(payload) ? payload : null);
+    throw new GuardProtectionRepairError(response.status, isRecord$5(payload) ? payload : null);
   }
-  if (!isRecord$4(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
+  if (!isRecord$5(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
     throw new Error("Guard returned an invalid protection repair result.");
   }
   return {
@@ -22450,7 +22486,7 @@ async function repairProtectionCheck(checkId) {
   };
 }
 function normalizeGuardUpdateVersionCheck(raw) {
-  const value = isRecord$4(raw) ? raw : {};
+  const value = isRecord$5(raw) ? raw : {};
   return {
     source: stringValue$1(value.source) ?? "pypi",
     status: stringValue$1(value.status) ?? "unavailable",
@@ -22460,7 +22496,7 @@ function normalizeGuardUpdateVersionCheck(raw) {
   };
 }
 function normalizeGuardUpdateStatus(raw, fallbackReleaseChannel = null) {
-  const value = isRecord$4(raw) ? raw : {};
+  const value = isRecord$5(raw) ? raw : {};
   const versionCheck = normalizeGuardUpdateVersionCheck(value.version_check);
   const currentVersion = stringValue$1(value.current_version) ?? versionCheck.current_version ?? "unknown";
   const latestVersion = stringValue$1(value.latest_version) ?? versionCheck.latest_version;
@@ -22501,7 +22537,7 @@ async function fetchGuardUpdateStatus() {
     });
   }
   const payload = await readJson$1("/v1/update/status", { cache: "no-store" });
-  const declaredChannel = isRecord$4(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
+  const declaredChannel = isRecord$5(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
   const status = normalizeGuardUpdateStatus(payload, readRememberedGuardUpdateChannel());
   if (declaredChannel) {
     rememberGuardUpdateChannel(declaredChannel);
@@ -22589,7 +22625,7 @@ async function setGuardUpdateMode(mode, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$4(payload) ? payload : {};
+    const value = isRecord$5(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update preference failed with ${response.status}`);
   }
   return fetchGuardUpdateStatus();
@@ -22608,10 +22644,10 @@ async function setGuardUpdateChannel(channel, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$4(payload) ? payload : {};
+    const value = isRecord$5(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update channel failed with ${response.status}`);
   }
-  const declaredChannel = isRecord$4(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
+  const declaredChannel = isRecord$5(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
   rememberGuardUpdateChannel(declaredChannel);
   return normalizeGuardUpdateStatus(payload, declaredChannel);
 }
@@ -22671,7 +22707,7 @@ function numberValue(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 function normalizePackageFirewallEntitlement(value) {
-  const record2 = isRecord$4(value) ? value : {};
+  const record2 = isRecord$5(value) ? value : {};
   return {
     allowed: booleanValue$1(record2.allowed),
     reason: stringValue$1(record2.reason) ?? "unknown",
@@ -22681,7 +22717,7 @@ function normalizePackageFirewallEntitlement(value) {
   };
 }
 function normalizePackageFirewallReceipt(value) {
-  if (!isRecord$4(value)) {
+  if (!isRecord$5(value)) {
     return null;
   }
   const id2 = stringValue$1(value.id);
@@ -22694,7 +22730,7 @@ function normalizePackageFirewallReceipt(value) {
   return { id: id2, operation, status, timestamp: timestamp2 };
 }
 function normalizePackageFirewallActions(value) {
-  if (!isRecord$4(value)) {
+  if (!isRecord$5(value)) {
     return {};
   }
   const allowedStates = /* @__PURE__ */ new Set([
@@ -22711,7 +22747,7 @@ function normalizePackageFirewallActions(value) {
   return Object.fromEntries(entries);
 }
 function normalizePackageFirewallCliFallback(value) {
-  if (!isRecord$4(value)) {
+  if (!isRecord$5(value)) {
     return null;
   }
   const fallback = {};
@@ -22734,7 +22770,7 @@ function normalizePackageFirewallCliFallback(value) {
   return Object.keys(fallback).length > 0 ? fallback : null;
 }
 function normalizePackageFirewallConnectFlow(value) {
-  if (!isRecord$4(value)) {
+  if (!isRecord$5(value)) {
     return null;
   }
   const state = value.state;
@@ -22791,7 +22827,7 @@ function readLastInterceptProofAtByManager(status) {
     readPackageShimField(status, "last_test_at", "lastTestAt")
   ];
   for (const source of sources) {
-    if (!isRecord$4(source)) {
+    if (!isRecord$5(source)) {
       continue;
     }
     for (const [manager, timestamp2] of Object.entries(source)) {
@@ -22839,9 +22875,9 @@ function normalizePackageShimEntry(manager, detail, pathStatus, coverage) {
   };
 }
 function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
-  const status = isRecord$4(value) ? value : {};
+  const status = isRecord$5(value) ? value : {};
   const managerDetailsValue = readPackageShimField(status, "manager_details", "managerDetails");
-  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$4) : [];
+  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$5) : [];
   const detailByManager = /* @__PURE__ */ new Map();
   for (const detail of detailRows) {
     const manager = stringValue$1(detail.manager);
@@ -22858,7 +22894,7 @@ function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
   const bypassesValue = readPackageShimField(status, "bypasses", "bypasses");
   if (Array.isArray(bypassesValue)) {
     for (const entry of bypassesValue) {
-      if (!isRecord$4(entry)) {
+      if (!isRecord$5(entry)) {
         continue;
       }
       const manager = stringValue$1(entry.manager);
@@ -22901,9 +22937,9 @@ function actionResultSummary(operation, detail) {
   return `${operation} completed.`;
 }
 function normalizePackageFirewallStatus(value) {
-  const record2 = isRecord$4(value) ? value : {};
+  const record2 = isRecord$5(value) ? value : {};
   const supportedManagers = normalizeStringArray(record2.supported_managers);
-  const shimStatus = isRecord$4(record2.package_shims) ? record2.package_shims : {};
+  const shimStatus = isRecord$5(record2.package_shims) ? record2.package_shims : {};
   const installedManagers = readPackageShimStringArray(shimStatus, "installed_managers", "installedManagers");
   const activeManagers = readPackageShimStringArray(shimStatus, "active_managers", "activeManagers");
   const missingManagers = readPackageShimStringArray(shimStatus, "missing_managers", "missingManagers");
@@ -22955,8 +22991,8 @@ function normalizePackageFirewallStatus(value) {
   };
 }
 function normalizePackageFirewallAction(value) {
-  const record2 = isRecord$4(value) ? value : {};
-  const result = isRecord$4(record2.result) ? record2.result : {};
+  const record2 = isRecord$5(value) ? value : {};
+  const result = isRecord$5(record2.result) ? record2.result : {};
   const operation = stringValue$1(record2.operation) ?? "unknown";
   return {
     entitlement: normalizePackageFirewallEntitlement(record2.entitlement),
@@ -23039,7 +23075,7 @@ async function activatePackageFirewallRuntime() {
   if (response.ok) {
     return;
   }
-  if (isRecord$4(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
+  if (isRecord$5(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
     throw new Error(payloadBody.message);
   }
   throw new Error("Unable to activate package protection.");
@@ -23184,7 +23220,7 @@ async function repairSupplyChainProtection(credentials) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  if (!isRecord$4(payloadBody) || !isRecord$4(payloadBody.result)) {
+  if (!isRecord$5(payloadBody) || !isRecord$5(payloadBody.result)) {
     throw new Error("Guard returned an invalid supply-chain repair result.");
   }
   const result = payloadBody.result;
@@ -23204,7 +23240,7 @@ function normalizeMcpPolicyStatus(value) {
   return "pending";
 }
 function normalizeMcpPolicyApplyResult(value) {
-  const record2 = isRecord$4(value) ? value : {};
+  const record2 = isRecord$5(value) ? value : {};
   const inserted = record2["inserted"];
   const replaced = record2["replaced"];
   return {
@@ -23216,7 +23252,7 @@ function asStringList(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 function normalizeMcpPolicyWritePlan(value) {
-  const record2 = isRecord$4(value) ? value : {};
+  const record2 = isRecord$5(value) ? value : {};
   return {
     additions: asStringList(record2["additions"]),
     replacements: asStringList(record2["replacements"]),
@@ -23224,7 +23260,7 @@ function normalizeMcpPolicyWritePlan(value) {
   };
 }
 function normalizeMcpPolicySemanticDiff(value) {
-  const record2 = isRecord$4(value) ? value : {};
+  const record2 = isRecord$5(value) ? value : {};
   const additionCount = record2["additionCount"];
   const replacementCount = record2["replacementCount"];
   const removalCount = record2["removalCount"];
@@ -23235,7 +23271,7 @@ function normalizeMcpPolicySemanticDiff(value) {
   };
 }
 function normalizeMcpPolicyRequest(raw) {
-  const record2 = isRecord$4(raw) ? raw : {};
+  const record2 = isRecord$5(raw) ? raw : {};
   const expectedPolicyGeneration = record2["expectedPolicyGeneration"];
   return {
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -23291,7 +23327,7 @@ async function resolveMcpPolicyRequest(input) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  const record2 = isRecord$4(payloadBody) ? payloadBody : {};
+  const record2 = isRecord$5(payloadBody) ? payloadBody : {};
   return {
     resolved: record2["resolved"] === true,
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -23318,7 +23354,7 @@ async function beginApprovalGatePulseEnrollment(payload) {
     let code = null;
     try {
       const refused = await response.clone().json();
-      code = isRecord$4(refused) ? refused["error"] : null;
+      code = isRecord$5(refused) ? refused["error"] : null;
     } catch {
       code = null;
     }
@@ -23617,11 +23653,11 @@ class CloudRequestTimeoutError extends Error {
     this.name = "CloudRequestTimeoutError";
   }
 }
-function isRecord$3(value) {
+function isRecord$4(value) {
   return typeof value === "object" && value !== null;
 }
 function connectFlowFromPayload(value) {
-  if (!isRecord$3(value)) return null;
+  if (!isRecord$4(value)) return null;
   const connectUrl = typeof value.connect_url === "string" ? safeCloudConnectUrl(value.connect_url) : null;
   if (!connectUrl) return null;
   return {
@@ -23637,7 +23673,7 @@ function connectFlowFromPayload(value) {
   };
 }
 function parseGuardCloudConnectHttp(status, payload) {
-  const record2 = isRecord$3(payload) ? payload : {};
+  const record2 = isRecord$4(payload) ? payload : {};
   const dashboardUrl = typeof record2.dashboard_url === "string" ? safeCloudConnectUrl(record2.dashboard_url) : null;
   if (status === 409 && record2.error === "guard_cloud_connect_not_required") {
     return {
@@ -24878,7 +24914,7 @@ function GuardModalLayer({
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "div",
       {
-        className: "fixed inset-0 z-[200] flex items-end justify-center bg-slate-950/45 p-4 backdrop-blur-[2px] sm:items-center",
+        className: "fixed inset-0 z-[200] flex items-end justify-center bg-slate-950/45 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-[2px] sm:items-center",
         onClick: handleBackdropClick,
         role: "dialog",
         "aria-modal": "true",
@@ -24888,7 +24924,7 @@ function GuardModalLayer({
           "div",
           {
             ref: panelRef,
-            className: `relative ${panelClassName}`,
+            className: `relative max-h-full overflow-y-auto ${panelClassName}`,
             onClick: (event) => event.stopPropagation(),
             children
           }
@@ -27442,7 +27478,9 @@ function isContextExecutionObservation(value) {
   if (!record$6(value) || Object.keys(value).length !== keys.size || Object.keys(value).some((key) => !keys.has(key))) return false;
   return value.schema === "guard-cigar-native-execution-observation.v1" && value.data_role === true && typeof value.effect_id === "string" && /^execution:[a-f0-9]{64}$/.test(value.effect_id) && digest$7(value.snapshot_id) && typeof value.scope_id === "string" && /^scope:[a-f0-9]{64}$/.test(value.scope_id) && (value.execution_reference === null || digest$7(value.execution_reference)) && ["prepared", "not_dispatched", "dispatch_acknowledged", "completed", "outcome_unknown"].includes(String(value.phase)) && value.source_qualification === "captured_native_facts_only" && timestamp(value.SDK_checked_at_ms) && timestamp(value.native_barrier_checked_at_ms) && typeof value.context_eligible_at_last_check === "boolean" && typeof value.association_applied === "boolean" && typeof value.native_dispatch_acknowledged === "boolean" && (value.reason === null || ["captured_native_binding_changed", "context_revoked_expired_or_unavailable", "native_operation_already_recorded"].includes(String(value.reason))) && value.approval_grant === false && value.send_boundary_atomicity === false && (!value.association_applied || value.native_dispatch_acknowledged && value.context_eligible_at_last_check && value.native_barrier_checked_at_ms !== null) && (value.phase !== "not_dispatched" || !value.native_dispatch_acknowledged) && (value.phase !== "dispatch_acknowledged" || value.native_dispatch_acknowledged);
 }
-const isCigarProducerVersion = (value) => typeof value === "string" && value.length > 0 && value.length <= 128 && value === value.trim() && /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/i.test(value);
+const PEP440_VERSION = /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/i;
+const SEMVER_VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i;
+const isCigarProducerVersion = (value) => typeof value === "string" && value.length > 0 && value.length <= 128 && value === value.trim() && (PEP440_VERSION.test(value) || SEMVER_VERSION.test(value));
 const isCigarCoreLabel = (value) => typeof value === "string" && value === value.trim() && value.length <= 128 && /^[a-z0-9][a-z0-9._+!-]{0,127}$/i.test(value) && !value.includes("..");
 const object$3 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const identifier = (value) => typeof value === "string" && value === value.trim() && /^[a-z0-9_:-]{1,128}$/i.test(value);
@@ -27455,14 +27493,14 @@ function isCigarReleaseBinding(value) {
   return identifier(value.profile_id) && identifier(value.adapter_id) && Number.isSafeInteger(value.adapter_revision) && Number(value.adapter_revision) >= 1 && Number(value.adapter_revision) <= 65535 && digest$6(value.profile_sha256) && typeof value.platform === "string" && ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl", "win32-x64"].includes(value.platform);
 }
 const record$5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const text$3 = (value, max = 256) => typeof value === "string" && value.length <= max;
+const text$4 = (value, max = 256) => typeof value === "string" && value.length <= max;
 const digest$5 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const revision = (value) => typeof value === "string" && /^[1-9][0-9]{0,19}$/.test(value);
 const version$1 = (value) => Array.isArray(value) && value.length === 3 && value.every((part) => Number.isSafeInteger(part) && part >= 0 && part <= 65535);
 function config(value) {
-  if (!record$5(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$3(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$5(value.features) || !record$5(value.sources) || !record$5(value.storage) || !record$5(value.limits)) return false;
+  if (!record$5(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$4(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$5(value.features) || !record$5(value.sources) || !record$5(value.storage) || !record$5(value.limits)) return false;
   const { features, sources, storage: storage2, limits } = value;
-  return ["review_briefs", "agent_context", "shared_agents"].every((key) => typeof features[key] === "boolean") && (features.execution_context === void 0 || typeof features.execution_context === "boolean") && ["native_policy_facts", "sanitized_receipt_facts", "workspace_documents"].every((key) => typeof sources[key] === "boolean") && text$3(sources.source_set_id, 128) && (storage2.mode === "memory" || storage2.mode === "sqlite") && Number.isSafeInteger(storage2.retention_hours) && ["context_tokens", "reserve_tokens", "max_active_workspaces", "idle_shutdown_seconds"].every((key) => Number.isSafeInteger(limits[key]));
+  return ["review_briefs", "agent_context", "shared_agents"].every((key) => typeof features[key] === "boolean") && (features.execution_context === void 0 || typeof features.execution_context === "boolean") && ["native_policy_facts", "sanitized_receipt_facts", "workspace_documents"].every((key) => typeof sources[key] === "boolean") && text$4(sources.source_set_id, 128) && (storage2.mode === "memory" || storage2.mode === "sqlite") && Number.isSafeInteger(storage2.retention_hours) && ["context_tokens", "reserve_tokens", "max_active_workspaces", "idle_shutdown_seconds"].every((key) => Number.isSafeInteger(limits[key]));
 }
 function engineLabel(facts) {
   return facts.schema === "guard-cigar-builtin.v1" ? "Built into Guard" : "Python " + facts.version.join(".");
@@ -27471,21 +27509,21 @@ function runtime(value) {
   if (!record$5(value) || value.schema !== "guard-cigar-runtime-status.v1" || !record$5(value.interpreter)) return false;
   const facts = value.interpreter;
   const builtinFacts = facts.schema === "guard-cigar-builtin.v1" && facts.implementation === "guard-builtin" && facts.abi === "none" && value.adapter_id === "guard-cigar-builtin-v1";
-  return (facts.schema === "guard-cigar-interpreter.v1" || builtinFacts) && version$1(facts.version) && ["implementation", "release_level", "abi", "platform"].every((key) => text$3(facts[key])) && typeof facts.free_threaded === "boolean" && typeof facts.debug_build === "boolean" && isCigarProducerVersion(value.package_version) && text$3(value.protocol) && (value.core_version === void 0 || isCigarCoreLabel(value.core_version)) && (value.release === void 0 || isCigarReleaseBinding(value.release) && value.package_version === value.release.identity.sdk_version && value.core_version === value.release.identity.core_version && value.adapter_id === value.release.adapter_id && value.adapter_revision === value.release.adapter_revision) && digest$5(value.package_fingerprint) && digest$5(value.worker_fingerprint) && Array.isArray(value.features) && value.features.length <= 64 && value.features.every((item) => text$3(item, 64)) && typeof value.compile_verified === "boolean" && typeof value.active === "boolean" && (value.shared_compile_verified === void 0 || typeof value.shared_compile_verified === "boolean") && (value.persistence_compile_verified === void 0 || typeof value.persistence_compile_verified === "boolean") && (value.execution_handoff_verified === void 0 || typeof value.execution_handoff_verified === "boolean");
+  return (facts.schema === "guard-cigar-interpreter.v1" || builtinFacts) && version$1(facts.version) && ["implementation", "release_level", "abi", "platform"].every((key) => text$4(facts[key])) && typeof facts.free_threaded === "boolean" && typeof facts.debug_build === "boolean" && isCigarProducerVersion(value.package_version) && text$4(value.protocol) && (value.core_version === void 0 || isCigarCoreLabel(value.core_version)) && (value.release === void 0 || isCigarReleaseBinding(value.release) && value.package_version === value.release.identity.sdk_version && value.core_version === value.release.identity.core_version && value.adapter_id === value.release.adapter_id && value.adapter_revision === value.release.adapter_revision) && digest$5(value.package_fingerprint) && digest$5(value.worker_fingerprint) && Array.isArray(value.features) && value.features.length <= 64 && value.features.every((item) => text$4(item, 64)) && typeof value.compile_verified === "boolean" && typeof value.active === "boolean" && (value.shared_compile_verified === void 0 || typeof value.shared_compile_verified === "boolean") && (value.persistence_compile_verified === void 0 || typeof value.persistence_compile_verified === "boolean") && (value.execution_handoff_verified === void 0 || typeof value.execution_handoff_verified === "boolean");
 }
 function installation(value) {
-  if (!record$5(value) || !text$3(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$3(value.platform) || !digest$5(value.worker_fingerprint)) return false;
+  if (!record$5(value) || !text$4(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$4(value.platform) || !digest$5(value.worker_fingerprint)) return false;
   if (value.qualification === "guard_builtin") {
-    return value.runtime_id === "builtin" && value.builtin === true && value.python_version === null && value.managed === false && value.build_id === null && isCigarProducerVersion(value.sdk_version) && isCigarCoreLabel(value.core_version) && text$3(value.adapter_id, 128) && value.adapter_revision === 1;
+    return value.runtime_id === "builtin" && value.builtin === true && value.python_version === null && value.managed === false && value.build_id === null && isCigarProducerVersion(value.sdk_version) && isCigarCoreLabel(value.core_version) && text$4(value.adapter_id, 128) && value.adapter_revision === 1;
   }
   if (!version$1(value.python_version) || value.builtin !== void 0 && value.builtin !== false) return false;
   const metadata = ["sdk_version", "core_version", "build_id", "adapter_id", "adapter_revision", "managed"];
   if (!metadata.some((key) => value[key] !== void 0)) return value.qualification === "local_candidate";
-  if (!isCigarProducerVersion(value.sdk_version) || !isCigarCoreLabel(value.core_version) || !text$3(value.adapter_id, 128) || !Number.isSafeInteger(value.adapter_revision) || Number(value.adapter_revision) < 1 || Number(value.adapter_revision) > 65535 || typeof value.managed !== "boolean") return false;
+  if (!isCigarProducerVersion(value.sdk_version) || !isCigarCoreLabel(value.core_version) || !text$4(value.adapter_id, 128) || !Number.isSafeInteger(value.adapter_revision) || Number(value.adapter_revision) < 1 || Number(value.adapter_revision) > 65535 || typeof value.managed !== "boolean") return false;
   return value.qualification === "guard_qualified" ? value.managed && typeof value.build_id === "string" && value.build_id === value.build_id.trim() && /^[a-z0-9_:-]{1,128}$/i.test(value.build_id) : !value.managed && value.build_id === null;
 }
 function parseContextAssistanceStatus(value) {
-  if (!record$5(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$3(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$3(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$5(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$5(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
+  if (!record$5(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$4(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$4(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$5(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$5(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
     throw new Error("Context assistance returned an incompatible status. Update Guard and check again.");
   }
   if (value.qualification === "guard_qualified") {
@@ -27624,27 +27662,27 @@ function savedEvidenceCopy(value) {
   return "Saved storage could not be inspected. Refresh its status before trying removal again.";
 }
 const object$2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const text$2 = (value) => typeof value === "string";
-const digest$4 = (value) => text$2(value) && /^[a-f0-9]{64}$/.test(value);
+const text$3 = (value) => typeof value === "string";
+const digest$4 = (value) => text$3(value) && /^[a-f0-9]{64}$/.test(value);
 const count$1 = (value) => Number.isSafeInteger(value) && value >= 0;
 function invalid$3() {
   throw new ContextAssistanceApiError("workspace_payload_invalid", "CIGAR sent back something this page does not understand. Refresh and try again.");
 }
 function validContextBrokerRevision(value) {
-  return object$2(value) && digest$4(value.epoch) && text$2(value.version) && /^(0|[1-9][0-9]{0,19})$/.test(value.version) && (value.version.length < 20 || value.version <= "18446744073709551615");
+  return object$2(value) && digest$4(value.epoch) && text$3(value.version) && /^(0|[1-9][0-9]{0,19})$/.test(value.version) && (value.version.length < 20 || value.version <= "18446744073709551615");
 }
 function parseContextScope(value) {
-  if (!object$2(value) || !text$2(value.scope_id) || !text$2(value.workspace) || !text$2(value.app) || !digest$4(value.policy_revision) || !count$1(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$2(source.source_id) && text$2(source.path) && digest$4(source.sha256) && count$1(source.documents))) invalid$3();
+  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$1(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$1(source.documents))) invalid$3();
   if (value.native_policy_facts !== void 0 && typeof value.native_policy_facts !== "boolean") invalid$3();
   if (value.sharing !== void 0) {
     const sharing = value.sharing;
     if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$1(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
   }
-  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$1(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$2(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
+  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$1(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
   return value;
 }
 function parseContextBrief(value) {
-  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$2(value.policy_revision) || !count$1(value.graph_revision) || !text$2(value.rendered) || value.rendered.length > 262144 || !count$1(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$2(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$2(citation.source) && text$2(citation.node_id) && count$1(citation.start_line) && citation.start_line > 0 && count$1(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
+  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$1(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$1(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$1(citation.start_line) && citation.start_line > 0 && count$1(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
   return value;
 }
 function refusal(code, action, status, maxActiveWorkspaces) {
@@ -27671,12 +27709,12 @@ function refusal(code, action, status, maxActiveWorkspaces) {
   if (status === 403 || status === 401) return "Guard needs your approval password for this.";
   return `CIGAR could not finish that (${code}). Refresh and try again.`;
 }
-const refusalCode = (value) => text$2(value) && /^[a-z0-9_]{1,160}$/.test(value) ? value : null;
+const refusalCode = (value) => text$3(value) && /^[a-z0-9_]{1,160}$/.test(value) ? value : null;
 function refusalFromBody(body, action, status, maxActiveWorkspaces) {
   const fields2 = object$2(body) ? body : {};
   const engineCode = refusalCode(fields2.code);
   const code = engineCode ?? refusalCode(fields2.error) ?? "context_request_refused";
-  const gateMessage = !engineCode && code.includes("approval_gate") && text$2(fields2.message) && fields2.message.trim() && fields2.message.length <= 300 ? fields2.message : null;
+  const gateMessage = !engineCode && code.includes("approval_gate") && text$3(fields2.message) && fields2.message.trim() && fields2.message.length <= 300 ? fields2.message : null;
   return { code, message: gateMessage ?? refusal(code, action, status, maxActiveWorkspaces) };
 }
 async function ask(route, input, proof, signal) {
@@ -27711,7 +27749,7 @@ async function grantContextWorkspace(workspace, sources, proof, signal, app = "d
 }
 async function listContextAgentSessions(signal) {
   const result = await ask("workspace", { action: "list_agents" }, void 0, signal);
-  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$2(item.session_id) && (item.scope_id === null || text$2(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$1(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
+  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$1(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
   return result.agent_sessions;
 }
 async function authorizeContextAgentSession(sessionId, scopeId, proof, signal) {
@@ -27760,8 +27798,8 @@ async function prepareNativeDecisionContext(scope, decisionId, harness, signal, 
   return parseNativeDecisionContext(value, { scope, decisionId, harness });
 }
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const text$1 = (value) => typeof value === "string";
-const digest$2 = (value) => text$1(value) && /^[a-f0-9]{64}$/.test(value);
+const text$2 = (value) => typeof value === "string";
+const digest$2 = (value) => text$2(value) && /^[a-f0-9]{64}$/.test(value);
 const count = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function invalid$1() {
   throw new ContextAssistanceApiError("history_payload_invalid", "Guard returned incompatible context history. Refresh its status.");
@@ -27775,7 +27813,7 @@ function parseContextDataSummary(value) {
   return value;
 }
 function parseContextHistoryEntry(value) {
-  if (!object(value) || !text$1(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$1(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$1(source.source_id) && text$1(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
+  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
   parseContextBrief({ ...value, schema: "guard-cigar-context-brief.v1", data_role: true, rendered: "", excerpts: [] });
   const association = value.association === null ? null : parseNativeDecisionAssociation(value.association);
   return { ...value, association };
@@ -27794,7 +27832,7 @@ function parseContextHistory(value, expected, decisionId) {
   if (!Array.isArray(value.entries) || value.entries.length > 8) invalid$1();
   const entries = value.entries.map(parseContextHistoryEntry);
   const summary = value.summary;
-  if (!object(summary) || !count(summary.entries, 8) || !count(summary.encoded_bytes, 524288) || !text$1(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
+  if (!object(summary) || !count(summary.entries, 8) || !count(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
   if (new Set(entries.map((entry) => entry.history_id)).size !== entries.length || entries.some((entry) => decisionId && entry.association?.decision_id !== decisionId)) invalid$1();
   return { scope, entries, summary };
 }
@@ -27804,7 +27842,7 @@ function parseContextHistoryDetail(value, expected, historyId) {
   const entry = parseContextHistoryEntry(value.entry);
   if (entry.history_id !== historyId || !["available", "unavailable"].includes(String(value.source_access)) || !Array.isArray(value.source_states) || value.source_states.length !== entry.sources.length) invalid$1();
   const states = value.source_states;
-  if (!states.every((state) => object(state) && text$1(state.source_id) && digest$2(state.recorded_sha256) && (state.current_sha256 === null || digest$2(state.current_sha256)) && ["unchanged", "changed", "unavailable"].includes(String(state.state)) && entry.sources.some((source) => source.source_id === state.source_id && source.sha256 === state.recorded_sha256)) || new Set(states.map((state) => state.source_id)).size !== states.length || entry.sources.some((source) => !scope.sources.some((grant) => grant.source_id === source.source_id && grant.path === source.path))) invalid$1();
+  if (!states.every((state) => object(state) && text$2(state.source_id) && digest$2(state.recorded_sha256) && (state.current_sha256 === null || digest$2(state.current_sha256)) && ["unchanged", "changed", "unavailable"].includes(String(state.state)) && entry.sources.some((source) => source.source_id === state.source_id && source.sha256 === state.recorded_sha256)) || new Set(states.map((state) => state.source_id)).size !== states.length || entry.sources.some((source) => !scope.sources.some((grant) => grant.source_id === source.source_id && grant.path === source.path))) invalid$1();
   const brief = value.brief === null ? null : parseContextBrief(value.brief);
   if (value.source_access === "available" !== Boolean(brief) || brief && (brief.snapshot_id !== entry.snapshot_id || brief.policy_revision !== entry.policy_revision || !brief.citations.every((citation) => ["guard:policy", "guard:action", "guard:receipts", ...scope.sharing?.notes.read ? ["guard:notes"] : [], ...entry.sources.map((source) => source.source_id)].includes(citation.source)))) invalid$1();
   return { scope, entry, brief, source_access: value.source_access, source_states: states };
@@ -28848,7 +28886,7 @@ function HomeInsightsMetrics({ analytics }) {
   const items = buildInsightMetrics(analytics, "compact");
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-4", children: items.map((item, index) => renderInsightMetric(item, index, true)) });
 }
-function isRecord$2(value) {
+function isRecord$3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString(value) {
@@ -28886,13 +28924,13 @@ function parseAuditActionResult(result) {
       tone: "warning"
     };
   }
-  const evaluation = isRecord$2(result.evaluation) ? result.evaluation : null;
+  const evaluation = isRecord$3(result.evaluation) ? result.evaluation : null;
   const decision = readString(evaluation?.decision) ?? readString(result.decision) ?? "monitor";
   const manifestPaths = readStringArray(result.manifest_paths);
   const lockfilePaths = readStringArray(result.lockfile_paths);
-  const inventory = isRecord$2(result.inventory) ? result.inventory : null;
+  const inventory = isRecord$3(result.inventory) ? result.inventory : null;
   const packageCount = typeof inventory?.packages === "number" ? inventory.packages : null;
-  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$2) : [];
+  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$3) : [];
   const lines = [];
   if (manifestPaths.length > 0) {
     lines.push(`Manifests scanned: ${manifestPaths.join(", ")}.`);
@@ -28946,7 +28984,7 @@ function parseTestActionResult(result) {
   const interceptProved = result.intercept_proved === true;
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
-  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$2) : [];
+  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$3) : [];
   const lines = [];
   for (const entry of managerResults) {
     const manager = readString(entry.manager) ?? "manager";
@@ -28980,18 +29018,18 @@ function parseTestActionResult(result) {
   };
 }
 function parsePackageFirewallActionResult(op, body) {
-  if (!isRecord$2(body)) {
+  if (!isRecord$3(body)) {
     return null;
   }
   let result;
-  if (isRecord$2(body.result)) {
+  if (isRecord$3(body.result)) {
     result = body.result;
-  } else if (isRecord$2(body.result_detail)) {
+  } else if (isRecord$3(body.result_detail)) {
     result = body.result_detail;
   } else {
     result = body;
   }
-  if (!isRecord$2(result)) {
+  if (!isRecord$3(result)) {
     return null;
   }
   if (op === "audit") {
@@ -29000,7 +29038,7 @@ function parsePackageFirewallActionResult(op, body) {
   if (op === "repair") {
     const pathRepairRequired = readStringArray(result.path_repair_required);
     if (pathRepairRequired.length > 0) {
-      const profile = isRecord$2(result.profile) ? result.profile : null;
+      const profile = isRecord$3(result.profile) ? result.profile : null;
       const manualPathRequired = profile?.manual_path_required === true;
       return {
         emptyState: false,
@@ -29022,13 +29060,13 @@ function parsePackageFirewallActionResult(op, body) {
   return null;
 }
 function readActionResultRecord(body) {
-  if (!isRecord$2(body)) {
+  if (!isRecord$3(body)) {
     return null;
   }
-  if (isRecord$2(body.result_detail)) {
+  if (isRecord$3(body.result_detail)) {
     return body.result_detail;
   }
-  if (isRecord$2(body.result)) {
+  if (isRecord$3(body.result)) {
     return body.result;
   }
   return body;
@@ -29057,7 +29095,7 @@ function parseInterceptProofSnapshot(body) {
   if (result === null) {
     return null;
   }
-  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$2) : [];
+  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$3) : [];
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
   const interceptProved = result.intercept_proved === true;
@@ -29066,7 +29104,7 @@ function parseInterceptProofSnapshot(body) {
   if (!hasProofContext && result.intercept_proved === void 0) {
     return null;
   }
-  const receipt = isRecord$2(body) && isRecord$2(body.receipt) ? body.receipt : null;
+  const receipt = isRecord$3(body) && isRecord$3(body.receipt) ? body.receipt : null;
   const receiptId = receipt !== null ? readString(receipt.id) : null;
   const timestamp2 = receipt !== null ? readString(receipt.timestamp) : null;
   const summary = interceptProved ? "Intercept test proved Guard blocked the package manager call." : "Intercept test finished without full proof. Review manager details below.";
@@ -31585,10 +31623,11 @@ function CategoryTabRaw({ receipts, onFilterCategory }) {
 }
 const CategoryTab = reactExports.memo(CategoryTabRaw);
 function WorkspacePageHeaderToolbar(props) {
-  if (!props.tabConfig && !props.actions) {
+  if (!props.tabConfig && !props.actions && !props.navigation) {
     return null;
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-page-header__toolbar", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: props.navigation ? "guard-page-header__toolbar guard-page-header__toolbar--nav" : "guard-page-header__toolbar", children: [
+    props.navigation ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-page-header__nav", children: props.navigation }) : null,
     props.tabConfig ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-page-header__tabs", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
       TabBar,
       {
@@ -31601,7 +31640,7 @@ function WorkspacePageHeaderToolbar(props) {
   ] });
 }
 function WorkspacePageHeader(props) {
-  const { eyebrow, title, description, actions } = props;
+  const { eyebrow, title, description, actions, navigation: navigation2 } = props;
   const tabConfig = props.tabs !== void 0 ? {
     tabs: props.tabs,
     activeTab: props.activeTab,
@@ -31613,7 +31652,7 @@ function WorkspacePageHeader(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: title }),
       description ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: description }) : null
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeaderToolbar, { tabConfig, actions })
+    /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeaderToolbar, { tabConfig, actions, navigation: navigation2 })
   ] }) });
 }
 function extensionPatternHref(extensionId, ruleId) {
@@ -33738,7 +33777,7 @@ function BulkDrawerShell(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "div",
     {
-      className: "fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-0 backdrop-blur-sm sm:items-center sm:p-4",
+      className: "fixed inset-0 z-50 flex items-end justify-center bg-black/30 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-sm sm:items-center sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))]",
       role: "dialog",
       "aria-modal": "true",
       "aria-labelledby": props.labelledBy,
@@ -33752,7 +33791,7 @@ function BulkDrawerShell(props) {
             event.preventDefault();
             props.onSubmit?.(event);
           },
-          className: "guard-fade-in flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl",
+          className: "guard-fade-in flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-h-[min(92dvh,100%)] sm:rounded-2xl",
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto px-5 py-6 sm:px-7", children: props.children }),
             props.footer ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-t border-slate-100 bg-white/95 px-5 py-3.5 backdrop-blur sm:px-7", children: props.footer }) : null
@@ -36266,6 +36305,55 @@ function BrowserGatePrompt() {
     }
   );
 }
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
+const SHOWN = 5;
+const MAX_SHOWN_PART = 240;
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+function tail(text2) {
+  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
+}
+function mayBeCut(path) {
+  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
+}
+function split(path) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+    cut: mayBeCut(path)
+  };
+}
+function pathsOf(value) {
+  const list = Array.isArray(value) ? value : [value];
+  return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
+}
+function driverArguments(input) {
+  const inner = recordOf(input?.arguments);
+  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
+}
+function browserFiles(item, card) {
+  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
+  if (input === null) return null;
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
+  const all = paths.map(split);
+  return {
+    direction: card.verb === "upload" ? "sends" : "saves",
+    files: all.slice(0, SHOWN),
+    more: Math.max(0, all.length - SHOWN),
+    moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN).filter((file) => file.cut).length
+  };
+}
 function CardRow(props) {
   const Icon = props.icon;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
@@ -36282,17 +36370,47 @@ function Flag({ tone, children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
 }
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" };
-function BrowserInputPreview({ card }) {
+const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
+function BrowserInputPreview({ card, files = null }) {
   const { element_preview: element, input_kind: kind, input_masked: masked } = card.detail;
-  const summary = browserInputSummary(card);
-  if (element === null && summary === null) return null;
+  const summary = files === null ? browserInputSummary(card) : null;
+  if (element === null && summary === null && files === null) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     element !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCursorArrowRays, label: "On", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: element }) }),
+    files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: summary }),
       masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard does not show what it types here." })
     ] })
   ] });
+}
+function BrowserFileRow({ files }) {
+  const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
+    files.files.map((file, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] font-semibold text-brand-dark", children: escapeBidi(file.name) }),
+      file.folder !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block break-all font-mono text-xs text-brand-dark/60", children: [
+        "in ",
+        escapeBidi(file.folder)
+      ] }),
+      file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
+      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
+    ] }, `${index}:${file.name}`)),
+    files.more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "text-xs text-brand-dark/60", children: [
+      "and ",
+      files.more,
+      " more ",
+      files.more === 1 ? "file" : "files",
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+        files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
+        " like a key or sign-in file"
+      ] }) }),
+      files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+        files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
+        " may be cut short, so the real name may differ"
+      ] }) })
+    ] })
+  ] }) });
 }
 const REACH = {
   shared: "Your signed-in sites and saved data are reachable.",
@@ -36618,7 +36736,7 @@ function ProviderQuietOffer(props) {
       props.offer.reason_label,
       "” from ",
       props.providerName,
-      ". Undo it on the Integrations page."
+      ". Undo it on the provider’s page in Settings > Browser."
     ] });
   }
   if (state === "gone") {
@@ -36718,19 +36836,58 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function asciiHost(host) {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return host.toLowerCase();
+  }
+}
+function SiteName({ label, domain }) {
+  const shown = label.split(/[/:]/, 1)[0] ?? label;
+  const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
+  const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
+  const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "span",
+      {
+        className: owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark",
+        title: label,
+        children: marked ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          host.slice(0, host.length - domain.length),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: domain }),
+          label.slice(host.length)
+        ] }) : label
+      }
+    )
+  ] });
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
+  const addressFlags = site.address_flags ?? [];
+  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
-    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] text-brand-dark", title: site.origin ?? void 0, children: label }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
-    (site.first_visit_in_task || site.left_granted_site) && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
+    showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+      addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
   ] });
 }
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
+function listedChip(files) {
+  if (files === null) return null;
+  if (files.direction === "sends") return "upload";
+  return "download";
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
+  const files = browserFiles(item, card);
+  const listed = listedChip(files);
+  const chips = card.risk_chips.filter((chip) => chip !== listed);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -36751,8 +36908,8 @@ function BrowserCallCard(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips: card.risk_chips })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
@@ -37123,7 +37280,7 @@ function record$3(value, label) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`Invalid ${label}`);
   return value;
 }
-function text(value, label, max = 256) {
+function text$1(value, label, max = 256) {
   if (typeof value !== "string" || value.length === 0 || value.length > max) throw new Error(`Invalid ${label}`);
   return value;
 }
@@ -37136,18 +37293,18 @@ function boolean(value, label) {
   return value;
 }
 function enumValue$1(value, label, values) {
-  const candidate = text(value, label, 64);
+  const candidate = text$1(value, label, 64);
   if (!values.includes(candidate)) throw new Error(`Invalid ${label}`);
   return candidate;
 }
 function id$1(value, label, pattern) {
-  const candidate = text(value, label).toLowerCase();
+  const candidate = text$1(value, label).toLowerCase();
   if (!pattern.test(candidate)) throw new Error(`Invalid ${label}`);
   return candidate;
 }
 function reasons(value, label) {
   if (!Array.isArray(value) || value.length > MAX_REASONS) throw new Error(`Invalid ${label}`);
-  return value.map((item, index) => text(item, `${label}[${index}]`, 128));
+  return value.map((item, index) => text$1(item, `${label}[${index}]`, 128));
 }
 function extensionItem(value, label) {
   const item = record$3(value, label);
@@ -37169,15 +37326,15 @@ function permissionItem(value, label) {
     local_state: enumValue$1(item.local_state, `${label}.local_state`, ["inherited", "enabled", "disabled"]),
     managed_state: enumValue$1(item.managed_state, `${label}.managed_state`, ["inherited", "enabled", "disabled"]),
     configurable: boolean(item.configurable, `${label}.configurable`),
-    fixed_reason: item.fixed_reason === null ? null : text(item.fixed_reason, `${label}.fixed_reason`, 2048),
+    fixed_reason: item.fixed_reason === null ? null : text$1(item.fixed_reason, `${label}.fixed_reason`, 2048),
     reason_codes: reasons(item.reason_codes, `${label}.reason_codes`)
   };
 }
 function normalizeEffectiveExtensionControlProjection(value) {
   const root = record$3(value, "extension projection");
-  const schemaVersion = text(root.schema_version, "projection.schema_version", 128);
+  const schemaVersion = text$1(root.schema_version, "projection.schema_version", 128);
   if (schemaVersion !== "guard.daemon.extension-control-projection.v1") throw new Error("Invalid extension projection schema");
-  const digest2 = text(root.catalog_digest, "projection.catalog_digest", 64);
+  const digest2 = text$1(root.catalog_digest, "projection.catalog_digest", 64);
   if (!DIGEST$2.test(digest2)) throw new Error("Invalid projection.catalog_digest");
   if (!Array.isArray(root.extensions) || root.extensions.length > MAX_EXTENSIONS) throw new Error("Invalid projection.extensions");
   if (!Array.isArray(root.permissions) || root.permissions.length > MAX_PERMISSIONS) throw new Error("Invalid projection.permissions");
@@ -39819,18 +39976,18 @@ function ContextReviewPanel({ item }) {
 function ReviewLastTimeCard({ detail }) {
   const { item, receipt, diff } = detail;
   if (!receipt || !receiptDescribesRequest(item, receipt)) return null;
+  const when = Number.isNaN(Date.parse(receipt.timestamp)) ? "" : ` ${formatRelativeTime(receipt.timestamp)}`;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-100 p-4 sm:p-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Last time" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-muted-foreground", children: approvalLeftActionStopped(receipt) ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      "You approved a similar action once ",
-      formatRelativeTime(receipt.timestamp),
+      "You approved a similar action once",
+      when,
       ", but it stayed stopped."
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       "You previously ",
       pastDecisionVerb(receipt.policy_decision),
       " a similar action",
-      " ",
-      formatRelativeTime(receipt.timestamp),
+      when,
       "."
     ] }) }),
     diff && diff.changed_fields.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-xl border border-slate-200/70 bg-slate-50 p-4", children: [
@@ -40984,7 +41141,7 @@ function discoveryFailureMessage(error, fallback) {
 }
 const CLI_ID_PATTERN = /^local-cli\.[a-z0-9]+(?:-[a-z0-9]+){0,8}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-function isRecord$1(value) {
+function isRecord$2(value) {
   return typeof value === "object" && value !== null;
 }
 function requiredString(value, field) {
@@ -41059,7 +41216,7 @@ function discoveryPollDelay(poll) {
 }
 async function waitForDiscoveryJob(cliId, initialJob, signal, readJson2) {
   const normalize = (body) => {
-    if (!isRecord$1(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
+    if (!isRecord$2(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
       throw new DiscoveryFailure("discovery_progress_invalid", "Guard could not read this discovery's progress. Reload this page, then try again.");
     }
     return body;
@@ -41220,7 +41377,7 @@ function normalizeCapabilityFields(value) {
   return result;
 }
 function normalizeMcpClassification(value) {
-  if (!isRecord$1(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
+  if (!isRecord$2(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
   const labels = [value.effect, value.data, value.destination, value.reversibility];
   if (!labels.every((label) => typeof label === "string" && /^[a-z-]{1,40}$/.test(label))) return void 0;
   const codes = (list) => Array.isArray(list) && list.length <= 16 && list.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
@@ -41236,7 +41393,7 @@ function normalizeMcpClassification(value) {
   };
 }
 function normalizeLocalCliItem(value) {
-  if (!isRecord$1(value)) throw new Error("Invalid local CLI item");
+  if (!isRecord$2(value)) throw new Error("Invalid local CLI item");
   const cliId = requiredString(value.cli_id, "id");
   if (!isLocalCliId(cliId)) throw new Error("Invalid local CLI id");
   const identityHash = requiredString(value.identity_hash, "identity");
@@ -41279,7 +41436,7 @@ function normalizeLocalCliItem(value) {
   };
 }
 function normalizeMcpCatalog(value) {
-  if (!isRecord$1(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
+  if (!isRecord$2(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
   const count2 = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= 1e4;
   if (!count2(value.pages) || !count2(value.listed_count) || !count2(value.known_count)) return null;
   if (value.listed_count > value.known_count) return null;
@@ -41289,7 +41446,7 @@ function normalizeMcpCatalog(value) {
   if (value.complete && reason !== null) return null;
   const changes = normalizeMcpCatalogChanges(value.changes);
   const skills = value.skills_catalog;
-  const skillsCatalog = isRecord$1(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
+  const skillsCatalog = isRecord$2(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
     declared: skills.declared,
     complete: skills.complete,
     stale: skills.stale,
@@ -41314,7 +41471,7 @@ function normalizeMcpCatalog(value) {
   };
 }
 function normalizeProviderCatalog(value) {
-  if (!isRecord$1(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
+  if (!isRecord$2(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
   return {
     provider: "composio",
     known_count: value.known_count,
@@ -41325,7 +41482,7 @@ function normalizeProviderCatalog(value) {
   };
 }
 function normalizeMcpCatalogChanges(value) {
-  if (!isRecord$1(value)) return void 0;
+  if (!isRecord$2(value)) return void 0;
   const result = { added: [], changed: [], removed: [], stale: [] };
   for (const key of ["added", "changed", "removed", "stale"]) {
     const names = value[key];
@@ -41337,7 +41494,7 @@ function normalizeMcpCatalogChanges(value) {
   return result;
 }
 function normalizeContinuity(value) {
-  if (!isRecord$1(value)) return null;
+  if (!isRecord$2(value)) return null;
   const status = value.status;
   if (status !== "applied" && status !== "pending_observation" && status !== "changed_identity" && status !== "locally_overridden" && status !== "removed" && status !== "stale") return null;
   return {
@@ -41374,7 +41531,7 @@ function optionalSourceLabel(value) {
   return value.trim().slice(0, 120) || null;
 }
 function normalizeLocalCliCommand(value) {
-  if (!isRecord$1(value)) throw new Error("Invalid local CLI command");
+  if (!isRecord$2(value)) throw new Error("Invalid local CLI command");
   const state = value.state;
   if (state !== "inherit" && state !== "allow" && state !== "review" && state !== "block") {
     throw new Error("Invalid local CLI command state");
@@ -41395,8 +41552,8 @@ function normalizeLocalCliCommand(value) {
   };
 }
 function normalizeLocalCliList(value) {
-  if (!isRecord$1(value)) throw new Error("Invalid local CLI list");
-  const cloud = isRecord$1(value.cloud) ? value.cloud : {};
+  if (!isRecord$2(value)) throw new Error("Invalid local CLI list");
+  const cloud = isRecord$2(value.cloud) ? value.cloud : {};
   const items = Array.isArray(value.items) ? value.items.flatMap((entry) => {
     try {
       return [normalizeLocalCliItem(entry)];
@@ -41416,9 +41573,9 @@ function normalizeLocalCliList(value) {
   const discoveryIssue = value.discovery_issue;
   const hostInventory = normalizeCodexHostInventory(value.host_inventory);
   let nativePublication;
-  if (isRecord$1(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
+  if (isRecord$2(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
     nativePublication = { state: publication.state, revision: revision2 };
-  } else if (isRecord$1(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
+  } else if (isRecord$2(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
     nativePublication = { state: "acknowledged", revision: revision2, generation: publication.generation };
   }
   return {
@@ -41619,7 +41776,7 @@ function suggestionMatchesQuery(item, needle) {
 async function readJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const record2 = isRecord$1(payload) ? payload : {};
+    const record2 = isRecord$2(payload) ? payload : {};
     const code = typeof record2.error === "string" ? record2.error : "local_cli_request_failed";
     const message = typeof record2.message === "string" && record2.message.trim() ? record2.message : response.status === 401 ? "Guard could not confirm this dashboard session. Reload this page, then try again." : "Guard could not update this custom extension.";
     throw new LocalCliApiError(code, message);
@@ -41638,7 +41795,7 @@ async function previewLocalCliMutation(payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   }));
-  if (!isRecord$1(body)) throw new Error("Invalid local CLI preview");
+  if (!isRecord$2(body)) throw new Error("Invalid local CLI preview");
   return { summary: requiredString(body.summary, "summary") };
 }
 async function recognizeLocalCli(command, options) {
@@ -41651,7 +41808,7 @@ async function recognizeLocalCli(command, options) {
       ...options?.refresh ? { refresh: true } : {}
     })
   }));
-  if (!isRecord$1(body)) throw new Error("Invalid local CLI recognition");
+  if (!isRecord$2(body)) throw new Error("Invalid local CLI recognition");
   const item = normalizeLocalCliItem(body.item);
   return {
     item,
@@ -41733,9 +41890,9 @@ async function fetchMcpProviderActions(cliId, options) {
       ...options.catalogToken ? { catalog_token: options.catalogToken } : {}
     })
   }));
-  if (!isRecord$1(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
+  if (!isRecord$2(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
   const actions = body.actions.map((entry) => {
-    if (!isRecord$1(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
+    if (!isRecord$2(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
       throw new Error("Invalid provider action evidence");
     }
     return {
@@ -43907,7 +44064,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-CESDbOUf.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-BgcuvaZs.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -44091,7 +44248,7 @@ function ApprovalCenterLayout(props) {
     dashboardEmbedsInDesktop(),
     dismissedUpdateVersion
   );
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-h-screen bg-white text-brand-dark", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-h-dvh bg-white text-brand-dark", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       ShellNavigation,
       {
@@ -44339,6 +44496,92 @@ function useRouteFocus(view, mainSelector = "main#main-content") {
       main.focus({ preventScroll: true });
     }
   }, [view, mainSelector]);
+}
+const BROWSER_CONNECT_PREFIX = "/extensions/browser/connect/";
+const CONNECT_HARNESSES = [
+  { id: "claude-code", label: "Claude Code" },
+  { id: "codex", label: "Codex" },
+  { id: "cursor", label: "Cursor" }
+];
+function parseBrowserConnectPath(pathname) {
+  if (!pathname.startsWith(BROWSER_CONNECT_PREFIX)) return null;
+  const parts = pathname.slice(BROWSER_CONNECT_PREFIX.length).split("/");
+  if (parts.length !== 2 || parts.some((part) => !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(part))) return null;
+  return { driver: parts[0], harness: parts[1] };
+}
+function browserConnectPath(target2) {
+  return `${BROWSER_CONNECT_PREFIX}${target2.driver}/${target2.harness}`;
+}
+class BrowserConnectError extends Error {
+  code;
+  status;
+  constructor(code, status, message) {
+    super(message ?? code);
+    this.name = "BrowserConnectError";
+    this.code = code;
+    this.status = status;
+  }
+}
+function isRecord$1(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function text(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+const ACTIONS = ["create_file", "add", "already_connected", "conflict", "unreadable"];
+function normalizePreview(payload) {
+  if (!isRecord$1(payload)) throw new BrowserConnectError("browser_answer_invalid", 200);
+  const driver = isRecord$1(payload.driver) ? payload.driver : {};
+  const harness = isRecord$1(payload.harness) ? payload.harness : {};
+  const action = ACTIONS.find((candidate) => candidate === payload.action);
+  const driverId = text(driver.id);
+  const harnessId = text(harness.id);
+  const settingsPath = text(payload.settings_path);
+  if (!action || driverId === null || harnessId === null || settingsPath === null) {
+    throw new BrowserConnectError("browser_answer_invalid", 200);
+  }
+  return {
+    driverId,
+    driverLabel: text(driver.label) ?? driverId,
+    harness: harnessId,
+    harnessLabel: text(harness.label) ?? harnessId,
+    settingsPath,
+    serverName: text(payload.server_name) ?? "",
+    entry: payload.entry ?? null,
+    action,
+    connectedAs: Array.isArray(payload.connected_as) ? payload.connected_as.flatMap((name) => text(name) === null ? [] : [name]) : [],
+    problem: text(payload.problem),
+    isolatedProfile: payload.isolated_profile === true,
+    beforeSha256: text(payload.before_sha256),
+    restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
+    challenge: text(payload.challenge)
+  };
+}
+async function post(path, body) {
+  const response = await fetchBrowserProtectionApi(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !isRecord$1(payload)) {
+    const code = isRecord$1(payload) && typeof payload.error === "string" ? payload.error : "browser_request_failed";
+    const message = isRecord$1(payload) ? text(payload.message) ?? void 0 : void 0;
+    throw new BrowserConnectError(code, response.status, message);
+  }
+  return payload;
+}
+async function previewBrowserConnect(target2) {
+  return normalizePreview(await post("/v1/browser/drivers/connect/preview", { ...target2 }));
+}
+async function confirmBrowserConnect(preview) {
+  if (preview.challenge === null) throw new BrowserConnectError("browser_nothing_to_change", 400);
+  await post("/v1/browser/drivers/connect", {
+    driver: preview.driverId,
+    harness: preview.harness,
+    before_sha256: preview.beforeSha256,
+    proof: preview.challenge
+  });
 }
 const SERVICE_RECOVERY_PROTOCOL = "hol-guard-recovery.v1";
 const SERVICE_RECOVERY_BRIDGE_SCHEMA = "hol-guard-dashboard-recovery.v1";
@@ -44652,37 +44895,41 @@ function PulseApprovalOverlay() {
   )) });
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-BFSU3UFg.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-CzQz2645.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BKZ9Qm0m.js"), true ? __vite__mapDeps([3,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-CRfhXK2h.js"), true ? __vite__mapDeps([5,6,7,8,9,10,11]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-Ch1xxloB.js"), true ? __vite__mapDeps([12,13,14,11,15]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-B809pWnP.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-llEFqhiO.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-D4FopMVx.js"), true ? __vite__mapDeps([5,6,7,8,9,10,11]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DZ73izqI.js"), true ? __vite__mapDeps([12,13,14,11,15]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-C1DGlyEY.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-D1Y1w2X1.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-SVdBsiGq.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BplG390Z.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-s3YY3K5_.js"), true ? __vite__mapDeps([20,21,13]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-BRoi7WN7.js"), true ? __vite__mapDeps([20,21,13]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-C8pH2vvl.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-Tsr4lwRW.js").then((n) => n.d), true ? __vite__mapDeps([22,21]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-BtEo6CWK.js").then((n) => n.d), true ? __vite__mapDeps([22,21]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-6kFaPU0X.js"), true ? __vite__mapDeps([23,14]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-DhFsL5QO.js"), true ? __vite__mapDeps([23,14]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-Ce52cepC.js"), true ? __vite__mapDeps([24,9,10,25]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-C_TLRL3E.js"), true ? __vite__mapDeps([24,9,10,25]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace--J8YxmmP.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-BEsBou22.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+);
+const BrowserConnectPage = lazyWorkspace(
+  "browser-connect-page",
+  () => __vitePreload(() => import("./chunks/browser-connect-page-DcRBELtG.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-D1WSSTb9.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-DWBTIltK.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -44844,6 +45091,7 @@ function App() {
   useRouteFocus(view);
   const requestId = parseRequestId(pathname);
   const appDetailHarness = parseAppDetail(pathname);
+  const browserConnect = parseBrowserConnectPath(pathname);
   const [requests, setRequests] = reactExports.useState({ kind: "loading" });
   const [detail, setDetail] = reactExports.useState({ kind: "idle" });
   const [detailRefreshKey, setDetailRefreshKey] = reactExports.useState(0);
@@ -45565,7 +45813,7 @@ function App() {
           }
         ) }) : null,
         appDetailContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: appDetailContent }) }),
-        extensionsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsWorkspace, { runtime: runtime2.kind === "ready" ? runtime2.snapshot : null, onRefreshRuntime: refreshStateAfterAction, onNavigate: navigate }) }) }),
+        extensionsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: browserConnect ? /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserConnectPage, { target: browserConnect, onNavigate: navigate }, `${browserConnect.driver}/${browserConnect.harness}`) : /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsWorkspace, { runtime: runtime2.kind === "ready" ? runtime2.snapshot : null, onRefreshRuntime: refreshStateAfterAction, onNavigate: navigate }) }) }),
         protectionRepairContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProtectionRepairPage, { onNavigate: navigate }) }) }),
         settingsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           SettingsWorkspace,
@@ -45747,7 +45995,7 @@ export {
   isApprovalProofSubmitDisabled as bF,
   buildApprovalProofCredentials as bG,
   changeCloudReviewSettings as bH,
-  isRecord$5 as bI,
+  isRecord$6 as bI,
   HiMiniArrowTopRightOnSquare as bJ,
   engineLabel as bK,
   HiMiniPauseCircle as bL,
@@ -45829,7 +46077,7 @@ export {
   approvalGateCooldownLabel as cW,
   getDefaultExportFromCjs as cX,
   React as cY,
-  HiMiniInformationCircle as cZ,
+  HiMiniArrowUp as cZ,
   HiMiniTrash as c_,
   HiMiniAcademicCap as ca,
   HiMiniArrowLeft as cb,
@@ -45858,7 +46106,7 @@ export {
   withHarnessPosturePatch as cy,
   updateSettings as cz,
   HiMiniCircleStack as d,
-  refreshMcpInventory as d$,
+  connectorSetupMatch as d$,
   fetchExtensionCatalog as d0,
   ExtensionControlApiError as d1,
   normalizeExtensionCatalogSummary as d2,
@@ -45869,33 +46117,33 @@ export {
   fetchExtensionCatalogV2Api as d7,
   localPermissionDraftState as d8,
   setLocalPermissionDraftState as d9,
-  customExtensionDisplayName as dA,
-  previewLocalCliMutation as dB,
-  applyLocalCliMutation as dC,
-  LOCAL_CLI_CAPABILITIES as dD,
-  loadLocalCliCommands as dE,
-  DiscoveryFailure as dF,
-  readJson as dG,
-  enrollablePackageScriptCommands as dH,
-  seenSuggestionMeta as dI,
-  looksLikeProjectRelocatePaste as dJ,
-  packageScriptFilterNeedle as dK,
-  initialAddCommand as dL,
-  suggestedPackageScriptExtensions as dM,
-  filterExtensionSuggestions as dN,
-  suggestedHarnessExtensions as dO,
-  suggestedSeenExtensions as dP,
-  keepsPackageScriptCatalog as dQ,
-  prefillSuggestedStates as dR,
-  recognizeLocalCli as dS,
-  preferredPackageScriptExtension as dT,
-  looksLikePackageScriptPaste as dU,
-  enrollmentCommandStates as dV,
-  isBulkApproveGateReady as dW,
-  fetchLocalCliList as dX,
-  normalizeLocalCliList as dY,
-  unreviewedToolChangeCount as dZ,
-  connectorSetupMatch as d_,
+  shortIdentity as dA,
+  customExtensionDisplayName as dB,
+  previewLocalCliMutation as dC,
+  applyLocalCliMutation as dD,
+  LOCAL_CLI_CAPABILITIES as dE,
+  loadLocalCliCommands as dF,
+  DiscoveryFailure as dG,
+  readJson as dH,
+  enrollablePackageScriptCommands as dI,
+  seenSuggestionMeta as dJ,
+  looksLikeProjectRelocatePaste as dK,
+  packageScriptFilterNeedle as dL,
+  initialAddCommand as dM,
+  suggestedPackageScriptExtensions as dN,
+  filterExtensionSuggestions as dO,
+  suggestedHarnessExtensions as dP,
+  suggestedSeenExtensions as dQ,
+  keepsPackageScriptCatalog as dR,
+  prefillSuggestedStates as dS,
+  recognizeLocalCli as dT,
+  preferredPackageScriptExtension as dU,
+  looksLikePackageScriptPaste as dV,
+  enrollmentCommandStates as dW,
+  isBulkApproveGateReady as dX,
+  fetchLocalCliList as dY,
+  normalizeLocalCliList as dZ,
+  unreviewedToolChangeCount as d_,
   extensionPolicyAuthorityUnchanged as da,
   newExtensionPolicyDraftIdentity as db,
   extensionPolicyDraftIsDirty as dc,
@@ -45911,168 +46159,175 @@ export {
   treatmentLabel as dm,
   useResolvedApprovalGate as dn,
   groupPermissionsByFamily as dp,
-  LocalCliApiError as dq,
-  hasSuggestedRules as dr,
-  approvalProofRecentlySatisfied as ds,
-  StyledSelect as dt,
-  bulkCommandState as du,
-  fetchLocalCliApi as dv,
-  ExtensionBrandMark as dw,
-  fetchMcpProviderActions as dx,
-  connectorSetupReady as dy,
-  shortIdentity as dz,
+  HiMiniInformationCircle as dq,
+  LocalCliApiError as dr,
+  hasSuggestedRules as ds,
+  approvalProofRecentlySatisfied as dt,
+  StyledSelect as du,
+  bulkCommandState as dv,
+  fetchLocalCliApi as dw,
+  ExtensionBrandMark as dx,
+  fetchMcpProviderActions as dy,
+  connectorSetupReady as dz,
   HiMiniSquares2X2 as e,
-  sponsoredProviderIds as e$,
-  connectorGroupOutcome as e0,
-  allowedEarlierVersion as e1,
-  startGuardCloudConnect as e2,
-  extensionEffectiveState as e3,
-  permissionEffectiveState as e4,
-  fetchExtensionControlApi as e5,
-  permissionForRule as e6,
-  refreshEffectiveExtensionControls as e7,
-  discoveryFamily as e8,
-  fetchExtensionDiscoveryApi as e9,
-  CODEX_HOST_FALLBACK as eA,
-  CONFIGURED_CONNECTIONS_FALLBACK as eB,
-  readExtensionDetailUrlState as eC,
-  parseProtectionRoute as eD,
-  canonicalExtensionId as eE,
-  extensionDetailHref as eF,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as eG,
-  addCustomExtensionPrefillHref as eH,
-  acknowledgeDegradedExtensionControlAuthority as eI,
-  recoverExtensionControlAuthority as eJ,
-  connectorSetupLinkFromSearch as eK,
-  addCustomExtensionHref as eL,
-  HiMiniCog6Tooth as eM,
-  HiMiniWindow as eN,
-  HiMiniSignal as eO,
-  HiMiniUserCircle as eP,
-  fetchBrowserProtectionApi as eQ,
-  loadCurrentDashboardBuild as eR,
-  isProviderId as eS,
-  DASHBOARD_LOCATION_EVENT as eT,
-  parseDiscoveryProjection as eU,
-  joinDiscoveryPlacements as eV,
-  ProviderIntegrationApiError as eW,
-  safeHttpsUrl as eX,
-  previewProviderConnect as eY,
-  connectProvider as eZ,
-  undoProviderQuiet as e_,
-  discoveryMeasurementPath as ea,
-  featuredWindowLabel as eb,
-  sponsoredCardLabel as ec,
-  useProviderPlacements as ed,
-  shelfCells as ee,
-  advertiseUrl as ef,
-  startCancelableDiscoveryJob as eg,
-  waitForMcpDiscoveryJob as eh,
-  isLocalCliId as ei,
-  localCliHref as ej,
-  fetchPluginUpdatesApi as ek,
-  filterCodexHostApps as el,
-  connectorWorkspaceItems as em,
-  customExtensionNeedsReview as en,
-  profileSetupCommand as eo,
-  customExtensionBadge as ep,
-  extensionDisplayName as eq,
-  catalogRowSecondLine as er,
-  extensionStateLabel as es,
-  HiMiniFunnel as et,
-  discoveryFailureMessage as eu,
-  orderCatalogRows as ev,
-  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as ew,
-  inFeedSlotIndexes as ex,
-  fetchDiscoveryPlacements as ey,
-  refreshCodexHostInventory as ez,
+  connectProvider as e$,
+  refreshMcpInventory as e0,
+  connectorGroupOutcome as e1,
+  allowedEarlierVersion as e2,
+  startGuardCloudConnect as e3,
+  extensionEffectiveState as e4,
+  permissionEffectiveState as e5,
+  fetchExtensionControlApi as e6,
+  permissionForRule as e7,
+  refreshEffectiveExtensionControls as e8,
+  discoveryFamily as e9,
+  refreshCodexHostInventory as eA,
+  CODEX_HOST_FALLBACK as eB,
+  CONFIGURED_CONNECTIONS_FALLBACK as eC,
+  readExtensionDetailUrlState as eD,
+  parseProtectionRoute as eE,
+  canonicalExtensionId as eF,
+  extensionDetailHref as eG,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as eH,
+  addCustomExtensionPrefillHref as eI,
+  acknowledgeDegradedExtensionControlAuthority as eJ,
+  recoverExtensionControlAuthority as eK,
+  connectorSetupLinkFromSearch as eL,
+  addCustomExtensionHref as eM,
+  HiMiniCog6Tooth as eN,
+  HiMiniWindow as eO,
+  HiMiniSignal as eP,
+  HiMiniUserCircle as eQ,
+  browserConnectPath as eR,
+  fetchBrowserProtectionApi as eS,
+  loadCurrentDashboardBuild as eT,
+  isProviderId as eU,
+  DASHBOARD_LOCATION_EVENT as eV,
+  parseDiscoveryProjection as eW,
+  joinDiscoveryPlacements as eX,
+  ProviderIntegrationApiError as eY,
+  safeHttpsUrl as eZ,
+  previewProviderConnect as e_,
+  fetchExtensionDiscoveryApi as ea,
+  discoveryMeasurementPath as eb,
+  featuredWindowLabel as ec,
+  sponsoredCardLabel as ed,
+  useProviderPlacements as ee,
+  shelfCells as ef,
+  advertiseUrl as eg,
+  startCancelableDiscoveryJob as eh,
+  waitForMcpDiscoveryJob as ei,
+  isLocalCliId as ej,
+  localCliHref as ek,
+  fetchPluginUpdatesApi as el,
+  filterCodexHostApps as em,
+  connectorWorkspaceItems as en,
+  customExtensionNeedsReview as eo,
+  profileSetupCommand as ep,
+  customExtensionBadge as eq,
+  extensionDisplayName as er,
+  catalogRowSecondLine as es,
+  extensionStateLabel as et,
+  HiMiniFunnel as eu,
+  discoveryFailureMessage as ev,
+  orderCatalogRows as ew,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as ex,
+  inFeedSlotIndexes as ey,
+  fetchDiscoveryPlacements as ez,
   fetchWithGuardAuth as f,
-  fetchCloudExceptionRequests as f$,
-  joinProviderPlacements as f0,
-  fetchProviderDetail as f1,
-  fetchProviderList as f2,
-  HiMiniCheckBadge as f3,
-  runHarnessAction as f4,
-  GuardHarnessActionError as f5,
-  HiMiniRocketLaunch as f6,
-  fetchGuardApi as f7,
-  formatHarnessCommand as f8,
-  appModes as f9,
-  ApprovalProofInline as fA,
-  HiMiniCloudArrowDown as fB,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fC,
-  fetchPackageFirewallStatus as fD,
-  runPackageAudit as fE,
-  resolveSupplyChainAuditFailure as fF,
-  runPackageSync as fG,
-  GuardOperationTimeoutError as fH,
-  startPackageFirewallConnect as fI,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fJ,
-  repairSupplyChainProtection as fK,
-  runPackageFirewallAction as fL,
-  parseInterceptProofSnapshot as fM,
-  activatePackageFirewallRuntime as fN,
-  EntitlementNotice as fO,
-  chooseSupplyChainAuditFolder as fP,
-  fetchReceipts as fQ,
-  lazyWorkspace as fR,
-  scopeLabel as fS,
-  HiMiniCloudArrowUp as fT,
-  HiMiniCodeBracket as fU,
-  HiMiniUsers as fV,
-  HiMiniIdentification as fW,
-  policyActionLabel as fX,
-  createCloudExceptionRequest as fY,
-  HiMiniPuzzlePiece as fZ,
-  fetchCloudExceptions as f_,
-  fetchApprovalPage as fa,
-  fetchPolicy as fb,
-  appSetupTarget as fc,
-  guardActionPresentation as fd,
-  DEFAULT_FILTER_STATE as fe,
-  filterEvidence as ff,
-  sortEvidence as fg,
-  computeMetrics as fh,
-  CommandActivityWorkspace as fi,
-  EvidenceFilterBar as fj,
-  EvidenceInsightStrip as fk,
-  EvidenceActionList as fl,
-  EvidenceActionDetail as fm,
-  policyIdentityKey as fn,
-  clearLabelForScope as fo,
-  HiMiniChartBar as fp,
-  isSupplyChainAuditIncomplete as fq,
-  isSupplyChainAuditEvidence as fr,
-  readString$1 as fs,
-  IconActionButton as ft,
-  HiMiniBugAnt as fu,
-  ActivationSummary as fv,
-  ActionResultPanel as fw,
-  fetchSupplyChainBundle as fx,
-  closeOnEscape as fy,
-  ConnectFlowCard as fz,
+  HiMiniPuzzlePiece as f$,
+  undoProviderQuiet as f0,
+  sponsoredProviderIds as f1,
+  joinProviderPlacements as f2,
+  fetchProviderDetail as f3,
+  fetchProviderList as f4,
+  HiMiniCheckBadge as f5,
+  runHarnessAction as f6,
+  GuardHarnessActionError as f7,
+  HiMiniRocketLaunch as f8,
+  fetchGuardApi as f9,
+  closeOnEscape as fA,
+  ConnectFlowCard as fB,
+  ApprovalProofInline as fC,
+  HiMiniCloudArrowDown as fD,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fE,
+  fetchPackageFirewallStatus as fF,
+  runPackageAudit as fG,
+  resolveSupplyChainAuditFailure as fH,
+  runPackageSync as fI,
+  GuardOperationTimeoutError as fJ,
+  startPackageFirewallConnect as fK,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fL,
+  repairSupplyChainProtection as fM,
+  runPackageFirewallAction as fN,
+  parseInterceptProofSnapshot as fO,
+  activatePackageFirewallRuntime as fP,
+  EntitlementNotice as fQ,
+  chooseSupplyChainAuditFolder as fR,
+  fetchReceipts as fS,
+  lazyWorkspace as fT,
+  scopeLabel as fU,
+  HiMiniCloudArrowUp as fV,
+  HiMiniCodeBracket as fW,
+  HiMiniUsers as fX,
+  HiMiniIdentification as fY,
+  policyActionLabel as fZ,
+  createCloudExceptionRequest as f_,
+  formatHarnessCommand as fa,
+  appModes as fb,
+  fetchApprovalPage as fc,
+  fetchPolicy as fd,
+  appSetupTarget as fe,
+  guardActionPresentation as ff,
+  DEFAULT_FILTER_STATE as fg,
+  filterEvidence as fh,
+  sortEvidence as fi,
+  computeMetrics as fj,
+  CommandActivityWorkspace as fk,
+  EvidenceFilterBar as fl,
+  EvidenceInsightStrip as fm,
+  EvidenceActionList as fn,
+  EvidenceActionDetail as fo,
+  policyIdentityKey as fp,
+  clearLabelForScope as fq,
+  HiMiniChartBar as fr,
+  isSupplyChainAuditIncomplete as fs,
+  isSupplyChainAuditEvidence as ft,
+  readString$1 as fu,
+  IconActionButton as fv,
+  HiMiniBugAnt as fw,
+  ActivationSummary as fx,
+  ActionResultPanel as fy,
+  fetchSupplyChainBundle as fz,
   HiMiniComputerDesktop as g,
-  PaginationControls as g0,
-  PolicyStatField as g1,
-  HiMiniInbox as g2,
-  HiMiniQueueList as g3,
-  Surface as g4,
-  HiMiniEllipsisHorizontal as g5,
-  HiMiniMinus as g6,
-  HiMiniWrench as g7,
-  HiMiniArrowLongRight as g8,
-  HiMiniArrowUpCircle as g9,
-  fetchReleaseFeedApi as ga,
-  fetchMcpPolicyRequest as gb,
-  resolveMcpPolicyRequest as gc,
-  HiMiniDocumentPlus as gd,
-  HiMiniArrowUpRight as ge,
-  HiMiniArrowUp as gf,
-  HiMiniChevronLeft as gg,
-  HiMiniArrowDown as gh,
-  runAuditRemediation as gi,
-  isBlockedGuardAction as gj,
-  isSupplyChainScannerEvidence as gk,
+  fetchCloudExceptions as g0,
+  fetchCloudExceptionRequests as g1,
+  PaginationControls as g2,
+  PolicyStatField as g3,
+  HiMiniInbox as g4,
+  HiMiniQueueList as g5,
+  Surface as g6,
+  HiMiniEllipsisHorizontal as g7,
+  HiMiniMinus as g8,
+  HiMiniWrench as g9,
+  HiMiniArrowLongRight as ga,
+  HiMiniArrowUpCircle as gb,
+  fetchReleaseFeedApi as gc,
+  previewBrowserConnect as gd,
+  confirmBrowserConnect as ge,
+  BrowserConnectError as gf,
+  dashboardSessionScope as gg,
+  readGuardToken as gh,
+  CONNECT_HARNESSES as gi,
+  fetchMcpPolicyRequest as gj,
+  resolveMcpPolicyRequest as gk,
+  HiMiniDocumentPlus as gl,
+  HiMiniArrowUpRight as gm,
+  HiMiniChevronLeft as gn,
+  HiMiniArrowDown as go,
+  runAuditRemediation as gp,
+  isBlockedGuardAction as gq,
+  isSupplyChainScannerEvidence as gr,
   HiMiniMagnifyingGlass as h,
   HiMiniListBullet as i,
   jsxRuntimeExports as j,

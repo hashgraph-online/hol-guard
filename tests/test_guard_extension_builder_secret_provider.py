@@ -121,6 +121,26 @@ def test_artifact_directory_requires_secret_provider(tmp_path: Path, capsys: pyt
     assert "--artifact-dir requires --secret-provider" in str(result)
 
 
+def test_provider_artifacts_require_destinations_within_the_root(tmp_path: Path) -> None:
+    root = tmp_path / "artifacts"
+    root.mkdir()
+    separate = tmp_path / "separate"
+    separate.mkdir()
+    linked = root / "docs"
+    try:
+        linked.symlink_to(separate, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlinks are unavailable.")
+
+    with pytest.raises(extension_builder_secret_provider.BuilderError, match="would leave its artifact directory"):
+        extension_builder_secret_provider._write_artifacts(
+            root, {root / "manifest.json": "{}", linked / "example.md": "# Example"}
+        )
+
+    assert not (root / "manifest.json").exists()
+    assert not list(separate.iterdir())
+
+
 def test_secret_provider_artifact_names_preserve_distinct_slugs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

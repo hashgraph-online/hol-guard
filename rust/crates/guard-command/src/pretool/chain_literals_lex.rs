@@ -13,6 +13,19 @@ pub(super) enum Token {
 /// Shell words and list operators. `None` for any construct that can run
 /// code, group commands, branch or expand in ways this pass does not model.
 pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
+    tokenize_with(chars, false)
+}
+
+/// [`tokenize`] that also reads `||` as a list separator, written as
+/// [`Token::Sequence`]. Only a pass that asks what runs before a step, never
+/// whether it runs or what it binds, may use it: a step after `||` is skipped
+/// when the one before it succeeds, but whenever it runs it runs after every
+/// step written before it, exactly as after `;`.
+pub(super) fn tokenize_ordered(chars: &[char]) -> Option<Vec<Token>> {
+    tokenize_with(chars, true)
+}
+
+fn tokenize_with(chars: &[char], or_list: bool) -> Option<Vec<Token>> {
     let mut tokens = Vec::new();
     let mut start: Option<usize> = None;
     let mut index = 0usize;
@@ -22,7 +35,15 @@ pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
         let next = chars.get(index + 1).copied();
         let operator = match c {
             ' ' | '\t' => Some(None),
+            // A line break ends a list item like `;`, except where the shell
+            // reads on: after an operator, a blank line, or a leading `do`,
+            // `then` or `else`.
+            '\n' if continues(chars, start.map(|from| &chars[from..index]), &tokens) => Some(None),
+            '\n' => Some(Some((Token::Sequence, 1))),
             '|' if previous == Some('>') => None,
+            '|' if or_list && next == Some('|') && chars.get(index + 2) != Some(&'|') => {
+                Some(Some((Token::Sequence, 2)))
+            }
             '|' if matches!(next, Some('|' | '&')) => return None,
             '|' => Some(Some((Token::Pipe, 1))),
             '&' if next == Some('&') => Some(Some((Token::And, 2))),
@@ -48,9 +69,21 @@ pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
         }
         start.get_or_insert(index);
         index = match c {
+            // A line continuation joins words this pass would read apart.
+            '\\' if next == Some('\n') => return None,
             '\\' => index + 2,
-            '\'' => index + 1 + chars[index + 1..].iter().position(|&c| c == '\'')? + 1,
-            '"' => double_quoted_end(chars, index + 1)?,
+            // A quoted line break is part of the word, which the word scans
+            // would read apart; inside double quotes `\` and a break vanish.
+            '\'' | '"' => {
+                let end = match c {
+                    '\'' => index + 1 + chars[index + 1..].iter().position(|&c| c == '\'')? + 1,
+                    _ => double_quoted_end(chars, index + 1)?,
+                };
+                if chars[index..end].contains(&'\n') {
+                    return None;
+                }
+                end
+            }
             '$' => expansion_end(chars, index)?,
             _ => index + 1,
         };
@@ -62,6 +95,22 @@ pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
         tokens.push(Token::Word(word, chars.len()));
     }
     Some(tokens)
+}
+
+/// Whether a line break after `word`, the word it ends if any, lets the
+/// list item go on. With no pending word, the break follows a blank, an
+/// operator or another break, and the last token decides. A word ends the
+/// item unless it is the item's leading `do`, `then` or `else`, after which
+/// the shell reads the body's command.
+fn continues(chars: &[char], word: Option<&[char]>, tokens: &[Token]) -> bool {
+    let (word, before) = match (word, tokens.split_last()) {
+        (Some(word), _) => (word, tokens),
+        (None, Some((&Token::Word(start, end), before))) => (&chars[start..end], before),
+        (None, _) => return true,
+    };
+    let leading = !matches!(before.last(), Some(Token::Word(..) | Token::Pipe));
+    let word: String = word.iter().collect();
+    leading && matches!(word.as_str(), "do" | "then" | "else")
 }
 
 /// The index after the closing quote of a double-quoted string starting at

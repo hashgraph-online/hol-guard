@@ -53,6 +53,15 @@ impl ResidentRelayAuthority {
         self
     }
 
+    /// Managed mode started the protocol relay in this process: allowed calls cover the driver's
+    /// command to their destination (`browser_relay_cover.rs`).
+    pub(crate) fn covering(mut self, managed: bool) -> Self {
+        if managed {
+            self.page.cover_protocol_commands();
+        }
+        self
+    }
+
     /// Before the session's first call only: wait for the lane the startup
     /// gate found not ready.
     pub(super) fn warm_up(&mut self) {
@@ -175,10 +184,20 @@ impl ResidentRelayAuthority {
     /// closes for the tens of milliseconds the daemon takes to republish its
     /// policy snapshot and reopens without being asked; a hook defers to the
     /// daemon over that window, while the relay has nobody to defer to.
+    /// A store an approval re-signed ahead of the published generation is
+    /// waited on the same way, without asking the daemon, which republishes
+    /// it on its own.
     pub(super) fn rekick(&mut self, output: Option<&[u8]>, deadline: Instant) -> bool {
         let Some(code) = output.and_then(defer::defer_code) else {
             return false;
         };
+        if crate::mcp_relay_lane::republishing(&code) {
+            if remaining(deadline) < WARM_UP_POLL + super::MINIMUM_TIMEOUT {
+                return false;
+            }
+            std::thread::sleep(WARM_UP_POLL);
+            return true;
+        }
         let Some(kick) = self.kick.as_mut() else {
             return false;
         };

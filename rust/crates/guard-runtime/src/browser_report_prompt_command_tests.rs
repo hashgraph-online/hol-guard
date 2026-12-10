@@ -9,7 +9,8 @@ fn store(home: &std::path::Path) -> Connection {
     connection
         .execute_batch(
             "create table approval_requests (request_id text primary key, harness text, \
-             action_envelope_json text, decision_v2_json text, risk_signals_json text)",
+             action_envelope_json text, decision_v2_json text, risk_signals_json text, \
+             browser_intent_json text)",
         )
         .unwrap();
     connection
@@ -18,7 +19,7 @@ fn store(home: &std::path::Path) -> Connection {
 fn insert(connection: &Connection, request_id: &str, envelope: Value, decision: Value) {
     connection
         .execute(
-            "insert into approval_requests values (?1, 'claude-code', ?2, ?3, ?4)",
+            "insert into approval_requests values (?1, 'claude-code', ?2, ?3, ?4, null)",
             params![
                 request_id,
                 envelope.to_string(),
@@ -319,7 +320,7 @@ fn a_cursor_call_is_reported_by_its_launched_package() {
     ] {
         connection
             .execute(
-                "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]')",
+                "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]', null)",
                 params![request_id, envelope(command).to_string()],
             )
             .unwrap();
@@ -333,4 +334,42 @@ fn a_cursor_call_is_reported_by_its_launched_package() {
         unlisted["error"]["code"], "not_a_browser_call",
         "{unlisted}"
     );
+}
+
+/// A relay-wrapped launch is stored cut short, so the report takes the server the hook filed.
+#[test]
+fn a_relayed_cursor_call_is_reported_by_its_filed_server() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let envelope = json!({
+        "action_type": "mcp_tool",
+        "tool_name": "browser_navigate",
+        "raw_payload_redacted": {
+            "hook_event_name": "beforeMCPExecution",
+            "command": "/opt/guard/bin/hol-guard-runtime mcp-relay /opt/guard/bin/python3 -m \
+                        codex_plugin_scanner.cli guard cursor-mcp-proxy --server-name playwright…",
+            "tool_name": "browser_navigate",
+            "tool_input": {"url": "https://shop.example.com/"},
+        },
+    });
+    let intent = json!({"mcp_server_name": "@playwright/mcp", "mcp_tool_name": "browser_navigate"});
+    connection
+        .execute(
+            "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]', ?3)",
+            params!["req-r1", envelope.to_string(), intent.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "insert into approval_requests values (?1, 'cursor', ?2, '{}', '[]', null)",
+            params!["req-r2", envelope.to_string()],
+        )
+        .unwrap();
+    let reply = report(home.path(), "req-r1");
+    assert_eq!(
+        reply["skeleton"]["driver"], "browser.playwright-mcp",
+        "{reply}"
+    );
+    let unfiled = report(home.path(), "req-r2");
+    assert_eq!(unfiled["error"]["code"], "not_a_browser_call", "{unfiled}");
 }

@@ -54,7 +54,6 @@ const ASK_MODE: &str = "ask";
 
 const HARNESS_UNSUPPORTED: &str = "mcp_relay_harness_unsupported";
 const RUNTIME_SUPERSEDED: &str = "mcp_relay_runtime_superseded";
-const WORKSPACE_INVALID: &str = "mcp_relay_workspace_invalid";
 const EVIDENCE_UNDRAINED: &str = "mcp_relay_evidence_undrained";
 const BINDING_INCOMPLETE: &str = "mcp_relay_binding_incomplete";
 const IDENTITY_FAILED: &str = "mcp_relay_identity_failed";
@@ -115,6 +114,11 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// the call fails closed until the resident is restarted.
     #[serde(default)]
     pub(crate) browser_page: Option<BrowserPageV1>,
+    /// BP-T057: set by a relay that knows no page, has no call in flight and has not probed for
+    /// this call, so the resident may ask for the driver's page probe before it reviews a call a
+    /// site grant could cover. Sent only when set.
+    #[serde(default)]
+    pub(crate) browser_page_probe: bool,
     /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]
@@ -361,7 +365,7 @@ fn admit(
         .workspace
         .as_deref()
         .unwrap_or(&request.hash_workspace);
-    let workspace = settled_directory(candidate)?;
+    let workspace = crate::mcp_relay_ready::settled_directory(candidate)?;
     let (snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
@@ -380,18 +384,6 @@ fn admit(
         binding,
         session,
     })
-}
-
-/// `Path.resolve(strict=True)` of a directory, as the lane settles it.
-fn settled_directory(candidate: &str) -> Result<String, &'static str> {
-    let resolved = std::fs::canonicalize(Path::new(candidate)).map_err(|_| WORKSPACE_INVALID)?;
-    if !resolved.is_dir() {
-        return Err(WORKSPACE_INVALID);
-    }
-    resolved
-        .into_os_string()
-        .into_string()
-        .map_err(|_| WORKSPACE_INVALID)
 }
 
 #[path = "mcp_relay_decide_ask.rs"]

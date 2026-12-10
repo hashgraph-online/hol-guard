@@ -14,7 +14,7 @@ from typing import Any, TextIO
 from ..harness_context import HarnessContext
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
-from ..hook_review.hook_fail_closed import fail_closed_response
+from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
 from ..hook_review.hook_worker import HookWorker
 from ..hook_review.hook_worker_unavailable import withhold_structured_destination, withholds_structured_destination
 from ..native_hook_availability import (
@@ -35,12 +35,6 @@ from .native_hook_exit_code import native_hook_verdict_exit_code
 
 _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 
-# Harnesses whose bounded hook bridge prints this command's output to the
-# harness as is. Their daemon route renders the review into the harness's own
-# wire format, so the CLI renders it the same way.
-_BRIDGE_RENDERED_HARNESSES = frozenset(
-    {"cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "qoder", "zcode"}
-)
 _RENDER_FAILURE_REASON = "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."
 _BRIDGE_BLOCK_REASON = "HOL Guard blocked this action."
 # What writing a finished answer is allowed to take when the review itself has
@@ -87,21 +81,27 @@ def _bridge_hook_output(
     guard_home: Path | None,
     deadline: float | None,
 ) -> tuple[str, str, int]:
-    """The stdout, stderr and exit status a bridge-rendered harness reads.
+    """Ask Rust for CLI output, with a bounded mixed-version adapter.
 
-    The resident reshapes the daemon's answer into the harness's wire format.
-    When it cannot, the harness gets the fixed fail-closed payload its bridge
-    writes for an outage; nothing reads the answer in Python.
-
-    ``deadline`` is expected to carry the delivery floor already, as
-    :func:`emit_hook_review` applies it on the way in.
+    The resident owns event posture and output selection. The adapter accepts
+    only a typed Rust document and keeps the old resident's passive ``{}``
+    shape quiet while that resident remains in circulation.
     """
 
     rendered = native_cli_hook_emit(
-        canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline
+        canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline, document=True
     )
     if rendered is not None:
         stdout, stderr, exit_code = rendered.get("stdout"), rendered.get("stderr"), rendered.get("exit_code")
+        if "stderr" not in rendered and isinstance(rendered.get("policy_action"), str):
+            # Earlier residents printed an empty document for passive events.
+            if (
+                not response
+                and stdout == "{}"
+                and not hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
+            ):
+                return "", "", 0
+            stderr = ""
         if (
             isinstance(stdout, str)
             and isinstance(stderr, str)
@@ -114,20 +114,25 @@ def _bridge_hook_output(
     # already carries that floor - ``emit_hook_review`` applies it before this
     # runs - so flooring it again here would hand the fail-closed render a
     # second full budget and let it land past the hook's own deadline.
-    if canonical == "muse":
-        return native_stderr_hook_failure(canonical, event_name, _BRIDGE_BLOCK_REASON, deadline=deadline)
-    if canonical == "hermes":
-        return _failure_output(
-            canonical,
-            event_name,
-            _BRIDGE_BLOCK_REASON,
-            deadline=deadline,
-            reason_code="native_hook_render_unavailable",
+    mode = CLI_BRIDGE_OUTAGE.get(canonical)
+    if mode is None:
+        pauses = hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
+        if not response and not pauses:
+            return "", "", 0
+        fallback = fail_closed_response(canonical, event_name, guard_home=guard_home, deadline=deadline)
+        # Claude only reads a hook document on exit zero, including a block.
+        code = (
+            0
+            if canonical == "claude-code"
+            else native_hook_verdict_exit_code(canonical, "block" if pauses else "allow", event_name=event_name)
         )
+        return json.dumps(fallback, ensure_ascii=True, separators=(",", ":")), "", code
+    if mode == "block_stderr":
+        return native_stderr_hook_failure(canonical, event_name, _BRIDGE_BLOCK_REASON, deadline=deadline)
     return _failure_output(
         canonical,
         event_name,
-        _RENDER_FAILURE_REASON,
+        _BRIDGE_BLOCK_REASON if mode == "block_document" else _RENDER_FAILURE_REASON,
         deadline=deadline,
         reason_code="native_hook_render_unavailable",
     )
@@ -313,53 +318,17 @@ def emit_hook_review(
     """
 
     canonical = _canonical_harness_name(harness)
-    deadline = _delivery_deadline(deadline)
-    if canonical in _BRIDGE_RENDERED_HARNESSES:
-        stdout, stderr, exit_code = _bridge_hook_output(
-            canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline
-        )
-        stream = output_stream or sys.stdout
-        if stdout:
-            _ = stream.write(stdout + "\n")
-        if stderr:
-            # The verdict is already on stdout; a closed stderr must not turn
-            # the supplementary reason into a second, failing answer.
-            with suppress(OSError, ValueError):
-                print(stderr, file=sys.stderr)
-        return exit_code
-    if not response and not hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline):
-        # An empty answer to an event that cannot pause the turn carries no
-        # decision; writing nothing lets the harness continue on its own.
-        return 0
-    # Every other caller reads the daemon's response document; a hook caller
-    # need not pass --json to receive a parseable one. The resident prints it
-    # with secrets masked and the signed approval link the user is meant to
-    # open intact, and names the status the harness reads with it.
-    rendered = native_cli_hook_emit(
-        canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline, document=True
+    stdout, stderr, exit_code = _bridge_hook_output(
+        canonical, response, event_name=event_name, guard_home=guard_home, deadline=_delivery_deadline(deadline)
     )
-    stdout = rendered.get("stdout") if rendered is not None else None
-    exit_code = rendered.get("exit_code") if rendered is not None else None
     stream = output_stream or sys.stdout
-    if isinstance(stdout, str) and isinstance(exit_code, int) and not isinstance(exit_code, bool):
-        # stdout is the harness delivery channel; the ephemeral approval
-        # link must reach the operator intact.
+    if stdout:
+        # This channel delivers the signed approval link to the operator.
         _ = stream.write(stdout + "\n")  # codeql[py/clear-text-logging-sensitive-data]
-        return exit_code
-    # Without the resident nothing reads the answer here: the harness gets the
-    # fixed fail-closed document, and the exit status follows the outage
-    # policy the bridges' fixed payload uses: block an event that may pause
-    # the turn, and let any other continue.
-    fallback = fail_closed_response(canonical, event_name, guard_home=guard_home, deadline=deadline)
-    _ = stream.write(json.dumps(fallback, ensure_ascii=True, separators=(",", ":")) + "\n")
-    if canonical == "claude-code":
-        # Claude reads a hook's JSON only on exit 0; any other status discards
-        # the document, a PostToolUse block and its reason included.
-        return 0
-    policy_action = (
-        "block" if hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline) else "allow"
-    )
-    return native_hook_verdict_exit_code(canonical, policy_action, event_name=event_name)
+    if stderr:
+        with suppress(OSError, ValueError):
+            print(stderr, file=sys.stderr)
+    return exit_code
 
 
 def route_native_hook(

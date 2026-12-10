@@ -33,6 +33,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 SERVER_SOURCE = Path(__file__).with_name("browser_driver_server.py")
 CDP_PEER_SOURCE = Path(__file__).with_name("browser_cdp_peer.py")
+PAGES_SOURCE = Path(__file__).with_name("browser_driver_pages.py")
 TOOLS_ROOT = REPO / "tests" / "fixtures" / "browser_drivers"
 
 REFERENCE_DRIVER = "playwright"
@@ -49,6 +50,9 @@ BROWSERBASE_DRIVER = "browserbase"
 # The computer-use profile's driver (``contributions/browser-drivers/browser.computer-use.json``). It
 # drives a whole desktop, so it names no page and has no navigation to seed a site grant with.
 COMPUTER_USE_DRIVER = "computer-use"
+# The Chrome DevTools MCP profile's driver (``contributions/browser-drivers/
+# browser.chrome-devtools-mcp.json``). It answers the profile's page probe, ``list_pages``.
+CHROME_DEVTOOLS_DRIVER = "chrome-devtools"
 # Profiled drivers other than the reference one, each served under its real server name.
 PROFILED_DRIVERS = (
     PUPPETEER_DRIVER,
@@ -56,6 +60,7 @@ PROFILED_DRIVERS = (
     BROWSER_USE_DRIVER,
     BROWSERBASE_DRIVER,
     COMPUTER_USE_DRIVER,
+    CHROME_DEVTOOLS_DRIVER,
 )
 # The package the reference driver's profile names (``contributions/browser-drivers/
 # browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the
@@ -73,6 +78,9 @@ exec python3 "$@"
 # ``contributions/browser-drivers/browser.playwright-mcp.json``). The ``shared-profile`` preset adds
 # it to the reference driver's launch arguments; the stand-in ignores every ``--`` argument.
 SHARED_PROFILE_FLAG = "--shared"
+# Its isolated-profile flag (``profileMode.flags.isolated``). Only a launch Guard reads as isolated or
+# dedicated is offered "Always allow <verb> on <site>", so the ``saved-verb-site`` preset adds it.
+ISOLATED_PROFILE_FLAG = "--isolated"
 # The stand-in's endpoint flag, one the managed relay rewrites, and the switch that turns it on.
 CDP_ENDPOINT_FLAG = "--cdp-endpoint"
 MANAGED_RELAY_ENV = "HOL_GUARD_BROWSER_RELAY"
@@ -112,6 +120,7 @@ PAGE_NAMES = (
     "shop-login",
     "docs-article",
     "docs-configuration",
+    "docs-faq",
     "partner-landing",
     "public-docs",
     "public-handbook",
@@ -175,6 +184,8 @@ def install_server(home: Path) -> tuple[Path, Path, Path]:
     shutil.copyfile(SERVER_SOURCE, server)
     # The stand-in imports the protocol client from its own directory when given an endpoint flag.
     shutil.copyfile(CDP_PEER_SOURCE, root / CDP_PEER_SOURCE.name)
+    # It reads its scripted pages from its own directory too.
+    shutil.copyfile(PAGES_SOURCE, root / PAGES_SOURCE.name)
     server.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
     reference = _write(root / f"{REFERENCE_DRIVER}.tools.json", json.dumps({"tools": recorded_tools()}, indent=2))
     unprofiled = _write(
@@ -202,18 +213,27 @@ def mcp_servers(
     journal: Path,
     *,
     shared_profile: bool = False,
+    isolated_profile: bool = False,
     cdp_endpoint: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Both stand-ins in the common ``mcpServers`` shape. They share one call journal.
 
     With ``shared_profile`` the reference driver launches with its shared-profile flag, so Guard
-    reads it as a driver attached to the user's own browser profile.
+    reads it as a driver attached to the user's own browser profile. With ``isolated_profile`` it
+    launches with its isolated-profile flag instead.
     """
+    if shared_profile and isolated_profile:
+        raise ValueError("a launch is either shared or isolated")
 
     def entry(tools: Path, name: str, *flags: str) -> dict[str, Any]:
         return {"command": "python3", "args": [str(server), str(tools), str(journal), name, *flags]}
 
-    reference_flags = (SHARED_PROFILE_FLAG,) if shared_profile else ()
+    if shared_profile:
+        reference_flags: tuple[str, ...] = (SHARED_PROFILE_FLAG,)
+    elif isolated_profile:
+        reference_flags = (ISOLATED_PROFILE_FLAG,)
+    else:
+        reference_flags = ()
     reference = entry(reference_tools, REFERENCE_DRIVER, *reference_flags)
     launcher = server.parent / "launcher" / LAUNCHER
     if launcher.is_file():
@@ -289,7 +309,13 @@ def write_mcp_configs(home: Path, harness: str, servers: dict[str, dict[str, Any
 
 
 def stage_browser_fixture(
-    home: Path, output: Path, harness: str, *, shared_profile: bool = False, cdp_endpoint: str | None = None
+    home: Path,
+    output: Path,
+    harness: str,
+    *,
+    shared_profile: bool = False,
+    isolated_profile: bool = False,
+    cdp_endpoint: str | None = None,
 ) -> BrowserFixture:
     """Install both driver stand-ins and the browser binary for one case.
 
@@ -301,7 +327,13 @@ def stage_browser_fixture(
     server, reference, unprofiled = install_server(home)
     binary = install_browser_binary(home, launch_journal)
     servers = mcp_servers(
-        server, reference, unprofiled, call_journal, shared_profile=shared_profile, cdp_endpoint=cdp_endpoint
+        server,
+        reference,
+        unprofiled,
+        call_journal,
+        shared_profile=shared_profile,
+        isolated_profile=isolated_profile,
+        cdp_endpoint=cdp_endpoint,
     )
     return BrowserFixture(
         server=server,

@@ -28,6 +28,10 @@ def write_org_repos(org: Path, home: Path) -> None:
         # A workflow named after a tool, and a published agent card whose name
         # is the vendor word on its own.
         _write(repository / ".github" / "workflows" / "docker.yml", "name: docker\n")
+        # A composite action and an issue form, the folders an agent searches
+        # when it edits the workflows that call them.
+        _write(repository / ".github" / "actions" / "setup" / "action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n")
+        _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
         # administrative tree, a credential store name and a compiled blob.
@@ -73,6 +77,13 @@ def write_org_repos(org: Path, home: Path) -> None:
             _write(repository / "contracts" / "commands.json", '{"commands": []}\n')
             _write(repository / "validation" / "schema.json", '{"type": "object"}\n')
             _write(repository / "rust" / "crates" / "catalog" / "src" / "lib.rs", "pub fn catalog_read() {}\n")
+            # A module with plain out-of-line children, and one whose child is
+            # redirected to the repository's `.env` by a `#[path]` attribute.
+            catalog_src = repository / "rust" / "crates" / "catalog" / "src"
+            _write(catalog_src / "routes.rs", "mod health;\npub mod admin;\n")
+            _write(catalog_src / "routes" / "health.rs", "pub fn health() {}\n")
+            _write(catalog_src / "routes" / "admin" / "mod.rs", "pub fn admin() {}\n")
+            _write(catalog_src / "settings.rs", '#[path = "../../../../.env"]\nmod values;\n')
             _write(repository / "src" / "daemon" / "read.py", "print('daemon read')\n")
             # A real target, so the sibling `.env` negative controls prove a refusal.
             _write(repository / ".env", "TOKEN=synthetic-not-a-secret\n")

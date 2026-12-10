@@ -11,6 +11,7 @@ import signal
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from .browser_cases import BROWSER_CATALOG
 from .catalog import CATALOG, CONNECTOR_CATALOG, load_catalog
@@ -48,9 +49,15 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         "--native-route",
         metavar="PROVIDER/MODEL",
-        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2)",
+        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2 or mistral/devstral-latest)",
     )
     run.add_argument("--sdk-root", type=Path, help="Pinned SDK directory for --native-luna-route (default: from omp)")
+    run.add_argument(
+        "--fallback-route",
+        metavar="PROVIDER/MODEL",
+        help="Open-weight native OMP backend the rest of a core run moves to once most recent case attempts "
+        "are inference errors (for example mistral/devstral-latest)",
+    )
     run.add_argument("--case", action="append", dest="cases", help="Targeted runs are never full-profile qualification")
     run.add_argument("--timeout", type=float, default=300, help="Per-scenario host deadline in seconds")
     run.add_argument(
@@ -110,10 +117,19 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--work-root", type=Path, help="Parent for newly created disposable fixtures")
     run.add_argument(
         "--profile",
-        choices=("core", "contained-bun-vitest", "full-tasks", "approval-retry", "connector-setup", "browser"),
+        choices=(
+            "core",
+            "contained-bun-vitest",
+            "full-tasks",
+            "approval-retry",
+            "connector-setup",
+            "browser",
+            "isolated-account",
+        ),
         default="core",
         help="Complete core qualification, the additive contained Bun/Vitest profile, full developer tasks, "
-        "the approve-then-retry lane, the connector-setup lane or the browser lane (only core qualifies a merge)",
+        "the approve-then-retry lane, the connector-setup lane, the browser lane or the isolated-account lane "
+        "(only core qualifies a merge; isolated-account needs a host prepared by isolated_account_setup.sh)",
     )
     run.add_argument(
         "--full-task-mode",
@@ -230,6 +246,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     qualify.add_argument("--effort", choices=("medium", "high", "low"), default="medium")
     qualify.add_argument("--native-route", help="Explicit pinned native OMP backend (default: Luna)")
+    qualify.add_argument(
+        "--fallback-route",
+        default="mistral/devstral-latest",
+        help="Open-weight native OMP backend a run moves to when the primary lane check fails "
+        "or a round is lost to inference errors; 'none' turns the swap off (default: mistral/devstral-latest)",
+    )
     qualify.add_argument("--cache-root", type=Path, default=Path.home() / ".cache" / "hol-guard-gauntlet")
     qualify.add_argument(
         "--run-root",
@@ -352,6 +374,12 @@ def main(argv: list[str] | None = None) -> int:
 
             backend = parse_backend(args.native_route)
             args.native_luna_route = True
+        if args.fallback_route is not None:
+            from .luna_route import parse_backend
+
+            parse_backend(args.fallback_route)
+            if not args.native_luna_route or args.profile != "core":
+                raise ValueError("--fallback-route needs a native route and the core profile")
         if args.native_luna_route:
             if args.provider_url or args.model or args.provider_identity or args.allow_loopback_provider:
                 raise ValueError("--native-luna-route selects the provider, model, identity and loopback itself")
@@ -416,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         from .runner import run_suite
 
         route_health: Callable[[], str | None] | None = None
+        breaker = None
         with contextlib.ExitStack() as stack:
             if args.native_luna_route:
                 from .luna_route import NativeLunaRoute
@@ -436,6 +465,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 provider = route.provider(max_rounds=args.max_inference_rounds, timeout=min(args.timeout, 120))
                 route_health = route.health
+                if args.fallback_route is not None:
+                    breaker = _route_breaker(args, stack, provider, route_health, backend)
+                    route_health = breaker.health
             else:
                 provider = {
                     "base_url": args.provider_url,
@@ -474,6 +506,7 @@ def main(argv: list[str] | None = None) -> int:
                     fail_fast=args.fail_fast,
                     case_retries=args.case_retries,
                     route_health=route_health,
+                    breaker=breaker,
                     host_slots=args.host_slots,
                     slot_dir=args.slot_dir,
                     max_load=args.max_load,
@@ -497,6 +530,37 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
 
+def _route_breaker(
+    args: argparse.Namespace,
+    stack: contextlib.ExitStack,
+    provider: dict[str, Any],
+    health: Callable[[], str | None],
+    backend: tuple[str, str] | None,
+) -> Any:
+    """A breaker that starts the fallback adapter only when the run needs it."""
+    from .luna_route import BACKEND, BACKENDS, NativeLunaRoute, parse_backend, sdk_root_for
+    from .route_breaker import RouteBreaker
+
+    fallback = parse_backend(args.fallback_route)
+    if fallback == (backend or BACKEND):
+        return RouteBreaker(provider, health=health, start_fallback=None)
+    efforts = BACKENDS[fallback]
+    effort = args.reasoning_effort if args.reasoning_effort in efforts else efforts[0]
+
+    def start() -> tuple[dict[str, Any], Callable[[], str | None]]:
+        from . import lane_preflight
+
+        # Adapter readiness proves only a listening socket; one real exchange proves the
+        # fallback can answer before every remaining case is committed to it.
+        lane_preflight.check_lane(sdk_root_for(args.omp, args.sdk_root), effort=effort, backend=fallback)
+        route = stack.enter_context(
+            NativeLunaRoute(omp=args.omp, sdk_root=args.sdk_root, effort=effort, backend=fallback)
+        )
+        return route.provider(max_rounds=args.max_inference_rounds, timeout=min(args.timeout, 120)), route.health
+
+    return RouteBreaker(provider, health=health, start_fallback=start, fallback_name="/".join(fallback))
+
+
 def _run_harness(args: argparse.Namespace) -> int:
     """Drive a non-omp agent CLI; inference goes through that CLI's own login."""
     if (
@@ -508,6 +572,7 @@ def _run_harness(args: argparse.Namespace) -> int:
         or args.model
         or args.reasoning_effort
         or args.omp
+        or args.fallback_route
     ):
         raise ValueError("--harness uses the CLI's own login and model; omit provider, Luna and omp options")
     if (

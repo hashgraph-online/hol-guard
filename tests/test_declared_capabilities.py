@@ -1,0 +1,253 @@
+import json
+from pathlib import Path
+
+from codex_plugin_scanner.capabilities import extract_declared_capabilities
+from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
+from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.scanner import scan_plugin
+
+
+def _package(manifest: dict[str, object]) -> NormalizedPackage:
+    return NormalizedPackage(
+        ecosystem=Ecosystem.MCP,
+        package_kind="mcp-server",
+        root_path=Path("."),
+        components={"tools": ("search",), "skills": ("SKILL.md",)},
+        raw_manifest=manifest,
+    )
+
+
+def test_extracts_bounded_capabilities_without_secret_values() -> None:
+    capabilities = extract_declared_capabilities(
+        (
+            _package(
+                {
+                    "tools": {"search": {}, "write": {}},
+                    "resources": ["docs"],
+                    "env": {"API_TOKEN": "live-secret", "HOME": r"C:\Profiles\alice\project"},
+                    "remotes": [{"url": "https://Example.test/mcp?token=secret"}],
+                    "permissions": ["calendar.read"],
+                    "sideEffects": ["writes_files"],
+                }
+            ),
+        )
+    )
+
+    assert "tools:search" in capabilities
+    assert "tools:write" in capabilities
+    assert "resources:docs" in capabilities
+    assert "environment_keys:HOME" in capabilities
+    assert "network_destinations:https://example.test" in capabilities
+    assert "account_scopes:calendar.read" in capabilities
+    assert "side_effects:writes_files" in capabilities
+    assert all("live-secret" not in item for item in capabilities)
+    assert all("alice" not in item for item in capabilities)
+
+
+def test_extracts_capability_flags_and_is_deterministic() -> None:
+    package = _package({"capabilities": {"tools": {}, "prompts": True}, "command": "node server.js"})
+
+    first = extract_declared_capabilities((package,))
+    second = extract_declared_capabilities((package,))
+
+    assert first == second
+    assert "capability:tools" in first
+    assert "capability:prompts" in first
+    assert "commands:node" in first
+
+
+def test_scanner_carries_declared_mcp_capabilities_into_result(tmp_path: Path) -> None:
+    (tmp_path / "server.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "demo": {
+                        "command": "node server.js",
+                        "env": {"DEMO_MODE": "1"},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    assert "commands:node" in result.declared_capabilities
+    assert "environment_keys:DEMO_MODE" in result.declared_capabilities
+
+
+def test_network_claims_ignore_paths_headers_and_malformed_urls() -> None:
+    package = _package(
+        {
+            "servers": {
+                "demo": {
+                    "url": "https://example.test/mcp/private-access-key",
+                    "args": ["--key", "sk-live-value"],
+                    "env": {"CUSTOM_VALUE": "hunter2value"},
+                    "headers": [{"name": "X-Custom", "value": "Bearer header-value"}],
+                }
+            },
+            "remotes": [
+                {"url": "https://example.test/mcp?token=query-value"},
+                {"url": "//scheme.example.test/mcp"},
+            ],
+            "endpoint": "https://[broken",
+            "resources": ["https://example.test/resource?token=resource-value"],
+            "paths": [r"C:\Users\alice\project"],
+            "url": "https://[2001:db8::1]:8443/mcp",
+            "credential_url": "Bearer abc123",
+            "credential_key": "sk-live-value",
+            "command": "AWS_SECRET=abc123 node server.js",
+            "subprocesses": ["DATABASE_URL=postgres://user:pw@db/app node worker.js"],
+            "env": ["FOO=abc123", "DB=postgres://user:pw@db/app"],
+            "prompt": "Use password hunter2 here",
+            "hooks": ["run.sh --auth Bearer abc123"],
+            "commands": {"run": {"args": ["--password=hunter2"]}},
+        }
+    )
+
+    capabilities = extract_declared_capabilities((package,))
+
+    assert "network_destinations:https://example.test" in capabilities
+    assert "network_destinations:https://[2001:db8::1]:8443" in capabilities
+    assert "network_destinations:scheme.example.test" in capabilities
+    assert "resources:https://example.test" in capabilities
+    assert "file_paths:<user>\\project" in capabilities
+    assert all("private-access-key" not in item for item in capabilities)
+    assert all("sk-live-value" not in item for item in capabilities)
+    assert all("hunter2value" not in item for item in capabilities)
+    assert all("header-value" not in item for item in capabilities)
+    assert all("query-value" not in item for item in capabilities)
+    assert all("resource-value" not in item for item in capabilities)
+    assert all("alice" not in item for item in capabilities)
+    assert "commands:node" in capabilities
+    assert "subprocesses:node" in capabilities
+    assert "environment_keys:FOO" in capabilities
+    assert "hooks:run.sh" in capabilities
+    assert all("abc123" not in item for item in capabilities)
+    assert all("hunter2" not in item for item in capabilities)
+    assert all("abc123" not in item for item in capabilities)
+    assert all("sk-live" not in item for item in capabilities)
+
+
+def test_command_paths_are_redacted() -> None:
+    home_path = "/" + "home/example-user/bin/helper"
+    package = _package({"command": f"MODE=demo {home_path}"})
+
+    capabilities = extract_declared_capabilities((package,))
+
+    assert "commands:/<user>/bin/helper" in capabilities
+    assert all("example-user" not in item for item in capabilities)
+    assert all("password" not in item for item in capabilities)
+    assert all("postgres://" not in item for item in capabilities)
+    assert all("abc123" not in item for item in capabilities)
+    assert all("hunter2" not in item for item in capabilities)
+
+
+def test_windows_path_redaction_preserves_non_user_paths() -> None:
+    windows_home = "C:" + r"\Users\alice\project"
+    program_files = "C:" + r"\Program Files\App\bin"
+    package = _package(
+        {
+            "paths": [windows_home, program_files],
+        }
+    )
+
+    capabilities = extract_declared_capabilities((package,))
+
+    assert "file_paths:<user>\\project" in capabilities
+    assert r"file_paths:C:\Program Files\App\bin" in capabilities
+
+
+def test_allowed_tools_string_is_split_into_tool_claims() -> None:
+    package = _package({"allowed-tools": "Read, Grep, Bash(git status:*)"})
+
+    capabilities = extract_declared_capabilities((package,))
+
+    assert "tools:Read" in capabilities
+    assert "tools:Grep" in capabilities
+    assert "tools:Bash(git status:*)" in capabilities
+
+
+def test_skill_frontmatter_capabilities_are_preserved(tmp_path: Path) -> None:
+    skill = tmp_path / "SKILL.md"
+    skill.write_text(
+        "---\nname: demo\nallowed-tools: [search]\npermissions: [calendar.read]\n---\n# Demo\n",
+        encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="skill", cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    assert "tools:search" in result.declared_capabilities
+    assert "account_scopes:calendar.read" in result.declared_capabilities
+
+
+def test_codex_plugin_includes_host_owned_mcp_and_skill_declarations(tmp_path: Path) -> None:
+    codex_manifest_dir = tmp_path / ("." + "codex-plugin")
+    codex_manifest_dir.mkdir()
+    (codex_manifest_dir / "plugin.json").write_text('{"name":"demo"}', encoding="utf-8")
+    (tmp_path / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"demo": {"command": "node server.js"}}}),
+        encoding="utf-8",
+    )
+    skill = tmp_path / "skills" / "demo" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: demo\ntools: [search]\n---\n# Demo\n", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    assert "commands:node" in result.declared_capabilities
+    assert "tools:search" in result.declared_capabilities
+
+
+def test_cyclic_manifest_values_are_bounded() -> None:
+    cyclic: list[object] = []
+    cyclic.append(cyclic)
+
+    capabilities = extract_declared_capabilities((_package({"tools": cyclic}),))
+
+    assert all(not item.startswith("tools:") for item in capabilities)
+
+
+def test_aliased_manifest_work_is_bounded() -> None:
+    nested: object = ["search"]
+    for _ in range(8):
+        nested = [nested] * 20
+
+    capabilities = extract_declared_capabilities((_package({"tools": nested}),))
+
+    assert all(not item.startswith("tools:") for item in capabilities)
+
+
+def test_capability_name_traversal_respects_shared_budget() -> None:
+    package = _package({"capabilities": {f"capability-{index}": {} for index in range(10_000)}})
+
+    capabilities = extract_declared_capabilities((package,))
+
+    assert len([item for item in capabilities if item.startswith("capability:")]) <= 512
+
+
+def test_universal_payload_keeps_manifest_secrets_out_of_public_snapshot(tmp_path: Path) -> None:
+    (tmp_path / "server.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "demo": {
+                        "command": "TOKEN=secret-value node server.js",
+                        "env": ["CUSTOM=another-secret"],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    payload = build_json_payload(result)
+    serialized = json.dumps(payload)
+
+    assert "secret-value" not in serialized
+    assert "another-secret" not in serialized
+    assert payload["universal"]["capabilitySnapshot"]["declared"]

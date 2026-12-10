@@ -11,6 +11,8 @@ mod arithmetic;
 pub(super) mod body;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_home.rs"]
+mod home;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
 
@@ -97,9 +99,7 @@ fn unrolled<'a>(
     home_dir: Option<&str>,
     place: Place,
 ) -> Option<(String, &'a str)> {
-    let home = home_dir
-        .map(|home| home.trim_end_matches('/'))
-        .filter(|home| home.starts_with('/') && home.len() > 1 && safe_value(home));
+    let home = home_dir.and_then(home::header_home);
     if command
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
@@ -113,7 +113,7 @@ fn unrolled<'a>(
         return None;
     }
     let rest = keyword(rest, "in")?;
-    let (mut words, literal_brackets, rest) = header_words(rest, home)?;
+    let (mut words, literal_brackets, rest) = header_words(rest, home.as_deref())?;
     if words.is_empty() {
         return None;
     }
@@ -201,7 +201,19 @@ fn unrolled<'a>(
     // written-out `cd ..` would prove the later commands in the wrong place.
     // A body that reads the variable, or carries shell state from pass to
     // pass, is written out once per word, which the word bound keeps finite.
+    // A link one pass leaves is state the next pass's write can follow:
+    // `git checkout links; gh pr view 12 > l/policy.json` writes through the
+    // checked-out link on the second pass, so a body that both writes and can
+    // leave a link is written out for every pass too.
+    let body_text = items
+        .iter()
+        .map(|(text, _)| text.to_string())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let links_reach_a_later_write =
+        body_text.contains('>') && crate::native_command_controls::may_leave_a_link(&body_text);
     let same_every_pass = passes.is_none()
+        && !links_reach_a_later_write
         && !items
             .iter()
             .any(|(text, _)| body::reads_the_variable(text) || carries_state(text));
@@ -226,6 +238,12 @@ fn unrolled<'a>(
     let patterned = !literal_brackets && words.iter().any(|word| word.contains(['*', '?', '[']));
     let spaced = literal_brackets || words.iter().any(|word| word.contains([' ', '\t']));
     if patterned && spaced {
+        return None;
+    }
+    // A pattern is written out once however many names it matches, so the
+    // later passes a link from an earlier one can redirect are not in the
+    // unrolled text at all.
+    if patterned && links_reach_a_later_write {
         return None;
     }
     // A word written inside a substitution is read by a shell of its own,
