@@ -61,6 +61,11 @@ fn pytest_runs_get_quiet_flags_after_the_command_word() {
             "pytest tests_a && pytest -q tests_b",
             "pytest -q --no-header tests_a && pytest -q tests_b",
         ),
+        // A redirection's `&` is no command boundary.
+        (
+            "pytest tests >log 2>&1 && pytest docs <&0",
+            "pytest -q --no-header tests >log 2>&1 && pytest -q --no-header docs <&0",
+        ),
     ] {
         assert_eq!(quiet(command).as_deref(), Some(expected), "{command}");
     }
@@ -90,6 +95,10 @@ fn commands_it_cannot_quiet_keep_their_bytes() {
         "echo python -m pytest tests",
         "pytest tests && printf '%s\\n' foo\\;pytest tests",
         "echo $(pytest tests)",
+        // Flags after a redirection are still the run's own.
+        "pytest tests 2>&1 -q",
+        "pytest tests &>log --no-header",
+        "pytest tests >&2 -xq",
     ] {
         assert_eq!(quiet(command), None, "{command}");
     }

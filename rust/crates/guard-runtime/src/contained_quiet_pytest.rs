@@ -116,15 +116,23 @@ fn already_quiet(word: &str) -> bool {
 }
 
 /// The byte ranges of the simple commands in `command`, split at unquoted
-/// `;`, `&`, `|`, `(`, `)` and newlines. `None` for unbalanced quotes.
+/// `;`, `&`, `|`, `(`, `)` and newlines. The `&` of a redirection (`2>&1`,
+/// `<&0`, `&>log`) stays inside its command. `None` for unbalanced quotes.
 fn segments(command: &str) -> Option<Vec<(usize, usize)>> {
+    let bytes = command.as_bytes();
     let mut found = Vec::new();
     let mut quote = None;
     let mut start = 0;
-    for (index, byte) in command.bytes().enumerate() {
+    for (index, &byte) in bytes.iter().enumerate() {
+        let redirection = byte == b'&'
+            && (index
+                .checked_sub(1)
+                .is_some_and(|before| b"<>".contains(&bytes[before]))
+                || bytes.get(index + 1) == Some(&b'>'));
         match quote {
             Some(mark) if byte == mark => quote = None,
             Some(_) => {}
+            None if redirection => {}
             None if byte == b'\'' || byte == b'"' => quote = Some(byte),
             None if b";&|()\n".contains(&byte) => {
                 found.push((start, index));
