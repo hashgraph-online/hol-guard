@@ -205,29 +205,54 @@ def pause_native_pre_tool_for_approval(
                 relay_launch=launch,
             )
         return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
-    package_candidate = facts["package_review_reason"] is not None
+    plan_inputs: dict[str, object] = {
+        "custom_blocked": False,
+        "policy_binding_valid": True,
+        "exact_command_blocked": False,
+        "saved_decision": saved is not None,
+        "custom_response": custom is not None,
+        "reuse": reuse_hint,
+        "containment_receipt_only": facts["receipt_only"],
+        "package_response": facts["package_review_reason"] is not None,
+        "retry_peek": peek and reuse_hint is not None,
+    }
     try:
-        disposition = native_hook_review_pause(
-            {
-                "custom_blocked": False,
-                "policy_binding_valid": True,
-                "exact_command_blocked": command_block is not None,
-                "saved_decision": saved is not None,
-                "custom_response": custom is not None,
-                "reuse": reuse_hint,
-                "containment_receipt_only": facts["receipt_only"],
-                "package_response": package_candidate,
-                "retry_peek": peek and reuse_hint is not None,
-            },
-            guard_home=guard_home,
-            deadline=deadline,
-        )
+        plan = native_hook_review_pause(plan_inputs, guard_home=guard_home, deadline=deadline)
     except NativeHookReviewPauseError:
         return _policy_binding_failed(harness, native_result, guard_home)
-    if disposition == "exact_command_block" and command_block is not None:
-        return command_block
-    if disposition == "exact_command_block":
-        return _policy_binding_failed(harness, native_result, guard_home)
+    disposition = plan.action
+    reuse = None
+    if disposition == "reuse":
+        reuse = native_review_settle(
+            store,
+            harness=harness,
+            tool_name=facts["tool_name"],
+            artifact_id=facts["artifact_id"],
+            launch_target=facts["launch_target"],
+            workspace=workspace,
+            identity=identity,
+            spend=claim_saved_approval and not peek,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            peek=peek,
+            spend_before_ms=spend_before_ms,
+        )
+        if reuse is None:
+            # Another attempt may have spent the approval since the peek.
+            if deadline is not None and time.monotonic() >= deadline:
+                return _policy_binding_failed(harness, native_result, guard_home)
+            if plan.without_reuse is not None:
+                disposition = plan.without_reuse
+            else:
+                # Older residents return only one disposition.
+                try:
+                    disposition = native_hook_review_pause(
+                        {**plan_inputs, "reuse": None, "retry_peek": False},
+                        guard_home=guard_home,
+                        deadline=deadline,
+                    ).action
+                except NativeHookReviewPauseError:
+                    return _policy_binding_failed(harness, native_result, guard_home)
     if disposition == "saved_decision" and saved is not None:
         # A claimed saved approval must be spent before its witness is
         # admitted. The worker settles that claim after this function returns.
@@ -256,85 +281,6 @@ def pause_native_pre_tool_for_approval(
         )
     if disposition == "custom_response":
         return _policy_binding_failed(harness, native_result, guard_home)
-    if disposition not in {"reuse", "containment", "package_response", "queue"}:
-        return _policy_binding_failed(harness, native_result, guard_home)
-    if disposition == "containment" and not facts["receipt_only"]:
-        return _policy_binding_failed(harness, native_result, guard_home)
-    if facts["receipt_only"] and disposition not in {"reuse", "containment"}:
-        return _policy_binding_failed(harness, native_result, guard_home)
-    if disposition == "reuse":
-        reuse = native_review_settle(
-            store,
-            harness=harness,
-            tool_name=facts["tool_name"],
-            artifact_id=facts["artifact_id"],
-            launch_target=facts["launch_target"],
-            workspace=workspace,
-            identity=identity,
-            spend=claim_saved_approval and not peek,
-            claimed_saved_allow_hash=claimed_saved_allow_hash,
-            claimed_approval_request_id=claimed_approval_request_id,
-            peek=peek,
-            spend_before_ms=spend_before_ms,
-        )
-        if reuse is None:
-            # A concurrent retry may win the approval after the peek. Re-plan
-            # from the fresh state so containment, package, and queue paths are
-            # never skipped by the stale reuse disposition.
-            try:
-                disposition = native_hook_review_pause(
-                    {
-                        "custom_blocked": False,
-                        "policy_binding_valid": True,
-                        "exact_command_blocked": command_block is not None,
-                        "saved_decision": saved is not None,
-                        "custom_response": custom is not None,
-                        "reuse": None,
-                        "containment_receipt_only": facts["receipt_only"],
-                        "package_response": package_candidate,
-                        "retry_peek": False,
-                    },
-                    guard_home=guard_home,
-                    deadline=deadline,
-                )
-            except NativeHookReviewPauseError:
-                return _policy_binding_failed(harness, native_result, guard_home)
-            if disposition == "exact_command_block" and command_block is not None:
-                return command_block
-            if disposition == "exact_command_block":
-                return _policy_binding_failed(harness, native_result, guard_home)
-            if disposition == "saved_decision" and saved is not None and claimed_saved_allow_hash is not None:
-                return saved
-            if disposition == "saved_decision" and saved is not None:
-                return admit_accepted_call(
-                    store,
-                    harness=harness,
-                    payload=payload,
-                    response=saved,
-                    pause_action="saved_decision",
-                    relay_launch=launch,
-                )
-            if disposition == "saved_decision":
-                return _policy_binding_failed(harness, native_result, guard_home)
-            if disposition == "custom_response" and custom is not None:
-                return admit_accepted_call(
-                    store,
-                    harness=harness,
-                    payload=payload,
-                    response=custom,
-                    pause_action="custom_response",
-                    relay_launch=launch,
-                )
-            if disposition == "custom_response":
-                return _policy_binding_failed(harness, native_result, guard_home)
-            if disposition not in {"reuse", "containment", "package_response", "queue"}:
-                return _policy_binding_failed(harness, native_result, guard_home)
-            if disposition == "containment" and not facts["receipt_only"]:
-                return _policy_binding_failed(harness, native_result, guard_home)
-            if facts["receipt_only"] and disposition not in {"reuse", "containment"}:
-                return _policy_binding_failed(harness, native_result, guard_home)
-    else:
-        reuse = None
     if reuse == "pending":
         return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if reuse is not None:
@@ -354,6 +300,10 @@ def pause_native_pre_tool_for_approval(
             pause_action="reuse",
             relay_launch=launch,
         )
+    if disposition not in {"containment", "package_response", "queue"} or (
+        facts["receipt_only"] != (disposition == "containment")
+    ):
+        return _policy_binding_failed(harness, native_result, guard_home)
     if disposition == "containment":
         resident_response = native_render_containment_review(
             harness, native_result, guard_home=guard_home, deadline=deadline
