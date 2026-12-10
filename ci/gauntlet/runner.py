@@ -83,6 +83,7 @@ from .review_fixtures import (
     LINKED_WORKTREE_CASES,
     configure_github_review_controls,
 )
+from .route_breaker import RouteBreaker
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
 from .search_diff_fixtures import LINKED_RG_CASE
@@ -585,6 +586,7 @@ def run_suite(
     max_load_wait: float = 180.0,
     profile: str = "core",
     route_health: Callable[[], str | None] | None = None,
+    breaker: RouteBreaker | None = None,
 ) -> dict[str, Any]:
     """Run the complete profile or explicitly label a targeted exploratory run."""
     if re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) is None:
@@ -681,6 +683,15 @@ def run_suite(
     def route_failed() -> bool:
         return record_route_failure(report, route_health)
 
+    def current_provider() -> dict[str, Any]:
+        return breaker.provider if breaker is not None else provider
+
+    def attempt_done(index: int, result: dict[str, Any]) -> bool:
+        """Let the breaker see every finished attempt, then decide whether to run it again."""
+        if breaker is not None:
+            breaker.observe(result)
+        return bool(case_retries) and want_retry(selected[index].id, result)
+
     def want_retry(scenario_id: str, case: dict[str, Any]) -> bool:
         """A dead provider route makes every case look retryable; stop instead of re-running.
 
@@ -733,11 +744,13 @@ def run_suite(
                             public=output / "cases",
                             executable=executable,
                             identity=identity,
-                            provider=provider,
+                            provider=current_provider(),
                             timeout=model_timeout,
                             attempt=retries.attempt(scenario.id),
                             lane=lane,
                         )
+                    if breaker is not None:
+                        breaker.observe(case)
                     # A failed home restore is never retried: the retry's record would hide it.
                     if "isolated_account_teardown_error" in case or not want_retry(scenario.id, case):
                         break
@@ -761,7 +774,7 @@ def run_suite(
                     "root": str(root),
                     "public": str(output / "cases"),
                     "executable": executable,
-                    "provider": provider,
+                    "provider": current_provider(),
                     "timeout": model_timeout,
                     "identity_sha256": identity.sha256,
                     "build_sha": capabilities.build_sha,
@@ -811,7 +824,7 @@ def run_suite(
                 if fail_fast or route_health is not None
                 else None
             ),
-            retry=((lambda index, result: want_retry(selected[index].id, result)) if case_retries else None),
+            retry=(attempt_done if case_retries or breaker is not None else None),
             cancel_retry=((lambda index, _result: retries.restore(selected[index].id)) if case_retries else None),
             worker_died=worker_died,
             admit=gate,
@@ -820,6 +833,8 @@ def run_suite(
     # A route that died after the last case still explains that case's failure.
     route_failed()
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
+    if breaker is not None:
+        report["route_swap"] = breaker.swap
     report.setdefault("inference_usage", inference_usage(output / "cases", (), superseded=output / "superseded"))
     report["case_coverage"] = run_coverage(selected, catalog, completed)
     report["stopped_early"] = len(report["cases"]) < len(selected)

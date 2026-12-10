@@ -87,6 +87,7 @@ def attempt_argv(
     max_rounds: int,
     native_route: str | None = None,
     fail_fast: bool = False,
+    fallback_route: str | None = None,
 ) -> list[str]:
     """The candidate's own runner invocation for one complete fresh attempt.
 
@@ -116,6 +117,7 @@ def attempt_argv(
         "--max-load-wait",
         str(max_load_wait),
         *(["--fail-fast"] if fail_fast else []),
+        *(["--fallback-route", fallback_route] if fallback_route else []),
         "--expected-source-sha",
         sha,
         "--output",
@@ -185,6 +187,7 @@ def summarize_attempt(
             "release_budgets": summary.get("release_budgets"),
             "merge_qualified": summary.get("merge_qualified") is True,
             "stopped_early": summary.get("stopped_early") is True,
+            "route_swap": summary.get("route_swap") if isinstance(summary.get("route_swap"), dict) else None,
             "outcomes": dict(Counter(case.get("outcome") for case in cases)),
             "failed": [
                 {
@@ -251,6 +254,8 @@ def prepare_candidate(repo: Path, sha: str, run_root: Path, wheel: Path) -> Path
     """Create a pristine detached worktree and install the exact-source wheel into it."""
     candidate = run_root / "candidate"
     setup_log = run_root / "logs" / "setup.log"
+    # A run root deleted by hand leaves its worktree registered, and `add` then refuses the path.
+    qualify_setup.git(repo, "worktree", "prune")
     qualify_setup.run_logged(
         ["git", "worktree", "add", "--detach", str(candidate), sha],
         cwd=repo,
@@ -455,6 +460,7 @@ def main(args: Any) -> int:
                     timeout=args.timeout,
                     max_rounds=args.max_inference_rounds,
                     fail_fast=getattr(args, "fail_fast", False),
+                    fallback_route=route.fallback,
                 )
                 env = attempt_env(
                     dict(os.environ),
@@ -477,6 +483,7 @@ def main(args: Any) -> int:
                 record = summarize_attempt(k, evidence, rc, time.monotonic() - t0, _read_summary(evidence))
                 record["work_root"] = str(work)
                 record["native_route"], record["effort"] = route.name, route.effort
+                route.during_round(record.get("route_swap"), k)
                 attempts.append(record)
                 covered = record.get("case_coverage") or {}
                 reached = (
