@@ -252,6 +252,10 @@ pub struct LocalMlsGroup {
 }
 
 impl LocalMlsGroup {
+    pub fn current_epoch(&self) -> u64 {
+        self.group.epoch().as_u64()
+    }
+
     /// Adds a member and returns the serialized Welcome. The caller must
     /// deliver the Welcome to the invited member over the broker as an opaque
     /// ciphertext envelope.

@@ -146,6 +146,9 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     let Ok(member_index) = u32::try_from(member_index) else {
         return (400, json!({"error":"member_index_invalid"}));
     };
+    let Some(request_epoch) = body.get("epoch").and_then(Value::as_u64) else {
+        return (400, json!({"error":"epoch_required"}));
+    };
     let mut state = load(home);
     let Some(network_index) = state
         .networks
@@ -159,7 +162,7 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
         .iter()
         .find(|receipt| receipt.request_id == request_id)
     {
-        if receipt.member_index != member_index {
+        if receipt.member_index != member_index || receipt.epoch != request_epoch {
             return (409, json!({"error":"network_mls_removal_request_conflict"}));
         }
         return (
@@ -177,6 +180,9 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
         Ok(group) => group,
         Err(answer) => return answer,
     };
+    if group.current_epoch() != request_epoch {
+        return (409, json!({"error":"network_mls_epoch_conflict"}));
+    }
     let Ok(commit) = group.remove_member_at(member_index) else {
         return (409, json!({"error":"network_mls_membership_change_failed"}));
     };
@@ -188,6 +194,7 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     let receipt = MlsRemovalReceipt {
         request_id,
         member_index,
+        epoch: request_epoch,
         commit: encode(&commit),
     };
     let commit = receipt.commit.clone();
