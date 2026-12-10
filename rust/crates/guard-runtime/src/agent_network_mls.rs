@@ -458,6 +458,15 @@ impl LocalMlsGroup {
             .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
     }
 
+    pub(crate) fn contains_peer(&self, device_key_id: &[u8]) -> bool {
+        self.group.is_active()
+            && self.group.members().any(|member| {
+                member.index != self.group.own_leaf_index()
+                    && member.credential.credential_type() == CredentialType::Basic
+                    && member.credential.serialized_content() == device_key_id
+            })
+    }
+
     #[allow(dead_code)]
     pub fn apply_commit(&mut self, serialized_commit: &[u8]) -> Result<(), String> {
         self.require_active()?;

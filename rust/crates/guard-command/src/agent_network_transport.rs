@@ -12,6 +12,8 @@ pub enum BrokerOperation<'a> {
     RegisterOwned { owner_key: &'a str },
     Pair,
     MembershipInbox { token: &'a str },
+    SendMembership { token: &'a str },
+    MembershipReceipt { token: &'a str, message_id: &'a str },
     Acknowledge { token: &'a str, message_id: &'a str },
 }
 
@@ -58,6 +60,23 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
                 headers,
                 None,
                 768 * 1024,
+            );
+        }
+        BrokerOperation::SendMembership { token } => {
+            headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            "https://hol.org/registry/api/v1/agent-network/envelopes"
+        }
+        BrokerOperation::MembershipReceipt { token, message_id } => {
+            if !is_uuid(message_id) {
+                return BrokerResponse::Unavailable;
+            }
+            headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            return exchange(
+                format!("https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/membership-receipt"),
+                "GET",
+                headers,
+                None,
+                16 * 1024,
             );
         }
         BrokerOperation::Acknowledge { token, message_id } => {

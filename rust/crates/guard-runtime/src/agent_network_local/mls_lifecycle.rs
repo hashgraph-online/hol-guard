@@ -20,7 +20,10 @@ fn encode(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn owner_signer(state: &State, network: &Network) -> Result<Ed25519KeyPair, (u16, Value)> {
+pub(super) fn owner_signer(
+    state: &State,
+    network: &Network,
+) -> Result<Ed25519KeyPair, (u16, Value)> {
     invite_key_pair(&state.device_secret)
         .filter(|key| {
             network.owner_public_key.as_deref() == Some(&encode(key.public_key().as_ref()))
@@ -83,7 +86,10 @@ fn network_mut<'a>(state: &'a mut State, network_id: &str) -> Option<&'a mut Net
         .find(|network| network.network_id == network_id)
 }
 
-fn restore_group(state: &State, network_id: &str) -> Result<LocalMlsGroup, (u16, Value)> {
+pub(super) fn restore_group(
+    state: &State,
+    network_id: &str,
+) -> Result<LocalMlsGroup, (u16, Value)> {
     let network = state
         .networks
         .iter()

@@ -8,6 +8,8 @@ use zeroize::Zeroize;
 
 mod membership;
 pub(crate) use membership::broker_membership_poll;
+pub(super) mod membership_outbox;
+pub(crate) use membership_outbox::{broker_membership_flush, broker_membership_queue};
 
 type Reply = Result<Value, (u16, Value)>;
 
@@ -77,6 +79,11 @@ fn exchange(
         Ok(BrokerResponse::Accepted(body)) => Ok(Zeroizing::new(body)),
         Ok(BrokerResponse::Refused(401 | 403)) => {
             Err((403, json!({"error":"broker_authorization_failed"})))
+        }
+        Ok(BrokerResponse::Refused(404))
+            if matches!(operation, BrokerOperation::MembershipReceipt { .. }) =>
+        {
+            Err((404, json!({"error":"broker_membership_receipt_not_found"})))
         }
         Ok(BrokerResponse::Refused(404)) => {
             Err((503, json!({"error":"broker_network_unavailable"})))

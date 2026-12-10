@@ -25,6 +25,8 @@ pub(crate) fn fresh() -> State {
         recovery: RecoveryState::default(),
         #[cfg(feature = "agent_network_mls")]
         mls_member_snapshot: None,
+        #[cfg(feature = "agent_network_mls")]
+        membership_outbox: Vec::new(),
     }
 }
 fn recovery_state(reason: &str) -> State {

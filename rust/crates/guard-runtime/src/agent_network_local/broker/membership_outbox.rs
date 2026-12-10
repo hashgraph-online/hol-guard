@@ -1,0 +1,338 @@
+use super::*;
+use crate::agent_network_local::core::{load, save};
+use crate::agent_network_local::delivery::envelope_signing_bytes;
+use crate::agent_network_local::mls_lifecycle::{owner_signer, restore_group};
+use crate::agent_network_mls::private_commit_epoch;
+
+const OUTBOX_LIMIT: usize = 512;
+const FLUSH_LIMIT: usize = 4;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PendingMembership {
+    runtime_id: String,
+    recipient_uaid: String,
+    envelope: AgentNetworkCiphertextEnvelopeV1,
+    acknowledged: bool,
+    last_attempt: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeliveryReceipt {
+    message_id: String,
+    state: String,
+    ciphertext: bool,
+}
+
+fn failure(status: u16, code: &'static str) -> (u16, Value) {
+    (status, json!({"error":code}))
+}
+
+fn owner_for_peer(
+    state: &State,
+    network_id: &str,
+    peer: &str,
+) -> Result<Ed25519KeyPair, (u16, Value)> {
+    let network = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .ok_or_else(|| failure(404, "network_not_found"))?;
+    let signer = owner_signer(state, network)?;
+    if !restore_group(state, network_id)?.contains_peer(peer.as_bytes()) {
+        return Err(failure(403, "network_membership_recipient_invalid"));
+    }
+    Ok(signer)
+}
+
+fn refresh_envelope(
+    envelope: &mut AgentNetworkCiphertextEnvelopeV1,
+    signer: &Ed25519KeyPair,
+) -> Result<(), (u16, Value)> {
+    let mut random = [0u8; 28];
+    getrandom::fill(&mut random).map_err(|_| failure(500, "network_random_unavailable"))?;
+    random[6] = (random[6] & 0x0f) | 0x40;
+    random[8] = (random[8] & 0x3f) | 0x80;
+    let hex = hex::encode(&random[..16]);
+    envelope.message_id = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    );
+    envelope.idempotency_key.clone_from(&envelope.message_id);
+    envelope.nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&random[16..]);
+    let now = chrono::Utc::now();
+    envelope.created_at = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    envelope.expires_at =
+        (now + chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    envelope.aad_sha256.clear();
+    envelope.aad_sha256 = hex::encode(Sha256::digest(envelope_signing_bytes(envelope)));
+    envelope.signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(signer.sign(&envelope_signing_bytes(envelope)).as_ref());
+    envelope
+        .validate()
+        .map_err(|_| failure(400, "network_membership_envelope_invalid"))
+}
+
+fn queue(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    let grant = load_grant(home, body)?;
+    let (Some(network_id), Some(peer), Some(uaid), Some(epoch)) = (
+        bounded_ascii(body.get("network_id"), 128),
+        bounded_ascii(body.get("recipient_key_id"), 128),
+        bounded_ascii(body.get("recipient_uaid"), 512),
+        body.get("epoch").and_then(Value::as_u64),
+    ) else {
+        return Err(failure(400, "network_membership_route_invalid"));
+    };
+    if !uaid.starts_with("uaid:")
+        || !uaid
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-'))
+    {
+        return Err(failure(400, "network_membership_route_invalid"));
+    }
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    let signer = owner_for_peer(&state, &network_id, &peer)?;
+    if let Some(entry) = state.membership_outbox.iter().find(|entry| {
+        entry.envelope.network_id == network_id
+            && entry.envelope.recipient_key_id == peer
+            && entry.envelope.epoch == epoch
+    }) {
+        if entry.runtime_id != grant.runtime_id || entry.recipient_uaid != uaid {
+            return Err(failure(409, "network_membership_route_conflict"));
+        }
+        return Ok(json!({
+            "message_id":entry.envelope.message_id,
+            "acknowledged":entry.acknowledged,
+            "deduplicated":true
+        }));
+    }
+    let network = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .ok_or_else(|| failure(404, "network_not_found"))?;
+    let commit = network
+        .mls_add_updates
+        .iter()
+        .find(|update| update.mls_epoch == epoch)
+        .map(|update| update.commit.clone())
+        .or_else(|| {
+            network
+                .mls_removal_receipts
+                .iter()
+                .find(|receipt| receipt.committed_epoch == epoch)
+                .map(|receipt| receipt.commit.clone())
+        })
+        .ok_or_else(|| failure(404, "network_mls_commit_not_retained"))?;
+    let wire = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(&commit)
+        .map_err(|_| failure(409, "network_mls_state_invalid"))?;
+    if private_commit_epoch(&wire, network_id.as_bytes()) != Some(epoch) {
+        return Err(failure(409, "network_mls_state_invalid"));
+    }
+    if state.membership_outbox.len() >= OUTBOX_LIMIT {
+        let index = state
+            .membership_outbox
+            .iter()
+            .position(|entry| entry.acknowledged)
+            .ok_or_else(|| failure(429, "network_membership_outbox_full"))?;
+        state.membership_outbox.remove(index);
+    }
+    let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
+        schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
+        protocol_version: "hol-agent-network/1".into(),
+        network_id,
+        conversation_id: Some(agent_network_transport::MEMBERSHIP_CONVERSATION_ID.into()),
+        message_id: String::new(),
+        sender_key_id: state.device_key_id.clone(),
+        recipient_key_id: peer,
+        epoch,
+        nonce: String::new(),
+        ciphertext: commit,
+        aad_sha256: String::new(),
+        idempotency_key: String::new(),
+        created_at: String::new(),
+        expires_at: String::new(),
+        signature: String::new(),
+    };
+    refresh_envelope(&mut envelope, &signer)?;
+    let message_id = envelope.message_id.clone();
+    state.membership_outbox.push(PendingMembership {
+        runtime_id: grant.runtime_id.clone(),
+        recipient_uaid: uaid,
+        envelope,
+        acknowledged: false,
+        last_attempt: None,
+    });
+    save(home, &state).map_err(|code| failure(500, code))?;
+    Ok(json!({"message_id":message_id,"acknowledged":false,"deduplicated":false}))
+}
+
+fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, Value)> {
+    serde_json::from_slice(raw)
+        .ok()
+        .filter(|receipt: &DeliveryReceipt| {
+            receipt.ciphertext
+                && receipt.message_id == message_id
+                && matches!(
+                    receipt.state.as_str(),
+                    "accepted" | "decrypted" | "displayed" | "acknowledged"
+                )
+        })
+        .ok_or_else(|| failure(502, "broker_membership_receipt_invalid"))
+}
+
+fn prepare_batch(home: &Path, grant: &PairedGrant) -> Result<Vec<PendingMembership>, (u16, Value)> {
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    let mut indices: Vec<_> = state
+        .membership_outbox
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| !entry.acknowledged && entry.runtime_id == grant.runtime_id)
+        .map(|(index, _)| index)
+        .collect();
+    indices.sort_by_key(|index| {
+        let entry = &state.membership_outbox[*index];
+        (entry.last_attempt.as_deref(), entry.envelope.epoch)
+    });
+    let has_attempts = !indices.is_empty();
+    let mut batch = Vec::new();
+    for index in indices.into_iter().take(FLUSH_LIMIT) {
+        let entry = &state.membership_outbox[index];
+        let signer = owner_for_peer(
+            &state,
+            &entry.envelope.network_id,
+            &entry.envelope.recipient_key_id,
+        );
+        let entry = &mut state.membership_outbox[index];
+        entry.last_attempt = Some(crate::agent_network_local::core::now());
+        if let Ok(signer) = signer {
+            if !not_expired(&entry.envelope.expires_at) {
+                refresh_envelope(&mut entry.envelope, &signer)?;
+            }
+            batch.push(entry.clone());
+        }
+    }
+    if has_attempts {
+        save(home, &state).map_err(|code| failure(500, code))?;
+    }
+    Ok(batch)
+}
+
+fn flush(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    let grant = load_grant(home, body)?;
+    let batch = prepare_batch(home, &grant)?;
+    let mut completed = 0;
+    for entry in batch {
+        gate(home)?;
+        let message_id = &entry.envelope.message_id;
+        let response = exchange(
+            home,
+            BrokerOperation::MembershipReceipt {
+                token: &grant.token,
+                message_id,
+            },
+            &Value::Null,
+        );
+        let state = match response {
+            Ok(raw) => read_receipt(&raw, message_id)?.state,
+            Err((404, _)) => {
+                let body =
+                    json!({"recipient_uaid": entry.recipient_uaid,"envelope":entry.envelope});
+                let raw = exchange(
+                    home,
+                    BrokerOperation::SendMembership {
+                        token: &grant.token,
+                    },
+                    &body,
+                )?;
+                read_receipt(&raw, message_id)?.state
+            }
+            Err(error) => return Err(error),
+        };
+        if state == "acknowledged" {
+            let _lock = NETWORK_STATE_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut local = load(home);
+            if let Some(stored) = local
+                .membership_outbox
+                .iter_mut()
+                .find(|item| item.envelope.message_id == *message_id && !item.acknowledged)
+            {
+                stored.acknowledged = true;
+                save(home, &local).map_err(|code| failure(500, code))?;
+                completed += 1;
+            }
+        }
+    }
+    Ok(json!({"acknowledged":completed}))
+}
+
+pub(crate) fn broker_membership_queue(home: &Path, body: &Value) -> (u16, Value) {
+    queue(home, body)
+        .map(|body| (202, body))
+        .unwrap_or_else(|error| error)
+}
+
+pub(crate) fn broker_membership_flush(home: &Path, body: &Value) -> (u16, Value) {
+    flush(home, body)
+        .map(|body| (200, body))
+        .unwrap_or_else(|error| error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renewed_membership_envelope_keeps_the_commit_and_binds_new_delivery_identity() {
+        let signer = super::super::super::core::invite_key_pair(&"0a".repeat(32)).unwrap();
+        let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
+            schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
+            protocol_version: "hol-agent-network/1".into(),
+            network_id: "network-test".into(),
+            conversation_id: Some(agent_network_transport::MEMBERSHIP_CONVERSATION_ID.into()),
+            message_id: String::new(),
+            sender_key_id: "owner-test".into(),
+            recipient_key_id: "member-test".into(),
+            epoch: 2,
+            nonce: String::new(),
+            ciphertext: "AQIDBA".into(),
+            aad_sha256: String::new(),
+            idempotency_key: String::new(),
+            created_at: String::new(),
+            expires_at: String::new(),
+            signature: String::new(),
+        };
+        refresh_envelope(&mut envelope, &signer).unwrap();
+        let first_id = envelope.message_id.clone();
+        refresh_envelope(&mut envelope, &signer).unwrap();
+        assert!(is_uuid(&envelope.message_id));
+        assert_ne!(envelope.message_id, first_id);
+        assert_eq!(envelope.idempotency_key, envelope.message_id);
+        assert_eq!(envelope.ciphertext, "AQIDBA");
+        assert_eq!(envelope.epoch, 2);
+        let signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(&envelope.signature)
+            .unwrap();
+        assert!(
+            UnparsedPublicKey::new(&ED25519, signer.public_key().as_ref())
+                .verify(&envelope_signing_bytes(&envelope), &signature)
+                .is_ok()
+        );
+    }
+}
