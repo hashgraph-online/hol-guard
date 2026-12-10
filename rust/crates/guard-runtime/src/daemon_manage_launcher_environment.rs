@@ -1,10 +1,11 @@
 //! The detached daemon's environment for source and frozen launchers.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::json;
 
 use super::host::{self, Caller};
 use crate::grok_executable_paths::strip_verbatim;
@@ -47,19 +48,24 @@ const IDLE_TIMEOUT: &str = "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
-    home_dir: PathBuf,
+pub(super) struct Facts {
     frozen_launcher: bool,
     idle_guard_home: Option<String>,
     native_mode: String,
     inherited: BTreeMap<String, String>,
 }
 
-pub(super) fn answer(caller: &Caller, args: &Map<String, Value>) -> Result<Value, String> {
-    let request: Request =
-        serde_json::from_value(Value::Object(args.clone())).map_err(|_| super::invalid())?;
-    let home = trusted_home(&request.home_dir)?;
-    let managed = if let Some(guard_home) = &request.idle_guard_home {
+pub(super) fn resolve<'a>(
+    request: &'a super::Request,
+    caller: &Caller,
+) -> Result<Cow<'a, BTreeMap<String, String>>, String> {
+    let Some(facts) = &request.launcher_environment else {
+        return Ok(Cow::Borrowed(&request.launcher_env));
+    };
+    let home = trusted_home(Path::new(
+        request.home_dir.as_deref().ok_or_else(super::invalid)?,
+    ))?;
+    let managed = if let Some(guard_home) = &facts.idle_guard_home {
         let verdict = host::lifecycle(
             caller,
             json!({"check": "ephemeral_home", "guard_home": guard_home}),
@@ -69,8 +75,7 @@ pub(super) fn answer(caller: &Caller, args: &Map<String, Value>) -> Result<Value
     } else {
         false
     };
-    let environment = build(&request, &home, host::nt(), managed);
-    Ok(json!({"environment": environment}))
+    Ok(Cow::Owned(build(facts, &home, host::nt(), managed)))
 }
 
 fn trusted_home(home: &Path) -> Result<String, String> {
@@ -90,7 +95,7 @@ fn trusted_home(home: &Path) -> Result<String, String> {
         .map_err(|_| super::invalid())
 }
 
-fn build(request: &Request, home: &str, windows: bool, managed: bool) -> BTreeMap<String, String> {
+fn build(request: &Facts, home: &str, windows: bool, managed: bool) -> BTreeMap<String, String> {
     let inherited = &request.inherited;
     let mut env: BTreeMap<String, String> = inherited
         .iter()

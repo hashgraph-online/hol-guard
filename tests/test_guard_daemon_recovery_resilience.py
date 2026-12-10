@@ -4,16 +4,18 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager_module
-from codex_plugin_scanner.guard.mdm import runtime_request
+from codex_plugin_scanner.guard import native_runtime
 
 
 @pytest.fixture(autouse=True)
@@ -64,7 +66,6 @@ def test_managed_daemon_launch_disables_idle_shutdown(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: False)
     monkeypatch.setattr(daemon_manager_module, "_guard_home_is_ephemeral", lambda _home: False)
 
     child_env = daemon_manager_module._daemon_launcher_env(
@@ -131,7 +132,6 @@ def test_ephemeral_daemon_launch_retains_server_idle_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: False)
     monkeypatch.setattr(daemon_manager_module, "_guard_home_is_ephemeral", lambda _home: True)
 
     child_env = daemon_manager_module._daemon_launcher_env(
@@ -142,30 +142,69 @@ def test_ephemeral_daemon_launch_retains_server_idle_default(
     assert "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS" not in child_env
 
 
-def test_available_native_launcher_builds_the_detached_environment(
+@pytest.mark.parametrize("op", ["ensure", "recover", "schedule_ensure", "schedule_recovery"])
+@pytest.mark.parametrize("modern", [True, False])
+def test_daemon_manager_sends_the_selected_runtime_one_launch_request(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    op: str,
+    modern: bool,
 ) -> None:
     guard_home = tmp_path / "guard-home"
+    runtime_path = tmp_path / "runtime"
+    features = ("daemon-manage-v1", daemon_manager_module._LAUNCHER_ENV_FEATURE) if modern else ("daemon-manage-v1",)
     monkeypatch.setenv("PATH", "example-tools")
     monkeypatch.setenv("PYTHONPATH", "untrusted-imports")
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _: True)
+    monkeypatch.setattr(daemon_manager_module, "_implicit_daemon_guard_home", lambda: guard_home)
+    monkeypatch.setattr(daemon_manager_module, "_guard_home_is_ephemeral", lambda _home: False)
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        lambda **_: SimpleNamespace(
+            available=True,
+            compatible=True,
+            identity=SimpleNamespace(path=runtime_path),
+            capabilities=SimpleNamespace(features=features),
+        ),
+    )
+    requests: list[dict[str, object]] = []
 
-    def ask(op: str, home: Path, **args: object) -> dict[str, object]:
-        assert op == "launcher_environment"
-        assert home == guard_home
-        assert args["home_dir"] == str(tmp_path.resolve())
-        assert args["native_mode"] == "force"
-        assert args["idle_guard_home"] == str(guard_home)
-        inherited = args["inherited"]
-        assert isinstance(inherited, dict)
+    def run(path: Path, argv: tuple[str, ...], *, input_text: str, **options: object) -> str:
+        assert path == runtime_path
+        assert argv == ("daemon-manage", "--stdin")
+        assert options["allow_windows_breakaway"] is True
+        assert options["windows_kill_on_job_close"] is False
+        requests.append(json.loads(input_text))
+        return '{"url":"http://127.0.0.1:5474"}'
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", run)
+    assert daemon_manager_module._daemon_manage(
+        op,
+        guard_home,
+        allow_windows_breakaway=True,
+        extra={"launch": {}, "home_dir": str(tmp_path.resolve()), "allow_windows_job_breakaway": True},
+    ) == {"url": "http://127.0.0.1:5474"}
+    (request,) = requests
+    assert request["op"] == op
+    assert request["allow_windows_job_breakaway"] is True
+    assert request["home_dir"] == str(tmp_path.resolve())
+    if modern:
+        launch = request["launcher_environment"]
+        assert isinstance(launch, dict)
+        assert launch["idle_guard_home"] == str(guard_home)
+        assert launch["native_mode"] == "force"
+        inherited = launch["inherited"]
         assert inherited["PATH"] == "example-tools"
         assert "PYTHONPATH" not in inherited
-        return {"environment": {"HOME": str(tmp_path.resolve()), "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS": "0"}}
-
-    monkeypatch.setattr(daemon_manager_module, "_ask", ask)
-    assert daemon_manager_module._daemon_launcher_env(home_dir=tmp_path, guard_home=guard_home) == {
-        "HOME": str(tmp_path.resolve()),
-        "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS": "0",
-    }
+        assert "launcher_env" not in request
+        assert "worker_env" not in request
+    else:
+        assert "launcher_environment" not in request
+        environment = request["launcher_env"]
+        assert isinstance(environment, dict)
+        assert environment["HOME"] == str(tmp_path.resolve())
+        assert environment["GUARD_DAEMON_IDLE_TIMEOUT_SECONDS"] == "0"
+        assert "PYTHONPATH" not in environment
+        if op.startswith("schedule_"):
+            assert request["worker_env"] == environment

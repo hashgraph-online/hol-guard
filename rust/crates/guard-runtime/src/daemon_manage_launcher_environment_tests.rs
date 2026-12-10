@@ -1,25 +1,31 @@
 use super::*;
+use serde_json::{Map, Value};
 
 fn request(user_home: &Path, inherited: Value) -> Value {
     json!({
         "home_dir": user_home,
-        "frozen_launcher": false,
-        "native_mode": "auto",
-        "inherited": inherited,
+        "launcher_environment": {
+            "frozen_launcher": false,
+            "native_mode": "auto",
+            "inherited": inherited,
+        },
     })
 }
 
-fn launch_environment(guard_home: &Path, mut args: Value) -> Result<Value, String> {
-    args["idle_guard_home"] = json!(guard_home);
-    let request = json!({
-        "schema": "daemon-manage.v1",
-        "op": "launcher_environment",
-        "guard_home": guard_home,
-        "implicit_home": guard_home,
-        "args": args,
-    });
-    let response = super::super::run_command(request.to_string().as_bytes())?;
-    Ok(serde_json::from_slice::<Value>(&response).unwrap()["environment"].clone())
+fn recovery_request(guard_home: &Path, mut request: Value) -> Value {
+    request["launcher_environment"]["idle_guard_home"] = json!(guard_home);
+    request["schema"] = json!("daemon-manage.v1");
+    request["op"] = json!("recover");
+    request["guard_home"] = json!(guard_home);
+    request["implicit_home"] = json!(guard_home);
+    request
+}
+
+fn launch_environment(guard_home: &Path, args: Value) -> Value {
+    let request: super::super::Request =
+        serde_json::from_value(recovery_request(guard_home, args)).unwrap();
+    let caller = super::super::caller_of(&request);
+    json!(resolve(&request, &caller).unwrap().as_ref())
 }
 
 #[test]
@@ -41,8 +47,7 @@ fn a_managed_daemon_inherits_only_launch_variables_and_disables_idle_shutdown() 
                 "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS": "20",
             }),
         ),
-    )
-    .unwrap();
+    );
     let resolved_home = trusted_home(home).unwrap();
     assert_eq!(answer["PATH"], "example-tools");
     assert_eq!(answer["HOME"], resolved_home);
@@ -73,8 +78,8 @@ fn an_ephemeral_frozen_daemon_keeps_its_desktop_owner_and_idle_timeout() {
             "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS": "20",
         }),
     );
-    args["frozen_launcher"] = json!(true);
-    let answer = launch_environment(&home.join("pytest-synthetic"), args.clone()).unwrap();
+    args["launcher_environment"]["frozen_launcher"] = json!(true);
+    let answer = launch_environment(&home.join("pytest-synthetic"), args.clone());
     assert_eq!(answer["PYINSTALLER_RESET_ENVIRONMENT"], "1");
     assert_eq!(
         answer["HOL_GUARD_DESKTOP_RUNTIME_OWNER"],
@@ -84,8 +89,8 @@ fn an_ephemeral_frozen_daemon_keeps_its_desktop_owner_and_idle_timeout() {
     assert!(answer.get("HOL_GUARD_DESKTOP_VERSION").is_none());
     assert_eq!(answer[IDLE_TIMEOUT], "20");
 
-    let request = serde_json::from_value(args).unwrap();
-    let windows = build(&request, "trusted-home", true, false);
+    let facts = serde_json::from_value(args["launcher_environment"].clone()).unwrap();
+    let windows = build(&facts, "trusted-home", true, false);
     assert_eq!(windows["HOME"], "trusted-home");
     assert_eq!(windows["USERPROFILE"], "trusted-home");
 }
@@ -105,16 +110,16 @@ fn executable_overrides_require_absolute_paths_and_an_explicit_runtime_mode() {
         }),
     );
     let guard_home = home.join("guard-home");
-    let automatic = launch_environment(&guard_home, args.clone()).unwrap();
+    let automatic = launch_environment(&guard_home, args.clone());
     assert!(automatic.get(NATIVE_BINARY).is_none());
-    args["native_mode"] = json!("force");
-    let forced = launch_environment(&guard_home, args.clone()).unwrap();
+    args["launcher_environment"]["native_mode"] = json!("force");
+    let forced = launch_environment(&guard_home, args.clone());
     assert_eq!(forced["HOL_GUARD_NATIVE"], "force");
     assert_eq!(forced[NATIVE_BINARY], json!(runtime));
     assert_eq!(forced[COMPILER_KEYS[0]], json!(compiler));
     assert!(forced.get(COMPILER_KEYS[1]).is_none());
-    args["inherited"][NATIVE_BINARY] = json!("relative-runtime");
-    let relative = launch_environment(&guard_home, args).unwrap();
+    args["launcher_environment"]["inherited"][NATIVE_BINARY] = json!("relative-runtime");
+    let relative = launch_environment(&guard_home, args);
     assert!(relative.get("HOL_GUARD_NATIVE").is_none());
     assert!(relative.get(NATIVE_BINARY).is_none());
 }
@@ -128,6 +133,27 @@ fn unavailable_user_homes_never_produce_a_launch_environment() {
     std::fs::write(&regular_file, b"synthetic file").unwrap();
 
     for source in [Path::new("relative-home"), &absent, &regular_file] {
-        assert!(launch_environment(home, request(source, json!({}))).is_err());
+        let wire = recovery_request(home, request(source, json!({})));
+        assert!(super::super::run_command(wire.to_string().as_bytes()).is_err());
     }
+}
+
+#[test]
+fn a_detached_worker_receives_the_composed_environment_without_raw_facts() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let mut wire = recovery_request(home, request(home, json!({"PATH": "example-tools"})));
+    wire["op"] = json!("schedule_recovery");
+    wire["budget_ms"] = json!(250);
+    wire["allow_windows_job_breakaway"] = json!(true);
+    let raw: Map<String, Value> = serde_json::from_value(wire).unwrap();
+    let request = serde_json::from_value(Value::Object(raw.clone())).unwrap();
+    let caller = super::super::caller_of(&request);
+    let environment = resolve(&request, &caller).unwrap();
+    let worker = super::super::prepared_worker_request(&raw, &request, &environment);
+    assert_eq!(worker["launcher_env"]["PATH"], "example-tools");
+    assert_eq!(worker["launcher_env"]["PYTHONSAFEPATH"], "1");
+    assert!(!worker.contains_key("launcher_environment"));
+    assert_eq!(worker["budget_ms"], 250);
+    assert_eq!(worker["allow_windows_job_breakaway"], true);
 }
