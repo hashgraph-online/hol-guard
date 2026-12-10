@@ -251,7 +251,8 @@ def test_generated_secret_provider_fixture_matches_manifest() -> None:
     assert follow_pointer(body, pointers["version_pointer"]) == fixture["expected"]["version"]
 '''
     return template.replace('"__MANIFEST_PATH__"', repr(manifest_path.as_posix())).replace(
-        '"__FIXTURE_PATH__"', repr(fixture_path.as_posix()),
+        '"__FIXTURE_PATH__"',
+        repr(fixture_path.as_posix()),
     )
 
 
