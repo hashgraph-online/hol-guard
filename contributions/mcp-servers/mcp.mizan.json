@@ -1,9 +1,9 @@
 {
   "schemaVersion": "guard.mcp-server-contribution.v1",
   "id": "mcp.mizan",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Mizan",
-  "description": "Local-first multi-agent coding control plane and zero-dependency SQLite FTS5 Hub MCP (mizan-os@1.3.4) over stdio. Read tools (brain_search_lessons, brain_search_components, brain_get_ops_state) inherit Guard's handling; brain_log_decision (writes to ops/DECISION-QUEUE.json) and unlisted tools require review. Off until you turn it on.",
+  "description": "Local-first multi-agent coding control plane and zero-dependency SQLite FTS5 Hub MCP (mizan-os@1.5.0) over stdio. Read tools (brain_search_lessons, brain_search_components, brain_get_ops_state) inherit Guard's handling; brain_log_decision (writes to ops/DECISION-QUEUE.json) and unlisted tools require review. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -21,7 +21,7 @@
   "launch": {
     "kind": "package-launcher",
     "command": "npx",
-    "package": "mizan-os@1.3.4"
+    "package": "mizan-os@1.5.0"
   },
   "riskClasses": [
     "local-data-access",
@@ -57,7 +57,7 @@
     "https://github.com/csa7mdm/mizan/blob/main/SECURITY.md"
   ],
   "saferAlternatives": [
-    "Pin mizan-os@1.3.4 over stdio (npx -y mizan-os@1.3.4 mcp) rather than floating tags, and keep this external entry disabled until needed.",
+    "Pin mizan-os@1.5.0 over stdio (npx -y mizan-os@1.5.0 mcp) rather than floating tags, and keep this external entry disabled until needed.",
     "Keep brain_log_decision and unlisted tools on review because brain_log_decision writes to ops/DECISION-QUEUE.json; the three read tools only query local FTS5 knowledge and ops state.",
     "Point BRAIN_ROOT at an isolated directory that holds only notes you are willing to share when running untrusted agents; Mizan indexes every lesson and knowledge file under it.",
     "Keep optional remote vector backends (MIZAN_VECTOR_PROVIDER=none by default) off and leave the Action Center HTTP /mcp server bound to 127.0.0.1 with Host allowlist and Bearer auth."
