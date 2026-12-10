@@ -77,14 +77,16 @@ pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
 
 /// The `..` that opens a reStructuredText marker line, with the name it
 /// marks: a directive (`.. note::`), a footnote or citation (`.. [1]`), a
-/// target (`.. _name:`), a substitution (`.. |name|`) or a comment (`..`
-/// alone), also right after a docstring's opening quotes. That is markup,
-/// not a parent directory; the text after it (`.. [1] ../etc/passwd`) and a
-/// path (`../x`, no space after its dots) are kept.
+/// target (`.. _name:`) or a substitution (`.. |name|`), also right after a
+/// docstring's opening quotes. That is markup, not a parent directory; the
+/// text after it (`.. [1] ../etc/passwd`) and a path (`../x`, no space after
+/// its dots) are kept. A bare `..`, a comment's opening, is kept too: code
+/// that reads the docstring back (`__doc__.split()[0]`) gets the parent
+/// directory from it.
 static RST_MARKER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"(?m)^([ \t]*(?:[rRuUbB]{0,2}(?:"""|'\x27\x27))?)\.\."#,
-        r"(?:[ \t]+(?:[^\s:]+::|\[[^\]\s]*\]|_[^:\n]*:|\|[^|\n]*\|))?(?:[ \t]|$)",
+        r"[ \t]+(?:[^\s:]+::|\[[^\]\s]*\]|_[^:\n]*:|\|[^|\n]*\|)(?:[ \t]|$)",
     ))
     .unwrap()
 });

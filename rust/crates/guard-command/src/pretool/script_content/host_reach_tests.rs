@@ -309,6 +309,9 @@ fn a_librarys_text_is_left_out_of_the_reach_beyond_library_text() {
         // A module that reads its docstrings back may use the paths they name.
         "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
         "def f():\n    \"\"\"See /etc/shadow.\"\"\"\n\nprint(f.__doc__)\n",
+        // A bare `..` is no marker: read back, it is the parent directory.
+        "\"\"\"..\nx\"\"\"\n\nprint(open(__doc__.split()[0] + chr(47) + 'x').read())\n",
+        "\"\"\"Recipes.\n\n..\n\"\"\"\n\nimport os\nprint(os.listdir(__doc__.split()[1]))\n",
     ] {
         assert!(library(source), "{source}");
     }
