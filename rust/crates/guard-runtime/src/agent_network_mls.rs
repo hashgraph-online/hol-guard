@@ -553,6 +553,20 @@ pub fn join_group_from_serialized(
     join_group(member, serialized_welcome, tree)
 }
 
+pub(crate) fn private_commit_epoch(bytes: &[u8], network_id: &[u8]) -> Option<u64> {
+    let message = MlsMessageIn::tls_deserialize_exact(bytes)
+        .ok()?
+        .try_into_protocol_message()
+        .ok()?;
+    if message.wire_format() != WireFormat::PrivateMessage
+        || message.content_type() != ContentType::Commit
+        || message.group_id().as_slice() != network_id
+    {
+        return None;
+    }
+    message.epoch().as_u64().checked_add(1)
+}
+
 pub fn decrypt(group: &mut LocalMlsGroup, serialized_message: &[u8]) -> Result<Vec<u8>, String> {
     group.require_active()?;
     let message = MlsMessageIn::tls_deserialize_exact(serialized_message)

@@ -50,6 +50,8 @@ New paid registrations still need explicit fee consent and durable idempotency a
 
 For relay retries, `agent_network_local/mls_lifecycle.rs` verifies the pinned owner signature and saves the received commit digest with the MLS snapshot before returning a receipt. The same signed commit returns the original epoch after restart. `agent_network_local/delivery.rs` binds new envelope replay records to the full signed envelope digest. A receipt must follow the corresponding durable local write.
 
+The native `POST /v1/agent-network/broker/membership/poll` route takes a paired `runtime_id`. It reads the bounded membership inbox through managed egress, verifies the owner-signed envelope and the private MLS commit's group and epoch, and acknowledges only after the local snapshot is durable. Membership commits reserve conversation ID `e34f4b83-b572-4b24-86d6-2d96b847399e`. The Broker filters this inbox before limiting and orders it by epoch. The sender's scoped `GET /api/v1/agent-network/envelopes/:messageId/membership-receipt` returns delivery state for that sender's own envelope.
+
 For outbound hook integration, `guard_hook_core::review_agent_network_effect` checks the typed binding. Before dispatch, consume a real local approval for that binding and exact ciphertext digest. Use the authenticated handoff pattern in `rust/crates/guard-runtime/src/relay_approved_call.rs` to verify and claim approval under the resident's integrity key. Persist the ciphertext and delivery idempotency key before sending. On the receiving side, verify Network membership and the sender, decrypt locally, then hand the typed proposal to quarantine. A peer message never grants approval to execute its contents.
 
 ## Required verification commands

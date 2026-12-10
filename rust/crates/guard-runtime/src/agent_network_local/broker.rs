@@ -3,8 +3,11 @@ use super::delivery::bounded_ascii;
 use super::*;
 use crate::cloud_bundle_fetch::{brokered, SyncError};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
-use guard_command::agent_network_transport::{self, BrokerOperation, BrokerResponse};
+use guard_command::agent_network_transport::{self, is_uuid, BrokerOperation, BrokerResponse};
 use zeroize::Zeroize;
+
+mod membership;
+pub(crate) use membership::broker_membership_poll;
 
 type Reply = Result<Value, (u16, Value)>;
 
@@ -22,14 +25,6 @@ impl Drop for PairedGrant {
     fn drop(&mut self) {
         self.token.zeroize();
     }
-}
-
-fn is_uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
 }
 
 fn valid_bearer(value: &str, prefix: &str, size: usize) -> bool {
@@ -121,8 +116,12 @@ fn pair(home: &Path, body: &Value) -> Reply {
     store_grant(&mut store, &grant)
 }
 
+fn grant_key(runtime_id: &str) -> String {
+    format!("agent_network/broker_grant/{runtime_id}")
+}
+
 fn store_grant(store: &mut EncryptedFileSecretStore, grant: &PairedGrant) -> Reply {
-    let key = format!("agent_network/broker_grant/{}", grant.runtime_id);
+    let key = grant_key(&grant.runtime_id);
     let encoded = Zeroizing::new(
         serde_json::to_string(grant)
             .map_err(|_| (500, json!({"error":"network_state_invalid"})))?,
@@ -136,6 +135,19 @@ fn store_grant(store: &mut EncryptedFileSecretStore, grant: &PairedGrant) -> Rep
         "expires_at": &grant.expires_at,
         "state": "paired"
     }))
+}
+
+fn load_grant(home: &Path, body: &Value) -> Result<PairedGrant, (u16, Value)> {
+    let Some(runtime_id) = bounded_ascii(body.get("runtime_id"), 36).filter(|value| is_uuid(value))
+    else {
+        return Err((400, json!({"error":"broker_runtime_id_required"})));
+    };
+    EncryptedFileSecretStore::new(home)
+        .get_secret(&grant_key(&runtime_id))
+        .map(Zeroizing::new)
+        .and_then(|stored| serde_json::from_str::<PairedGrant>(&stored).ok())
+        .filter(|grant| grant.runtime_id == runtime_id && grant.validate())
+        .ok_or_else(|| (409, json!({"error":"broker_pairing_required"})))
 }
 
 #[derive(Deserialize)]

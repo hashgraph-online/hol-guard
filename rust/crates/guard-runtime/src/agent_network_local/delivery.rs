@@ -45,9 +45,7 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     }) else {
         return (403, json!({"error":"sender_key_invalid"}));
     };
-    let mut unsigned = envelope.clone();
-    unsigned.signature.clear();
-    let signing_bytes = serde_json::to_vec(&unsigned).unwrap_or_default();
+    let signing_bytes = envelope_signing_bytes(&envelope);
     let Some(signature) = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(&envelope.signature)
         .ok()
@@ -68,6 +66,12 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
         return (500, json!({"error":error}));
     }
     (status, body)
+}
+
+pub(crate) fn envelope_signing_bytes(envelope: &AgentNetworkCiphertextEnvelopeV1) -> Vec<u8> {
+    let mut unsigned = envelope.clone();
+    unsigned.signature.clear();
+    serde_json::to_vec(&unsigned).unwrap_or_default()
 }
 
 pub(crate) fn record_envelope(

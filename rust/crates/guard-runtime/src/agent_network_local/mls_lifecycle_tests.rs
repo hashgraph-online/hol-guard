@@ -109,4 +109,51 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
         apply_membership_update(recipient_home.path(), &altered).0,
         403
     );
+
+    let final_member = LocalMlsMember::new(b"test-fourth-member").unwrap();
+    let package = final_member.key_package().unwrap();
+    let (commit, _) = owner.add_member_with_commit(package.key_package()).unwrap();
+    let id = "d39f63fe-9381-48e8-baea-df4f38b432a2";
+    let now = chrono::Utc::now();
+    let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
+        schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.to_owned(),
+        protocol_version: "hol-agent-network/1".to_owned(),
+        network_id: network_id.to_owned(),
+        conversation_id: Some(
+            guard_command::agent_network_transport::MEMBERSHIP_CONVERSATION_ID.to_owned(),
+        ),
+        message_id: id.to_owned(),
+        sender_key_id: owner_state.device_key_id.clone(),
+        recipient_key_id: recipient_state.device_key_id.clone(),
+        epoch: owner.current_epoch(),
+        nonce: encode(&[0; 12]),
+        ciphertext: encode(&commit),
+        aad_sha256: "0".repeat(64),
+        idempotency_key: id.to_owned(),
+        created_at: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        expires_at: (now + chrono::Duration::minutes(20))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        signature: String::new(),
+    };
+    envelope.signature = encode(signer.sign(&envelope_signing_bytes(&envelope)).as_ref());
+    let mut wrong_epoch = envelope.clone();
+    wrong_epoch.epoch += 1;
+    wrong_epoch.signature = encode(signer.sign(&envelope_signing_bytes(&wrong_epoch)).as_ref());
+    assert_eq!(
+        apply_relay_membership_enabled(recipient_home.path(), &wrong_epoch).0,
+        400
+    );
+    let mut wrong_recipient = envelope.clone();
+    wrong_recipient.recipient_key_id = "unintended-endpoint".to_owned();
+    assert_eq!(
+        apply_relay_membership_enabled(recipient_home.path(), &wrong_recipient).0,
+        403
+    );
+
+    let (status, relay_receipt) = apply_relay_membership_enabled(recipient_home.path(), &envelope);
+    assert_eq!(status, 202, "{relay_receipt}");
+    assert_eq!(relay_receipt["mls_epoch"], owner.current_epoch());
+    let (status, replay) = apply_relay_membership_enabled(recipient_home.path(), &envelope);
+    assert_eq!(status, 202, "{replay}");
+    assert_eq!(replay["deduplicated"], true);
 }

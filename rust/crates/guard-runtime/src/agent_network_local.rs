@@ -209,7 +209,7 @@ pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
 #[cfg(feature = "agent_network_mls")]
-pub(crate) use broker::{broker_pair, broker_quote, broker_register};
+pub(crate) use broker::{broker_membership_poll, broker_pair, broker_quote, broker_register};
 pub(crate) use core::{capability, create, join, status};
 pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
@@ -231,6 +231,10 @@ pub(crate) fn broker_quote(_home: &Path, _body: &Value) -> (u16, Value) {
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_register(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_membership_poll(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

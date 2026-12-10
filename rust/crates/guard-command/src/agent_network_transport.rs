@@ -11,6 +11,19 @@ pub enum BrokerOperation<'a> {
     Quote { owner_key: &'a str },
     RegisterOwned { owner_key: &'a str },
     Pair,
+    MembershipInbox { token: &'a str },
+    Acknowledge { token: &'a str, message_id: &'a str },
+}
+
+pub const MEMBERSHIP_CONVERSATION_ID: &str = "e34f4b83-b572-4b24-86d6-2d96b847399e";
+pub const MEMBERSHIP_INBOX_LIMIT: usize = 8;
+
+pub fn is_uuid(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
 }
 
 pub enum BrokerResponse {
@@ -35,15 +48,50 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
             "https://hol.org/registry/api/v1/agent-network/runtimes/register"
         }
         BrokerOperation::Pair => "https://hol.org/registry/api/v1/agent-network/connections/pair",
+        BrokerOperation::MembershipInbox { token } => {
+            headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            return exchange(
+                format!(
+                    "https://hol.org/registry/api/v1/agent-network/envelopes?limit={MEMBERSHIP_INBOX_LIMIT}&conversation_id={MEMBERSHIP_CONVERSATION_ID}"
+                ),
+                "GET",
+                headers,
+                None,
+                768 * 1024,
+            );
+        }
+        BrokerOperation::Acknowledge { token, message_id } => {
+            if !is_uuid(message_id) {
+                return BrokerResponse::Unavailable;
+            }
+            headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            return exchange(
+                format!("https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/ack"),
+                "POST",
+                headers,
+                Some(body),
+                16 * 1024,
+            );
+        }
     };
+    exchange(endpoint.to_owned(), "POST", headers, Some(body), 16 * 1024)
+}
+
+fn exchange(
+    url: String,
+    method: &str,
+    headers: BTreeMap<String, String>,
+    body: Option<Vec<u8>>,
+    response_limit: u64,
+) -> BrokerResponse {
     let request = GuardSyncRequest {
-        url: endpoint.to_owned(),
-        method: "POST".to_owned(),
+        url,
+        method: method.to_owned(),
         headers,
-        body: Some(body),
+        body,
         ..Default::default()
     };
-    match egress_broker::exchange(EgressClass::Cloud, &request, 10.0, 0, 16 * 1024) {
+    match egress_broker::exchange(EgressClass::Cloud, &request, 10.0, 0, response_limit) {
         Ok(response) if (200..300).contains(&response.status) => {
             BrokerResponse::Accepted(response.body_bytes)
         }
