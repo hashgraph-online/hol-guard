@@ -177,6 +177,20 @@ fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
             &dashboard,
             false,
         ),
+        (
+            "POST",
+            "broker/membership/configure",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            false,
+        ),
+        (
+            "POST",
+            "broker/membership/flush",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            false,
+        ),
         ("POST", "commits", "http://127.0.0.1:5474", &dashboard, true),
         (
             "POST",

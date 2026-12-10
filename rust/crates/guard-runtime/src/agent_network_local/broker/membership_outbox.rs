@@ -2,10 +2,32 @@ use super::*;
 use crate::agent_network_local::core::{load, save};
 use crate::agent_network_local::delivery::envelope_signing_bytes;
 use crate::agent_network_local::mls_lifecycle::{owner_signer, restore_group};
-use crate::agent_network_mls::private_commit_epoch;
+use crate::agent_network_mls::{private_commit_epoch, LocalMlsGroup};
 
 const OUTBOX_LIMIT: usize = 512;
 const FLUSH_LIMIT: usize = 4;
+const PEER_ROUTE_LIMIT: usize = 64;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MembershipRouting {
+    runtime_id: String,
+    recipients: Vec<MembershipDestination>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MembershipDestination {
+    recipient_key_id: String,
+    recipient_uaid: String,
+}
+
+struct RetainedCommit<'a> {
+    network_id: &'a str,
+    epoch: u64,
+    ciphertext: &'a str,
+    signer: &'a Ed25519KeyPair,
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +100,103 @@ fn refresh_envelope(
         .map_err(|_| failure(400, "network_membership_envelope_invalid"))
 }
 
+fn valid_recipient_uaid(uaid: &str) -> bool {
+    uaid.len() <= 512
+        && uaid.starts_with("uaid:")
+        && uaid
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-'))
+}
+
+fn configure(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    let grant = load_grant(home, body)?;
+    let network_id = bounded_ascii(body.get("network_id"), 128)
+        .ok_or_else(|| failure(400, "network_membership_route_invalid"))?;
+    let recipients: Vec<MembershipDestination> = body
+        .get("recipients")
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .filter(|routes: &Vec<MembershipDestination>| routes.len() <= PEER_ROUTE_LIMIT)
+        .ok_or_else(|| failure(400, "network_membership_route_invalid"))?;
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    let network = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .ok_or_else(|| failure(404, "network_not_found"))?;
+    owner_signer(&state, network)?;
+    let group = restore_group(&state, &network_id)?;
+    let mut devices = std::collections::HashSet::new();
+    let mut uaids = std::collections::HashSet::new();
+    for recipient in &recipients {
+        if !group.contains_peer(recipient.recipient_key_id.as_bytes())
+            || !valid_recipient_uaid(&recipient.recipient_uaid)
+            || !devices.insert(&recipient.recipient_key_id)
+            || !uaids.insert(&recipient.recipient_uaid)
+        {
+            return Err(failure(400, "network_membership_route_invalid"));
+        }
+    }
+    let count = recipients.len();
+    let network = state
+        .networks
+        .iter_mut()
+        .find(|network| network.network_id == network_id)
+        .ok_or_else(|| failure(404, "network_not_found"))?;
+    network.membership_routing = (count != 0).then(|| MembershipRouting {
+        runtime_id: grant.runtime_id.clone(),
+        recipients,
+    });
+    save(home, &state).map_err(|code| failure(500, code))?;
+    Ok(json!({"recipient_count":count}))
+}
+
+pub(in crate::agent_network_local) fn queue_configured_membership(
+    state: &mut State,
+    network_id: &str,
+    group: &LocalMlsGroup,
+    ciphertext: &str,
+    signer: &Ed25519KeyPair,
+) -> Result<(), (u16, Value)> {
+    let Some(mut routing) = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .and_then(|network| network.membership_routing.clone())
+    else {
+        return Ok(());
+    };
+    let wire = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(ciphertext)
+        .map_err(|_| failure(409, "network_mls_state_invalid"))?;
+    if private_commit_epoch(&wire, network_id.as_bytes()) != Some(group.current_epoch()) {
+        return Err(failure(409, "network_mls_state_invalid"));
+    }
+    routing
+        .recipients
+        .retain(|recipient| group.contains_peer(recipient.recipient_key_id.as_bytes()));
+    let commit = RetainedCommit {
+        network_id,
+        epoch: group.current_epoch(),
+        ciphertext,
+        signer,
+    };
+    for recipient in &routing.recipients {
+        append_delivery(state, &routing.runtime_id, recipient, &commit)?;
+    }
+    if let Some(network) = state
+        .networks
+        .iter_mut()
+        .find(|network| network.network_id == network_id)
+    {
+        network.membership_routing = (!routing.recipients.is_empty()).then_some(routing);
+    }
+    Ok(())
+}
+
 fn queue(home: &Path, body: &Value) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
@@ -89,11 +208,7 @@ fn queue(home: &Path, body: &Value) -> Reply {
     ) else {
         return Err(failure(400, "network_membership_route_invalid"));
     };
-    if !uaid.starts_with("uaid:")
-        || !uaid
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-'))
-    {
+    if !valid_recipient_uaid(&uaid) {
         return Err(failure(400, "network_membership_route_invalid"));
     }
     let _lock = NETWORK_STATE_LOCK
@@ -139,6 +254,27 @@ fn queue(home: &Path, body: &Value) -> Reply {
     if private_commit_epoch(&wire, network_id.as_bytes()) != Some(epoch) {
         return Err(failure(409, "network_mls_state_invalid"));
     }
+    let recipient = MembershipDestination {
+        recipient_key_id: peer,
+        recipient_uaid: uaid,
+    };
+    let commit = RetainedCommit {
+        network_id: &network_id,
+        epoch,
+        ciphertext: &commit,
+        signer: &signer,
+    };
+    let message_id = append_delivery(&mut state, &grant.runtime_id, &recipient, &commit)?;
+    save(home, &state).map_err(|code| failure(500, code))?;
+    Ok(json!({"message_id":message_id,"acknowledged":false,"deduplicated":false}))
+}
+
+fn append_delivery(
+    state: &mut State,
+    runtime_id: &str,
+    recipient: &MembershipDestination,
+    commit: &RetainedCommit<'_>,
+) -> Result<String, (u16, Value)> {
     if state.membership_outbox.len() >= OUTBOX_LIMIT {
         let index = state
             .membership_outbox
@@ -150,31 +286,30 @@ fn queue(home: &Path, body: &Value) -> Reply {
     let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
         schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
         protocol_version: "hol-agent-network/1".into(),
-        network_id,
+        network_id: commit.network_id.to_owned(),
         conversation_id: Some(agent_network_transport::MEMBERSHIP_CONVERSATION_ID.into()),
         message_id: String::new(),
         sender_key_id: state.device_key_id.clone(),
-        recipient_key_id: peer,
-        epoch,
+        recipient_key_id: recipient.recipient_key_id.clone(),
+        epoch: commit.epoch,
         nonce: String::new(),
-        ciphertext: commit,
+        ciphertext: commit.ciphertext.to_owned(),
         aad_sha256: String::new(),
         idempotency_key: String::new(),
         created_at: String::new(),
         expires_at: String::new(),
         signature: String::new(),
     };
-    refresh_envelope(&mut envelope, &signer)?;
+    refresh_envelope(&mut envelope, commit.signer)?;
     let message_id = envelope.message_id.clone();
     state.membership_outbox.push(PendingMembership {
-        runtime_id: grant.runtime_id.clone(),
-        recipient_uaid: uaid,
+        runtime_id: runtime_id.to_owned(),
+        recipient_uaid: recipient.recipient_uaid.clone(),
         envelope,
         acknowledged: false,
         last_attempt: None,
     });
-    save(home, &state).map_err(|code| failure(500, code))?;
-    Ok(json!({"message_id":message_id,"acknowledged":false,"deduplicated":false}))
+    Ok(message_id)
 }
 
 fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, Value)> {
@@ -290,6 +425,12 @@ pub(crate) fn broker_membership_queue(home: &Path, body: &Value) -> (u16, Value)
 
 pub(crate) fn broker_membership_flush(home: &Path, body: &Value) -> (u16, Value) {
     flush(home, body)
+        .map(|body| (200, body))
+        .unwrap_or_else(|error| error)
+}
+
+pub(crate) fn broker_membership_configure(home: &Path, body: &Value) -> (u16, Value) {
+    configure(home, body)
         .map(|body| (200, body))
         .unwrap_or_else(|error| error)
 }

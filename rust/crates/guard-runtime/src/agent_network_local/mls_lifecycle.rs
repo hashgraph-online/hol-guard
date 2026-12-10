@@ -1,3 +1,4 @@
+use super::broker::membership_outbox::queue_configured_membership;
 use super::core::{gate, invite_key_pair, load, make_invite, save};
 use super::delivery::{bounded_ascii, envelope_signing_bytes};
 use super::*;
@@ -196,6 +197,11 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     };
     let mls_epoch = group.current_epoch();
     let update = signed_update(&signer, &network_id, mls_epoch, &commit);
+    if let Err(answer) =
+        queue_configured_membership(&mut state, &network_id, &group, &update.commit, &signer)
+    {
+        return answer;
+    }
     if let Some(network) = network_mut(&mut state, &network_id) {
         network.mls_snapshot = Some(encode(&snapshot));
         network.mls_add_updates.push(update.clone());
@@ -289,10 +295,15 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
-    let network = &mut state.networks[network_index];
-    network.mls_snapshot = Some(encode(&snapshot));
     let commit_signature = sign_owner_mls(&signer, &network_id, &[&commit]);
     let commit = encode(&commit);
+    if let Err(answer) =
+        queue_configured_membership(&mut state, &network_id, &group, &commit, &signer)
+    {
+        return answer;
+    }
+    let network = &mut state.networks[network_index];
+    network.mls_snapshot = Some(encode(&snapshot));
     let receipt = MlsRemovalReceipt {
         request_id,
         member_index,

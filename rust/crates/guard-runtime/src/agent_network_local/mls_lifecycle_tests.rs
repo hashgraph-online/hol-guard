@@ -14,6 +14,7 @@ fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
         mls_removal_receipts: Vec::new(),
         mls_add_updates: Vec::new(),
         mls_received_updates: Vec::new(),
+        membership_routing: None,
     };
     let owner = owner_signer(&state, &network).unwrap();
     let invite_id = b"invite-qualification";
@@ -64,7 +65,7 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
         super::super::core::create_enabled(owner_home.path(), &json!({"display_name":"Test"}));
     assert_eq!(status, 201);
     let network_id = created["network_id"].as_str().unwrap();
-    let owner_state = load(owner_home.path());
+    let mut owner_state = load(owner_home.path());
     let mut network = owner_state.networks[0].clone();
     let signer = owner_signer(&owner_state, &network).unwrap();
     let mut owner = restore_group(&owner_state, network_id).unwrap();
@@ -113,29 +114,34 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
     let final_member = LocalMlsMember::new(b"test-fourth-member").unwrap();
     let package = final_member.key_package().unwrap();
     let (commit, _) = owner.add_member_with_commit(package.key_package()).unwrap();
-    let id = "d39f63fe-9381-48e8-baea-df4f38b432a2";
-    let now = chrono::Utc::now();
-    let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
-        schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.to_owned(),
-        protocol_version: "hol-agent-network/1".to_owned(),
-        network_id: network_id.to_owned(),
-        conversation_id: Some(
-            guard_command::agent_network_transport::MEMBERSHIP_CONVERSATION_ID.to_owned(),
-        ),
-        message_id: id.to_owned(),
-        sender_key_id: owner_state.device_key_id.clone(),
-        recipient_key_id: recipient_state.device_key_id.clone(),
-        epoch: owner.current_epoch(),
-        nonce: encode(&[0; 12]),
-        ciphertext: encode(&commit),
-        aad_sha256: "0".repeat(64),
-        idempotency_key: id.to_owned(),
-        created_at: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        expires_at: (now + chrono::Duration::minutes(20))
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        signature: String::new(),
-    };
-    envelope.signature = encode(signer.sign(&envelope_signing_bytes(&envelope)).as_ref());
+    owner_state.networks[0].membership_routing = Some(serde_json::from_value(json!({
+        "runtime_id":"d39f63fe-9381-48e8-baea-df4f38b432a2",
+        "recipients":[
+            {"recipient_key_id":recipient_state.device_key_id,"recipient_uaid":"uaid:aid:recipient"},
+            {"recipient_key_id":"former-member","recipient_uaid":"uaid:aid:former-member"}
+        ]
+    })).unwrap());
+    assert!(
+        queue_configured_membership(&mut owner_state, network_id, &owner, "AQIDBA", &signer)
+            .is_err()
+    );
+    assert!(owner_state.membership_outbox.is_empty());
+    queue_configured_membership(
+        &mut owner_state,
+        network_id,
+        &owner,
+        &encode(&commit),
+        &signer,
+    )
+    .unwrap();
+    owner_state.networks[0].mls_snapshot = Some(encode(&owner.snapshot().unwrap()));
+    save(owner_home.path(), &owner_state).unwrap();
+    let persisted = load(owner_home.path());
+    assert_eq!(persisted.membership_outbox.len(), 1);
+    let entry = serde_json::to_value(&persisted.membership_outbox[0]).unwrap();
+    let envelope: AgentNetworkCiphertextEnvelopeV1 =
+        serde_json::from_value(entry["envelope"].clone()).unwrap();
+    assert_eq!(envelope.recipient_key_id, recipient_state.device_key_id);
     let mut wrong_epoch = envelope.clone();
     wrong_epoch.epoch += 1;
     wrong_epoch.signature = encode(signer.sign(&envelope_signing_bytes(&wrong_epoch)).as_ref());

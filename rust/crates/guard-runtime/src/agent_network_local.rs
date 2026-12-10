@@ -54,6 +54,9 @@ pub(crate) struct State {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     membership_outbox: Vec<broker::membership_outbox::PendingMembership>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    membership_runtimes: Vec<String>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -91,6 +94,9 @@ struct Network {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mls_received_updates: Vec<MlsReceivedUpdate>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    membership_routing: Option<broker::membership_outbox::MembershipRouting>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -213,8 +219,8 @@ pub(crate) use agents::{
 };
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use broker::{
-    broker_membership_flush, broker_membership_poll, broker_membership_queue, broker_pair,
-    broker_quote, broker_register,
+    broker_membership_configure, broker_membership_flush, broker_membership_poll,
+    broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
 pub(crate) use core::{capability, create, join, status};
 pub(crate) use delivery::{
@@ -249,6 +255,10 @@ pub(crate) fn broker_membership_flush(_home: &Path, _body: &Value) -> (u16, Valu
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_membership_queue(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_membership_configure(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

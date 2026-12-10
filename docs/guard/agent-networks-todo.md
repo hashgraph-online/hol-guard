@@ -34,7 +34,7 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 ## Guard and hooks
 
 - [ ] Connect native Guard registration to the Broker runtime quote, registration, and scoped pairing routes. The native quote, owned-UAID enrollment, and pairing handlers reuse managed egress and the encrypted secret store. Complete new paid registration with explicit fee consent, then verify enrollment and offline behavior on the installed alpha.
-- [ ] Deliver retained signed membership updates through the Broker automatically. Native queue, flush, and poll routes send retained private MLS commits, keep pending envelopes in the encrypted outbox, and acknowledge after persisting the new epoch. Wire confirmed peer routing and native scheduling to add and remove, then qualify both installed endpoints through the Broker.
+- [ ] Deliver retained signed membership updates through the Broker automatically. Native owner-configured peer routing queues private MLS commits on add and remove. The daemon drains the encrypted outbox and polls for membership updates only for active paired Networks. Wire confirmed peer routing into the Guard pairing interface and qualify the automated flow with installed endpoints and the deployment trust bundle.
 - [ ] Connect approved outbound and verified inbound hook receipts to Broker delivery and local CIGAR admission. Qualify the flow through real agents with an approved send, recipient quarantine, and a durable acknowledgment.
 - [x] Add native status, encrypted local identity state, create, send/receive admission, and typed hook-review methods. Broker owns delivery/decrypted/displayed/acknowledged receipt endpoints.
 - [x] Add typed prepare/submit/receive/context-proposal/delegation/execute hook-effect contracts.
@@ -73,4 +73,4 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 
 Local removal qualification used two daemons from the same candidate build, an isolated Broker database, and a test release signer. The endpoints exchanged only MLS ciphertext through the relay. The owner received the same removal commit on retry, and the removed endpoint could not decrypt ciphertext from the new epoch. Repeat removal on the published alpha artifact with its deployed trust bundle before closing the release gate.
 
-The native enrollment changes passed 16 focused runtime tests and one managed-egress transport test. These cover opt-in, encrypted grant storage, replay conflict, and restart-safe MLS membership receipts. Qualify these routes on the installed alpha with the deployment trust bundle.
+The native enrollment and membership changes passed 19 focused runtime tests and one managed-egress transport test. These cover opt-in, encrypted grant storage, owner routing, private-wire validation, replay conflicts, and restart-safe MLS receipts. Qualify these routes on the installed alpha with the deployment trust bundle.

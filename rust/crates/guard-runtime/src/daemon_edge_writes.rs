@@ -107,6 +107,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/broker/membership/poll"
                 | "/v1/agent-network/broker/membership/queue"
                 | "/v1/agent-network/broker/membership/flush"
+                | "/v1/agent-network/broker/membership/configure"
         ) || request
             .path
             .strip_prefix("/v1/agent-network/context/proposals/")
@@ -150,6 +151,8 @@ pub(super) fn respond(
             crate::agent_network_local::broker_membership_queue(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/flush" {
             crate::agent_network_local::broker_membership_flush(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/configure" {
+            crate::agent_network_local::broker_membership_configure(config.guard_home(), &payload)
         } else if request.path.ends_with("/join") {
             crate::agent_network_local::join(config.guard_home(), &payload)
         } else if request.path.ends_with("/agents") {

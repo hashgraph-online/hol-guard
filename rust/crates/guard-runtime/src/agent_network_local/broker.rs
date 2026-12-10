@@ -9,7 +9,11 @@ use zeroize::Zeroize;
 mod membership;
 pub(crate) use membership::broker_membership_poll;
 pub(super) mod membership_outbox;
-pub(crate) use membership_outbox::{broker_membership_flush, broker_membership_queue};
+pub(crate) use membership_outbox::{
+    broker_membership_configure, broker_membership_flush, broker_membership_queue,
+};
+mod relay_worker;
+pub(crate) use relay_worker::kick_membership_relay;
 
 type Reply = Result<Value, (u16, Value)>;
 
@@ -106,6 +110,7 @@ fn pair(home: &Path, body: &Value) -> Reply {
         let _state_lock = NETWORK_STATE_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        relay_worker::check_membership_capacity(home)?;
         store
             .ensure_ready()
             .map_err(|_| (500, json!({"error":"network_state_write_failed"})))?;
@@ -120,7 +125,9 @@ fn pair(home: &Path, body: &Value) -> Reply {
         .filter(PairedGrant::validate)
         .ok_or_else(|| (502, json!({"error":"broker_grant_invalid"})))?;
     gate(home)?;
-    store_grant(&mut store, &grant)
+    let reply = store_grant(&mut store, &grant)?;
+    relay_worker::record_membership_runtime(home, &grant.runtime_id)?;
+    Ok(reply)
 }
 
 fn grant_key(runtime_id: &str) -> String {
