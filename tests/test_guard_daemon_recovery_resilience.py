@@ -16,6 +16,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager_module
 from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard.native_daemon_launch_environment import LAUNCHER_ENV_FEATURE
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +153,7 @@ def test_daemon_manager_sends_the_selected_runtime_one_launch_request(
 ) -> None:
     guard_home = tmp_path / "guard-home"
     runtime_path = tmp_path / "runtime"
-    features = ("daemon-manage-v1", daemon_manager_module._LAUNCHER_ENV_FEATURE) if modern else ("daemon-manage-v1",)
+    features = ("daemon-manage-v1", LAUNCHER_ENV_FEATURE) if modern else ("daemon-manage-v1",)
     monkeypatch.setenv("PATH", "example-tools")
     monkeypatch.setenv("PYTHONPATH", "untrusted-imports")
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")

@@ -25,6 +25,8 @@ from .live_process_identity import process_start_token as _process_start_marker
 from .mdm.file_lock import release_file_lock
 from .native_daemon_failure import NATIVE_RUNTIME_UNAVAILABLE
 from .native_daemon_failure import with_failure_code as coded
+from .native_daemon_launch_environment import DESKTOP_ENV_KEYS as _DESKTOP_ENV_KEYS
+from .native_daemon_launch_environment import LAUNCHER_ENV_KEYS, SOURCE_COMPILER_ENV_KEYS, launch_environment_fields
 from .private_file_io import read_private_regular_text
 
 GUARD_DAEMON_COMPATIBILITY_VERSION = 2
@@ -46,37 +48,7 @@ _MANAGE_DEFAULT_SECONDS = 30.0
 _MANAGE_OUTPUT_LIMIT = 64 * 1024
 _EPHEMERAL_REAP_INTERVAL_SECONDS = 30.0
 _LAUNCH_NONCE_ENV = "HOL_GUARD_DAEMON_LAUNCH_NONCE"
-_LAUNCHER_ENV_FEATURE = "daemon-manage-launcher-env-facts-v1"
 _SHIM_TOOL_DIRS_ENV = "HOL_GUARD_SHIM_TOOL_DIRS"
-_DESKTOP_ENV_KEYS = ("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_RUNTIME_OWNER", "HOL_GUARD_DESKTOP_VERSION")
-_SOURCE_COMPILER_ENV_KEYS = ("HOL_GUARD_NATIVE_SOURCE_COMPILER", "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER")
-_LAUNCHER_ENV_KEYS = frozenset(
-    {
-        "APPDATA",
-        "COMSPEC",
-        "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS",
-        "HOME",
-        *_DESKTOP_ENV_KEYS,
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-        "LOCALAPPDATA",
-        "LOGNAME",
-        "PATH",
-        "PATHEXT",
-        "SHELL",
-        "SYSTEMDRIVE",
-        "SYSTEMROOT",
-        "TEMP",
-        "TMP",
-        "TMPDIR",
-        "TZ",
-        "USER",
-        "USERNAME",
-        "USERPROFILE",
-        "WINDIR",
-    }
-)
 _ORPHAN_REAP_TIMEOUT_SECONDS = 15.0
 _ORPHAN_REAP_LAUNCH_RESERVE_SECONDS = 0.25
 _ORPHAN_REAP_MAX_BUDGET_MS = 60_000
@@ -136,7 +108,11 @@ def _daemon_manage(
     def request(features: tuple[str, ...] = ()) -> dict[str, object] | None:
         if launch and time.monotonic() >= manage_deadline:
             return None
-        launch_environment = _launch_environment_fields(op, guard_home, extra or {}, features) if launch else {}
+        launch_environment = (
+            launch_environment_fields(op, guard_home, extra or {}, features, legacy_environment=_daemon_launcher_env)
+            if launch
+            else {}
+        )
         budget = manage_deadline - time.monotonic()
         if budget <= 0:
             return None
@@ -336,41 +312,12 @@ def _guard_home_is_ephemeral(guard_home: Path) -> bool:
     return bool(_lifecycle("ephemeral_home", {"guard_home": str(guard_home)})["ephemeral"])
 
 
-def _launch_environment_fields(
-    op: str, guard_home: Path, extra: Mapping[str, object], features: tuple[str, ...]
-) -> dict[str, object]:
-    """Fill the environment fields understood by the admitted manager."""
-    from .native_runtime import native_mode
-
-    executable = extra.get("executable")
-    if _LAUNCHER_ENV_FEATURE not in features:
-        home_dir = extra.get("home_dir")
-        env = _daemon_launcher_env(
-            home_dir=Path(home_dir) if isinstance(home_dir, str) else None,
-            guard_home=guard_home,
-            executable=Path(executable) if isinstance(executable, str) else None,
-        )
-        fields: dict[str, object] = {"launcher_env": env}
-        if op in {"schedule_ensure", "schedule_recovery"}:
-            fields["worker_env"] = env
-        return fields
-    passed = _LAUNCHER_ENV_KEYS.union(_SOURCE_COMPILER_ENV_KEYS, {"HOL_GUARD_NATIVE_BINARY"})
-    return {
-        "launcher_environment": {
-            "frozen_launcher": getattr(sys, "frozen", False) is True or executable is not None,
-            "idle_guard_home": str(guard_home),
-            "native_mode": native_mode(),
-            "inherited": {key: value for key, value in os.environ.items() if key.upper() in passed},
-        }
-    }
-
-
 def _daemon_launcher_env(
     *, home_dir: Path | None = None, guard_home: Path | None = None, executable: Path | None = None
 ) -> dict[str, str]:
     """Shape the launch request accepted by older native daemon managers."""
 
-    env = {key: value for key, value in os.environ.items() if key.upper() in _LAUNCHER_ENV_KEYS}
+    env = {key: value for key, value in os.environ.items() if key.upper() in LAUNCHER_ENV_KEYS}
     trusted_home = _trusted_daemon_home(home_dir)
     # Package-manager detection must find what the user's shell reaches even
     # when a desktop launcher reduced PATH, so it searches well-known dirs too.
@@ -408,7 +355,7 @@ def _bind_native_runtime_override(env: dict[str, str]) -> None:
     if binary and Path(binary).is_absolute() and mode in {"shadow", "force"}:
         env["HOL_GUARD_NATIVE"] = mode
         env["HOL_GUARD_NATIVE_BINARY"] = binary
-    for key in _SOURCE_COMPILER_ENV_KEYS:
+    for key in SOURCE_COMPILER_ENV_KEYS:
         if (compiler := os.environ.get(key)) and Path(compiler).is_absolute():
             env[key] = compiler
 
