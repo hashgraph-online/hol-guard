@@ -26,4 +26,11 @@ assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as A
 assert(enabled.includes('aria-label="Network sections"'), "Network tabs expose a screen-reader label");
 assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Network content");
 
+const join = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible enabled route="/networks/join" onNavigate={() => undefined} />,
+);
+assert(join.includes("Create join request"), "the join route creates the local MLS request");
+assert(join.includes("Paste the invite from the owner"), "the join route accepts a prepared invite");
+assert(!stable.includes("Create join request"), "stable never shows pairing controls");
+
 console.log("network-workspace.test.tsx: all assertions passed");

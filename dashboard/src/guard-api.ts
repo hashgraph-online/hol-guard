@@ -2519,6 +2519,7 @@ export type AgentNetworkLocalStatus = {
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
+  local_networks?: { network_id: string; display_name: string; can_invite: boolean }[];
   pending_envelopes: number;
   agents?: number;
   work?: number;
@@ -2548,6 +2549,39 @@ export type AgentNetworkInvite = {
   signature: string;
 };
 
+export type AgentNetworkJoinInvite = AgentNetworkInvite & {
+  mls_welcome: string;
+  mls_ratchet_tree: string;
+  mls_material_signature: string;
+};
+
+export async function createAgentNetworkJoinRequest(): Promise<{ key_package: string }> {
+  return readJson("/v1/agent-network/key-package", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+}
+
+export async function prepareAgentNetworkInvite(networkId: string, keyPackage: string): Promise<AgentNetworkJoinInvite> {
+  const response = await readJson<{
+    invite: AgentNetworkInvite;
+    welcome: string;
+    ratchet_tree: string;
+    mls_material_signature: string;
+  }>("/v1/agent-network/members", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ network_id: networkId, key_package: keyPackage }),
+  });
+  return {
+    ...response.invite,
+    mls_welcome: response.welcome,
+    mls_ratchet_tree: response.ratchet_tree,
+    mls_material_signature: response.mls_material_signature,
+  };
+}
+
 export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {
   return readJson("/v1/agent-network/networks", {
     method: "POST",
@@ -2556,7 +2590,7 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
   });
 }
 
-export async function joinAgentNetwork(invite: AgentNetworkInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
+export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/join", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

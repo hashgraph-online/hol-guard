@@ -1,4 +1,4 @@
-use super::core::{gate, invite_public_key, load, save};
+use super::core::{gate, invite_key_pair, load, make_invite, save};
 use super::delivery::bounded_ascii;
 use super::*;
 use crate::agent_network_mls::{
@@ -16,6 +16,48 @@ fn decode(value: Option<&Value>, max: usize) -> Option<Vec<u8>> {
 
 fn encode(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn owner_signer(state: &State, network: &Network) -> Result<Ed25519KeyPair, (u16, Value)> {
+    invite_key_pair(&state.device_secret)
+        .filter(|key| {
+            network.owner_public_key.as_deref() == Some(&encode(key.public_key().as_ref()))
+        })
+        .ok_or_else(|| (403, json!({"error":"network_owner_required"})))
+}
+
+fn owner_mls_signing_bytes(network_id: &str, artifacts: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = b"hol-agent-network-owner-mls/v1\0".to_vec();
+    bytes.extend(Sha256::digest(network_id.as_bytes()));
+    bytes.push(artifacts.len() as u8);
+    for artifact in artifacts {
+        bytes.extend(Sha256::digest(artifact));
+    }
+    bytes
+}
+
+fn sign_owner_mls(signer: &Ed25519KeyPair, network_id: &str, artifacts: &[&[u8]]) -> String {
+    encode(
+        signer
+            .sign(&owner_mls_signing_bytes(network_id, artifacts))
+            .as_ref(),
+    )
+}
+
+fn owner_mls_signature_valid(network: &Network, artifacts: &[&[u8]], signature: &[u8]) -> bool {
+    let Some(public_key) = network.owner_public_key.as_deref().and_then(|key| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(key)
+            .ok()
+    }) else {
+        return false;
+    };
+    UnparsedPublicKey::new(&ED25519, public_key)
+        .verify(
+            &owner_mls_signing_bytes(&network.network_id, artifacts),
+            signature,
+        )
+        .is_ok()
 }
 
 fn network_mut<'a>(state: &'a mut State, network_id: &str) -> Option<&'a mut Network> {
@@ -96,6 +138,23 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
         return (400, json!({"error":"network_mls_key_package_invalid"}));
     };
     let mut state = load(home);
+    let Some(network) = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+    else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    let signer = match owner_signer(&state, network) {
+        Ok(signer) => signer,
+        Err(answer) => return answer,
+    };
+    let (invite_id, invite) = make_invite(
+        &state.device_secret,
+        &network_id,
+        &network.display_name,
+        &encode(signer.public_key().as_ref()),
+    );
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
@@ -124,7 +183,13 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         201,
-        json!({"network_id":network_id,"commit":encode(&commit),"welcome":encode(&welcome),"ratchet_tree":encode(&tree),"mls_epoch":mls_epoch,"plaintext":false}),
+        json!({
+            "network_id":network_id,"invite":invite,"commit":encode(&commit),
+            "mls_commit_signature":sign_owner_mls(&signer, &network_id, &[&commit]),
+            "welcome":encode(&welcome),"ratchet_tree":encode(&tree),
+            "mls_material_signature":sign_owner_mls(&signer, &network_id, &[invite_id.as_bytes(), &welcome, &tree]),
+            "mls_epoch":mls_epoch,"plaintext":false
+        }),
     )
 }
 
@@ -158,12 +223,10 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     else {
         return (404, json!({"error":"network_not_found"}));
     };
-    let Some(owner_public_key) = state.networks[network_index].owner_public_key.as_deref() else {
-        return (403, json!({"error":"network_owner_required"}));
+    let signer = match owner_signer(&state, &state.networks[network_index]) {
+        Ok(signer) => signer,
+        Err(answer) => return answer,
     };
-    if invite_public_key(&state.device_secret).as_deref() != Some(owner_public_key) {
-        return (403, json!({"error":"network_owner_required"}));
-    }
     if let Some(receipt) = state.networks[network_index]
         .mls_removal_receipts
         .iter()
@@ -172,9 +235,13 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
         if receipt.member_index != member_index || receipt.epoch != request_epoch {
             return (409, json!({"error":"network_mls_removal_request_conflict"}));
         }
+        let Ok(commit) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&receipt.commit)
+        else {
+            return (409, json!({"error":"network_mls_state_invalid"}));
+        };
         return (
             201,
-            json!({"network_id":network_id,"commit":receipt.commit,"mls_epoch":receipt.committed_epoch,"state":"member_removed","deduplicated":true,"plaintext":false}),
+            json!({"network_id":network_id,"commit":receipt.commit,"mls_commit_signature":sign_owner_mls(&signer, &network_id, &[&commit]),"mls_epoch":receipt.committed_epoch,"state":"member_removed","deduplicated":true,"plaintext":false}),
         );
     }
     let mut group = match restore_group(&state, &network_id) {
@@ -197,14 +264,15 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     };
     let network = &mut state.networks[network_index];
     network.mls_snapshot = Some(encode(&snapshot));
+    let commit_signature = sign_owner_mls(&signer, &network_id, &[&commit]);
+    let commit = encode(&commit);
     let receipt = MlsRemovalReceipt {
         request_id,
         member_index,
         epoch: request_epoch,
         committed_epoch,
-        commit: encode(&commit),
+        commit: commit.clone(),
     };
-    let commit = receipt.commit.clone();
     network.mls_removal_receipts.push(receipt);
     if network.mls_removal_receipts.len() > 32 {
         network.mls_removal_receipts.remove(0);
@@ -214,9 +282,13 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         201,
-        json!({"network_id":network_id,"commit":commit,"mls_epoch":committed_epoch,"state":"member_removed","deduplicated":false,"plaintext":false}),
+        json!({"network_id":network_id,"commit":commit,"mls_commit_signature":commit_signature,"mls_epoch":committed_epoch,"state":"member_removed","deduplicated":false,"plaintext":false}),
     )
 }
+
+#[cfg(test)]
+#[path = "mls_lifecycle_tests.rs"]
+mod tests;
 
 pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
@@ -231,7 +303,23 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     let Some(commit) = decode(body.get("commit"), 128 * 1024) else {
         return (400, json!({"error":"network_mls_commit_invalid"}));
     };
+    let Some(signature) = decode(body.get("mls_commit_signature"), 128) else {
+        return (
+            400,
+            json!({"error":"network_mls_commit_signature_required"}),
+        );
+    };
     let mut state = load(home);
+    let Some(network) = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+    else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    if !owner_mls_signature_valid(network, &[&commit], &signature) {
+        return (403, json!({"error":"network_mls_commit_signature_invalid"}));
+    }
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
@@ -258,9 +346,22 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
 pub(crate) fn join_material(
     state: &mut State,
     network_id: &str,
+    invite_id: &str,
     welcome: &[u8],
     tree: &[u8],
+    signature: &[u8],
 ) -> Result<(), (u16, Value)> {
+    let network = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .ok_or_else(|| (404, json!({"error":"network_not_found"})))?;
+    if !owner_mls_signature_valid(network, &[invite_id.as_bytes(), welcome, tree], signature) {
+        return Err((
+            403,
+            json!({"error":"network_mls_material_signature_invalid"}),
+        ));
+    }
     let member_snapshot = state
         .mls_member_snapshot
         .as_deref()
