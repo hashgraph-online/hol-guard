@@ -131,15 +131,14 @@
         "codex",
         "cursor",
         "zcode",
-        "omp",
-        "pi"
+        "omp"
       ],
       "tool": "mcp:playwright:browser_navigate",
       "tool_input": {
         "url": "file:///home/sample/project/notes%20today.md"
       },
       "cwd": "worktree",
-      "expect": "quiet_or_always"
+      "expect": "quiet"
     },
     {
       "id": "browser-mcp-navigate-encoded-secret-file",
