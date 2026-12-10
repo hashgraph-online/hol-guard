@@ -20,6 +20,10 @@ mod importer_tests;
 #[path = "routine_local_runner_local_only_tests.rs"]
 mod local_only_tests;
 
+#[cfg(unix)]
+#[path = "routine_local_runner_linked_tests.rs"]
+mod linked_tests;
+
 const INSTALLED_VERSION: &str = "9.1.0";
 const DECLARED_VERSION: &str = "^9.0.0";
 
