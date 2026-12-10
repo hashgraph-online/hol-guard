@@ -105,10 +105,9 @@ impl Evaluation<'_> {
     /// Matches a launcher executable, a package token, and a fixed
     /// subcommand suffix, tolerating an npm-style `@<version-or-tag>` suffix
     /// on the package token, and a pip-style `==<version>` pin when the
-    /// launcher is `uvx`, `uv tool run`, or `pipx run`. Consume launcher
-    /// options only while matching the prefix, then inspect the untouched
-    /// suffix so a command-level `--` keeps subsequent operands from being
-    /// interpreted as safety flags.
+    /// launcher is `uvx`, `uv tool run`, or `pipx run`. The launcher and the
+    /// target CLI have separate option terminators. A target terminator in
+    /// the path must still apply to flags checked in the suffix.
     fn versioned_package_subcommand(&self, node: &VersionedPackageSubcommandNode) -> MatchResult {
         let mut prefix: Vec<String> =
             Vec::with_capacity(node.leading_subcommands.len() + 1 + node.subcommands.len());
@@ -132,13 +131,18 @@ impl Evaluation<'_> {
             let mut options_ended = false;
             while argument_index < arguments.len() && prefix_index < prefix.len() {
                 let argument = &arguments[argument_index];
+                let expected = &prefix[prefix_index];
+                let after_package = prefix_index > package_index;
                 if !options_ended {
                     if argument == "--" {
                         options_ended = true;
+                        if after_package && expected == "--" {
+                            prefix_index += 1;
+                        }
                         argument_index += 1;
                         continue;
                     }
-                    let variadic_advance = if prefix_index > package_index {
+                    let variadic_advance = if after_package {
                         variadic_option_advance(
                             &arguments[argument_index..],
                             &node.interspersed_variadic_options,
@@ -157,16 +161,19 @@ impl Evaluation<'_> {
                         continue;
                     }
                 }
+                if after_package && options_ended && node.subcommand_flags.contains(expected) {
+                    break;
+                }
                 let is_package = prefix_index == package_index
                     && is_versioned_package_token(
                         argument,
                         &node.package,
                         allows_python_equality_pin(node),
                     );
-                if !is_package && argument != &prefix[prefix_index] {
+                if !is_package && argument != expected {
                     break;
                 }
-                if prefix_index == package_index && !node.interspersed_variadic_options.is_empty() {
+                if prefix_index == package_index {
                     // A launcher delimiter does not end the target CLI's options.
                     options_ended = false;
                 }
@@ -176,7 +183,11 @@ impl Evaluation<'_> {
             if prefix_index != prefix.len() {
                 continue;
             }
-            let flag_arguments = &arguments[argument_index..];
+            let flag_arguments = if options_ended {
+                &[]
+            } else {
+                &arguments[argument_index..]
+            };
             let semantics = argument_semantics(
                 flag_arguments,
                 &node.interspersed_options_with_values,

@@ -141,6 +141,13 @@ fn compile_versioned_package_subcommand(
     if node.executables.is_empty() || node.package.is_empty() || node.package.contains('@') {
         return Err("native_command_versioned_package_invalid");
     }
+    if node.subcommand_flags.iter().any(|flag| {
+        !flag.starts_with('-')
+            || matches!(flag.as_str(), "-" | "--")
+            || !node.subcommands.contains(flag)
+    }) {
+        return Err("native_command_package_subcommand_flags_invalid");
+    }
     if !valid_variadic_options(
         &node.interspersed_variadic_options,
         &node.interspersed_options_with_values,

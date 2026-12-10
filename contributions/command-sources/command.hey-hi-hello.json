@@ -334,6 +334,9 @@
                 "leading_subcommands": [],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "--yes",
                   "vault",
@@ -382,6 +385,9 @@
                 ],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "--yes",
                   "vault",
@@ -428,6 +434,9 @@
                 "leading_subcommands": [],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "vault",
                   "--yes",
@@ -476,6 +485,9 @@
                 ],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "vault",
                   "--yes",
@@ -522,6 +534,9 @@
                 "leading_subcommands": [],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "--yes",
                   "vault",
@@ -570,6 +585,9 @@
                 ],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "--yes",
                   "vault",
@@ -616,6 +634,9 @@
                 "leading_subcommands": [],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "vault",
                   "--yes",
@@ -664,6 +685,9 @@
                 ],
                 "package": "hey-hi-hello",
                 "required_flags": [],
+                "subcommand_flags": [
+                  "--yes"
+                ],
                 "subcommands": [
                   "vault",
                   "--yes",
@@ -901,6 +925,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "vault",
@@ -947,6 +974,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "vault",
                       "--help",
@@ -993,6 +1023,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "vault",
@@ -1039,6 +1072,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "vault",
                       "--help",
@@ -1181,6 +1217,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "vault",
@@ -1227,6 +1266,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "vault",
                       "-h",
@@ -1273,6 +1315,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "vault",
@@ -1319,6 +1364,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "vault",
                       "-h",
@@ -1816,6 +1864,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "init"
@@ -1906,6 +1957,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "init"
@@ -1990,6 +2044,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "update"
@@ -2074,6 +2131,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "update"
@@ -2200,6 +2260,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--check"
+                    ],
                     "subcommands": [
                       "--check",
                       "update"
@@ -2326,6 +2389,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--dry-run"
+                    ],
                     "subcommands": [
                       "--dry-run",
                       "update"
@@ -2602,6 +2668,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "init"
@@ -2692,6 +2761,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "init"
@@ -3037,6 +3109,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--yes"
+                    ],
                     "subcommands": [
                       "--yes",
                       "init"
@@ -3083,6 +3158,9 @@
                     ],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--yes"
+                    ],
                     "subcommands": [
                       "--yes",
                       "init"
@@ -3769,6 +3847,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "init"
@@ -3859,6 +3940,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "init"
@@ -3943,6 +4027,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "update"
@@ -4027,6 +4114,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "update"
@@ -4153,6 +4243,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--check"
+                    ],
                     "subcommands": [
                       "--check",
                       "update"
@@ -4279,6 +4372,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--dry-run"
+                    ],
                     "subcommands": [
                       "--dry-run",
                       "update"
@@ -4631,6 +4727,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--help"
+                    ],
                     "subcommands": [
                       "--help",
                       "update"
@@ -4715,6 +4814,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "-h"
+                    ],
                     "subcommands": [
                       "-h",
                       "update"
@@ -4841,6 +4943,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--check"
+                    ],
                     "subcommands": [
                       "--check",
                       "update"
@@ -4967,6 +5072,9 @@
                     "leading_subcommands": [],
                     "package": "hey-hi-hello",
                     "required_flags": [],
+                    "subcommand_flags": [
+                      "--dry-run"
+                    ],
                     "subcommands": [
                       "--dry-run",
                       "update"

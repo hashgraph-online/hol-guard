@@ -271,6 +271,9 @@ struct VersionedPackageSubcommandNode {
     leading_subcommands: Vec<String>,
     #[serde(default)]
     subcommands: Vec<String>,
+    /// Literal tokens in the target path that must precede its option terminator.
+    #[serde(default)]
+    subcommand_flags: BTreeSet<String>,
     #[serde(default)]
     required_flags: BTreeSet<String>,
     #[serde(default)]
