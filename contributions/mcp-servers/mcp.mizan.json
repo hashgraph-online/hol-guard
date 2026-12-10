@@ -59,7 +59,8 @@
   "saferAlternatives": [
     "Pin mizan-os@1.5.0 over stdio (npx -y mizan-os@1.5.0 mcp) rather than floating tags, and keep this external entry disabled until needed.",
     "Keep brain_log_decision and unlisted tools on review because brain_log_decision writes to ops/DECISION-QUEUE.json; the three read tools only query local FTS5 knowledge and ops state.",
-    "Point BRAIN_ROOT at an isolated directory that holds only notes you are willing to share when running untrusted agents; Mizan indexes every lesson and knowledge file under it.",
+    "Set BRAIN_ROOT, BRAIN_AGENTS_DIR, and BRAIN_SHARED_COMPONENTS_DIR to isolated directories containing only material agents may see. Mizan can index agent and shared-component catalogs outside BRAIN_ROOT.",
+    "The default index at BRAIN_ROOT/ops/.hub-fts.sqlite retains indexed text after exit. Set MIZAN_HUB_MEMORY=1 for an in-memory index or MIZAN_HUB_DB_PATH to store the index in a protected location.",
     "Keep optional remote vector backends (MIZAN_VECTOR_PROVIDER=none by default) off and leave the Action Center HTTP /mcp server bound to 127.0.0.1 with Host allowlist and Bearer auth."
   ]
 }
