@@ -1,6 +1,7 @@
 //! Programs whose only reach past the workspace is a module imported under
 //! a computed name (`import_module(name)`), which the read-only evaluation
-//! sandbox contains.
+//! sandbox contains, or what the text of a library the program imports says
+//! (`python_reaches_host_beyond_library_text`).
 
 use std::sync::LazyLock;
 
@@ -46,6 +47,58 @@ pub(in crate::pretool) fn python_reaches_host_beyond_dynamic_code(
                 graph.imports_unshadowed,
             ),
         ))
+}
+
+/// Like [`python_reaches_host_beyond_dynamic_code`] for the source of a local
+/// module the program imports rather than the program's own text: what such a
+/// module's text says is left out, as `python -c` leaves it out, so only what
+/// it does remains. The words that name code run from a string (`builtins`,
+/// `eval`, `compile`, as in `re.compile`), and a docstring's markup (a
+/// `.. versionadded::` marker, kept as a path only because some source reads
+/// docstrings back), reach nothing the read-only evaluation sandbox leaves
+/// in reach. A host module, a signal named on any receiver, a Git
+/// configuration write, any other string that names a path or a command
+/// outside the workspace, and an unread module still count.
+pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
+    source: &str,
+    graph: &Graph,
+) -> bool {
+    let source = super::workspace::localize(source, &graph.workspace);
+    let views = code_line_views(Language::Python, &source);
+    let code = views.join("\n");
+    super::reaches_by_module_or_command(&code)
+        || names_a_signal(&source)
+        || names_a_signal(&code)
+        || views
+            .iter()
+            .any(|view| super::names_outside_path(view, false))
+        || (graph.docstrings_read && docstring_names_outside_path(&source))
+}
+
+/// The `..` that opens a reStructuredText marker line, with the name it
+/// marks: a directive (`.. note::`), a footnote or citation (`.. [1]`), a
+/// target (`.. _name:`) or a substitution (`.. |name|`), also right after a
+/// docstring's opening quotes. That is markup, not a parent directory; the
+/// text after it (`.. [1] ../etc/passwd`) and a path (`../x`, no space after
+/// its dots) are kept. A bare `..`, a comment's opening, is kept too: code
+/// that reads the docstring back (`__doc__.split()[0]`) gets the parent
+/// directory from it.
+static RST_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?m)^([ \t]*(?:[rRuUbB]{0,2}(?:"""|'\x27\x27))?)\.\."#,
+        r"[ \t]+(?:[^\s:]+::|\[[^\]\s]*\]|_[^:\n]*:|\|[^|\n]*\|)(?:[ \t]|$)",
+    ))
+    .unwrap()
+});
+
+/// Whether a module that reads docstrings back (`print(__doc__)`) names a
+/// path outside the workspace in one. It may use what its docstrings say, so
+/// they count in full, as code does, with only each marker left out.
+fn docstring_names_outside_path(source: &str) -> bool {
+    let unmarked = RST_MARKER.replace_all(source, "$1 ");
+    code_line_views(Language::Python, &unmarked)
+        .iter()
+        .any(|view| super::names_outside_path(view, true))
 }
 
 /// `code` without the text of its docstrings, unless some source reads

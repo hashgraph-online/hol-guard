@@ -318,3 +318,48 @@ fn a_licence_comment_leaves_docstrings_skipped_in_the_joined_copy() {
         assert!(python_reaches_host(source), "{source}");
     }
 }
+
+/// What the text of an imported library says is no reach the read-only
+/// evaluation sandbox leaves open: a registry of the builtins by name, a
+/// compiled regular expression, a reStructuredText marker in a docstring some
+/// source reads back. What the library does, and what the program's own text
+/// says, are still held.
+#[test]
+fn a_librarys_text_is_left_out_of_the_reach_beyond_library_text() {
+    let library = |source: &str| {
+        super::python_reaches_host_beyond_library_text(source, &super::Graph::of(&[source]))
+    };
+    let held = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    for source in [
+        "import builtins\nsignatures = {builtins: dict(eval=[1], compile=[2])}\n",
+        "import re\nRE_NUMBER = re.compile(r'[0-9]+')\n",
+        "def f():\n    \"\"\"Run.\n\n    .. versionadded:: 1.1.0\n    \"\"\"\n\nprint(f.__doc__)\n",
+    ] {
+        assert!(!library(source), "{source}");
+        assert!(held(source), "{source}");
+    }
+    for source in [
+        "import psutil\nprint(psutil.cpu_percent())\n",
+        "import os\nos.kill(4242, 15)\n",
+        "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+        "def stop():\n    os.system('kill -TERM 4242')\n\nstop.__doc__ += ''\n",
+        "import os\nos.system('git config user.name changed')\n",
+        "print(open('/etc/hosts').read())\n",
+        "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
+        "import os\nos.system('git config core.hooksPath /dev/null')\n",
+        "import os\nos.system('pkill gdm')\n",
+        // A module that reads its docstrings back may use the paths they name.
+        "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
+        "def f():\n    \"\"\"See /etc/shadow.\"\"\"\n\nprint(f.__doc__)\n",
+        // A bare `..` is no marker: read back, it is the parent directory.
+        "\"\"\"..\nx\"\"\"\n\nprint(open(__doc__.split()[0] + chr(47) + 'x').read())\n",
+        "\"\"\"Recipes.\n\n..\n\"\"\"\n\nimport os\nprint(os.listdir(__doc__.split()[1]))\n",
+    ] {
+        assert!(library(source), "{source}");
+    }
+    // Markers alone name no path, read back or not.
+    let source = "\"\"\"Recipes.\n\n.. [1] see the guide\n.. _anchor:\n\"\"\"\n\nprint(__doc__)\n";
+    assert!(!library(source), "{source}");
+}

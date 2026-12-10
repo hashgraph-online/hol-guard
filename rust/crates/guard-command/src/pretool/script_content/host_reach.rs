@@ -63,7 +63,9 @@ mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
 
-pub(in crate::pretool) use computed::python_reaches_host_beyond_dynamic_code;
+pub(in crate::pretool) use computed::{
+    python_reaches_host_beyond_dynamic_code, python_reaches_host_beyond_library_text,
+};
 #[path = "host_reach_workspace.rs"]
 mod workspace;
 
@@ -422,13 +424,19 @@ pub(in crate::pretool) fn python_reaches_host(source: &str, graph: &Graph) -> bo
 
 /// The path screen reads each of `code`'s `views` apart (`code_line_views`).
 fn reaches_beyond_dynamic_code(code: &str, views: &[String], graph: &Graph) -> bool {
+    reaches_by_module_or_command(code)
+        || views
+            .iter()
+            .any(|view| names_outside_path(view, graph.docstrings_read))
+}
+
+/// A host module imported, a signal sent, or Git configuration written: the
+/// reach that does not depend on what a string says (`names_outside_path`).
+fn reaches_by_module_or_command(code: &str) -> bool {
     HOST_MODULE.is_match(&fold::ascii(code))
         || super::constant_import::held(code, |imports| HOST_MODULE.is_match(&fold::ascii(imports)))
         || signals_processes(code)
         || git_config_list_writes(code)
-        || views
-            .iter()
-            .any(|view| names_outside_path(view, graph.docstrings_read))
 }
 
 #[cfg(test)]
