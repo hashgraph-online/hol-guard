@@ -47,3 +47,32 @@ fn opencode_pre_tool_verdicts_use_the_cli_exit_status() {
         }
     }
 }
+
+#[test]
+fn opencode_nested_pre_tool_decisions_use_the_cli_exit_status() {
+    for (decision, expected) in [("allow", 0), ("ask", 1), ("deny", 1)] {
+        let response = serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": decision,
+                "permissionDecisionReason": "Example policy decision."
+            }
+        });
+        let answer = parsed(&response.to_string());
+        let rendered = daemon_response_to_native(
+            answer.as_dict().unwrap(),
+            "opencode",
+            "PreToolUse",
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(rendered.exit_code, expected, "{decision}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&rendered.stdout).unwrap(),
+            response,
+            "{decision}"
+        );
+        assert_eq!(rendered.stderr, "", "{decision}");
+    }
+}
