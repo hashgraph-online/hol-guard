@@ -75,6 +75,17 @@ pub(crate) fn render_response(harness: &str, verdict: &Object, status: &str) -> 
     Value::Object(response)
 }
 
+pub(crate) fn containment_response(harness: &str, verdict: &Object) -> Object {
+    let mut response = pre_tool(harness, verdict);
+    // The sink needs the review marker to re-ask as the issued call.
+    if verdict.get("policy_action").and_then(Value::as_str) == Some("review")
+        && response.get("decision").and_then(Value::as_str) != Some("allow")
+    {
+        response.insert("policy_action".into(), json!("review"));
+    }
+    response
+}
+
 #[cfg(test)]
 #[path = "hook_review_pause_op_tests.rs"]
 mod tests;

@@ -211,7 +211,12 @@ def test_unavailable_retry_rendering_does_not_accept_or_requeue_the_review(
 
 
 def _receipt_ask(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: dict[str, object], *, receipt_only: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    verdict: dict[str, object],
+    *,
+    receipt_only: bool,
+    resident_available: bool = False,
 ) -> tuple[dict[str, object], list[object]]:
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
@@ -219,6 +224,10 @@ def _receipt_ask(
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: None)
+    resident_response = {"decision": "deny", "policy_action": "review", "reason": "resident"}
+    monkeypatch.setattr(
+        review, "native_render_containment_review", lambda *_a, **_k: resident_response if resident_available else None
+    )
     monkeypatch.setattr(
         review,
         "native_hook_review_pause",
@@ -262,17 +271,22 @@ def _receipt_ask(
 
 
 @pytest.mark.parametrize("receipt_only", [True, False])
+@pytest.mark.parametrize("resident_available", [True, False])
 def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool, resident_available: bool
 ) -> None:
     from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
 
-    response, queued = _receipt_ask(tmp_path, monkeypatch, _REVIEW, receipt_only=receipt_only)
+    response, queued = _receipt_ask(
+        tmp_path, monkeypatch, _REVIEW, receipt_only=receipt_only, resident_available=resident_available
+    )
 
     # The sink still reads a review, which it re-asks as the issued call or refuses.
     assert response["policy_action"] == "review"
     assert response["decision"] == "deny"
     assert asked_again_as_wrapped(response)
+    if receipt_only:
+        assert response["reason"] == ("resident" if resident_available else "rendered")
     assert queued == ([] if receipt_only else [1])
     assert response.get("queued") is (None if receipt_only else True)
 
