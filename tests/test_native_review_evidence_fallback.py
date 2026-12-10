@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_hook_edge as exact
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 
 
 def _evidence(**overrides: object) -> dict[str, object]:
@@ -217,22 +218,35 @@ def _receipt_ask(
     *,
     receipt_only: bool,
     resident_available: bool = False,
+    lost_reuse: str | None = None,
 ) -> tuple[dict[str, object], list[object]]:
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
     queued: list[object] = []
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: None)
+    settlements = iter(["pending", None] if lost_reuse else [None])
+    spend_attempts: list[object] = []
+
+    def settle(*_args: object, **kwargs: object) -> str | None:
+        spend_attempts.append(kwargs["spend"])
+        return next(settlements)
+
+    monkeypatch.setattr(review, "native_review_settle", settle)
     resident_response = {"decision": "deny", "policy_action": "review", "reason": "resident"}
     monkeypatch.setattr(
         review, "native_render_containment_review", lambda *_a, **_k: resident_response if resident_available else None
     )
-    monkeypatch.setattr(
-        review,
-        "native_hook_review_pause",
-        lambda inputs, **_kwargs: "containment" if inputs["containment_receipt_only"] else "queue",
-    )
+    plan_calls: list[object] = []
+
+    def plan(inputs: Mapping[str, object], **_kwargs: object) -> PausePlan:
+        plan_calls.append(inputs["reuse"])
+        action = "containment" if inputs["containment_receipt_only"] else "queue"
+        if inputs["reuse"] == "pending":
+            return PausePlan("reuse", action if lost_reuse == "resident" else None)
+        return PausePlan(action)
+
+    monkeypatch.setattr(review, "native_hook_review_pause", plan)
     monkeypatch.setattr(
         review,
         "native_package_review_response",
@@ -267,6 +281,9 @@ def _receipt_ask(
         guard_home=tmp_path / "guard-home",
         review_evidence=_evidence(payload_facts={**_evidence()["payload_facts"], "receipt_only": receipt_only}),
     )
+    expected_calls = {"resident": ["pending"], "legacy": ["pending", None]}
+    assert plan_calls == expected_calls.get(lost_reuse, [None])
+    assert spend_attempts == ([False, True] if lost_reuse else [False])
     return response, queued
 
 
@@ -302,4 +319,17 @@ def test_a_contained_sink_receipt_ask_keeps_a_policy_block_a_block(
     # Only a review is re-asked as the issued call; a block for the core stands.
     assert response["policy_action"] == "block"
     assert not asked_again_as_wrapped(response)
+    assert queued == []
+
+
+@pytest.mark.parametrize("lost_reuse", ["resident", "legacy"])
+def test_a_receipt_ask_uses_its_containment_plan_after_another_attempt_spends_the_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost_reuse: str
+) -> None:
+    response, queued = _receipt_ask(
+        tmp_path, monkeypatch, _REVIEW, receipt_only=True, resident_available=True, lost_reuse=lost_reuse
+    )
+
+    assert response["decision"] == "deny"
+    assert response["policy_action"] == "review"
     assert queued == []
