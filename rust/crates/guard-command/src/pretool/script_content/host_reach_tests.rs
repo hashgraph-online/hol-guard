@@ -275,6 +275,89 @@ fn docstring_prose_is_no_code_run_from_a_string() {
     }
 }
 
+#[test]
+fn an_escape_table_backslash_names_no_network_share() {
+    for source in [
+        "ESCAPES = {\n    \"\\\\\\\\\": \"\\u005c\",  # backslash\n    \"\\\\n\": \"\\n\",\n}\nprint(len(ESCAPES))\n",
+        "print('a\\\\\\\\b'.split('\\\\\\\\'))\n",
+        // A method of a string literal reads no path.
+        "import json\nprint(\"\".join(\"\\x5c\"))\n",
+        // Backslashes split on are text, raw or not.
+        r#"print(r'a\\b'.split(r'\\'))"#,
+    ] {
+        assert!(!python_reaches_host(source), "{source}");
+    }
+    for source in [
+        "import os\nprint(os.listdir('\\\\\\\\server\\\\share'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\' 'server\\\\share'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\?\\\\C:\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\.\\\\pipe'))\n",
+        // Backslashes kept in a name, or beside a longer dictionary value,
+        // may still be given to a path call later.
+        r#"import os
+root = r"\\"
+print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {"share": "\\\\"}
+print(os.listdir(roots["share"] + "srv"))
+"#,
+        // A stored value is held whatever its key, and a key passes only
+        // when its value is an escape.
+        r#"import os
+roots = {"k": r"\\"}
+print(os.listdir(roots["k"].replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "k"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // A value that only starts with an escape is no escape-table entry.
+        r#"import os
+roots = {r"\\": "\n" + "x"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // os.replace and Path.replace move files; only a string literal's
+        // replace takes text.
+        r#"import os
+os.replace(r"\\" + host + r"\share\f", "f")
+"#,
+        r#"from pathlib import Path
+Path("f").replace(r"\\" + host + r"\share\f")
+"#,
+    ] {
+        assert!(python_reaches_host(source), "{source}");
+    }
+}
+
+#[test]
+fn a_licence_comment_leaves_docstrings_skipped_in_the_joined_copy() {
+    // A doctest continued with a backslash adds the joined copy; the
+    // licence comment's `; ... )` must not unbalance its brackets there, or
+    // the reStructuredText target in the next docstring reads as a path.
+    let library = concat!(
+        "# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED\n",
+        "\"\"\"Text helpers.\"\"\"\n\n",
+        "def slug(text):\n    \"\"\"Make a slug.\n\n",
+        "    >>> slug('a b') == \\\n    ...     'a_b'\n    True\n    \"\"\"\n    return text\n\n",
+        "def a10n(text):\n    \"\"\"Shorten it, a form of `numeronym`_.\n\n",
+        "    .. _numeronym: http://example.invalid/wiki/Numeronym\n    \"\"\"\n    return text\n",
+    );
+    assert!(!python_reaches_host(library), "{library}");
+    for source in [
+        // A comment line still holds no code; the line after it does.
+        "x = 1 + \\\n    2\n# PROFITS; OR INTERRUPTION)\nimport psutil\n",
+        "x = 1 + \\\n    2\n# a note\nprint(1); import psutil\n",
+        "x = '''a\\\nb'''\n# '''; import psutil\n",
+    ] {
+        assert!(python_reaches_host(source), "{source}");
+    }
+}
+
 /// What the text of an imported library says is no reach the read-only
 /// evaluation sandbox leaves open: a registry of the builtins by name, a
 /// compiled regular expression, a reStructuredText marker in a docstring some
