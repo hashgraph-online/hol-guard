@@ -223,7 +223,7 @@ fn payload_event(payload: &Value) -> Result<Option<String>, String> {
     Ok(extracted)
 }
 
-fn authoritative_event(envelope: &GuardHookEnvelopeV2) -> Result<String, String> {
+pub(crate) fn authoritative_event(envelope: &GuardHookEnvelopeV2) -> Result<String, String> {
     let declared = canonical_event(&envelope.event)?;
     if let Some(extracted) = payload_event(&envelope.raw_payload)? {
         if extracted != declared {
@@ -290,7 +290,7 @@ fn validate_envelope_shape(envelope: &GuardHookEnvelopeV2) -> Result<(), String>
 
 /// Hold `lease` through verdict/evidence settlement; release before waiting on CIGAR.
 fn evaluate_validated_envelope<Lease>(
-    envelope: GuardHookEnvelopeV2,
+    mut envelope: GuardHookEnvelopeV2,
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
     origin_store: Option<&crate::policy_store::PolicySnapshotStore>,
     lease: Lease,
@@ -313,7 +313,7 @@ fn evaluate_validated_envelope<Lease>(
         review_anchor_digest: Some(&anchor_digest),
     };
     if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
-        return Err("native_hook_encrypted_payload_unsupported".to_owned());
+        envelope.raw_payload = crate::edge_payload_reference::hydrate(&event_name, &envelope)?;
     }
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
