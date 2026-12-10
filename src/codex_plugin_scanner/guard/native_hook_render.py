@@ -401,6 +401,12 @@ def native_render_pre_tool(
     return _render({"kind": "pre_tool", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
 
 
+def native_render_containment_review(
+    harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
+) -> dict[str, object] | None:
+    return _render({"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
+
+
 def native_render_accepted_allow(
     harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
 ) -> dict[str, object] | None:
