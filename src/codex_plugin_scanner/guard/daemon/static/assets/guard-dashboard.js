@@ -14991,15 +14991,62 @@ function scriptText(input) {
 ${text2}`).join("\n\n");
 }
 const SECRET_PREFIXES = ["sk-", "sk_live_", "ghp_", "gho_", "github_pat_", "xox", "AKIA", "eyJ"];
-const KEY_WORD = /[A-Za-z0-9_\-+/=]{12,}/g;
+const KEY_WORD = /[A-Za-z0-9_\-+/=.]{12,}/g;
 const CARD_DIGITS = /\d(?:[ -]?\d){12,18}/g;
 const MASKED_VALUE = "•••• hidden";
 function keyLike(word) {
   if (SECRET_PREFIXES.some((prefix) => word.startsWith(prefix))) return true;
   return word.length >= 20 && /[A-Za-z]/.test(word) && /\d/.test(word);
 }
+function maskValue(text2) {
+  return text2.replace(KEY_WORD, (word) => keyLike(word) ? MASKED_VALUE : word).replace(CARD_DIGITS, MASKED_VALUE);
+}
+function expressionEnd(code, open) {
+  let depth = 0;
+  for (let index = open; index < code.length; index += 1) {
+    if (code[index] === "{") depth += 1;
+    if (code[index] === "}" && --depth === 0) return index + 1;
+  }
+  return code.length;
+}
+function maskLiteral(code, start) {
+  const quote = code[start];
+  let shown = quote;
+  let value = "";
+  let index = start + 1;
+  while (index < code.length && code[index] !== quote) {
+    if (quote !== "`" && code[index] === "\n") break;
+    if (code[index] === "\\") {
+      value += code.slice(index, index + 2);
+      index += 2;
+    } else if (quote === "`" && code.startsWith("${", index)) {
+      const close = expressionEnd(code, index + 1);
+      shown += maskValue(value) + code.slice(index, close);
+      value = "";
+      index = close;
+    } else {
+      value += code[index];
+      index += 1;
+    }
+  }
+  const closed = index < code.length && code[index] === quote;
+  return { text: shown + maskValue(value) + (closed ? quote : ""), end: closed ? index + 1 : index };
+}
 function maskScriptSecrets(code) {
-  return code.replace(KEY_WORD, (word) => keyLike(word) ? MASKED_VALUE : word).replace(CARD_DIGITS, MASKED_VALUE);
+  let shown = "";
+  let index = 0;
+  while (index < code.length) {
+    const char = code[index];
+    if (char === "'" || char === '"' || char === "`") {
+      const literal = maskLiteral(code, index);
+      shown += literal.text;
+      index = literal.end;
+    } else {
+      shown += char;
+      index += 1;
+    }
+  }
+  return shown;
 }
 function fact$1(label, value, key, kind = "text") {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
@@ -36892,6 +36939,11 @@ function BrowserSiteLine({ site }) {
 }
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
 const MASKED_SCRIPT_NOTE = "Guard hid values in this script that look like keys or card numbers. A long script may also be cut short, so what runs can differ from what is shown.";
+function withheldNote(card) {
+  if (!card.detail.input_masked) return void 0;
+  if (card.detail.input_kind === "script") return MASKED_SCRIPT_NOTE;
+  return MASKED_INPUT_NOTE;
+}
 function listedChip(files) {
   if (files === null) return null;
   if (files.direction === "sends") return "upload";
@@ -36939,7 +36991,7 @@ function BrowserCallCard(props) {
             item,
             explanation,
             reason: mcpCallReason(item, explanation),
-            withheldInput: card.detail.input_masked ? card.detail.input_kind === "script" ? MASKED_SCRIPT_NOTE : MASKED_INPUT_NOTE : void 0
+            withheldInput: withheldNote(card)
           }
         )
       ]

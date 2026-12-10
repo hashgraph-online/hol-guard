@@ -171,8 +171,8 @@ function scriptText(input: Record<string, unknown> | null): string | null {
 }
 
 const SECRET_PREFIXES = ["sk-", "sk_live_", "ghp_", "gho_", "github_pat_", "xox", "AKIA", "eyJ"];
-/** A word long enough to be a key: 20+ characters mixing letters and digits, or a known key prefix. */
-const KEY_WORD = /[A-Za-z0-9_\-+/=]{12,}/g;
+/** A word inside a string that may be a key: base64 and JWT characters, 12 or more. */
+const KEY_WORD = /[A-Za-z0-9_\-+/=.]{12,}/g;
 /** A run of 13 to 19 digits, spaced or dashed, the shape of a card number. */
 const CARD_DIGITS = /\d(?:[ -]?\d){12,18}/g;
 export const MASKED_VALUE = "•••• hidden";
@@ -182,16 +182,72 @@ function keyLike(word: string): boolean {
   return word.length >= 20 && /[A-Za-z]/.test(word) && /\d/.test(word);
 }
 
+function maskValue(text: string): string {
+  return text.replace(KEY_WORD, (word) => (keyLike(word) ? MASKED_VALUE : word)).replace(CARD_DIGITS, MASKED_VALUE);
+}
+
+/** Where a `${...}` expression that starts at `open` ends, counting nested braces. */
+function expressionEnd(code: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < code.length; index += 1) {
+    if (code[index] === "{") depth += 1;
+    if (code[index] === "}" && --depth === 0) return index + 1;
+  }
+  return code.length;
+}
+
+/**
+ * Masks one string literal that opens at `start`. Escapes are kept, an
+ * unclosed literal (a script cut short) runs to the end, and the code inside a
+ * template's `${...}` is left as code. Returns the shown text and where the
+ * literal ends.
+ */
+function maskLiteral(code: string, start: number): { text: string; end: number } {
+  const quote = code[start];
+  let shown = quote;
+  let value = "";
+  let index = start + 1;
+  while (index < code.length && code[index] !== quote) {
+    if (quote !== "`" && code[index] === "\n") break;
+    if (code[index] === "\\") {
+      value += code.slice(index, index + 2);
+      index += 2;
+    } else if (quote === "`" && code.startsWith("${", index)) {
+      const close = expressionEnd(code, index + 1);
+      shown += maskValue(value) + code.slice(index, close);
+      value = "";
+      index = close;
+    } else {
+      value += code[index];
+      index += 1;
+    }
+  }
+  const closed = index < code.length && code[index] === quote;
+  return { text: shown + maskValue(value) + (closed ? quote : ""), end: closed ? index + 1 : index };
+}
+
 /**
  * A script Core marked as holding a secret or card number still shows its
  * code: the person approving must see what will run, so a value that merely
- * looks like a key can never hide the rest of the script. Only the
- * secret-shaped values are replaced.
+ * looks like a key can never hide the rest of the script. Only secret-shaped
+ * values inside string literals are replaced. Code outside a literal is never
+ * masked, so padding an expression with digits cannot hide what it reads.
  */
 export function maskScriptSecrets(code: string): string {
-  return code
-    .replace(KEY_WORD, (word) => (keyLike(word) ? MASKED_VALUE : word))
-    .replace(CARD_DIGITS, MASKED_VALUE);
+  let shown = "";
+  let index = 0;
+  while (index < code.length) {
+    const char = code[index];
+    if (char === "'" || char === '"' || char === "`") {
+      const literal = maskLiteral(code, index);
+      shown += literal.text;
+      index = literal.end;
+    } else {
+      shown += char;
+      index += 1;
+    }
+  }
+  return shown;
 }
 
 function fact(label: string, value: string | null, key: string, kind: McpFact["kind"] = "text"): McpFact[] {

@@ -25,6 +25,13 @@ const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does no
 const MASKED_SCRIPT_NOTE =
   "Guard hid values in this script that look like keys or card numbers. A long script may also be cut short, so what runs can differ from what is shown.";
 
+/** Why the footer leaves the exact input out, or undefined when it shows it. */
+function withheldNote(card: GuardBrowserCardV1): string | undefined {
+  if (!card.detail.input_masked) return undefined;
+  if (card.detail.input_kind === "script") return MASKED_SCRIPT_NOTE;
+  return MASKED_INPUT_NOTE;
+}
+
 /**
  * A browser step, drawn from Core's native card (PRD 5.8 items 1 to 5 and 7).
  * The page heading already says Core's headline, so the card names the step and
@@ -105,9 +112,7 @@ export function BrowserCallCard(props: {
         item={item}
         explanation={explanation}
         reason={mcpCallReason(item, explanation)}
-        withheldInput={
-          card.detail.input_masked ? (card.detail.input_kind === "script" ? MASKED_SCRIPT_NOTE : MASKED_INPUT_NOTE) : undefined
-        }
+        withheldInput={withheldNote(card)}
       />
     </section>
   );
