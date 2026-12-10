@@ -23,9 +23,14 @@ const CARD_DIGITS = /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g;
  * path, query or fragment. A protocol-relative URL is matched only after a
  * quote, `(`, `=`, `,` or the start of a line, so a `//` comment is left alone.
  */
-const URL_AUTHORITY = /([A-Za-z][A-Za-z0-9+.-]*:\/\/|(?<=^|['"`(=,])\/\/)([^\s/?#'"`\\]*)/gm;
-/** Characters that make a URL's user info template or expression code rather than a literal value. */
-const CODE_IN_USERINFO = /[${}+()]/;
+const URL_AUTHORITY =
+  /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|(?<=^|['"`(=,])\/\/)([^\s/?#'"`\\]*)/gm;
+/** Template interpolation, which makes a URL's user info code rather than a literal value. */
+const TEMPLATE_IN_USERINFO = /\$\{/;
+/** A JSON web token: three dot-joined base64url parts, each holding a digit, the last 20 or more long. */
+const JWT = /(?<![A-Za-z0-9_\-.])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\-.])/g;
+/** Spaces and comments, then `(`: the word before it names a called function. */
+const CALL_AFTER = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\(/y;
 
 /** A random-looking word mixes letters and digits; a long name like `get_user_profile_settings` does not. */
 function opaque(word: string): boolean {
@@ -43,9 +48,16 @@ function keyShaped(word: string): boolean {
   return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
 }
 
-/** A word right before `(` names the function being called and always stays visible. */
+/** A word right before `(`, even with comments between, names the called function and stays visible. */
 function called(text: string, end: number): boolean {
-  return /^\s*\(/.test(text.slice(end));
+  CALL_AFTER.lastIndex = end;
+  return CALL_AFTER.test(text);
+}
+
+/** Each part of a token is hidden on its own, so its dots stay where they were. */
+function maskToken(token: string): string {
+  const parts = token.split(".");
+  return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
 }
 
 function maskWords(text: string): string {
@@ -53,16 +65,19 @@ function maskWords(text: string): string {
     source.replace(pattern, (word: string, at: number) =>
       keep(word) && !called(source, at + word.length) ? MASKED_VALUE : word,
     );
-  return [mask(PREFIXED_KEY, keyShaped), mask(OPAQUE_WORD, opaque), mask(CARD_DIGITS, () => true)].reduce(
-    (source, step) => step(source),
-    text,
-  );
+  const steps = [
+    (source: string) => source.replace(JWT, maskToken),
+    mask(PREFIXED_KEY, keyShaped),
+    mask(OPAQUE_WORD, opaque),
+    (source: string) => source.replace(CARD_DIGITS, MASKED_VALUE),
+  ];
+  return steps.reduce((source, step) => step(source), text);
 }
 
-/** Hides the user name and password up to the authority's final `@`, unless they are code. */
+/** Hides the user name and password up to the authority's final `@`, unless they are a template. */
 function maskAuthority(authority: string): string {
   const at = authority.lastIndexOf("@");
-  if (at < 0 || CODE_IN_USERINFO.test(authority.slice(0, at))) {
+  if (at < 0 || TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
     return authority;
   }
   return `${MASKED_VALUE}${authority.slice(at)}`;

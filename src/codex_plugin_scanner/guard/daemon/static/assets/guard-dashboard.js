@@ -14870,8 +14870,10 @@ const MASKED_VALUE = "•••• hidden";
 const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*", "g");
 const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
 const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
-const URL_AUTHORITY = new RegExp("([A-Za-z][A-Za-z0-9+.-]*:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
-const CODE_IN_USERINFO = /[${}+()]/;
+const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
+const TEMPLATE_IN_USERINFO = /\$\{/;
+const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
+const CALL_AFTER = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\(/y;
 function opaque(word) {
   return /[A-Za-z]/.test(word) && /\d/.test(word);
 }
@@ -14882,21 +14884,29 @@ function keyShaped(word) {
   return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
 }
 function called(text2, end) {
-  return /^\s*\(/.test(text2.slice(end));
+  CALL_AFTER.lastIndex = end;
+  return CALL_AFTER.test(text2);
+}
+function maskToken(token) {
+  const parts = token.split(".");
+  return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
 }
 function maskWords(text2) {
   const mask = (pattern, keep) => (source) => source.replace(
     pattern,
     (word, at) => keep(word) && !called(source, at + word.length) ? MASKED_VALUE : word
   );
-  return [mask(PREFIXED_KEY, keyShaped), mask(OPAQUE_WORD, opaque), mask(CARD_DIGITS, () => true)].reduce(
-    (source, step) => step(source),
-    text2
-  );
+  const steps = [
+    (source) => source.replace(JWT, maskToken),
+    mask(PREFIXED_KEY, keyShaped),
+    mask(OPAQUE_WORD, opaque),
+    (source) => source.replace(CARD_DIGITS, MASKED_VALUE)
+  ];
+  return steps.reduce((source, step) => step(source), text2);
 }
 function maskAuthority(authority) {
   const at = authority.lastIndexOf("@");
-  if (at < 0 || CODE_IN_USERINFO.test(authority.slice(0, at))) {
+  if (at < 0 || TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
     return authority;
   }
   return `${MASKED_VALUE}${authority.slice(at)}`;

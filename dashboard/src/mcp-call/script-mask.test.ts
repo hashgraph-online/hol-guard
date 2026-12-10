@@ -83,4 +83,20 @@ hides(`fetch('//${credential}@collector.example.test/x')`, credential, "8 protoc
 keeps("fetch(`https://${user}:${pass}@collector.example.test`)", "${user}:${pass}@", "8 template user info");
 keeps("// see docs@example.test for help", "docs@example.test", "8 comment left alone");
 
+// T-SMK-9: every part of a web token is hidden and its dots stay.
+const JWT_PARTS = ["eyJhbGciOi1", "eyJzdWIiOi2Mn0", "c2lnbmF0dXJl3c2FtcGxlcGFydA"];
+const jwtShown = hides(`send('${JWT_PARTS.join(".")}')`, JWT_PARTS[1], "9 web token");
+assert(!jwtShown.includes(JWT_PARTS[2]), "T-SMK 9: the token's last part is hidden");
+assert(jwtShown.includes(`${MASKED_VALUE}.${MASKED_VALUE}.${MASKED_VALUE}`), "T-SMK 9: the dots stay");
+
+// T-SMK-10: a comment before "(" still marks a call; card digits before "(" are still hidden.
+keeps(`${CALLED} /* note */ (${READ})`, `${CALLED} /* note */ (`, "10 comment before call");
+hides("send('4111 1111 1111 1111 (primary)')", "4111 1111 1111 1111", "10 card before paren");
+
+// T-SMK-11: a long run of letters is masked in linear time.
+const started = Date.now();
+maskScriptSecrets(`${"a".repeat(200000)}()`);
+maskScriptSecrets("a".repeat(200000));
+assert(Date.now() - started < 2000, "T-SMK 11: a long run of letters stays fast");
+
 console.log("script-mask tests passed");
