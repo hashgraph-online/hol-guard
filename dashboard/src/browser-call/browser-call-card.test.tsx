@@ -405,6 +405,10 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
     item("browser_file_upload", { paths: [...Array.from({ length: 5 }, (_, index) => `/tmp/out/f${index}.txt`), `~/${"f".repeat(237)}…`] }, card({ verb: "upload" })),
   );
   assert(hiddenCut.includes("data-browser-more-cut") && !hiddenCut.includes("data-browser-more-sensitive"), "T-BCC-60: a hidden cut path is not called a key file");
+  const listedChip = render(item("browser_file_upload", { paths: ["/tmp/out/a.txt"] }, card({ verb: "upload", risk_chips: ["upload", "cookies"] })));
+  assert(!listedChip.includes('data-browser-surface="upload"') && listedChip.includes('data-browser-surface="cookies"'), "T-BCC-61: the file row replaces the matching chip, other chips stay");
+  const unlisted = render(item("browser_file_upload", {}, card({ verb: "upload", risk_chips: ["upload"] })));
+  assert(unlisted.includes('data-browser-surface="upload"'), "T-BCC-62: with no file row the upload chip stays");
   const hidden = render(
     item("browser_file_upload", { paths: [...Array.from({ length: 5 }, (_, index) => `/tmp/out/f${index}.txt`), "~/.ssh/id_rsa"] }, card({ verb: "upload" })),
   );

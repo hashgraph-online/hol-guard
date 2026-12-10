@@ -30,6 +30,10 @@ export function BrowserCallCard(props: {
   approvalGate?: GuardApprovalGatePublicConfig | null;
 }) {
   const { item, card, explanation } = props;
+  const files = browserFiles(item, card);
+  // The file row already says a file moves, so its matching chip would say it twice.
+  const listed = files === null ? null : files.direction === "sends" ? "upload" : "download";
+  const chips = card.risk_chips.filter((chip) => chip !== listed);
   return (
     <section
       aria-label="What the agent is asking to do"
@@ -59,8 +63,8 @@ export function BrowserCallCard(props: {
       <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
         <BrowserSiteLine site={card.site} />
         <BrowserProfileLine profile={card.profile_line} />
-        <BrowserInputPreview card={card} files={browserFiles(item, card)} />
-        <BrowserRiskChips chips={card.risk_chips} />
+        <BrowserInputPreview card={card} files={files} />
+        <BrowserRiskChips chips={chips} />
       </div>
       {browserGateNeedsSetup(card.profile_line, props.approvalGate) && <BrowserGatePrompt />}
       <BrowserBurstSteps requestId={item.request_id} />

@@ -36870,6 +36870,9 @@ function BrowserSiteLine({ site }) {
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
+  const files = browserFiles(item, card);
+  const listed = files === null ? null : files.direction === "sends" ? "upload" : "download";
+  const chips = card.risk_chips.filter((chip) => chip !== listed);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -36890,8 +36893,8 @@ function BrowserCallCard(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files: browserFiles(item, card) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips: card.risk_chips })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
