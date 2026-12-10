@@ -136,15 +136,25 @@ fn tail_on_heredoc_line(command: &str, tail: &str) -> bool {
     let Some((_, operator)) = before.split_once("<<") else {
         return false;
     };
-    let delimiter = operator
+    let (strip_tabs, word) = match operator.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, operator),
+    };
+    let delimiter = word
         .split_whitespace()
         .next()
         .unwrap_or_default()
         .trim_matches(['\'', '"']);
+    let last = body.trim_end_matches('\n').rsplit('\n').next();
+    let last = if strip_tabs {
+        last.map(|line| line.trim_start_matches('\t'))
+    } else {
+        last
+    };
     !tail.contains('\n')
         && !operator.contains("<<")
         && !delimiter.is_empty()
-        && body.trim_end_matches('\n').rsplit('\n').next() == Some(delimiter)
+        && last == Some(delimiter)
 }
 
 /// Programs that only print their own words, read after the program.

@@ -157,6 +157,7 @@ fn readers_on_the_heredoc_line_are_its_tail() {
     for command in [
         "python3 <<'EOF' | grep -v DeprecationWarning\nprint(1)\nEOF",
         "python3 <<'EOF' 2>&1 | grep -v DeprecationWarning\nprint(1)\nEOF\n",
+        "python3 <<-'EOF' | grep -v DeprecationWarning\n\tprint(1)\n\tEOF\n",
     ] {
         assert!(Readers::Tail(tail).spelled_in(command), "{command:?}");
     }

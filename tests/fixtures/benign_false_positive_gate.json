@@ -7563,7 +7563,8 @@
         "command": "python3 - <<'EOF' | grep -v x\nimport os\nos.kill(1, 9)\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-python-heredoc-piped-reader-writes-a-file",
@@ -7580,7 +7581,8 @@
         "command": "python3 - <<'EOF' | grep ok > /tmp/hg-out.txt\nprint('ok')\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "unquoted-heredoc-printed-by-a-bare-cat",
