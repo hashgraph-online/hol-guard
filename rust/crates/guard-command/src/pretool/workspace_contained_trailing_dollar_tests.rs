@@ -86,6 +86,8 @@ fn a_dollar_no_shell_expands_is_literal_in_a_git_message() {
         "git commit -m \"costs 5$.\"",
         "git tag -a v1 -m \"a$, b$: c$/d\"",
         "git add -A && git commit -m \"Fix a$ b\"",
+        "git commit -m \"costs 5\\$.\"",
+        "git commit -m costs\\$ -q",
     ] {
         assert!(!expands_variable(text, "git"), "{text}");
     }
@@ -105,6 +107,7 @@ fn a_git_message_dollar_that_could_expand_still_counts() {
         "git commit -m Fix$'\\x2f'",
         "git commit -m Fix$\"x\"",
         "git commit -m \"a$ b $HOME\"",
+        "git commit -m \"Fix \\$HOME\"",
     ] {
         assert!(expands_variable(text, "git"), "{text}");
     }

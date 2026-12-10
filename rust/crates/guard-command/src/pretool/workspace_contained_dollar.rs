@@ -26,7 +26,10 @@ pub(in crate::pretool) fn expands_variable(text: &str, name: &str) -> bool {
     for (index, current) in characters.iter().enumerate() {
         if escaped {
             escaped = false;
-            if *current == '$' && !pattern_tool && !trailing_dollar(&characters, index, None) {
+            let literal = pattern_tool
+                || trailing_dollar(&characters, index, None)
+                || (literal_tool && never_expands(&characters, index));
+            if *current == '$' && !literal {
                 return true;
             }
             continue;
