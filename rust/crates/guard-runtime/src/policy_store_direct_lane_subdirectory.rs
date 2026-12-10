@@ -46,6 +46,26 @@ enum WorkspaceOverlayReadiness {
     DirectoryAndAncestors,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceAckBasis {
+    SettledAncestor,
+    AcknowledgedSnapshot,
+}
+
+impl WorkspaceOverlayReadiness {
+    /// Each listed basis can cover the workspace on its own. Returning all
+    /// applicable bases lets the publisher check its state after the probe.
+    fn reuse_with(self) -> &'static [WorkspaceAckBasis] {
+        use WorkspaceAckBasis::{AcknowledgedSnapshot, SettledAncestor};
+        match self {
+            Self::Unproven => &[],
+            Self::DirectoryOnly => &[SettledAncestor],
+            Self::DirectoryAndAncestors => &[SettledAncestor, AcknowledgedSnapshot],
+        }
+    }
+}
+
 pub(crate) fn evaluate_workspace_overlay_readiness(
     request: &WorkspaceOverlayReadinessRequest,
 ) -> Result<Vec<u8>, String> {
@@ -61,6 +81,7 @@ pub(crate) fn evaluate_workspace_overlay_readiness(
         "status": "ok",
         "request_id": request.request_id,
         "readiness": readiness,
+        "reuse_with": readiness.reuse_with(),
     }))
     .map_err(|_| "native_workspace_overlay_readiness_encoding_failed".to_owned())
 }
