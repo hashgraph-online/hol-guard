@@ -7,6 +7,7 @@ import { ConsequenceNote, EffectPill } from "../mcp-call/mcp-call-parts";
 import type { McpCallExplanation } from "../mcp-call/mcp-call-types";
 import { BrowserBurstSteps } from "./browser-burst-steps";
 import { BrowserGatePrompt, browserGateNeedsSetup } from "./browser-gate-prompt";
+import { browserFiles } from "./browser-files";
 import { BrowserInputPreview } from "./browser-input-preview";
 import { BrowserProfileLine } from "./browser-profile-line";
 import { BrowserProviderFindings } from "./browser-provider-findings";
@@ -58,7 +59,7 @@ export function BrowserCallCard(props: {
       <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
         <BrowserSiteLine site={card.site} />
         <BrowserProfileLine profile={card.profile_line} />
-        <BrowserInputPreview card={card} />
+        <BrowserInputPreview card={card} files={browserFiles(item, card)} />
         <BrowserRiskChips chips={card.risk_chips} />
       </div>
       {browserGateNeedsSetup(card.profile_line, props.approvalGate) && <BrowserGatePrompt />}

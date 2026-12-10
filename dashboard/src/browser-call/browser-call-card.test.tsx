@@ -303,3 +303,38 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(!markup.includes("data-browser-site-owner"), "T-BCC-34: a mismatched owner is never shown");
   assert(markup.includes(">shop.example.test<"), "T-BCC-35: the host still shows in full");
 }
+
+// An upload names the files it sends and hints at key files; a download names where it saves.
+{
+  const markup = render(
+    item(
+      "browser_file_upload",
+      { paths: ["/home/dev/photos/cat.png", "/home/dev/.ssh/id_ed25519", "/home/dev/photos/cat.png"] },
+      card({ headline: "Claude Code wants to upload a file on shop.example.test", verb: "upload", risk_chips: ["upload"] }),
+    ),
+  );
+  assert(markup.includes('data-browser-files="sends"'), "T-BCC-36: an upload lists the files it sends");
+  assert(markup.includes(">cat.png<") && markup.includes("in /home/dev/photos"), "T-BCC-37: each file shows its name and folder");
+  assert(markup.split(">cat.png<").length === 2, "T-BCC-38: a repeated path shows once");
+  assert(markup.split("data-browser-file-sensitive").length === 2, "T-BCC-39: only the key file carries the hint");
+  assert(markup.includes("Looks like a key or sign-in file"), "T-BCC-40: the key-file hint is in words");
+  assert(!markup.includes("characters of file path"), "T-BCC-41: the file list replaces the path length");
+}
+{
+  const markup = render(
+    item(
+      "browser_pdf_save",
+      { filename: "C:\\Users\\dev\\Downloads\\report.pdf" },
+      card({ headline: "Claude Code wants to download a file from shop.example.test", verb: "download", risk_chips: ["download"] }),
+    ),
+  );
+  assert(markup.includes('data-browser-files="saves"') && markup.includes(">report.pdf<"), "T-BCC-42: a download names the file it saves");
+  assert(!markup.includes("data-browser-file-sensitive"), "T-BCC-43: a download never carries the upload hint");
+}
+{
+  const many = Array.from({ length: 7 }, (_, index) => `/tmp/upload/file-${index}.txt`);
+  const markup = render(item("browser_file_upload", { paths: many }, card({ verb: "upload" })));
+  assert(markup.includes("and 2 more files"), "T-BCC-44: files past five are counted");
+  const env = render(item("browser_file_upload", { paths: ["/srv/app/.env", "/srv/app/.env.example"] }, card({ verb: "upload" })));
+  assert(env.split("data-browser-file-sensitive").length === 2, "T-BCC-45: a .env file is hinted and its example is not");
+}

@@ -1,18 +1,21 @@
-import { HiMiniCursorArrowRays, HiMiniLockClosed, HiMiniPencilSquare } from "react-icons/hi2";
+import { HiMiniCursorArrowRays, HiMiniDocumentArrowDown, HiMiniDocumentArrowUp, HiMiniLockClosed, HiMiniPencilSquare } from "react-icons/hi2";
 import type { GuardBrowserCardV1 } from "../guard-types";
 import { browserInputSummary } from "../mcp-call/browser-card";
-import { CardRow } from "./browser-call-parts";
+import { CardRow, Flag } from "./browser-call-parts";
+import type { BrowserFiles } from "./browser-files";
 
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" } as const;
+const FILE_LABELS = { sends: "Sends", saves: "Saves to" } as const;
 
 /**
  * The element the step acts on and what it enters there. Core's card never
  * carries typed text, so this shows the kind and length of the input only.
+ * An upload or download names its files, read from the live request.
  */
-export function BrowserInputPreview({ card }: { card: GuardBrowserCardV1 }) {
+export function BrowserInputPreview({ card, files = null }: { card: GuardBrowserCardV1; files?: BrowserFiles | null }) {
   const { element_preview: element, input_kind: kind, input_masked: masked } = card.detail;
-  const summary = browserInputSummary(card);
-  if (element === null && summary === null) return null;
+  const summary = files === null ? browserInputSummary(card) : null;
+  if (element === null && summary === null && files === null) return null;
   return (
     <>
       {element !== null && (
@@ -20,6 +23,7 @@ export function BrowserInputPreview({ card }: { card: GuardBrowserCardV1 }) {
           <span className="break-words text-brand-dark">{element}</span>
         </CardRow>
       )}
+      {files !== null && <BrowserFileRow files={files} />}
       {kind !== null && summary !== null && (
         <CardRow icon={masked ? HiMiniLockClosed : HiMiniPencilSquare} label={INPUT_LABELS[kind]}>
           <span className="text-brand-dark">{summary}</span>
@@ -29,5 +33,31 @@ export function BrowserInputPreview({ card }: { card: GuardBrowserCardV1 }) {
         </CardRow>
       )}
     </>
+  );
+}
+
+function BrowserFileRow({ files }: { files: BrowserFiles }) {
+  const icon = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
+  return (
+    <CardRow icon={icon} label={FILE_LABELS[files.direction]}>
+      <ul className="flex min-w-0 flex-col gap-1" data-browser-files={files.direction}>
+        {files.files.map((file, index) => (
+          <li key={`${index}:${file.name}`} className="min-w-0">
+            <span className="break-all font-mono text-[13px] font-semibold text-brand-dark">{file.name}</span>
+            {file.folder !== null && (
+              <span className="block break-all font-mono text-xs text-brand-dark/60">in {file.folder}</span>
+            )}
+            {file.looksSensitive && files.direction === "sends" && (
+              <span className="mt-1 block" data-browser-file-sensitive="">
+                <Flag tone="attention">Looks like a key or sign-in file</Flag>
+              </span>
+            )}
+          </li>
+        ))}
+        {files.more > 0 && (
+          <li className="text-xs text-brand-dark/60">and {files.more} more {files.more === 1 ? "file" : "files"}</li>
+        )}
+      </ul>
+    </CardRow>
   );
 }

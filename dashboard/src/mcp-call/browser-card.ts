@@ -79,6 +79,7 @@ export function browserAddressFlagLabel(flag: GuardBrowserSiteAddressFlagV1): st
 }
 
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" } as const;
+const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" } as const;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 
@@ -172,7 +173,7 @@ export function explainBrowserCard(
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...fact("On", card.detail.element_preview, "browser_element"),
-    ...fact(card.detail.input_kind === "script" ? "Code" : "What it types", browserInputSummary(card), "browser_input"),
+    ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),
   ];

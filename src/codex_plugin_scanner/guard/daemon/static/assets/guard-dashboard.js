@@ -12915,6 +12915,12 @@ function HiMiniDocumentPlus(props) {
 function HiMiniDocumentMagnifyingGlass(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M8 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Z" }, "child": [] }, { "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm5 5a3 3 0 1 0 1.524 5.585l1.196 1.195a.75.75 0 1 0 1.06-1.06l-1.195-1.196A3 3 0 0 0 9.5 7Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
+function HiMiniDocumentArrowUp(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 11.25a.75.75 0 0 0 1.5 0v-2.546l.943 1.048a.75.75 0 1 0 1.114-1.004l-2.25-2.5a.75.75 0 0 0-1.114 0l-2.25 2.5a.75.75 0 1 0 1.114 1.004l.943-1.048v2.546Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
+function HiMiniDocumentArrowDown(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 6.75a.75.75 0 0 1 1.5 0v2.546l.943-1.048a.75.75 0 0 1 1.114 1.004l-2.25 2.5a.75.75 0 0 1-1.114 0l-2.25-2.5a.75.75 0 1 1 1.114-1.004l.943 1.048V8.75Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
 function HiMiniCursorArrowRays(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M10 1a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 1ZM5.05 3.05a.75.75 0 0 1 1.06 0l1.062 1.06A.75.75 0 1 1 6.11 5.173L5.05 4.11a.75.75 0 0 1 0-1.06ZM14.95 3.05a.75.75 0 0 1 0 1.06l-1.06 1.062a.75.75 0 0 1-1.062-1.061l1.061-1.06a.75.75 0 0 1 1.06 0ZM3 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 3 8ZM14 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 14 8ZM7.172 10.828a.75.75 0 0 1 0 1.061L6.11 12.95a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0ZM10.766 7.51a.75.75 0 0 0-1.37.365l-.492 6.861a.75.75 0 0 0 1.204.65l1.043-.799.985 3.678a.75.75 0 0 0 1.45-.388l-.978-3.646 1.292.204a.75.75 0 0 0 .74-1.16l-3.874-5.764Z" }, "child": [] }] })(props);
 }
@@ -14229,14 +14235,14 @@ function sentenceCase(identifier2) {
 }
 function splitToolSlug(slug) {
   const words = nameWords(slug);
-  const split = firstActionWordIndex(words);
-  if (split <= 0) {
+  const split2 = firstActionWordIndex(words);
+  if (split2 <= 0) {
     return { app: null, action: sentenceCase(slug) };
   }
-  const action = words.slice(split);
+  const action = words.slice(split2);
   action[0] = PLAIN_VERBS.get(action[0]) ?? action[0];
   return {
-    app: serviceDisplayName(words.slice(0, split).join("_")),
+    app: serviceDisplayName(words.slice(0, split2).join("_")),
     action: capitalize(action.join(" "))
   };
 }
@@ -14913,6 +14919,7 @@ function browserAddressFlagLabel(flag) {
   return ADDRESS_FLAGS[flag];
 }
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" };
+const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" };
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 function isRecord$e(value) {
@@ -14985,7 +14992,7 @@ function explainBrowserCard(card, context) {
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
-    ...fact$1(card.detail.input_kind === "script" ? "Code" : "What it types", browserInputSummary(card), "browser_input"),
+    ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
@@ -36288,6 +36295,35 @@ function BrowserGatePrompt() {
     }
   );
 }
+const FILE_KEYS = ["paths", "filePath", "filename", "files", "path"];
+const SHOWN = 5;
+const MAX_PATH = 1024;
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+function split(path) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
+  return { name: name || trimmed, folder, looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed) };
+}
+function pathsOf(value) {
+  const list = Array.isArray(value) ? value : [value];
+  return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0 && entry.length <= MAX_PATH);
+}
+function browserFiles(item, card) {
+  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const input = selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record;
+  if (input === null) return null;
+  const key = FILE_KEYS.find((candidate) => pathsOf(input[candidate]).length > 0);
+  if (key === void 0) return null;
+  const paths = [...new Set(pathsOf(input[key]))];
+  return {
+    direction: card.verb === "upload" ? "sends" : "saves",
+    files: paths.slice(0, SHOWN).map(split),
+    more: Math.max(0, paths.length - SHOWN)
+  };
+}
 function CardRow(props) {
   const Icon = props.icon;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
@@ -36304,17 +36340,38 @@ function Flag({ tone, children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
 }
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" };
-function BrowserInputPreview({ card }) {
+const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
+function BrowserInputPreview({ card, files = null }) {
   const { element_preview: element, input_kind: kind, input_masked: masked } = card.detail;
-  const summary = browserInputSummary(card);
-  if (element === null && summary === null) return null;
+  const summary = files === null ? browserInputSummary(card) : null;
+  if (element === null && summary === null && files === null) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     element !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCursorArrowRays, label: "On", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: element }) }),
+    files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: summary }),
       masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard does not show what it types here." })
     ] })
   ] });
+}
+function BrowserFileRow({ files }) {
+  const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
+    files.files.map((file, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] font-semibold text-brand-dark", children: file.name }),
+      file.folder !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block break-all font-mono text-xs text-brand-dark/60", children: [
+        "in ",
+        file.folder
+      ] }),
+      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
+    ] }, `${index}:${file.name}`)),
+    files.more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "text-xs text-brand-dark/60", children: [
+      "and ",
+      files.more,
+      " more ",
+      files.more === 1 ? "file" : "files"
+    ] })
+  ] }) });
 }
 const REACH = {
   shared: "Your signed-in sites and saved data are reachable.",
@@ -36795,7 +36852,7 @@ function BrowserCallCard(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files: browserFiles(item, card) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips: card.risk_chips })
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
