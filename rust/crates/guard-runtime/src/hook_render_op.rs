@@ -31,39 +31,8 @@ use serde_json::{json, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
 
-fn native_structured_output_binding() -> (Option<Value>, bool, Option<&'static str>) {
-    let state = crate::managed_policy_load::load_managed_policy(
-        &crate::managed_policy_load::ManagedPolicySource::native(),
-    );
-    if state.status == crate::managed_policy_load::ManagedPolicyStatus::Absent {
-        return (None, true, Some("absent"));
-    }
-    let Some(policy) = state.policy else {
-        return (None, false, Some(state.status.as_str()));
-    };
-    let policy_hash = policy.content_hash.clone();
-    let locked_settings = policy.locked_settings.iter().cloned().collect::<Vec<_>>();
-    let settings = policy
-        .settings
-        .get("data_control")
-        .and_then(Value::as_object)
-        .and_then(|control| control.get("structured_output"))
-        .map(|structured| json!({"data_control": {"structured_output": structured}}))
-        .unwrap_or_else(|| json!({}));
-    (
-        Some(json!({
-            "managed_policy_status": state.status.as_str(),
-            "managed_policy_hash": policy_hash,
-            "managed_locked_settings": locked_settings,
-            "managed_policy": {
-                "content_hash": policy.content_hash,
-                "settings": settings,
-            },
-        })),
-        true,
-        Some("active"),
-    )
-}
+#[path = "hook_render_structured_outage.rs"]
+mod structured_outage;
 
 #[path = "hook_render_saved_approval.rs"]
 mod saved_approval;
@@ -168,46 +137,12 @@ fn render(
             .get("event_name")
             .and_then(Value::as_str)
             .ok_or("native_hook_render_invalid")?;
-        let explicit_view = params.get("view").cloned();
-        let has_explicit_view = explicit_view.is_some();
-        // A direct-lane binding with no view is unresolved and stays fail-closed.
-        // Only the native managed-policy loader can positively identify the
-        // machine-wide absent-policy case that leaves the destination open.
-        let (view, binding_known, native_policy_status) = if explicit_view.is_some() {
-            (explicit_view, false, None)
-        } else if let Some(store) = store {
-            if store.has_direct_lane_binding() {
-                (store.structured_output_config(), true, None)
-            } else {
-                native_structured_output_binding()
-            }
-        } else {
-            (None, false, None)
-        };
-        let overlay = match native_policy_status {
-            // An explicitly absent machine policy leaves the optional
-            // destination open. Every other native policy result is an
-            // authority failure and must withhold the destination while the
-            // resident is unavailable.
-            Some("absent") => {
-                crate::hook_direct::pi::outage_overlay_without_managed_policy(harness, event)
-            }
-            Some(_) if !binding_known && !has_explicit_view => {
-                crate::hook_direct::pi::outage_overlay_with_binding(harness, event, None, true)
-            }
-            _ if binding_known => crate::hook_direct::pi::outage_overlay_with_binding(
-                harness,
-                event,
-                view.as_ref(),
-                true,
-            ),
-            _ => crate::hook_direct::pi::outage_overlay(harness, event, view.as_ref()),
-        };
-        let mut payload = cli_payload(CliOutcome::Document(overlay));
-        if let Some(status) = native_policy_status {
-            payload["native_policy_status"] = Value::String(status.to_owned());
-        }
-        return Ok(payload);
+        return Ok(structured_outage::render(
+            harness,
+            event,
+            params.get("view").cloned(),
+            store,
+        ));
     }
     if request.kind == "availability" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
@@ -244,7 +179,15 @@ fn render(
     if request.kind == "unavailable_event" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
-        let document = unavailable_event::render(harness, payload, params, store)?;
+        let mut document = unavailable_event::render(harness, payload, params, store)?;
+        if params.get("include_structured_outage") == Some(&Value::Bool(true)) {
+            let event = document["event_name"]
+                .as_str()
+                .ok_or("native_hook_render_invalid")?;
+            if let Some(outage) = structured_outage::bound(harness, event, store) {
+                document.insert("structured_outage".to_owned(), Value::Object(outage));
+            }
+        }
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
     if request.kind == "fail_closed_verdict" {
