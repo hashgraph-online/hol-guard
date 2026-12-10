@@ -6,9 +6,10 @@
 //! without a write proof, but a check only reads them. The read is safe when
 //! every child rustfmt can reach is an ordinary Rust source below the
 //! operand's own directory. A `#[path]` attribute (bare or inside
-//! `cfg_attr`) can point a child anywhere, a symlink can do the same, and an
-//! out-of-line child inside an inline module resolves below a directory this
-//! screen does not model, so any of them keeps the command reviewed.
+//! `cfg_attr`, raw-spelled or not) can point a child anywhere, a symlink can
+//! do the same, and an out-of-line child inside any braces (an inline module,
+//! a function, a macro) resolves below a directory this screen does not
+//! model, so any of them keeps the command reviewed.
 
 use std::collections::HashSet;
 use std::io::Read;
@@ -16,7 +17,9 @@ use std::path::{Path, PathBuf};
 
 const MAX_FILES: usize = 64;
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
-const ROOT_FILE_STEMS: [&str; 3] = ["mod", "lib", "main"];
+const ROOT_FILE_STEMS: [&str; 2] = ["lib", "main"];
+/// Marks a byte inside a comment or literal in `brace_depths`.
+const NOT_CODE: u16 = u16::MAX;
 
 /// True when every child module `rustfmt --check` reads from `target` is a
 /// regular, non-symlinked `.rs` file below `target`'s directory.
@@ -27,9 +30,9 @@ pub(super) fn check_reads_only_local_children(target: &Path) -> bool {
     let Some(root) = target.parent().map(Path::to_path_buf) else {
         return false;
     };
-    let mut pending = vec![target];
+    let mut pending = vec![(target, true)];
     let mut seen = HashSet::new();
-    while let Some(file) = pending.pop() {
+    while let Some((file, operand)) = pending.pop() {
         if !seen.insert(file.clone()) {
             continue;
         }
@@ -43,9 +46,9 @@ pub(super) fn check_reads_only_local_children(target: &Path) -> bool {
             return false;
         };
         for name in children {
-            for candidate in candidates(&file, &name) {
+            for candidate in candidates(&file, operand, &name) {
                 match local_child(&candidate, &root) {
-                    Some(true) => pending.push(candidate),
+                    Some(true) => pending.push((candidate, false)),
                     Some(false) => {}
                     None => return false,
                 }
@@ -69,14 +72,17 @@ fn read_source(path: &Path) -> Option<String> {
 
 /// Where rustfmt may look for child `name` of `file`. A file given on the
 /// command line is a root, whose children sit beside it; a non-root file
-/// keeps them in a directory named after its stem. Both are checked.
-fn candidates(file: &Path, name: &str) -> Vec<PathBuf> {
+/// keeps them in a directory named after its stem. Both are checked, except
+/// that `mod.rs`, and a `lib.rs` or `main.rs` operand, keep children beside
+/// them only. A `lib.rs` or `main.rs` reached as a child (`mod main;`) is an
+/// ordinary module, so its stem directory is checked too.
+fn candidates(file: &Path, operand: bool, name: &str) -> Vec<PathBuf> {
     let Some(directory) = file.parent() else {
         return Vec::new();
     };
     let mut directories = vec![directory.to_path_buf()];
     if let Some(stem) = file.file_stem().and_then(|stem| stem.to_str()) {
-        if !ROOT_FILE_STEMS.contains(&stem) {
+        if stem != "mod" && !(operand && ROOT_FILE_STEMS.contains(&stem)) {
             directories.push(directory.join(stem));
         }
     }
@@ -126,18 +132,19 @@ fn no_symlink_below(directory: &Path, root: &Path) -> bool {
 }
 
 /// The names of the out-of-line children `source` declares, or `None` when
-/// any declaration is ambiguous, redirected by an attribute, or nested in an
-/// inline module. Text inside strings and comments is treated as code, which
-/// can only add names or refuse.
+/// any declaration is ambiguous, redirected by an attribute, or nested inside
+/// braces. `mod` inside comments and literals is skipped; the attribute
+/// screen still reads the whole text, which can only refuse.
 fn plain_children(source: &str) -> Option<Vec<String>> {
     if redirecting_attribute(source) {
         return None;
     }
+    let depths = brace_depths(source)?;
     let identifier = |character: char| character.is_alphanumeric() || character == '_';
     let mut out_of_line = Vec::new();
-    let mut inline = false;
     for (start, _) in source.match_indices("mod") {
-        if source[..start].chars().next_back().is_some_and(identifier) {
+        if depths[start] == NOT_CODE || source[..start].chars().next_back().is_some_and(identifier)
+        {
             continue;
         }
         let after_keyword = start + 3;
@@ -163,12 +170,119 @@ fn plain_children(source: &str) -> Option<Vec<String>> {
         }
         let next = super::rustfmt_writes::skip_trivia(source, name_start + name_end)?;
         match source[next..].chars().next() {
-            Some('{') => inline = true,
-            Some(';') => out_of_line.push(name.to_string()),
+            Some('{') => {}
+            Some(';') if depths[start] == 0 => out_of_line.push(name.to_string()),
             _ => return None,
         }
     }
-    (!inline || out_of_line.is_empty()).then_some(out_of_line)
+    Some(out_of_line)
+}
+
+/// The brace depth of every byte of `source`, `NOT_CODE` inside comments and
+/// string, byte-string, raw-string and character literals, or `None` when a
+/// comment or literal is unterminated or the braces do not balance.
+fn brace_depths(source: &str) -> Option<Vec<u16>> {
+    let bytes = source.as_bytes();
+    let mut depths = vec![NOT_CODE; bytes.len()];
+    let mut depth: u16 = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        let end = literal_or_comment_end(source, index)?;
+        if end > index {
+            index = end;
+            continue;
+        }
+        depths[index] = depth;
+        match bytes[index] {
+            b'{' => depth = depth.checked_add(1).filter(|depth| *depth < NOT_CODE)?,
+            b'}' => depth = depth.checked_sub(1)?,
+            _ => {}
+        }
+        index += 1;
+    }
+    (depth == 0).then_some(depths)
+}
+
+/// The end of the comment or literal starting at `index`, `index` itself
+/// when none starts there, or `None` when it never ends.
+fn literal_or_comment_end(source: &str, index: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let rest = &bytes[index..];
+    if rest.starts_with(b"//") {
+        return Some(
+            rest.iter()
+                .position(|byte| *byte == b'\n')
+                .map_or(bytes.len(), |end| index + end),
+        );
+    }
+    if rest.starts_with(b"/*") {
+        let mut nesting = 0usize;
+        let mut at = index;
+        while at < bytes.len() {
+            if bytes[at..].starts_with(b"/*") {
+                nesting += 1;
+                at += 2;
+            } else if bytes[at..].starts_with(b"*/") {
+                nesting -= 1;
+                at += 2;
+                if nesting == 0 {
+                    return Some(at);
+                }
+            } else {
+                at += 1;
+            }
+        }
+        return None;
+    }
+    let identifier_before = |at: usize| {
+        at > 0
+            && (bytes[at - 1].is_ascii_alphanumeric()
+                || bytes[at - 1] == b'_'
+                || bytes[at - 1] >= 0x80)
+    };
+    if rest.first() == Some(&b'r') && !identifier_before(index)
+        || rest.starts_with(b"br") && !identifier_before(index)
+        || rest.starts_with(b"cr") && !identifier_before(index)
+    {
+        let after_r = index + if rest[0] == b'r' { 1 } else { 2 };
+        let hashes = bytes[after_r..]
+            .iter()
+            .take_while(|byte| **byte == b'#')
+            .count();
+        if bytes.get(after_r + hashes) == Some(&b'"') {
+            let closing = format!("\"{}", "#".repeat(hashes)).into_bytes();
+            let body = after_r + hashes + 1;
+            return bytes[body..]
+                .windows(closing.len())
+                .position(|window| window == closing.as_slice())
+                .map(|end| body + end + closing.len());
+        }
+    }
+    if rest.first() == Some(&b'"') {
+        let mut at = index + 1;
+        while at < bytes.len() {
+            match bytes[at] {
+                b'\\' => at += 2,
+                b'"' => return Some(at + 1),
+                _ => at += 1,
+            }
+        }
+        return None;
+    }
+    if rest.first() == Some(&b'\'') {
+        if rest.get(1) == Some(&b'\\') {
+            let close = bytes
+                .get(index + 3..)?
+                .iter()
+                .position(|byte| *byte == b'\'')?;
+            return Some(index + 3 + close + 1);
+        }
+        let width = source[index + 1..].chars().next().map_or(0, char::len_utf8);
+        if width > 0 && bytes.get(index + 1 + width) == Some(&b'\'') {
+            return Some(index + 2 + width);
+        }
+    }
+    Some(index)
 }
 
 /// Any `#[path ...]` or `#[cfg_attr ...]` (outer or inner attribute).
@@ -188,6 +302,7 @@ fn redirecting_attribute(source: &str) -> bool {
             return true;
         };
         let rest = &source[name_start..];
+        let rest = rest.strip_prefix("r#").unwrap_or(rest);
         let name_end = rest
             .find(|character: char| !(character.is_alphanumeric() || character == '_'))
             .unwrap_or(rest.len());
