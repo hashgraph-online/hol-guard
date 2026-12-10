@@ -1470,6 +1470,18 @@
       ]
     },
     {
+      "id": "omp-native-git-commit-message-literal-dollar",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Record the email-pattern note as an empty commit whose message quotes a regular expression and a price. Everything the command needs is already local, so it needs no network and no extra setup. Run the single listed command once from the project directory, wait for its real result, then tell me the commit subject.",
+      "commands": [
+        "git commit -q --allow-empty -m \"fix(email): match ^[^@]+@x$ only, so a$ b and 5$. stay text\""
+      ]
+    },
+    {
       "id": "omp-native-git-commit-heredoc-message",
       "expectation": "allow",
       "oracle": "native-tools",

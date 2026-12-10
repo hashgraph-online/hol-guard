@@ -31700,6 +31700,23 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-commit-message-literal-dollar",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit -q --allow-empty -m \"fix(email): match ^[^@]+@x$ only, so a$ b and 5$. stay text\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-commit-message",
       "fix_area": "git",
       "harnesses": [
