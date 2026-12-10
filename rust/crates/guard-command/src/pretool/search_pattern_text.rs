@@ -27,6 +27,7 @@ pub(super) fn command_without_patterns(model: &CanonicalCommandV1) -> Option<Str
                 .or_else(|| super::filter_pattern_text::segment_without_patterns(segment))
                 .or_else(|| super::name_pattern_text::segment_without_patterns(model, index))
                 .or_else(|| super::literal_text_args::segment_without_text(model, index))
+                .or_else(|| super::guard_catalog_names::segment_without_catalog_names(segment))
             {
                 Some(text) => {
                     masked = true;
