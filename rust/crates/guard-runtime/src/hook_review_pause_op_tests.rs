@@ -77,6 +77,18 @@ fn exact_saved_custom_reuse_containment_package_queue_order_is_stable() {
 }
 
 #[test]
+fn pending_reuse_is_a_retry_before_any_settle() {
+    let mut req = base_request();
+    req.reuse = Some("pending".into());
+    req.package_response = true;
+    assert_eq!(action(req), "retry");
+
+    let mut req = base_request();
+    req.retry_peek = true;
+    assert_eq!(action(req), "retry");
+}
+
+#[test]
 fn malformed_reuse_is_rejected_fail_closed() {
     let mut req = base_request();
     req.reuse = Some("allow".into());

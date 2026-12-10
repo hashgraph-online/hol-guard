@@ -51,7 +51,11 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
         "saved_decision"
     } else if request.custom_response {
         "custom_response"
-    } else if request.retry_peek || request.reuse.is_some() {
+    } else if request.retry_peek {
+        "retry"
+    } else if request.reuse.as_deref() == Some("pending") {
+        "retry"
+    } else if request.reuse.is_some() {
         "reuse"
     } else if request.containment_receipt_only {
         "containment"

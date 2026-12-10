@@ -255,6 +255,8 @@ def pause_native_pre_tool_for_approval(
         )
     if disposition == "custom_response":
         return _policy_binding_failed(harness, native_result, guard_home)
+    if disposition == "retry":
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if disposition not in {"reuse", "containment", "package_response", "queue"}:
         return _policy_binding_failed(harness, native_result, guard_home)
     if disposition == "containment" and not facts["receipt_only"]:
@@ -326,6 +328,8 @@ def pause_native_pre_tool_for_approval(
                 )
             if disposition == "custom_response":
                 return _policy_binding_failed(harness, native_result, guard_home)
+            if disposition == "retry":
+                return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
             if disposition not in {"reuse", "containment", "package_response", "queue"}:
                 return _policy_binding_failed(harness, native_result, guard_home)
             if disposition == "containment" and not facts["receipt_only"]:
