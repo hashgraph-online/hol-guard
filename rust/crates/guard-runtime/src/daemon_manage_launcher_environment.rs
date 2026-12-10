@@ -144,9 +144,9 @@ fn build(request: &Facts, home: &str, windows: bool, managed: bool) -> BTreeMap<
             env.insert(NATIVE_BINARY.to_owned(), binary.clone());
         }
     }
-    for key in COMPILER_KEYS {
-        if let Some(compiler) = absolute_value(*key) {
-            env.insert((*key).to_owned(), compiler.clone());
+    for &key in COMPILER_KEYS {
+        if let Some(compiler) = absolute_value(key) {
+            env.insert(key.to_owned(), compiler.clone());
         }
     }
     env

@@ -10,6 +10,7 @@
 //!   answers `{"repaired": true, "cleared": [...]}` or `{"error": code}`.
 //! - `ensure`: reuse, adopt or launch the home's daemon; answers
 //!   `{"url": url}` or `{"error": message, "kind": "timeout"|"runtime", "code": code}`.
+//!
 //! Launch requests can carry `launcher_environment` facts instead of an
 //! already composed `launcher_env`.
 
