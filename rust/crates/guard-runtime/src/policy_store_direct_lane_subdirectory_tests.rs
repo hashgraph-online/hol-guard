@@ -1,7 +1,10 @@
 use super::super::tests::{binding, fixture, push, write_current_ack, Fixture};
 use super::super::{DirectLaneDefer, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME};
-use super::workspace_overlay_readiness;
 use super::WorkspaceOverlayReadiness::{DirectoryAndAncestors, DirectoryOnly, Unproven};
+use super::{
+    evaluate_workspace_overlay_readiness, workspace_overlay_readiness,
+    WorkspaceOverlayReadinessRequest, REQUEST_SCHEMA,
+};
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -88,6 +91,36 @@ fn publisher_overlay_readiness_checks_fresh_evidence_and_spelling() {
         workspace_overlay_readiness(Path::new("workspace")),
         Unproven
     );
+}
+
+#[test]
+fn publisher_overlay_response_names_the_eligible_ack_bases() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let workspace = root.join("workspace");
+    fs::create_dir(&workspace).unwrap();
+    let request = WorkspaceOverlayReadinessRequest {
+        schema: REQUEST_SCHEMA.to_owned(),
+        request_id: "request-1".to_owned(),
+        workspace: workspace.to_str().unwrap().to_owned(),
+    };
+    let response = || {
+        serde_json::from_slice::<serde_json::Value>(
+            &evaluate_workspace_overlay_readiness(&request).unwrap(),
+        )
+        .unwrap()
+    };
+
+    assert_eq!(
+        response()["reuse_with"],
+        json!(["settled_ancestor", "acknowledged_snapshot"])
+    );
+    fs::write(root.join(OVERLAYS[0]), "").unwrap();
+    assert_eq!(response()["reuse_with"], json!(["settled_ancestor"]));
+    fs::write(workspace.join(OVERLAYS[0]), "").unwrap();
+    let result = response();
+    assert_eq!(result["reuse_with"], json!([]));
+    assert_eq!(result["readiness"], json!("unproven"));
 }
 
 #[test]
