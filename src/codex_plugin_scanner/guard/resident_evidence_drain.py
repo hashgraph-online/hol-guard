@@ -117,17 +117,6 @@ class ResidentEvidenceDrain:
         return True
 
     def drain_once(self, *, deadline_monotonic: float | None = None) -> bool:
-        try:
-            return self._drain_batch(deadline_monotonic=deadline_monotonic)
-        finally:
-            counters = self._counters
-            if counters is not None:
-                with suppress(Exception):
-                    maybe_log = getattr(counters, "maybe_log", None)
-                    if callable(maybe_log):
-                        maybe_log()
-
-    def _drain_batch(self, *, deadline_monotonic: float | None = None) -> bool:
         from .native_runtime import _isolated_environment
 
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
