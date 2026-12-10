@@ -1048,6 +1048,14 @@ fn within(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
 }
 
+/// The canonical directory the Windows planner would root a sandbox in for a
+/// session working in `workspace`, if it may root one. A program the sandbox
+/// runs there may name this directory by its absolute path.
+pub(super) fn admitted_root(workspace: &Path, home: Option<&str>) -> Option<PathBuf> {
+    let root = std::fs::canonicalize(workspace).ok()?;
+    admissible(&root, home).then_some(root)
+}
+
 /// Whether `root` may root a sandbox: a directory that is neither a drive or
 /// filesystem root nor the home directory or one of its parents, whose
 /// credentials a sandbox rooted there would hand to the run.

@@ -5,6 +5,9 @@ static EDGE_FIXTURE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 #[path = "edge_transition_tests.rs"]
 mod transition_tests;
 
+#[path = "edge_payload_reference_review_tests.rs"]
+mod payload_reference_review_tests;
+
 #[test]
 fn yield_report_scan_is_bound_into_the_pre_tool_receipt() {
     for (text, minimum) in [
@@ -143,7 +146,7 @@ pub(crate) fn envelope(event: &str, payload: Value) -> GuardHookEnvelopeV2 {
 pub(crate) fn evaluate_isolated(envelope: GuardHookEnvelopeV2) -> Result<Vec<u8>, String> {
     let guard_home = std::path::PathBuf::from(&envelope.source.guard_home);
     let result = validate_envelope_shape(&envelope)
-        .and_then(|_| evaluate_validated_envelope(envelope, None, None, ()));
+        .and_then(|_| evaluate_validated_envelope(envelope, None, None, (), false));
     std::fs::remove_dir_all(guard_home).expect("remove edge generation fixture");
     result
 }
@@ -398,23 +401,6 @@ fn rejects_non_object_payload_reference() {
     ))
     .unwrap_err();
     assert_eq!(error, "native_hook_payload_ref_invalid");
-}
-
-#[test]
-fn rejects_encrypted_payload_reference_until_supported() {
-    let error = evaluate_isolated(envelope(
-        "PostToolUse",
-        serde_json::json!({
-            "guard_payload_ref": {
-                "version": 1,
-                "path": "/tmp/hol-guard-hook-payload-0000/payload.bin",
-                "sha256": "0".repeat(64),
-                "encoding": "json"
-            }
-        }),
-    ))
-    .unwrap_err();
-    assert_eq!(error, "native_hook_encrypted_payload_unsupported");
 }
 
 #[test]

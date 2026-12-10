@@ -1134,19 +1134,27 @@ function ProviderQuietedSection(props) {
 const NO_SPONSORS = /* @__PURE__ */ new Set();
 function useLoad(read) {
   const [state, setState] = reactExports.useState({ kind: "loading" });
-  const [attempt, setAttempt] = reactExports.useState(0);
+  const [attempt, setAttempt] = reactExports.useState({ count: 0, quiet: false });
   reactExports.useEffect(() => {
     let live = true;
-    setState({ kind: "loading" });
+    if (!attempt.quiet) setState({ kind: "loading" });
     read().then(
       (value) => live && setState({ kind: "ready", value }),
-      (error) => live && setState({ kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" })
+      (error) => live && setState(
+        (current) => (
+          // A failed refresh keeps the page that is already shown: swapping it for the error card
+          // would remove the control that just regained focus, or an open dialog and what it holds.
+          attempt.quiet && current.kind === "ready" ? current : { kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" }
+        )
+      )
     );
     return () => {
       live = false;
     };
   }, [read, attempt]);
-  return [state, reactExports.useCallback(() => setAttempt((value) => value + 1), [])];
+  const retry = reactExports.useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: false })), []);
+  const refresh = reactExports.useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: true })), []);
+  return [state, retry, refresh];
 }
 function BackLink(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -1320,7 +1328,7 @@ function MovedToBrowserSettings() {
 }
 function ProviderDetailPage(props) {
   const read = reactExports.useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
-  const [state, retry] = useLoad(read);
+  const [state, retry, refresh] = useLoad(read);
   const [connecting, setConnecting] = reactExports.useState(false);
   const connectingRef = reactExports.useRef(false);
   const openConnect = (open) => {
@@ -1354,7 +1362,7 @@ function ProviderDetailPage(props) {
         obtainUrl: state.value.obtainUrl,
         onClose: () => {
           openConnect(false);
-          retry();
+          refresh();
         }
       }
     ) : null

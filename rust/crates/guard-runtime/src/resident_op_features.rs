@@ -6,6 +6,7 @@
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::context_assistance_op::FEATURE,
     crate::hook_review_pause_op::FEATURE,
+    crate::hook_review_pause_op::REUSE_FALLBACK_FEATURE,
     crate::hook_review_pause_effect_op::FEATURE,
     crate::swarm_op::FEATURE,
     crate::context_assistance_op::WORKSPACE_FEATURE,

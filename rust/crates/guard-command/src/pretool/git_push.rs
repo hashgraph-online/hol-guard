@@ -25,9 +25,10 @@ pub struct GitPushRequest<'a> {
     pub path: &'a str,
     /// The `XDG_CONFIG_HOME` the agent's shell runs with, when set.
     pub xdg_config_home: Option<&'a str>,
-    /// The same command first creates `branch` at the checked-out commit and
-    /// switches to it, so `branch` must not exist yet and the branch checked
-    /// out now is the one it starts from.
+    /// The same `&&` chain first creates `branch` at the checked-out commit
+    /// and switches to it, so the branch checked out now is the one it starts
+    /// from. When `branch` already exists that creation fails and the push
+    /// never runs; otherwise no known `origin` branch may carry its name.
     pub creates_branch: bool,
 }
 

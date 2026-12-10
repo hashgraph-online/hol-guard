@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-CzQz2645.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-BKZ9Qm0m.js","assets/chunks/index-DCI43qpH.js","assets/chunks/home-dashboard-D4FopMVx.js","assets/chunks/home-protection-module-Df9AQn1h.js","assets/chunks/supply-chain-protection-stats-qvaBPZvI.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-DZ73izqI.js","assets/chunks/harness-version-label-BdCpcfjE.js","assets/chunks/connect-guard-cloud-button-BnaZUWZO.js","assets/chunks/guard-repair-control-BPvQFuua.js","assets/chunks/settings-workspace-BF8GfVG6.js","assets/chunks/integrations-workspace-GhYdyzDC.js","assets/chunks/vault-workspace-D1Y1w2X1.js","assets/chunks/extensions-workspace-CHnq8eOu.js","assets/chunks/app-detail-workspace-BRoi7WN7.js","assets/chunks/harness-action-errors-R-olxggL.js","assets/chunks/supply-chain-hub-workspace-BtEo6CWK.js","assets/chunks/policy-workspace-page-DhFsL5QO.js","assets/chunks/about-workspace-C_TLRL3E.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-CzQz2645.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-BKZ9Qm0m.js","assets/chunks/index-DCI43qpH.js","assets/chunks/home-dashboard-D4FopMVx.js","assets/chunks/home-protection-module-Df9AQn1h.js","assets/chunks/supply-chain-protection-stats-qvaBPZvI.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-DZ73izqI.js","assets/chunks/harness-version-label-BdCpcfjE.js","assets/chunks/connect-guard-cloud-button-BnaZUWZO.js","assets/chunks/guard-repair-control-BPvQFuua.js","assets/chunks/settings-workspace-C1DGlyEY.js","assets/chunks/integrations-workspace-sUltjfm_.js","assets/chunks/vault-workspace-D1Y1w2X1.js","assets/chunks/extensions-workspace-BplG390Z.js","assets/chunks/app-detail-workspace-BRoi7WN7.js","assets/chunks/harness-action-errors-R-olxggL.js","assets/chunks/supply-chain-hub-workspace-BtEo6CWK.js","assets/chunks/policy-workspace-page-DhFsL5QO.js","assets/chunks/about-workspace-C_TLRL3E.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -5979,17 +5979,17 @@ function requireReactDomClient_production() {
     null !== alternate && (alternate.lanes |= renderLanes2);
     scheduleContextWorkOnParentPath(fiber.return, renderLanes2, propagationRoot);
   }
-  function initSuspenseListRenderState(workInProgress2, isBackwards, tail, lastContentRow, tailMode, treeForkCount2) {
+  function initSuspenseListRenderState(workInProgress2, isBackwards, tail2, lastContentRow, tailMode, treeForkCount2) {
     var renderState = workInProgress2.memoizedState;
     null === renderState ? workInProgress2.memoizedState = {
       isBackwards,
       rendering: null,
       renderingStartTime: 0,
       last: lastContentRow,
-      tail,
+      tail: tail2,
       tailMode,
       treeForkCount: treeForkCount2
-    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
+    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail2, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
   }
   function updateSuspenseListComponent(current, workInProgress2, renderLanes2) {
     var nextProps = workInProgress2.pendingProps, revealOrder = nextProps.revealOrder, tailMode = nextProps.tail;
@@ -12915,6 +12915,12 @@ function HiMiniDocumentPlus(props) {
 function HiMiniDocumentMagnifyingGlass(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M8 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Z" }, "child": [] }, { "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm5 5a3 3 0 1 0 1.524 5.585l1.196 1.195a.75.75 0 1 0 1.06-1.06l-1.195-1.196A3 3 0 0 0 9.5 7Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
+function HiMiniDocumentArrowUp(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 11.25a.75.75 0 0 0 1.5 0v-2.546l.943 1.048a.75.75 0 1 0 1.114-1.004l-2.25-2.5a.75.75 0 0 0-1.114 0l-2.25 2.5a.75.75 0 1 0 1.114 1.004l.943-1.048v2.546Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
+function HiMiniDocumentArrowDown(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 6.75a.75.75 0 0 1 1.5 0v2.546l.943-1.048a.75.75 0 0 1 1.114 1.004l-2.25 2.5a.75.75 0 0 1-1.114 0l-2.25-2.5a.75.75 0 1 1 1.114-1.004l.943 1.048V8.75Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
 function HiMiniCursorArrowRays(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M10 1a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 1ZM5.05 3.05a.75.75 0 0 1 1.06 0l1.062 1.06A.75.75 0 1 1 6.11 5.173L5.05 4.11a.75.75 0 0 1 0-1.06ZM14.95 3.05a.75.75 0 0 1 0 1.06l-1.06 1.062a.75.75 0 0 1-1.062-1.061l1.061-1.06a.75.75 0 0 1 1.06 0ZM3 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 3 8ZM14 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 14 8ZM7.172 10.828a.75.75 0 0 1 0 1.061L6.11 12.95a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0ZM10.766 7.51a.75.75 0 0 0-1.37.365l-.492 6.861a.75.75 0 0 0 1.204.65l1.043-.799.985 3.678a.75.75 0 0 0 1.45-.388l-.978-3.646 1.292.204a.75.75 0 0 0 .74-1.16l-3.874-5.764Z" }, "child": [] }] })(props);
 }
@@ -14229,14 +14235,14 @@ function sentenceCase(identifier2) {
 }
 function splitToolSlug(slug) {
   const words = nameWords(slug);
-  const split = firstActionWordIndex(words);
-  if (split <= 0) {
+  const split2 = firstActionWordIndex(words);
+  if (split2 <= 0) {
     return { app: null, action: sentenceCase(slug) };
   }
-  const action = words.slice(split);
+  const action = words.slice(split2);
   action[0] = PLAIN_VERBS.get(action[0]) ?? action[0];
   return {
-    app: serviceDisplayName(words.slice(0, split).join("_")),
+    app: serviceDisplayName(words.slice(0, split2).join("_")),
     action: capitalize(action.join(" "))
   };
 }
@@ -14901,7 +14907,19 @@ const SURFACES = {
   network_intercept: "Network traffic",
   password_field: "Password field"
 };
+const ADDRESS_FLAGS = {
+  international: "Uses international letters. Check the spelling",
+  ip_address: "A bare IP address, not a site name",
+  local_network: "On a private network, not the public web"
+};
+function hostOrNull(value) {
+  return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
+}
+function browserAddressFlagLabel(flag) {
+  return ADDRESS_FLAGS[flag];
+}
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" };
+const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" };
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 function isRecord$e(value) {
@@ -14929,7 +14947,9 @@ function parseBrowserCard(value) {
     site: {
       origin: stringOrNull(site.origin),
       first_visit_in_task: site.first_visit_in_task === true,
-      left_granted_site: site.left_granted_site === true
+      left_granted_site: site.left_granted_site === true,
+      registrable_domain: hostOrNull(site.registrable_domain),
+      address_flags: Array.isArray(site.address_flags) ? [...new Set(site.address_flags.filter((flag) => typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))] : []
     },
     profile_line: profile,
     detail: {
@@ -14958,6 +14978,17 @@ function browserInputSummary(card) {
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
+function scriptText(input) {
+  if (input === null) return null;
+  const fields2 = CODE_KEYS.flatMap((key) => {
+    const text2 = codeOf(input[key]);
+    return text2 === null ? [] : [{ key, text: text2 }];
+  });
+  if (fields2.length === 0) return null;
+  if (fields2.length === 1) return fields2[0].text;
+  return fields2.map(({ key, text: text2 }) => `// ${key}
+${text2}`).join("\n\n");
+}
 function fact$1(label, value, key, kind = "text") {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
 }
@@ -14972,12 +15003,11 @@ function explainBrowserCard(card, context) {
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
-    ...fact$1(card.detail.input_kind === "script" ? "Code" : "What it types", browserInputSummary(card), "browser_input"),
+    ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
-  const codeKey = card.verb === "evaluate" && input !== null && card.detail.input_masked !== true ? CODE_KEYS.find((key) => typeof input[key] === "string" && input[key].trim().length > 0) ?? null : null;
-  const code = codeKey !== null ? codeOf(input?.[codeKey]) : null;
+  const code = card.verb === "evaluate" && card.detail.input_masked !== true ? scriptText(input) : null;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
@@ -36275,6 +36305,55 @@ function BrowserGatePrompt() {
     }
   );
 }
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
+const SHOWN = 5;
+const MAX_SHOWN_PART = 240;
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+function tail(text2) {
+  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
+}
+function mayBeCut(path) {
+  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
+}
+function split(path) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+    cut: mayBeCut(path)
+  };
+}
+function pathsOf(value) {
+  const list = Array.isArray(value) ? value : [value];
+  return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
+}
+function driverArguments(input) {
+  const inner = recordOf(input?.arguments);
+  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
+}
+function browserFiles(item, card) {
+  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
+  if (input === null) return null;
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
+  const all = paths.map(split);
+  return {
+    direction: card.verb === "upload" ? "sends" : "saves",
+    files: all.slice(0, SHOWN),
+    more: Math.max(0, all.length - SHOWN),
+    moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN).filter((file) => file.cut).length
+  };
+}
 function CardRow(props) {
   const Icon = props.icon;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
@@ -36291,17 +36370,47 @@ function Flag({ tone, children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
 }
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" };
-function BrowserInputPreview({ card }) {
+const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
+function BrowserInputPreview({ card, files = null }) {
   const { element_preview: element, input_kind: kind, input_masked: masked } = card.detail;
-  const summary = browserInputSummary(card);
-  if (element === null && summary === null) return null;
+  const summary = files === null ? browserInputSummary(card) : null;
+  if (element === null && summary === null && files === null) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     element !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCursorArrowRays, label: "On", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: element }) }),
+    files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: summary }),
       masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard does not show what it types here." })
     ] })
   ] });
+}
+function BrowserFileRow({ files }) {
+  const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
+    files.files.map((file, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] font-semibold text-brand-dark", children: escapeBidi(file.name) }),
+      file.folder !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block break-all font-mono text-xs text-brand-dark/60", children: [
+        "in ",
+        escapeBidi(file.folder)
+      ] }),
+      file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
+      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
+    ] }, `${index}:${file.name}`)),
+    files.more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "text-xs text-brand-dark/60", children: [
+      "and ",
+      files.more,
+      " more ",
+      files.more === 1 ? "file" : "files",
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+        files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
+        " like a key or sign-in file"
+      ] }) }),
+      files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+        files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
+        " may be cut short, so the real name may differ"
+      ] }) })
+    ] })
+  ] }) });
 }
 const REACH = {
   shared: "Your signed-in sites and saved data are reachable.",
@@ -36727,19 +36836,58 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function asciiHost(host) {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return host.toLowerCase();
+  }
+}
+function SiteName({ label, domain }) {
+  const shown = label.split(/[/:]/, 1)[0] ?? label;
+  const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
+  const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
+  const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "span",
+      {
+        className: owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark",
+        title: label,
+        children: marked ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          host.slice(0, host.length - domain.length),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: domain }),
+          label.slice(host.length)
+        ] }) : label
+      }
+    )
+  ] });
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
+  const addressFlags = site.address_flags ?? [];
+  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
-    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] text-brand-dark", title: site.origin ?? void 0, children: label }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
-    (site.first_visit_in_task || site.left_granted_site) && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
+    showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+      addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
   ] });
 }
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
+function listedChip(files) {
+  if (files === null) return null;
+  if (files.direction === "sends") return "upload";
+  return "download";
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
+  const files = browserFiles(item, card);
+  const listed = listedChip(files);
+  const chips = card.risk_chips.filter((chip) => chip !== listed);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -36760,8 +36908,8 @@ function BrowserCallCard(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips: card.risk_chips })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
@@ -39828,18 +39976,18 @@ function ContextReviewPanel({ item }) {
 function ReviewLastTimeCard({ detail }) {
   const { item, receipt, diff } = detail;
   if (!receipt || !receiptDescribesRequest(item, receipt)) return null;
+  const when = Number.isNaN(Date.parse(receipt.timestamp)) ? "" : ` ${formatRelativeTime(receipt.timestamp)}`;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-100 p-4 sm:p-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Last time" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-muted-foreground", children: approvalLeftActionStopped(receipt) ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      "You approved a similar action once ",
-      formatRelativeTime(receipt.timestamp),
+      "You approved a similar action once",
+      when,
       ", but it stayed stopped."
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       "You previously ",
       pastDecisionVerb(receipt.policy_decision),
       " a similar action",
-      " ",
-      formatRelativeTime(receipt.timestamp),
+      when,
       "."
     ] }) }),
     diff && diff.changed_fields.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-xl border border-slate-200/70 bg-slate-50 p-4", children: [
@@ -44751,11 +44899,11 @@ const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() =
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BKZ9Qm0m.js"), true ? __vite__mapDeps([3,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-D4FopMVx.js"), true ? __vite__mapDeps([5,6,7,8,9,10,11]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DZ73izqI.js"), true ? __vite__mapDeps([12,13,14,11,15]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BF8GfVG6.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-C1DGlyEY.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-D1Y1w2X1.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-CHnq8eOu.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BplG390Z.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-BRoi7WN7.js"), true ? __vite__mapDeps([20,21,13]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-C8pH2vvl.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));

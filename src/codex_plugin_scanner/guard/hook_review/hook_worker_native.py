@@ -135,6 +135,7 @@ class HookWorkerNativeMixin:
         guard_home: Path,
         workspace: Path | None,
         deadline: float | None = None,
+        projection: object = None,
     ) -> dict[str, object]:
         """Withhold a managed structured destination when native proof is absent.
 
@@ -149,6 +150,7 @@ class HookWorkerNativeMixin:
             guard_home=guard_home,
             deadline=deadline,
             load_config=lambda: self._load_config(guard_home, workspace),
+            projection=projection,
         )
         return {**response, **overlay} if overlay else response
 

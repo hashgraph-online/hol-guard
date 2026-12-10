@@ -23,7 +23,7 @@ def add_arguments(run: argparse.ArgumentParser) -> None:
         "--guard-wheel",
         type=Path,
         metavar="PATH",
-        help="With --full-task-docker and --guard-pr-head: an arm64 native wheel built from that head",
+        help="With --full-task-docker and --guard-pr-head: a linux native wheel built from that commit",
     )
     run.add_argument(
         "--full-task-real-browser",
@@ -124,12 +124,14 @@ def run_profile(args: argparse.Namespace, provider: dict[str, Any]) -> dict[str,
         if args.jobs != 1:
             raise ValueError("--full-task-docker tasks share one GitHub owner and run one at a time; omit --jobs")
         from .full_task_docker import run_docker_full_tasks
-        from .full_task_docker_inputs import ARM_PLATFORM, ensure_image, pr_head_source, pypi_source, wheel_source
+        from .full_task_docker_inputs import ensure_image, pr_head_source, pypi_source, wheel_platform, wheel_source
 
         # The guard source is resolved inside a scratch directory that run_docker_full_tasks owns.
         def source(inputs: Path) -> Any:
             if args.guard_wheel:
-                return wheel_source(args.guard_wheel, args.guard_pr_head, inputs, ensure_image(ARM_PLATFORM))
+                return wheel_source(
+                    args.guard_wheel, args.guard_pr_head, inputs, ensure_image(wheel_platform(args.guard_wheel))
+                )
             image = ensure_image(args.full_task_platform)
             if args.guard_pr_head:
                 return pr_head_source(args.guard_pr_head, inputs, image)

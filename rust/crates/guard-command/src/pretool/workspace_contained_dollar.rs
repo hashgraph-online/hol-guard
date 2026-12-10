@@ -7,6 +7,10 @@ const PATTERN_TOOLS: &[&str] = &[
     "awk", "gawk", "mawk", "nawk", "sed", "grep", "egrep", "fgrep", "rg", "jq",
 ];
 
+/// Programs that never expand `$` in their own arguments: Git records a
+/// commit, tag or merge message as the bytes it receives.
+const LITERAL_ARGUMENT_TOOLS: &[&str] = &["git"];
+
 /// A `$` the shell expands. Inside single quotes it is literal, and a pattern
 /// tool reads it as program text (`awk '/x$/{f=1}'`). Any other tool may hand
 /// its arguments to a shell or expand them itself, so a `$` counts there
@@ -15,13 +19,17 @@ const PATTERN_TOOLS: &[&str] = &[
 pub(in crate::pretool) fn expands_variable(text: &str, name: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     let pattern_tool = PATTERN_TOOLS.contains(&name);
+    let literal_tool = LITERAL_ARGUMENT_TOOLS.contains(&name);
     let mut single = false;
     let mut double = false;
     let mut escaped = false;
     for (index, current) in characters.iter().enumerate() {
         if escaped {
             escaped = false;
-            if *current == '$' && !pattern_tool && !trailing_dollar(&characters, index, None) {
+            let literal = pattern_tool
+                || trailing_dollar(&characters, index, None)
+                || (literal_tool && never_expands(&characters, index));
+            if *current == '$' && !literal {
                 return true;
             }
             continue;
@@ -31,6 +39,7 @@ pub(in crate::pretool) fn expands_variable(text: &str, name: &str) -> bool {
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
             '$' if single && pattern_tool => {}
+            '$' if literal_tool && never_expands(&characters, index) => {}
             '$' => {
                 let closing = if single {
                     Some('\'')
@@ -75,6 +84,61 @@ fn trailing_dollar(characters: &[char], index: usize, closing: Option<char>) -> 
         None => true,
         Some(c) => c.is_whitespace() || matches!(*c, ';' | '&' | '|' | ')' | '<' | '>'),
     }
+}
+
+/// Whether no shell reads an expansion at the `$` at `index`: it is followed
+/// by white space or by punctuation that starts no parameter, substitution or
+/// quoting form (`"^\\S+$ to"`, `"costs 5$."`). The program receives that `$`
+/// as written, and a shell the program hands the word to reads it the same
+/// way. Only a program that expands nothing itself may rely on this.
+fn never_expands(characters: &[char], index: usize) -> bool {
+    characters
+        .get(index + 1)
+        .is_some_and(|next| next.is_whitespace() || matches!(next, '.' | ',' | ':' | '/'))
+}
+
+/// `{PIPESTATUS[0]}`, the text after the `$` of a first-stage status
+/// expansion.
+const FIRST_STAGE_STATUS: &str = "{PIPESTATUS[0]}";
+
+/// The length of the status expansion `rest` (the text after a `$`) opens with,
+/// when it is `${PIPESTATUS[0]}` and the shell the sink runs the text through
+/// reads it. bash sets that array to the exit status of each stage of the last
+/// pipeline, so the first entry is a decimal number that names no path, the
+/// way `$?` does. The sink runs `/bin/sh -c`: macOS's is bash in POSIX mode,
+/// which has the array, as does a Linux `/bin/sh` that is bash. dash reports
+/// "Bad substitution" and ends the run, so there the expansion keeps its
+/// review rather than run a report the shell cannot print.
+pub(in crate::pretool) fn pipestatus_first_stage(rest: &[char]) -> Option<usize> {
+    let spelled = rest.len() >= FIRST_STAGE_STATUS.len()
+        && rest
+            .iter()
+            .zip(FIRST_STAGE_STATUS.chars())
+            .all(|(have, want)| *have == want);
+    (spelled && sh_reads_pipestatus()).then_some(FIRST_STAGE_STATUS.len())
+}
+
+/// Whether the `/bin/sh` the sink launches reads bash's `PIPESTATUS` array.
+///
+/// The answer comes from running that shell once on fixed text with an empty
+/// environment, not from the operating system or the name `/bin/sh` points at:
+/// macOS can dispatch `/bin/sh` to dash, and a Linux `/bin/sh` may be any
+/// shell. Only the exact numeric answer counts: a failure to start, a nonzero
+/// exit or any other output keeps the review. The result is kept for the life
+/// of the process.
+fn sh_reads_pipestatus() -> bool {
+    static READS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READS.get_or_init(|| {
+        std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("false | true; printf %s \"${PIPESTATUS[0]}\"")
+            .env_clear()
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .map(|run| run.status.success() && run.stdout == b"1")
+            .unwrap_or(false)
+    })
 }
 
 #[cfg(test)]
