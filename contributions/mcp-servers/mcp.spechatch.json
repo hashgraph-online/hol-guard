@@ -3,7 +3,7 @@
   "id": "mcp.spechatch",
   "version": "1.0.0",
   "name": "SpecHatch MCP",
-  "description": "Governs SpecHatch's 19-tool Spec-Driven Development MCP server (pure read-only context/audit tools inherit; mutating, subprocess-executing, prune-capable, and unlisted tools prompt for review). Off until you turn it on.",
+  "description": "Governs SpecHatch's 19-tool Spec-Driven Development MCP server when launched directly as `spechatch mcp` (e.g. via `uv tool install \"spechatch[mcp]\"`; `uv run` wrapped configs are not covered by `direct-command`). Pure read-only tools inherit; mutating, subprocess-executing, prune-capable, and unlisted tools prompt for review. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -46,6 +46,7 @@
     "https://spechatch.dev/guides/ai-agents-and-mcp/"
   ],
   "saferAlternatives": [
-    "Keep mutating, test-execution, and roadmap-prune tools on Review unless this device trusts the local repository."
+    "Install globally with `uv tool install \"spechatch[mcp]\"` and launch directly as `spechatch mcp` (rather than wrapping via `uv run`) so Guard's `direct-command` matcher applies these review defaults.",
+    "Keep mutating, subprocess-executing, test-execution, and roadmap-prune tools on Review unless this device trusts the local repository."
   ]
 }
