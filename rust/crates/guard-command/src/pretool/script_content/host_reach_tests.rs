@@ -304,6 +304,17 @@ print(os.listdir(root.replace(chr(92), "/")))
 roots = {"share": "\\\\"}
 print(os.listdir(roots["share"] + "srv"))
 "#,
+        // A stored value is held whatever its key, and a key passes only
+        // when its value is an escape.
+        r#"import os
+roots = {"k": r"\\"}
+print(os.listdir(roots["k"].replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "k"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
     ] {
         assert!(python_reaches_host(source), "{source}");
     }

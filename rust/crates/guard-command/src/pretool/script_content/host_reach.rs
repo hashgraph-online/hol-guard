@@ -376,18 +376,16 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
     false
 }
 
-/// The value on the other side of the dictionary entry a literal is one side
-/// of, as `"b"` for `"a"` in `{"a": "b"}`.
+/// The value of the dictionary entry a literal is the key of, as `"b"` for
+/// `"a"` in `{"a": "b"}`. A literal that is a value has no partner: a stored
+/// value can still be looked up and given to a path call.
 fn entry_partner<'a>(code: &str, found: &'a [Literal], position: usize) -> Option<&'a str> {
     let literal = &found[position];
-    let next = found
+    found
         .get(position + 1)
-        .filter(|next| code[literal.end..next.start].trim() == ":");
-    let previous = position
-        .checked_sub(1)
-        .map(|previous| &found[previous])
-        .filter(|previous| code[previous.end..literal.start].trim() == ":");
-    next.or(previous)?.value.as_deref()
+        .filter(|next| code[literal.end..next.start].trim() == ":")?
+        .value
+        .as_deref()
 }
 
 /// What one source's screen needs to know about every source the program

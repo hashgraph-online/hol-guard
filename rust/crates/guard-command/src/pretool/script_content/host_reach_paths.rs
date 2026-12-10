@@ -181,11 +181,21 @@ pub(super) fn path_call_before(before: &str) -> bool {
 }
 
 /// Whether a backslash literal is used as text, not as a path: the first
-/// argument of a string method such as `.split(`, or one side of a
-/// dictionary entry whose other side is a single escape, as in an escape
-/// table `{"\\\\": "\\u005c"}`. `partner` is that other side's value.
+/// argument of a string method such as `.split(`, or the key of a
+/// dictionary entry whose value is a single escape, as in an escape
+/// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value.
 pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
     let method = call_before(before)
         .is_some_and(|(receiver, name)| receiver.ends_with('.') && TEXT_CALLS.contains(&name));
-    method || partner.is_some_and(|value| value.chars().count() <= 2)
+    method || partner.is_some_and(escape)
+}
+
+/// A value an escape table maps to: one backslash, quote or control
+/// character, as `"\\u005c"` or `"\\n"` give.
+fn escape(value: &str) -> bool {
+    let mut chars = value.chars();
+    chars
+        .next()
+        .is_some_and(|c| c == '\\' || c == '"' || c == '\'' || c.is_control())
+        && chars.next().is_none()
 }
