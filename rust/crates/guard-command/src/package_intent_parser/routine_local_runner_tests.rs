@@ -17,6 +17,8 @@ mod linked_tests;
 mod local_only_tests;
 #[path = "routine_local_runner_lockfile_tests.rs"]
 mod lockfile_tests;
+#[path = "routine_local_runner_platform_tests.rs"]
+mod platform_tests;
 #[path = "routine_local_runner_yarn_lockfile_tests.rs"]
 mod yarn_lockfile_tests;
 
@@ -201,7 +203,18 @@ fn runner_intent(root: &Path, name: &str, package: &str) -> PackageIntent {
 
 #[test]
 fn every_routine_runner_name_qualifies_and_no_other_does() {
-    for name in ["eslint", "jest", "lint-staged", "mocha", "tsx", "vitest"] {
+    for name in [
+        "eslint",
+        "esbuild",
+        "jest",
+        "lint-staged",
+        "mocha",
+        "rollup",
+        "tsup",
+        "tsx",
+        "vite",
+        "vitest",
+    ] {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         runner_workspace(root, name, name);

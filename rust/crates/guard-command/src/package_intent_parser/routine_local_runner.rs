@@ -26,16 +26,22 @@ use crate::direct_vitest::semver_spec_matches;
 
 #[path = "routine_local_runner_lockfiles.rs"]
 mod lockfiles;
+#[path = "routine_local_runner_platform.rs"]
+mod platform;
 
 use lockfiles::locked_versions;
 
 /// The runners whose local identity is worth establishing: the lint, test,
-/// commit-hook and TypeScript entry points a project pins in its own manifest
-/// and runs through `bunx` or `npx` on every change.
-const ROUTINE_RUNNERS: [&str; 18] = [
+/// commit-hook, TypeScript and build entry points a project pins in its own
+/// manifest and runs through `bunx` or `npx` on every change. A tool that can
+/// install another package when it starts, as `webpack` offers to fetch
+/// `webpack-cli`, stays out of the list.
+const ROUTINE_RUNNERS: [&str; 23] = [
     "ava",
+    "biome",
     "borp",
     "cucumber-js",
+    "esbuild",
     "eslint",
     "jasmine",
     "jest",
@@ -44,12 +50,15 @@ const ROUTINE_RUNNERS: [&str; 18] = [
     "mocha",
     "poku",
     "qunit",
+    "rollup",
     "tap",
     "tape",
     "tsc",
     "tsd",
+    "tsup",
     "tsx",
     "uvu",
+    "vite",
     "vitest",
 ];
 
@@ -154,7 +163,8 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
         return false;
     };
     if !(package_root.starts_with(&node_modules) || linked_install(&package_root, dependency_name))
-        || !executable_path.starts_with(&package_root)
+        || !(executable_path.starts_with(&package_root)
+            || platform::pinned_platform_binary(&node_modules, &package_root, &executable_path))
     {
         return false;
     }
