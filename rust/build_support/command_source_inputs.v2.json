@@ -772,6 +772,8 @@
       "src/pretool/rsync_local.rs",
       "src/pretool/rust_toolchain.rs",
       "src/pretool/rust_toolchain_build.rs",
+      "src/pretool/rustfmt_check_children.rs",
+      "src/pretool/rustfmt_check_children_tests.rs",
       "src/pretool/rustfmt_writes.rs",
       "src/pretool/safe_copies.rs",
       "src/pretool/safe_links.rs",
