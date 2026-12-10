@@ -1,0 +1,672 @@
+{
+  "extension": {
+    "action_classes": [
+      "hey-hi-hello skill vault operation",
+      "hey-hi-hello agent hook change",
+      "hey-hi-hello skill install",
+      "hey-hi-hello package update"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "delegated_protection": null,
+    "dependencies": [],
+    "description": "Reviews hey-hi-hello commands that move skill folders, wire agent prompt hooks, install the entry skill, or upgrade the package; read-only commands stay quiet.",
+    "ecosystem_ids": [
+      "hey-hi-hello"
+    ],
+    "executables": [
+      "hey-hi-hello"
+    ],
+    "extension_id": "command.hey-hi-hello",
+    "homepage": "https://github.com/zvirox/hey-hi-hello",
+    "icon": {
+      "kind": "none"
+    },
+    "license": "MIT",
+    "name": "hey-hi-hello",
+    "permissions": [
+      {
+        "action_classes": [
+          "hey-hi-hello skill vault operation"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `hey-hi-hello vault move` or `vault restore` with --yes, which moves skill folders out of, or back into, agent skill directories. Without --yes the command is a dry run.",
+        "example_command": "hey-hi-hello vault move --all --yes",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Skill vault move or restore",
+        "permission_id": "command.hey-hi-hello.permission.vault-apply",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run the same vault command without --yes first; the dry run lists every planned move.",
+          "Use --keep to pin skills that must stay in the agent folders."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "hey-hi-hello agent hook change"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `hey-hi-hello init --hook`, which edits an agent's settings so a command runs on every prompt (or removes that entry with --remove).",
+        "example_command": "hey-hi-hello init --hook claude",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Agent prompt-hook wiring",
+        "permission_id": "command.hey-hi-hello.permission.hook-wiring",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Review the agent settings file before wiring a hook; init backs the file up first.",
+          "Remove the hook later with `hey-hi-hello init --hook <agent> --remove`."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "hey-hi-hello skill install"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `hey-hi-hello init`, which writes or refreshes the entry-point skill in detected agents' skill directories.",
+        "example_command": "hey-hi-hello init --yes",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Entry skill install or refresh",
+        "permission_id": "command.hey-hi-hello.permission.entry-skill-install",
+        "replacement_permission_id": null,
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Choose agents explicitly with --agents instead of installing into every detected agent.",
+          "Run `hey-hi-hello doctor` afterwards to confirm what was written."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "hey-hi-hello package update"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `hey-hi-hello update`, which can run `npm install -g` for a newer package version and then refresh installed entry skills.",
+        "example_command": "hey-hi-hello update --yes",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Package self-update",
+        "permission_id": "command.hey-hi-hello.permission.self-update",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `hey-hi-hello update --check` or `--dry-run` first; both change nothing.",
+          "Pin the version you reviewed with --tag instead of taking the latest."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "Prakash (zvirox)",
+      "id": "community.zvirox",
+      "url": "https://github.com/zvirox/hey-hi-hello"
+    },
+    "reference_urls": [
+      "https://github.com/zvirox/hey-hi-hello"
+    ],
+    "required": false,
+    "risk_classes": [
+      "destructive_shell",
+      "execution",
+      "network_egress"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "hey-hi-hello skill vault operation"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `hey-hi-hello vault move` or `vault restore` with --yes, which moves skill folders out of, or back into, agent skill directories. Without --yes the command is a dry run.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "executables": [
+              "hey-hi-hello",
+              "hey-hi-hello.cmd",
+              "hey-hi-hello.exe"
+            ],
+            "forbidden_flags": [],
+            "forbidden_flags_before_delimiter": [],
+            "interleaved_options_with_values": [
+              "--keep",
+              "--agent",
+              "--config"
+            ],
+            "options_with_values": [
+              "--keep",
+              "--agent",
+              "--config"
+            ],
+            "required_flags_anywhere": [
+              "--yes"
+            ],
+            "subcommands": [
+              "vault"
+            ]
+          },
+          "op": "leading-subcommand.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.hey-hi-hello.permission.vault-apply",
+        "risk_classes": [
+          "destructive_shell"
+        ],
+        "rule_id": "command.hey-hi-hello.vault-apply",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "options_with_values": [
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "required_flags_anywhere": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "vault"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "options_with_values": [
+                      "--keep",
+                      "--agent",
+                      "--config"
+                    ],
+                    "required_flags_anywhere": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "vault"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Run the same vault command without --yes first; the dry run lists every planned move.",
+          "Use --keep to pin skills that must stay in the agent folders."
+        ],
+        "severity": "high",
+        "title": "Skill vault move or restore"
+      },
+      {
+        "action_classes": [
+          "hey-hi-hello agent hook change"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `hey-hi-hello init --hook`, which edits an agent's settings so a command runs on every prompt (or removes that entry with --remove).",
+        "family": null,
+        "matcher": {
+          "config": {
+            "executables": [
+              "hey-hi-hello",
+              "hey-hi-hello.cmd",
+              "hey-hi-hello.exe"
+            ],
+            "forbidden_flags": [],
+            "forbidden_flags_before_delimiter": [],
+            "interleaved_options_with_values": [
+              "--agents",
+              "--hook"
+            ],
+            "options_with_values": [
+              "--agents",
+              "--hook"
+            ],
+            "required_flags_anywhere": [
+              "--hook"
+            ],
+            "subcommands": [
+              "init"
+            ]
+          },
+          "op": "leading-subcommand.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.hey-hi-hello.permission.hook-wiring",
+        "risk_classes": [
+          "execution"
+        ],
+        "rule_id": "command.hey-hi-hello.hook-wiring",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "required_flags_anywhere": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "required_flags_anywhere": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Review the agent settings file before wiring a hook; init backs the file up first.",
+          "Remove the hook later with `hey-hi-hello init --hook <agent> --remove`."
+        ],
+        "severity": "high",
+        "title": "Agent prompt-hook wiring"
+      },
+      {
+        "action_classes": [
+          "hey-hi-hello skill install"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `hey-hi-hello init`, which writes or refreshes the entry-point skill in detected agents' skill directories.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "executables": [
+              "hey-hi-hello",
+              "hey-hi-hello.cmd",
+              "hey-hi-hello.exe"
+            ],
+            "forbidden_flags": [],
+            "forbidden_flags_before_delimiter": [],
+            "interleaved_options_with_values": [
+              "--agents",
+              "--hook"
+            ],
+            "options_with_values": [
+              "--agents",
+              "--hook"
+            ],
+            "required_flags_anywhere": [],
+            "subcommands": [
+              "init"
+            ]
+          },
+          "op": "leading-subcommand.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.hey-hi-hello.permission.entry-skill-install",
+        "risk_classes": [
+          "destructive_shell"
+        ],
+        "rule_id": "command.hey-hi-hello.entry-skill-install",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "required_flags_anywhere": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "options_with_values": [
+                      "--agents",
+                      "--hook"
+                    ],
+                    "required_flags_anywhere": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "init"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Choose agents explicitly with --agents instead of installing into every detected agent.",
+          "Run `hey-hi-hello doctor` afterwards to confirm what was written."
+        ],
+        "severity": "medium",
+        "title": "Entry skill install or refresh"
+      },
+      {
+        "action_classes": [
+          "hey-hi-hello package update"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `hey-hi-hello update`, which can run `npm install -g` for a newer package version and then refresh installed entry skills.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "executables": [
+              "hey-hi-hello",
+              "hey-hi-hello.cmd",
+              "hey-hi-hello.exe"
+            ],
+            "forbidden_flags": [],
+            "forbidden_flags_before_delimiter": [],
+            "interleaved_options_with_values": [
+              "--tag"
+            ],
+            "options_with_values": [
+              "--tag"
+            ],
+            "required_flags_anywhere": [],
+            "subcommands": [
+              "update"
+            ]
+          },
+          "op": "leading-subcommand.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.hey-hi-hello.permission.self-update",
+        "risk_classes": [
+          "network_egress",
+          "execution"
+        ],
+        "rule_id": "command.hey-hi-hello.self-update",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--tag"
+                    ],
+                    "options_with_values": [
+                      "--tag"
+                    ],
+                    "required_flags_anywhere": [
+                      "--help"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--tag"
+                    ],
+                    "options_with_values": [
+                      "--tag"
+                    ],
+                    "required_flags_anywhere": [
+                      "-h"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--tag"
+                    ],
+                    "options_with_values": [
+                      "--tag"
+                    ],
+                    "required_flags_anywhere": [
+                      "--check"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Version check only",
+            "variant_id": "check"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "executables": [
+                      "hey-hi-hello",
+                      "hey-hi-hello.cmd",
+                      "hey-hi-hello.exe"
+                    ],
+                    "forbidden_flags": [],
+                    "forbidden_flags_before_delimiter": [],
+                    "interleaved_options_with_values": [
+                      "--tag"
+                    ],
+                    "options_with_values": [
+                      "--tag"
+                    ],
+                    "required_flags_anywhere": [
+                      "--dry-run"
+                    ],
+                    "subcommands": [
+                      "update"
+                    ]
+                  },
+                  "op": "leading-subcommand.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Dry run",
+            "variant_id": "dry-run"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `hey-hi-hello update --check` or `--dry-run` first; both change nothing.",
+          "Pin the version you reviewed with --tag instead of taking the latest."
+        ],
+        "severity": "high",
+        "title": "Package self-update"
+      }
+    ],
+    "safer_alternatives": [
+      "Run vault commands without --yes first to see the dry-run plan.",
+      "Use `hey-hi-hello update --check` before upgrading.",
+      "Wire hooks one agent at a time and review the settings backup."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}
