@@ -176,12 +176,29 @@ pub(super) fn path_call_before(before: &str) -> bool {
         .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
 }
 
-/// Whether any call in `code` reads or walks a path (`path_call_before`).
-/// An escape-table key is let through only in a program with no such call,
-/// since its keys could otherwise be looked up and given to one.
-pub(super) fn calls_a_path(code: &str) -> bool {
-    code.match_indices('(')
-        .any(|(index, _)| path_call_before(&code[..=index]))
+/// Whether `code` names a function that reads or walks a path anywhere, as
+/// a call, an alias (`ls = os.listdir`) or a string (`getattr(os,
+/// "listdir")`). A method of a string literal, as `"".join`, is no such
+/// function. An escape-table key is let through only in a program that
+/// names none, since its keys could otherwise be given to one.
+pub(super) fn names_a_path_call(code: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut start = None;
+    for (index, c) in code.char_indices().chain([(code.len(), ' ')]) {
+        match (word(c), start) {
+            (true, None) => start = Some(index),
+            (false, Some(begin)) => {
+                start = None;
+                if PATH_CALLS.contains(&&code[begin..index])
+                    && !string_receiver(code[..begin].trim_end())
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether a call's receiver is a string literal, as `"".` in `"".join(`:
@@ -196,7 +213,7 @@ fn string_receiver(receiver: &str) -> bool {
 /// argument of a string literal's method such as `.split(`, or the key of a
 /// dictionary entry whose value is a single escape, as in an escape
 /// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value, given
-/// only when the program makes no path call (`calls_a_path`).
+/// only when the program names no path call (`names_a_path_call`).
 pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
     let method = call_before(before)
         .is_some_and(|(receiver, name)| string_receiver(receiver) && TEXT_CALLS.contains(&name));

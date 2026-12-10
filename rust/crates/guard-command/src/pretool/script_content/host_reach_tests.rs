@@ -291,6 +291,10 @@ print(sorted(ESCAPES))
         r#"ESCAPES = {"\\\\": "\\x5c", "\\\"": "\\x22"}
 print(sorted(ESCAPES))
 "#,
+        // A string's own join is no path call.
+        r#"ESCAPES = {"\\\\": "\\u005c"}
+print("".join(sorted(ESCAPES)))
+"#,
     ] {
         assert!(!python_reaches_host(source), "{source}");
     }
@@ -338,6 +342,18 @@ for root in roots:
 roots = {r"\\": "\n"}
 for root in roots:
     print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // A path function held through an alias or by name counts too.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+ls = os.listdir
+for root in roots:
+    print(ls(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(getattr(os, "listdir")(root.replace(chr(92), "/")))
 "#,
         // Text that only looks like an escape sequence is no escape.
         r#"import os
