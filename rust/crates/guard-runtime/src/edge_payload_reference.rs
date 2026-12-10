@@ -11,6 +11,7 @@ use std::io::Read;
 use std::path::Path;
 
 use base64ct::{Base64UrlUnpadded, Encoding};
+use guard_contracts::GuardHookEnvelopeV2;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -24,6 +25,26 @@ const INVALID: &str = "native_hook_payload_ref_invalid";
 /// Fields the extension copies onto the reference payload; the resolved
 /// payload must agree with each one it carries.
 const BOUND_FIELDS: [&str; 2] = ["hook_event_name", "tool_name"];
+
+/// The payload the edge reviews for an encrypted reference.
+///
+/// A tool result too large to inline arrives as an encrypted reference and is
+/// reviewed as the payload it names; the request identity the edge already
+/// derived stays bound to the reference the hook sent. A pre-tool reference
+/// is still refused: its identity keys approvals the reference cannot carry.
+pub(crate) fn hydrate(event_name: &str, envelope: &GuardHookEnvelopeV2) -> Result<Value, String> {
+    if event_name != "PostToolUse" {
+        return Err("native_hook_encrypted_payload_unsupported".to_owned());
+    }
+    let mut resolved = envelope.clone();
+    resolved.raw_payload = resolve(&envelope.raw_payload, &std::env::temp_dir())?;
+    // The payload the reference names must route as the event it arrived as,
+    // whichever alias it spells that event with.
+    if crate::edge::authoritative_event(&resolved)? != event_name {
+        return Err("native_hook_event_mismatch".to_owned());
+    }
+    Ok(resolved.raw_payload)
+}
 
 /// The inline payload a `guard_payload_ref` stands for.
 pub(crate) fn resolve(payload: &Value, temp_dir: &Path) -> Result<Value, String> {
@@ -45,7 +66,7 @@ pub(crate) fn resolve(payload: &Value, temp_dir: &Path) -> Result<Value, String>
     let path = crate::hook_path_rules::trusted_payload_reference(text("path")?, temp_dir)
         .ok_or("native_hook_payload_ref_untrusted")?;
     let mut sealed = Vec::new();
-    std::fs::File::open(&path)
+    open_regular(&path)
         .and_then(|file| file.take(MAX_REFERENCE_BYTES + 1).read_to_end(&mut sealed))
         .map_err(|_| "native_hook_payload_ref_unreadable")?;
     if sealed.len() as u64 > MAX_REFERENCE_BYTES {
@@ -69,6 +90,26 @@ pub(crate) fn resolve(payload: &Value, temp_dir: &Path) -> Result<Value, String>
         }
     }
     Ok(Value::Object(resolved))
+}
+
+/// Open the file the path check settled without following a link or waiting
+/// on a pipe swapped in after that check, and read it only if it is still a
+/// regular file.
+fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other(
+            "payload reference is not a regular file",
+        ));
+    }
+    Ok(file)
 }
 
 fn decode_exact(value: &str, length: usize) -> Result<Vec<u8>, String> {

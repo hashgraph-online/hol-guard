@@ -97,3 +97,30 @@ fn a_reference_outside_a_payload_directory_is_refused() {
         "native_hook_payload_ref_untrusted"
     );
 }
+
+#[test]
+fn a_pipe_swapped_in_after_the_path_check_is_refused_without_waiting() {
+    let directory = TempDir::new().expect("a directory");
+    let path = directory.path().join("payload.json");
+    nix::unistd::mkfifo(
+        &path,
+        nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+    )
+    .expect("a pipe");
+    // A blocking open would wait here for a writer that never comes.
+    assert!(open_regular(&path).is_err());
+}
+
+#[test]
+fn a_reference_with_a_short_key_or_nonce_is_refused() {
+    for (field, bytes) in [("key", 16), ("nonce", 8)] {
+        let (_directory, mut outer) = written_reference(&inner());
+        outer["guard_payload_ref"][field] =
+            json!(Base64UrlUnpadded::encode_string(&vec![1; bytes]));
+        assert_eq!(
+            resolve(&outer, &std::env::temp_dir()).unwrap_err(),
+            INVALID,
+            "{field}"
+        );
+    }
+}

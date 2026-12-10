@@ -223,7 +223,7 @@ fn payload_event(payload: &Value) -> Result<Option<String>, String> {
     Ok(extracted)
 }
 
-fn authoritative_event(envelope: &GuardHookEnvelopeV2) -> Result<String, String> {
+pub(crate) fn authoritative_event(envelope: &GuardHookEnvelopeV2) -> Result<String, String> {
     let declared = canonical_event(&envelope.event)?;
     if let Some(extracted) = payload_event(&envelope.raw_payload)? {
         if extracted != declared {
@@ -312,16 +312,8 @@ fn evaluate_validated_envelope<Lease>(
         execution_intent_digest: Some(&intent_digest),
         review_anchor_digest: Some(&anchor_digest),
     };
-    // A tool result too large to inline arrives as an encrypted reference.
-    // It is reviewed as the payload it names; the request identity above
-    // stays bound to the reference the hook sent. A pre-tool reference is
-    // still refused: its identity keys approvals the reference cannot carry.
     if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
-        if event_name != "PostToolUse" {
-            return Err("native_hook_encrypted_payload_unsupported".to_owned());
-        }
-        envelope.raw_payload =
-            crate::edge_payload_reference::resolve(&envelope.raw_payload, &std::env::temp_dir())?;
+        envelope.raw_payload = crate::edge_payload_reference::hydrate(&event_name, &envelope)?;
     }
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
