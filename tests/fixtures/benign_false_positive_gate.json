@@ -196,6 +196,176 @@
       "expect": "not_allow"
     },
     {
+      "id": "guard-command-controls-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls status"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-command-controls-patterns-query-json",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls patterns kubernetes --json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-command-controls-patterns-tool-json",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls patterns --tool command.kubernetes-secrets --json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-command-extensions-secret-named-id",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command extensions command.kubernetes-secrets"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-command-controls-patterns-secret-query",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls patterns secrets --json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-guard-command-controls-show-then-credentials",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls show command.kubernetes-secrets && cat ~/.aws/credentials"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "guard-command-controls-show-target",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls show command.kubernetes-secrets"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-guard-command-controls-set",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls set command.git.push allow"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-guard-command-controls-recover-authority",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls recover-authority"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-guard-command-controls-patterns-guard-home",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard command controls patterns kubernetes --guard-home /tmp/other"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "guard-bound-bash-help-readonly",
       "fix_area": "shell",
       "harnesses": [

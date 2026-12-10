@@ -425,6 +425,7 @@ pub(super) fn safe_hol_guard_arguments(arguments: &[String]) -> bool {
         || posture_inspection(&words)
         || cloud_actions::cloud_actions_inspection(&words)
         || network::network_inspection(&words)
+        || controls::controls_inspection(&words)
 }
 
 /// `hol-guard explain <target>` prints the evidence Guard already holds for
@@ -781,6 +782,9 @@ mod cloud_actions;
 
 #[path = "guard_diagnostics_network.rs"]
 mod network;
+
+#[path = "guard_diagnostics_controls.rs"]
+mod controls;
 
 #[cfg(test)]
 #[path = "guard_diagnostics_tests.rs"]
