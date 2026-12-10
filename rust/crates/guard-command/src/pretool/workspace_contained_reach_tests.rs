@@ -360,7 +360,7 @@ fn a_heredoc_importing_a_library_with_docstring_markup_runs_in_the_workspace_san
     // A library that reads its own docstring back keeps the full screen, so
     // the heredoc gets exactly what its `python -c` spelling gets: the
     // read-only evaluation sandbox, never a plain allow.
-    for module in ["rebuilt", "tidied", "cited"] {
+    for module in ["rebuilt", "tidied"] {
         let heredoc = outcome(&format!("python3 << 'EOF'\nimport {module}\nEOF"));
         assert_eq!(
             heredoc,
@@ -369,6 +369,10 @@ fn a_heredoc_importing_a_library_with_docstring_markup_runs_in_the_workspace_san
         );
         assert_ne!(heredoc.1, "allow", "{module}");
     }
+    // One that reads back a docstring naming a path outside the workspace
+    // keeps its review.
+    let (_, cited) = outcome("python3 << 'EOF'\nimport cited\nEOF");
+    assert_eq!(cited, "review");
     for command in [
         "python3 << 'EOF'\nimport recipes\nimport os\nprint(os.listdir('..'))\nEOF",
         "python3 << 'EOF'\nimport recipes\nprint(open('/etc/hosts').read())\nEOF",

@@ -72,6 +72,31 @@ pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
         || views
             .iter()
             .any(|view| super::names_outside_path(view, false))
+        || (graph.docstrings_read && docstring_names_outside_path(&source))
+}
+
+/// The `..` that opens a reStructuredText marker line, with the name it
+/// marks: a directive (`.. note::`), a footnote or citation (`.. [1]`), a
+/// target (`.. _name:`), a substitution (`.. |name|`) or a comment (`..`
+/// alone), also right after a docstring's opening quotes. That is markup,
+/// not a parent directory; the text after it (`.. [1] ../etc/passwd`) and a
+/// path (`../x`, no space after its dots) are kept.
+static RST_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?m)^([ \t]*(?:[rRuUbB]{0,2}(?:"""|'\x27\x27))?)\.\."#,
+        r"(?:[ \t]+(?:[^\s:]+::|\[[^\]\s]*\]|_[^:\n]*:|\|[^|\n]*\|))?(?:[ \t]|$)",
+    ))
+    .unwrap()
+});
+
+/// Whether a module that reads docstrings back (`print(__doc__)`) names a
+/// path outside the workspace in one. It may use what its docstrings say, so
+/// they count in full, as code does, with only each marker left out.
+fn docstring_names_outside_path(source: &str) -> bool {
+    let unmarked = RST_MARKER.replace_all(source, "$1 ");
+    code_line_views(Language::Python, &unmarked)
+        .iter()
+        .any(|view| super::names_outside_path(view, true))
 }
 
 /// `code` without the text of its docstrings, unless some source reads

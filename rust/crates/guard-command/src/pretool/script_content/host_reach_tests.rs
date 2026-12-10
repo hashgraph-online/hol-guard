@@ -306,7 +306,13 @@ fn a_librarys_text_is_left_out_of_the_reach_beyond_library_text() {
         "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
         "import os\nos.system('git config core.hooksPath /dev/null')\n",
         "import os\nos.system('pkill gdm')\n",
+        // A module that reads its docstrings back may use the paths they name.
+        "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
+        "def f():\n    \"\"\"See /etc/shadow.\"\"\"\n\nprint(f.__doc__)\n",
     ] {
         assert!(library(source), "{source}");
     }
+    // Markers alone name no path, read back or not.
+    let source = "\"\"\"Recipes.\n\n.. [1] see the guide\n.. _anchor:\n\"\"\"\n\nprint(__doc__)\n";
+    assert!(!library(source), "{source}");
 }
