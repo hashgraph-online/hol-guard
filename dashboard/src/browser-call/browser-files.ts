@@ -4,7 +4,11 @@ import { recordOf, selectToolInput } from "../mcp-call/mcp-input";
 /** Argument names the shipped browser driver profiles read a file path from. */
 const FILE_KEYS = ["paths", "filePath", "filename", "files", "path"] as const;
 const SHOWN = 5;
-const MAX_PATH = 1024;
+/** Longest folder or name shown in full; the rest is cut at the start with an ellipsis. */
+const MAX_SHOWN_PART = 240;
+/** The field spellings core's Cline adapter accepts for the MCP server and tool. */
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"] as const;
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"] as const;
 
 export type BrowserFile = { name: string; folder: string | null; looksSensitive: boolean };
 export type BrowserFiles = { direction: "sends" | "saves"; files: BrowserFile[]; more: number };
@@ -17,25 +21,33 @@ const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|
 const SENSITIVE_NAME =
   /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
 
+function tail(text: string): string {
+  return text.length > MAX_SHOWN_PART ? `…${text.slice(text.length - MAX_SHOWN_PART + 1)}` : text;
+}
+
 function split(path: string): BrowserFile {
   const trimmed = path.replace(/[\\/]+$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
   const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
-  return { name: name || trimmed, folder, looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed) };
+  // Checks read the whole path; only the shown text is shortened, so a long path is never left out.
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+  };
 }
 
 function pathsOf(value: unknown): string[] {
   const list = Array.isArray(value) ? value : [value];
-  return list.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0 && entry.length <= MAX_PATH);
+  return list.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
 }
 
-/** A Cline MCP call (`server_name`/`tool_name` or `server`/`tool`) wraps the browser tool's own arguments in `arguments`, as core reads it. */
+/** A Cline MCP call (any server and tool field spelling core reads) wraps the browser tool's own arguments in `arguments`, as core reads it. */
 function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
   const inner = recordOf(input?.arguments);
-  const server = input?.server_name ?? input?.server;
-  const tool = input?.tool_name ?? input?.tool;
-  return inner !== null && typeof server === "string" && typeof tool === "string" ? inner : input;
+  const named = (keys: readonly string[]) => keys.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
 }
 
 /**

@@ -5979,17 +5979,17 @@ function requireReactDomClient_production() {
     null !== alternate && (alternate.lanes |= renderLanes2);
     scheduleContextWorkOnParentPath(fiber.return, renderLanes2, propagationRoot);
   }
-  function initSuspenseListRenderState(workInProgress2, isBackwards, tail, lastContentRow, tailMode, treeForkCount2) {
+  function initSuspenseListRenderState(workInProgress2, isBackwards, tail2, lastContentRow, tailMode, treeForkCount2) {
     var renderState = workInProgress2.memoizedState;
     null === renderState ? workInProgress2.memoizedState = {
       isBackwards,
       rendering: null,
       renderingStartTime: 0,
       last: lastContentRow,
-      tail,
+      tail: tail2,
       tailMode,
       treeForkCount: treeForkCount2
-    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
+    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail2, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
   }
   function updateSuspenseListComponent(current, workInProgress2, renderLanes2) {
     var nextProps = workInProgress2.pendingProps, revealOrder = nextProps.revealOrder, tailMode = nextProps.tail;
@@ -36297,25 +36297,33 @@ function BrowserGatePrompt() {
 }
 const FILE_KEYS = ["paths", "filePath", "filename", "files", "path"];
 const SHOWN = 5;
-const MAX_PATH = 1024;
+const MAX_SHOWN_PART = 240;
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
 const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
 const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+function tail(text2) {
+  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
+}
 function split(path) {
   const trimmed = path.replace(/[\\/]+$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
   const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
-  return { name: name || trimmed, folder, looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed) };
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed)
+  };
 }
 function pathsOf(value) {
   const list = Array.isArray(value) ? value : [value];
-  return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0 && entry.length <= MAX_PATH);
+  return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
 }
 function driverArguments(input) {
   const inner = recordOf(input?.arguments);
-  const server = input?.server_name ?? input?.server;
-  const tool = input?.tool_name ?? input?.tool;
-  return inner !== null && typeof server === "string" && typeof tool === "string" ? inner : input;
+  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
 }
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;

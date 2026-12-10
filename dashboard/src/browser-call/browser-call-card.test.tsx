@@ -389,4 +389,19 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   );
   assert(alias.includes(">a.txt<"), "T-BCC-51: Cline's server/tool aliases unwrap the same way");
 }
+{
+  const long = `/tmp/${"d".repeat(1500)}/.ssh/id_rsa`;
+  const markup = render(item("browser_file_upload", { paths: ["/tmp/out/ok.txt", long] }, card({ verb: "upload" })));
+  assert(markup.includes(">id_rsa<") && markup.split("data-browser-file-sensitive").length === 2, "T-BCC-52: an over-long path is still listed and hinted");
+  const row = markup.slice(markup.indexOf('data-browser-files="sends"'));
+  const fileRow = row.slice(0, row.indexOf("</ul>"));
+  assert(fileRow.includes("…") && !fileRow.includes("d".repeat(300)), "T-BCC-53: an over-long folder is shortened in the file row");
+  const camel = render(
+    item("use_mcp_tool", { serverName: "playwright", toolName: "browser_file_upload", arguments: { paths: ["/tmp/out/b.txt"] } }, card({ verb: "upload" })),
+  );
+  const resource = render(
+    item("use_mcp_tool", { mcpServer: "playwright", resource: "browser_file_upload", arguments: { paths: ["/tmp/out/c.txt"] } }, card({ verb: "upload" })),
+  );
+  assert(camel.includes(">b.txt<") && resource.includes(">c.txt<"), "T-BCC-54: every Cline field spelling core reads unwraps the same way");
+}
 
