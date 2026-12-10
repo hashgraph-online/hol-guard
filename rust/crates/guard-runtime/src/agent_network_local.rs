@@ -79,6 +79,9 @@ struct Network {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mls_snapshot: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_removal_receipts: Vec<MlsRemovalReceipt>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -86,6 +89,17 @@ impl Drop for Network {
     fn drop(&mut self) {
         self.mls_snapshot.zeroize();
     }
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MlsRemovalReceipt {
+    pub(crate) request_id: String,
+    pub(crate) member_index: u32,
+    pub(crate) epoch: u64,
+    pub(crate) committed_epoch: u64,
+    pub(crate) commit: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -173,7 +187,7 @@ pub(crate) use delivery::{
 };
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{
-    add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
+    add_member, apply_commit, decrypt_message, encrypt, join_material, key_package, remove_member,
 };
 
 #[cfg(not(feature = "agent_network_mls"))]
@@ -182,6 +196,10 @@ pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn add_member(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn remove_member(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

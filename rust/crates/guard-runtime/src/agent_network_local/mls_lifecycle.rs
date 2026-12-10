@@ -1,4 +1,4 @@
-use super::core::{gate, load, save};
+use super::core::{gate, invite_public_key, load, save};
 use super::delivery::bounded_ascii;
 use super::*;
 use crate::agent_network_mls::{
@@ -113,6 +113,7 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
+    let mls_epoch = group.current_epoch();
     if let Some(network) = network_mut(&mut state, &network_id) {
         network.mls_snapshot = Some(encode(&snapshot));
     } else {
@@ -123,7 +124,97 @@ pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         201,
-        json!({"network_id":network_id,"commit":encode(&commit),"welcome":encode(&welcome),"ratchet_tree":encode(&tree),"plaintext":false}),
+        json!({"network_id":network_id,"commit":encode(&commit),"welcome":encode(&welcome),"ratchet_tree":encode(&tree),"mls_epoch":mls_epoch,"plaintext":false}),
+    )
+}
+
+pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(request_id) = bounded_ascii(body.get("request_id"), 128) else {
+        return (400, json!({"error":"request_id_required"}));
+    };
+    let Some(member_index) = body.get("member_index").and_then(Value::as_u64) else {
+        return (400, json!({"error":"member_index_required"}));
+    };
+    let Ok(member_index) = u32::try_from(member_index) else {
+        return (400, json!({"error":"member_index_invalid"}));
+    };
+    let Some(request_epoch) = body.get("epoch").and_then(Value::as_u64) else {
+        return (400, json!({"error":"epoch_required"}));
+    };
+    let mut state = load(home);
+    let Some(network_index) = state
+        .networks
+        .iter()
+        .position(|network| network.network_id == network_id)
+    else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    let Some(owner_public_key) = state.networks[network_index].owner_public_key.as_deref() else {
+        return (403, json!({"error":"network_owner_required"}));
+    };
+    if invite_public_key(&state.device_secret).as_deref() != Some(owner_public_key) {
+        return (403, json!({"error":"network_owner_required"}));
+    }
+    if let Some(receipt) = state.networks[network_index]
+        .mls_removal_receipts
+        .iter()
+        .find(|receipt| receipt.request_id == request_id)
+    {
+        if receipt.member_index != member_index || receipt.epoch != request_epoch {
+            return (409, json!({"error":"network_mls_removal_request_conflict"}));
+        }
+        return (
+            201,
+            json!({"network_id":network_id,"commit":receipt.commit,"mls_epoch":receipt.committed_epoch,"state":"member_removed","deduplicated":true,"plaintext":false}),
+        );
+    }
+    let mut group = match restore_group(&state, &network_id) {
+        Ok(group) => group,
+        Err(answer) => return answer,
+    };
+    let current_epoch = group.current_epoch();
+    if current_epoch != request_epoch {
+        return (
+            409,
+            json!({"error":"network_mls_epoch_conflict","current_epoch":current_epoch}),
+        );
+    }
+    let Ok(commit) = group.remove_member_at(member_index) else {
+        return (409, json!({"error":"network_mls_membership_change_failed"}));
+    };
+    let committed_epoch = group.current_epoch();
+    let Ok(snapshot) = group.snapshot() else {
+        return (500, json!({"error":"network_mls_snapshot_failed"}));
+    };
+    let network = &mut state.networks[network_index];
+    network.mls_snapshot = Some(encode(&snapshot));
+    let receipt = MlsRemovalReceipt {
+        request_id,
+        member_index,
+        epoch: request_epoch,
+        committed_epoch,
+        commit: encode(&commit),
+    };
+    let commit = receipt.commit.clone();
+    network.mls_removal_receipts.push(receipt);
+    if network.mls_removal_receipts.len() > 32 {
+        network.mls_removal_receipts.remove(0);
+    }
+    if save(home, &state).is_err() {
+        return (500, json!({"error":"network_state_write_failed"}));
+    }
+    (
+        201,
+        json!({"network_id":network_id,"commit":commit,"mls_epoch":committed_epoch,"state":"member_removed","deduplicated":false,"plaintext":false}),
     )
 }
 
@@ -148,6 +239,7 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     if group.apply_commit(&commit).is_err() {
         return (409, json!({"error":"network_mls_commit_rejected"}));
     }
+    let mls_epoch = group.current_epoch();
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
@@ -159,7 +251,7 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         202,
-        json!({"network_id":network_id,"state":"committed","plaintext":false}),
+        json!({"network_id":network_id,"mls_epoch":mls_epoch,"state":"committed","plaintext":false}),
     )
 }
 
@@ -209,6 +301,7 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     let Ok(ciphertext) = group.encrypt(&plaintext) else {
         return (409, json!({"error":"network_mls_encrypt_failed"}));
     };
+    let mls_epoch = group.current_epoch();
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
@@ -220,7 +313,7 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         200,
-        json!({"network_id":network_id,"ciphertext":encode(&ciphertext),"plaintext":false}),
+        json!({"network_id":network_id,"ciphertext":encode(&ciphertext),"mls_epoch":mls_epoch,"plaintext":false}),
     )
 }
 
@@ -245,6 +338,7 @@ pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
     let Ok(plaintext) = decrypt(&mut group, &ciphertext) else {
         return (403, json!({"error":"network_mls_decrypt_failed"}));
     };
+    let mls_epoch = group.current_epoch();
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
@@ -256,6 +350,6 @@ pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         200,
-        json!({"network_id":network_id,"plaintext":encode(&plaintext)}),
+        json!({"network_id":network_id,"plaintext":encode(&plaintext),"mls_epoch":mls_epoch}),
     )
 }
