@@ -141,6 +141,12 @@ fn compile_versioned_package_subcommand(
     if node.executables.is_empty() || node.package.is_empty() || node.package.contains('@') {
         return Err("native_command_versioned_package_invalid");
     }
+    if !valid_variadic_options(
+        &node.interspersed_variadic_options,
+        &node.interspersed_options_with_values,
+    ) {
+        return Err("native_command_variadic_options_invalid");
+    }
     Ok(node)
 }
 

@@ -53,7 +53,7 @@
               "risk_tier": "high",
               "safer_guidance": [
                 "Run the same vault command without --yes first; the dry run lists every planned move.",
-                "Use --keep to pin skills that must stay in the agent folders."
+                "Use --keep with vault move --all to exclude skills that should stay in the agent folders."
               ],
               "typed_capabilities": []
             },
@@ -185,6 +185,9 @@
                         "--agent",
                         "--config"
                       ],
+                      "interspersed_variadic_options": [
+                        "--keep"
+                      ],
                       "paths": [
                         [
                           "vault",
@@ -235,50 +238,8 @@
                         "--agent",
                         "--config"
                       ],
-                      "leading_subcommands": [],
-                      "package": "hey-hi-hello",
-                      "required_flags": [
-                        "--yes"
-                      ],
-                      "subcommands": [
-                        "vault",
-                        "move"
-                      ]
-                    },
-                    "op": "versioned-package-subcommand.v1"
-                  },
-                  {
-                    "config": {
-                      "executables": [
-                        "npx",
-                        "npx.cmd",
-                        "npx.exe"
-                      ],
-                      "interspersed_flags": [
-                        "--yes",
-                        "-y",
-                        "--no",
-                        "--quiet",
-                        "-q",
-                        "--silent",
-                        "--ignore-existing",
-                        "--no-install",
-                        "--all",
-                        "--json",
-                        "--pretty",
-                        "-h",
-                        "--help"
-                      ],
-                      "interspersed_options_with_values": [
-                        "--package",
-                        "-p",
-                        "--cache",
-                        "--registry",
-                        "--prefix",
-                        "--userconfig",
-                        "--keep",
-                        "--agent",
-                        "--config"
+                      "interspersed_variadic_options": [
+                        "--keep"
                       ],
                       "leading_subcommands": [],
                       "package": "hey-hi-hello",
@@ -287,6 +248,54 @@
                       ],
                       "subcommands": [
                         "vault",
+                        "move"
+                      ]
+                    },
+                    "op": "versioned-package-subcommand.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "npx",
+                        "npx.cmd",
+                        "npx.exe"
+                      ],
+                      "interspersed_flags": [
+                        "--yes",
+                        "-y",
+                        "--no",
+                        "--quiet",
+                        "-q",
+                        "--silent",
+                        "--ignore-existing",
+                        "--no-install",
+                        "--all",
+                        "--json",
+                        "--pretty",
+                        "-h",
+                        "--help"
+                      ],
+                      "interspersed_options_with_values": [
+                        "--package",
+                        "-p",
+                        "--cache",
+                        "--registry",
+                        "--prefix",
+                        "--userconfig",
+                        "--keep",
+                        "--agent",
+                        "--config"
+                      ],
+                      "interspersed_variadic_options": [
+                        "--keep"
+                      ],
+                      "leading_subcommands": [],
+                      "package": "hey-hi-hello",
+                      "required_flags": [
+                        "--yes"
+                      ],
+                      "subcommands": [
+                        "vault",
                         "restore"
                       ]
                     },
@@ -323,6 +332,9 @@
                         "--keep",
                         "--agent",
                         "--config"
+                      ],
+                      "interspersed_variadic_options": [
+                        "--keep"
                       ],
                       "leading_subcommands": [],
                       "package": "hey-hi-hello",
@@ -366,6 +378,9 @@
                         "--keep",
                         "--agent",
                         "--config"
+                      ],
+                      "interspersed_variadic_options": [
+                        "--keep"
                       ],
                       "leading_subcommands": [
                         "--yes"
@@ -412,6 +427,9 @@
                         "--agent",
                         "--config"
                       ],
+                      "interspersed_variadic_options": [
+                        "--keep"
+                      ],
                       "leading_subcommands": [],
                       "package": "hey-hi-hello",
                       "required_flags": [],
@@ -454,6 +472,9 @@
                         "--keep",
                         "--agent",
                         "--config"
+                      ],
+                      "interspersed_variadic_options": [
+                        "--keep"
                       ],
                       "leading_subcommands": [
                         "--yes"
@@ -500,6 +521,9 @@
                         "--agent",
                         "--config"
                       ],
+                      "interspersed_variadic_options": [
+                        "--keep"
+                      ],
                       "leading_subcommands": [],
                       "package": "hey-hi-hello",
                       "required_flags": [],
@@ -542,6 +566,9 @@
                         "--keep",
                         "--agent",
                         "--config"
+                      ],
+                      "interspersed_variadic_options": [
+                        "--keep"
                       ],
                       "leading_subcommands": [
                         "--yes"
@@ -588,6 +615,9 @@
                         "--agent",
                         "--config"
                       ],
+                      "interspersed_variadic_options": [
+                        "--keep"
+                      ],
                       "leading_subcommands": [],
                       "package": "hey-hi-hello",
                       "required_flags": [],
@@ -630,6 +660,9 @@
                         "--keep",
                         "--agent",
                         "--config"
+                      ],
+                      "interspersed_variadic_options": [
+                        "--keep"
                       ],
                       "leading_subcommands": [
                         "--yes"
@@ -679,6 +712,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "paths": [
                             [
                               "vault",
@@ -716,6 +752,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "paths": [
                             [
                               "vault",
@@ -766,6 +805,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
                           "required_flags": [
@@ -811,6 +853,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
                           "required_flags": [
@@ -854,6 +899,9 @@
                             "--keep",
                             "--agent",
                             "--config"
+                          ],
+                          "interspersed_variadic_options": [
+                            "--keep"
                           ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
@@ -898,6 +946,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
                           "required_flags": [],
@@ -941,6 +992,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
                           "required_flags": [],
@@ -983,6 +1037,9 @@
                             "--keep",
                             "--agent",
                             "--config"
+                          ],
+                          "interspersed_variadic_options": [
+                            "--keep"
                           ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
@@ -1027,6 +1084,9 @@
                             "--keep",
                             "--agent",
                             "--config"
+                          ],
+                          "interspersed_variadic_options": [
+                            "--keep"
                           ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
@@ -1073,6 +1133,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
                           "required_flags": [
@@ -1117,6 +1180,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
                           "required_flags": [],
@@ -1160,6 +1226,9 @@
                             "--agent",
                             "--config"
                           ],
+                          "interspersed_variadic_options": [
+                            "--keep"
+                          ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
                           "required_flags": [],
@@ -1202,6 +1271,9 @@
                             "--keep",
                             "--agent",
                             "--config"
+                          ],
+                          "interspersed_variadic_options": [
+                            "--keep"
                           ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
@@ -1245,6 +1317,9 @@
                             "--keep",
                             "--agent",
                             "--config"
+                          ],
+                          "interspersed_variadic_options": [
+                            "--keep"
                           ],
                           "leading_subcommands": [],
                           "package": "hey-hi-hello",
@@ -1266,7 +1341,7 @@
               ],
               "safer_alternatives": [
                 "Run the same vault command without --yes first; the dry run lists every planned move.",
-                "Use --keep to pin skills that must stay in the agent folders."
+                "Use --keep with vault move --all to exclude skills that should stay in the agent folders."
               ],
               "severity": "high",
               "title": "Skill vault move or restore"
@@ -5166,7 +5241,12 @@
     },
     {
       "command": "hey-hi-hello rank 'crash looping pod'",
-      "disabled_permissions": [],
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.entry-skill-install",
+        "command.hey-hi-hello.permission.hook-wiring",
+        "command.hey-hi-hello.permission.self-update",
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
       "enabled_extensions": [
         "command.hey-hi-hello"
       ],
@@ -5177,7 +5257,12 @@
     },
     {
       "command": "hey-hi-hello status --json",
-      "disabled_permissions": [],
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.entry-skill-install",
+        "command.hey-hi-hello.permission.hook-wiring",
+        "command.hey-hi-hello.permission.self-update",
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
       "enabled_extensions": [
         "command.hey-hi-hello"
       ],
@@ -5872,6 +5957,120 @@
       ],
       "id": "npx-separated-noninteractive-and-wizard-init",
       "rule_id": "command.hey-hi-hello.interactive-init-hooks"
+    },
+    {
+      "command": "hey-hi-hello vault --all --keep example-a example-b --yes move",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "vault-reordered-variadic-keep-disabled",
+      "rule_id": "command.hey-hi-hello.vault-apply"
+    },
+    {
+      "command": "npx hey-hi-hello@1.0.0 vault --all --keep example-a example-b --yes move",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npx-vault-reordered-variadic-keep-disabled",
+      "rule_id": "command.hey-hi-hello.vault-apply"
+    },
+    {
+      "command": "npx --package=hey-hi-hello@1.0.0 -- hey-hi-hello vault --all --keep example-a example-b --yes move",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npx-vault-variadic-keep-after-launcher-delimiter",
+      "rule_id": "command.hey-hi-hello.vault-apply"
+    },
+    {
+      "command": "hey-hi-hello vault --all --keep example-a move --yes",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "vault-variadic-keep-consumes-action",
+      "rule_id": "command.hey-hi-hello.vault-apply"
+    },
+    {
+      "command": "npx hey-hi-hello@1.0.0 vault --all --keep example-a move --yes",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npx-vault-variadic-keep-consumes-action",
+      "rule_id": "command.hey-hi-hello.vault-apply"
+    },
+    {
+      "command": "hey-hi-hello vault --all --keep=example-a move --yes",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "vault-attached-keep-preserves-action",
+      "rule_id": "command.hey-hi-hello.vault-apply"
+    },
+    {
+      "command": "npx hey-hi-hello@1.0.0 vault --all --keep=example-a move --yes",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npx-vault-attached-keep-preserves-action",
+      "rule_id": "command.hey-hi-hello.vault-apply"
+    },
+    {
+      "command": "npx hey-hi-hello@1.0.0 vault move --all --yes --help",
+      "disabled_permissions": [
+        "command.hey-hi-hello.permission.vault-apply"
+      ],
+      "enabled_extensions": [
+        "command.hey-hi-hello"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npx-vault-action-help-disabled",
+      "rule_id": "command.hey-hi-hello.vault-apply"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"

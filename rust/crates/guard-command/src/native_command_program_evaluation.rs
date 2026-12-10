@@ -115,6 +115,7 @@ impl Evaluation<'_> {
         prefix.extend(node.leading_subcommands.iter().cloned());
         prefix.push(node.package.clone());
         prefix.extend(node.subcommands.iter().cloned());
+        let package_index = node.leading_subcommands.len();
         let mut evidence = Vec::new();
         for (index, segment) in self.command.segments.iter().enumerate() {
             self.check_deadline()?;
@@ -137,16 +138,26 @@ impl Evaluation<'_> {
                         argument_index += 1;
                         continue;
                     }
-                    if let Some(advance) = known_option_advance(
-                        argument,
-                        &node.interspersed_options_with_values,
-                        &node.interspersed_flags,
-                    ) {
+                    let variadic_advance = if prefix_index > package_index {
+                        variadic_option_advance(
+                            &arguments[argument_index..],
+                            &node.interspersed_variadic_options,
+                        )
+                    } else {
+                        None
+                    };
+                    if let Some(advance) = variadic_advance.or_else(|| {
+                        known_option_advance(
+                            argument,
+                            &node.interspersed_options_with_values,
+                            &node.interspersed_flags,
+                        )
+                    }) {
                         argument_index += advance;
                         continue;
                     }
                 }
-                let is_package = prefix_index == node.leading_subcommands.len()
+                let is_package = prefix_index == package_index
                     && is_versioned_package_token(
                         argument,
                         &node.package,
@@ -154,6 +165,10 @@ impl Evaluation<'_> {
                     );
                 if !is_package && argument != &prefix[prefix_index] {
                     break;
+                }
+                if prefix_index == package_index && !node.interspersed_variadic_options.is_empty() {
+                    // A launcher delimiter does not end the target CLI's options.
+                    options_ended = false;
                 }
                 argument_index += 1;
                 prefix_index += 1;
@@ -243,6 +258,7 @@ pub(super) fn executable_evidence(
             &arguments,
             &contract.interspersed_options_with_values,
             &contract.interspersed_flags,
+            &contract.interspersed_variadic_options,
         );
         let matched = node.paths.iter().find_map(|path| {
             let remaining = remaining_for_executable_path(contract, &arguments, &filtered, path);
@@ -417,6 +433,7 @@ fn without_options(
     arguments: &[String],
     options: &BTreeSet<String>,
     flags: &BTreeSet<String>,
+    variadic_options: &BTreeSet<String>,
 ) -> Vec<String> {
     if options.is_empty() && flags.is_empty() {
         return arguments.to_vec();
@@ -438,7 +455,9 @@ fn without_options(
             index += 1;
             continue;
         }
-        if let Some(advance) = known_option_advance(argument, options, flags) {
+        if let Some(advance) = variadic_option_advance(&arguments[index..], variadic_options)
+            .or_else(|| known_option_advance(argument, options, flags))
+        {
             index += advance;
         } else {
             retained.push(argument.clone());
