@@ -210,7 +210,9 @@ class TestDaemonStopCommand:
     ) -> None:
         from codex_plugin_scanner.guard import daemon_stop, native_daemon_manage
         from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_windows as windows_ack
+        from codex_plugin_scanner.guard.mdm import runtime_request
 
+        monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: False)
         state_path = tmp_path / "daemon-state.json"
         state_path.write_text(json.dumps({"pid": 123}), encoding="utf-8")
         signals: list[tuple[int, int]] = []
@@ -232,6 +234,79 @@ class TestDaemonStopCommand:
         assert daemon_stop.stop_guard_daemon(tmp_path) == {"stopped": matches, "running": False, "pid": 123}
         assert pruned == ([tmp_path] if matches else [])
         assert bool(signals) is matches
+
+    @pytest.mark.parametrize("reply", [{"stopped": True, "running": False}, None])
+    def test_a_native_stop_never_replays_an_uncertain_signal_in_python(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: dict[str, object] | None
+    ) -> None:
+        from codex_plugin_scanner.guard import daemon_stop, native_daemon_manage
+        from codex_plugin_scanner.guard.mdm import runtime_request
+
+        def stopped(op: str, guard_home: Path, *, extra_features: tuple[str, ...]) -> dict[str, object] | None:
+            assert (op, guard_home, extra_features) == ("stop", tmp_path, ("native-daemon-stop-v1",))
+            return reply
+
+        def unexpected(_home: Path) -> None:
+            pytest.fail("the stop was already submitted to the runtime")
+
+        monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+        monkeypatch.setattr(native_daemon_manage, "_daemon_manage", stopped)
+        monkeypatch.setattr(daemon_stop, "_stop_guard_daemon_legacy", unexpected)
+        if reply is None:
+            with pytest.raises(RuntimeError, match="could not confirm"):
+                daemon_stop.stop_guard_daemon(tmp_path)
+        else:
+            assert daemon_stop.stop_guard_daemon(tmp_path) == reply
+
+    @pytest.mark.parametrize("command", ["daemon", "hooks"])
+    def test_unconfirmed_native_stop_keeps_json_output(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
+    ) -> None:
+        from codex_plugin_scanner.guard import daemon_stop, native_daemon_manage
+        from codex_plugin_scanner.guard.cli import commands_remove_hooks
+        from codex_plugin_scanner.guard.cli.commands_dispatch_cloud import _run_guard_daemon_command
+        from codex_plugin_scanner.guard.harness_context import HarnessContext
+        from codex_plugin_scanner.guard.mdm import runtime_request
+        from codex_plugin_scanner.guard.store import GuardStore
+
+        calls: list[tuple[str, Path, tuple[str, ...]]] = []
+
+        def lost_reply(op: str, guard_home: Path, *, extra_features: tuple[str, ...]) -> None:
+            calls.append((op, guard_home, extra_features))
+
+        monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+        monkeypatch.setattr(native_daemon_manage, "_daemon_manage", lost_reply)
+        monkeypatch.setattr(
+            daemon_stop, "_stop_guard_daemon_legacy", lambda _home: pytest.fail("the stop was already submitted")
+        )
+        failure = {
+            "stopped": False,
+            "running": None,
+            "error": {
+                "code": "daemon_stop_unconfirmed",
+                "message": "Guard could not confirm the daemon stop request.",
+            },
+        }
+        if command == "daemon":
+            code = _run_guard_daemon_command(Namespace(daemon_command="stop", json=True), guard_home=tmp_path)
+            expected = failure
+        else:
+            report = {"status": "removed", "removed_hook_count": 2, "harnesses": []}
+            monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+            monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", lambda **_kwargs: dict(report))
+            code = commands_remove_hooks.run_hook_removal(
+                Namespace(json=True, stop_daemon=True),
+                guard_home=tmp_path,
+                context=HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path),
+                store=cast(GuardStore, object()),
+            )
+            expected = {**report, "daemon": failure}
+
+        captured = capsys.readouterr()
+        assert code == 1
+        assert json.loads(captured.out) == expected
+        assert not captured.err
+        assert calls == [("stop", tmp_path, ("native-daemon-stop-v1",))]
 
     def test_stop_succeeds_when_no_daemon_running(self, tmp_path: Path) -> None:
         code, payload = _run(["daemon", "stop"], tmp_path)
