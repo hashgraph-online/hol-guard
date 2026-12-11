@@ -168,8 +168,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
     features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
     #[cfg(unix)]
-    features.push(crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE.to_owned());
-    #[cfg(unix)]
     features.push(crate::hook_direct_readiness::FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
