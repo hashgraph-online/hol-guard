@@ -25,6 +25,24 @@ _LEGACY_REUSE_BASES = {
 _REUSE_BASES = _LEGACY_REUSE_BASES["directory_and_ancestors"]
 
 
+def _decode_reuse_bases(value: object) -> frozenset[str] | None:
+    if isinstance(value, list) and all(isinstance(basis, str) and basis in _REUSE_BASES for basis in value):
+        return frozenset(value)
+    return None
+
+
+def _registration_readiness(candidate: Path, probe: object) -> frozenset[str] | None:
+    # The daemon attaches this observation only to its internal begin call.
+    # An older worker ignores it. An expired or mismatched answer takes the
+    # normal probe path, including after time spent in the worker queue.
+    if not isinstance(probe, dict) or probe.get("workspace") != str(candidate):
+        return None
+    observed_at = probe.get("observed_at_unix_ns")
+    if type(observed_at) is not int or not 0 <= time.time_ns() - observed_at < 150_000_000:
+        return None
+    return _decode_reuse_bases(probe.get("reuse_with"))
+
+
 def _workspace_overlay_readiness(
     publisher: NativePolicySnapshotPublisher, candidate: Path, deadline: float | None
 ) -> object:
@@ -63,11 +81,8 @@ def _workspace_overlay_readiness(
         return None
     if "reuse_with" not in result:
         return result.get("readiness") or frozenset()
-    reuse_with = result["reuse_with"]
-    if isinstance(reuse_with, list) and all(isinstance(basis, str) and basis in _REUSE_BASES for basis in reuse_with):
-        return frozenset(reuse_with)
     # An answered probe with a malformed plan clears previously proved coverage.
-    return frozenset()
+    return _decode_reuse_bases(result["reuse_with"]) or frozenset()
 
 
 def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidate: Path, readiness: object) -> object:
@@ -104,7 +119,13 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
     in-flight ACKs so a stream of new workspaces can starve readiness.
     """
 
-    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
+    def register_workspace(
+        self,
+        workspace: Path | None,
+        *,
+        deadline: float | None = None,
+        registration_probe: object = None,
+    ) -> bool:
         """Track workspace override files without reading them on a hook."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -116,7 +137,12 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             if candidate in publisher._workspace_paths and candidate not in publisher._deferred_workspace_paths:
                 return False
             can_reuse_snapshot = publisher._acked or publisher._under_settled_workspace_locked(candidate)
-        readiness = _workspace_overlay_readiness(publisher, candidate, deadline) if can_reuse_snapshot else None
+        readiness: object = None
+        if can_reuse_snapshot:
+            if deadline is None or time.monotonic() < deadline:
+                readiness = _registration_readiness(candidate, registration_probe)
+            if readiness is None:
+                readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
             readiness = _readiness_or_last_proven(publisher, candidate, readiness)
             covered = publisher._covered_by_ack_locked(candidate, readiness)

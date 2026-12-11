@@ -49,6 +49,7 @@ def test_hook_prepare_negotiates_the_workspace_proof(
     monkeypatch.setattr(hook_calls, "_server", lambda *_: SimpleNamespace(hook_worker=worker))
     publish = Mock(return_value={"workspace_preparation": {"acknowledged": True}})
     monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", publish)
+    registration_probe = {"workspace": str(tmp_path), "observed_at_unix_ns": 100, "reuse_with": []}
     hook_calls.hook_prepare(
         worker.store,
         {
@@ -57,9 +58,11 @@ def test_hook_prepare_negotiates_the_workspace_proof(
             "workspace_preparation_version": 2,
             "workspace_convergence": {"action": "begin"},
             "readiness_proof_version": version,
+            "workspace_registration_probe": registration_probe,
         },
     )
     assert publish.call_args.kwargs["include_proof"] is include_proof
+    assert publish.call_args.kwargs["registration_probe"] == registration_probe
 
 
 def test_initial_observation_keeps_the_existing_refresh(

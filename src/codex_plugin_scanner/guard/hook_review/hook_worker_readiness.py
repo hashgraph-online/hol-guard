@@ -308,6 +308,7 @@ def workspace_readiness_step(
     deadline: float,
     include_proof: bool,
     allow_late_ready: bool = False,
+    registration_probe: object = None,
 ) -> dict[str, object]:
     """Execute one registration or condition wait requested by the Rust edge."""
 
@@ -336,7 +337,10 @@ def workspace_readiness_step(
         # publisher if the library worker changed between steps.
         register = getattr(publisher, "register_workspace", None)
         if callable(register):
-            _ = register(workspace, deadline=deadline)
+            if action == "begin" and registration_probe is not None:
+                _ = register(workspace, deadline=deadline, registration_probe=registration_probe)
+            else:
+                _ = register(workspace, deadline=deadline)
         if time.monotonic() < deadline:
             publisher.start()
         admissible = getattr(publisher, "workspace_admissible_without_overlay", None)

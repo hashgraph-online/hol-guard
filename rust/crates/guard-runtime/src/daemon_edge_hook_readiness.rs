@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use super::admission::{truthy, Rejection, LATE_ANSWER_GRACE};
 use super::{hook_scheduler, Hook, READINESS_WAIT};
 use crate::daemon_edge::workspace_preparation;
+use crate::policy_store::policy_store_direct_lane::subdirectory;
 
 impl Hook<'_> {
     pub(super) fn prepare_hook(
@@ -26,12 +27,17 @@ impl Hook<'_> {
         }
         let reply_deadline = deadline + LATE_ANSWER_GRACE;
         workspace_preparation::prepare_hook(deadline, |step, wait| {
+            let registration_probe = self.registration_probe(workspace, &step, deadline);
             let now = Instant::now();
+            if now >= deadline && step["action"] == "begin" {
+                return None;
+            }
             let args = json!({
                 "workspace": workspace,
                 "remaining_seconds": deadline.saturating_duration_since(now).as_secs_f64(),
                 "workspace_preparation_version": workspace_preparation::VERSION,
                 "workspace_convergence": step,
+                "workspace_registration_probe": registration_probe,
             });
             #[cfg(unix)]
             let args = request_readiness_proof(args);
@@ -130,15 +136,33 @@ impl Hook<'_> {
 
     fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
         workspace_preparation::converge(deadline, |step, wait| {
+            let registration_probe = self.registration_probe(Some(workspace), &step, deadline);
+            let wait = wait.min(deadline.saturating_duration_since(Instant::now()));
+            if wait.is_zero() {
+                return None;
+            }
             let args = json!({
                 "workspace": workspace,
                 "workspace_preparation_version": workspace_preparation::VERSION,
                 "workspace_convergence": step,
+                "workspace_registration_probe": registration_probe,
             });
             #[cfg(unix)]
             let args = request_readiness_proof(args);
             self.call_within("hook.ready", args, wait)
         })
+    }
+
+    fn registration_probe(
+        &self,
+        workspace: Option<&str>,
+        step: &Value,
+        deadline: Instant,
+    ) -> Option<Value> {
+        if step["action"] != "begin" {
+            return None;
+        }
+        subdirectory::probe_registration(self.config.guard_home(), workspace?, deadline)
     }
 }
 

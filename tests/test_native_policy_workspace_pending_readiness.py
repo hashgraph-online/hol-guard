@@ -60,6 +60,48 @@ def _overlay(workspace: Path) -> None:
     (workspace / ".hol-guard.toml").write_text('sandbox_analysis = "strict"\n', encoding="utf-8")
 
 
+@pytest.mark.parametrize("kind", ["covered", "unproven", "stale", "future", "different_workspace", "malformed"])
+def test_native_registration_probe_is_bounded_and_separate_from_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    workspace = existing / "candidate"
+    workspace.mkdir()
+    now = 1_000_000_000
+    monkeypatch.setattr(readiness.time, "time_ns", lambda: now)
+    registration_probe = {
+        "workspace": str(existing if kind == "different_workspace" else workspace),
+        "observed_at_unix_ns": {
+            "stale": now - 150_000_000,
+            "future": now + 1,
+        }.get(kind, now),
+        "reuse_with": {
+            "unproven": [],
+            "malformed": ["unknown-basis"],
+        }.get(kind, ["settled_ancestor", "acknowledged_snapshot"]),
+    }
+    observed: list[Path] = []
+
+    def probe(_publisher: NativePolicySnapshotPublisher, candidate: Path, _deadline: float | None) -> object:
+        observed.append(candidate)
+        return frozenset()
+
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", probe)
+    try:
+        assert publisher.register_workspace(workspace, registration_probe=registration_probe)
+        assert observed == ([] if kind in {"covered", "unproven"} else [workspace])
+        assert (workspace in publisher._deferred_workspace_paths) is (kind == "covered")
+
+        if kind == "covered":
+            _overlay(workspace)
+            assert not publisher.workspace_admissible_without_overlay(workspace)
+            assert observed == [workspace]
+            assert workspace not in publisher._deferred_workspace_paths
+            assert publisher._publish_event.is_set()
+    finally:
+        publisher.close()
+
+
 def test_new_workspace_keeps_existing_workspace_ready_and_epoch_stable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
