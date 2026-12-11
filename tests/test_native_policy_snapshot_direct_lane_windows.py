@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -9,6 +11,8 @@ import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_windows as windows_ack
+from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard.live_process_identity import process_start_token
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
@@ -18,6 +22,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     direct_lane_binding,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
+from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeCapabilities, NativeRuntimeStatus
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="the Windows direct-lane ACK writer")
 
@@ -30,7 +35,9 @@ class _Publisher(NativePolicySnapshotDirectLaneAck):
         self._acked = False
 
     def publish(self, snapshot: Mapping[str, object]) -> None:
-        self._publish_direct_lane_ack(snapshot, runtime_features=(PRIVATE_STATE_COMPARE_DELETE_FEATURE,))
+        self._publish_direct_lane_ack(
+            snapshot, runtime_features=(PRIVATE_STATE_COMPARE_DELETE_FEATURE, windows_ack._ACK_OWNER_FEATURE)
+        )
 
 
 def test_windows_binding_keeps_the_cpython_stat_identity(tmp_path: Path) -> None:
@@ -133,4 +140,64 @@ def test_windows_ack_withdrawal_cleans_up_after_an_uncertain_renewal(
     assert (path.read_bytes() != confirmed) is committed
 
     publisher._acked = False
+    assert not path.exists()
+
+
+def test_windows_startup_keeps_another_live_publishers_ack(tmp_path: Path) -> None:
+    publisher = _Publisher(tmp_path / "guard-home")
+    publisher._acked = True
+    publisher.publish({"generation": 3, "policy_digest": DIGEST})
+    path = publisher._direct_lane_ack_path()
+    body = path.read_bytes()
+    assert json.loads(body)["windows_owner"]["pid"] == os.getpid()
+
+    _Publisher(publisher.guard_home)._withdraw_abandoned_direct_lane_ack()
+    assert path.read_bytes() == body
+    publisher._acked = False
+
+
+def test_windows_startup_keeps_ack_when_owner_checks_are_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "ack.json"
+    body = b"existing publisher acknowledgement"
+    path.write_bytes(body)
+    old_runtime = NativeRuntimeStatus(
+        mode="auto",
+        available=True,
+        compatible=True,
+        reason="native_available",
+        capabilities=NativeRuntimeCapabilities(1, "0.0.0", DIGEST, "test", "test", ()),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: old_runtime)
+    monkeypatch.setattr(windows_ack, "unlink_windows_ack", lambda _home, path: path.unlink())
+
+    windows_ack.prune_windows_ack(tmp_path, path)
+
+    assert path.read_bytes() == body
+
+
+def test_windows_startup_withdraws_the_ack_of_an_exited_publisher(tmp_path: Path) -> None:
+    publisher = _Publisher(tmp_path / "guard-home")
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as child:
+        try:
+            pid = child.pid
+            marker = process_start_token(pid)
+        finally:
+            child.communicate(b"", timeout=5)
+    assert marker is not None
+    path = publisher._direct_lane_ack_path()
+    body = json.dumps(
+        {
+            "schema": DIRECT_LANE_ACK_SCHEMA,
+            "generation": 3,
+            "policy_digest": DIGEST,
+            "lease_expires_at_ms": direct_lane._now_ms() + DIRECT_LANE_ACK_LEASE_MS,
+            "windows_publication": "a" * 32,
+            "windows_owner": {"pid": pid, "startToken": marker},
+        }
+    ).encode("ascii")
+    windows_ack.write_windows_ack(publisher.guard_home, path, body)
+
+    publisher._withdraw_abandoned_direct_lane_ack()
     assert not path.exists()
