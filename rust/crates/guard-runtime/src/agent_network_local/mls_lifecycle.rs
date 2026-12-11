@@ -625,24 +625,73 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    encrypt_enabled(home, body)
+}
+
+fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
-    let Some(plaintext) = decode(body.get("plaintext"), 64 * 1024) else {
-        return (400, json!({"error":"network_mls_plaintext_invalid"}));
+    let (context, plaintext) = if let Some(input) = body.get("context") {
+        if !body.as_object().is_some_and(|fields| fields.len() == 2) {
+            return (400, json!({"error":"validation_failed"}));
+        }
+        let Ok(delivery) =
+            serde_json::from_value::<guard_contracts::AgentNetworkContextDeliveryV1>(input.clone())
+        else {
+            return (400, json!({"error":"validation_failed"}));
+        };
+        if delivery.package.validate().is_err()
+            || !super::context::context_is_current(&delivery.package, chrono::Utc::now())
+        {
+            return (400, json!({"error":"network_context_package_invalid"}));
+        }
+        let Ok(bytes) = serde_json::to_vec(&delivery) else {
+            return (400, json!({"error":"network_context_package_invalid"}));
+        };
+        (Some(delivery), Zeroizing::new(bytes))
+    } else {
+        let Some(bytes) = decode(body.get("plaintext"), 64 * 1024) else {
+            return (400, json!({"error":"network_mls_plaintext_invalid"}));
+        };
+        (None, Zeroizing::new(bytes))
     };
     let mut state = load(home);
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
     };
+    if context
+        .as_ref()
+        .is_some_and(|delivery| !group.contains_peer(delivery.recipient_key_id.as_bytes()))
+    {
+        return (
+            403,
+            json!({"error":"network_context_recipient_unavailable"}),
+        );
+    }
     let Ok(ciphertext) = group.encrypt(&plaintext) else {
         return (409, json!({"error":"network_mls_encrypt_failed"}));
     };
     let mls_epoch = group.current_epoch();
+    let response = if let Some(delivery) = context {
+        let envelope = match super::context::prepare_context_envelope(
+            &network_id,
+            &state.device_key_id,
+            delivery.recipient_key_id,
+            &group,
+            &ciphertext,
+        ) {
+            Ok(envelope) => envelope,
+            Err(answer) => return answer,
+        };
+        json!({"envelope":envelope,"plaintext":false})
+    } else {
+        json!({"network_id":network_id,"ciphertext":encode(&ciphertext),"mls_epoch":mls_epoch,"plaintext":false})
+    };
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
@@ -652,10 +701,7 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     if save(home, &state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
     }
-    (
-        200,
-        json!({"network_id":network_id,"ciphertext":encode(&ciphertext),"mls_epoch":mls_epoch,"plaintext":false}),
-    )
+    (200, response)
 }
 
 pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {

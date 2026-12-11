@@ -330,3 +330,44 @@ pub(super) fn context_envelope_signing_bytes(
     bytes.extend(envelope_signing_bytes(envelope));
     bytes
 }
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn prepare_context_envelope(
+    network_id: &str,
+    sender_key_id: &str,
+    recipient_key_id: String,
+    group: &crate::agent_network_mls::LocalMlsGroup,
+    ciphertext: &[u8],
+) -> Result<AgentNetworkCiphertextEnvelopeV1, (u16, Value)> {
+    if ciphertext.len() > guard_contracts::AGENT_NETWORK_MAX_CIPHERTEXT_BYTES {
+        return Err((400, json!({"error":"network_context_ciphertext_too_large"})));
+    }
+    let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
+        schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
+        protocol_version: guard_contracts::AGENT_NETWORK_PROTOCOL_VERSION_V1.into(),
+        network_id: network_id.into(),
+        conversation_id: Some(
+            guard_command::agent_network_transport::CONTEXT_CONVERSATION_ID.into(),
+        ),
+        message_id: String::new(),
+        sender_key_id: sender_key_id.into(),
+        recipient_key_id,
+        epoch: group.current_epoch(),
+        nonce: String::new(),
+        ciphertext: encode(ciphertext),
+        aad_sha256: String::new(),
+        idempotency_key: String::new(),
+        created_at: String::new(),
+        expires_at: String::new(),
+        signature: String::new(),
+    };
+    super::broker::membership_outbox::stamp_envelope(&mut envelope)?;
+    let signature = group
+        .sign_context_envelope(&context_envelope_signing_bytes(&envelope))
+        .map_err(|_| (500, json!({"error":"network_context_signature_failed"})))?;
+    envelope.signature = encode(&signature);
+    envelope
+        .validate()
+        .map_err(|_| (400, json!({"error":"network_context_envelope_invalid"})))?;
+    Ok(envelope)
+}

@@ -486,10 +486,13 @@ impl LocalMlsGroup {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn sign_test_message(&self, body: &[u8]) -> Vec<u8> {
+    pub(crate) fn sign_context_envelope(&self, body: &[u8]) -> Result<Vec<u8>, String> {
         use openmls_traits::signatures::Signer;
-        self.member.signer.sign(body).unwrap()
+        self.require_active()?;
+        self.member
+            .signer
+            .sign(body)
+            .map_err(|_| "MLS context envelope signature failed".to_string())
     }
 
     pub(crate) fn has_applied_commit(&self, serialized_commit: &[u8]) -> bool {

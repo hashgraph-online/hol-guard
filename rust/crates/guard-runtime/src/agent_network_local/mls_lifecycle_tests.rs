@@ -1,7 +1,5 @@
 use super::*;
-use crate::agent_network_local::context::{
-    apply_relay_context_enabled, context_envelope_signing_bytes, quarantine_context,
-};
+use crate::agent_network_local::context::{apply_relay_context_enabled, quarantine_context};
 
 #[test]
 fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
@@ -259,37 +257,32 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(retry["deduplicated"], true);
     assert_eq!(load(recipient_home.path()).context_proposals.len(), 1);
 
-    let mut relayed = delivery;
+    let mut relayed = delivery.clone();
     relayed["package"]["package_id"] = json!("relayed-context");
-    let ciphertext = owner
-        .encrypt(&serde_json::to_vec(&relayed).unwrap())
-        .unwrap();
-    let message_id = "3a522042-6f5e-4983-9c0f-c6d1bfcc784d";
-    let now = chrono::Utc::now();
-    let timestamp = |time: chrono::DateTime<chrono::Utc>| {
-        time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-    };
-    let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
-        schema_version: guard_contracts::AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
-        protocol_version: guard_contracts::AGENT_NETWORK_PROTOCOL_VERSION_V1.into(),
-        network_id: network_id.into(),
-        conversation_id: Some(
-            guard_command::agent_network_transport::CONTEXT_CONVERSATION_ID.into(),
-        ),
-        message_id: message_id.into(),
-        sender_key_id: owner_state.device_key_id.clone(),
-        recipient_key_id: recipient_state.device_key_id.clone(),
-        epoch: owner.current_epoch(),
-        nonce: encode(&[0; 12]),
-        ciphertext: encode(&ciphertext),
-        aad_sha256: "0".repeat(64),
-        idempotency_key: message_id.into(),
-        created_at: timestamp(now),
-        expires_at: timestamp(now + chrono::Duration::hours(1)),
-        signature: String::new(),
-    };
-    envelope.signature =
-        encode(&owner.sign_test_message(&context_envelope_signing_bytes(&envelope)));
+    let mut sending = load(owner_home.path());
+    sending.networks[0].mls_snapshot = Some(encode(&owner.snapshot().unwrap()));
+    save(owner_home.path(), &sending).unwrap();
+    let mut wrong_target = relayed.clone();
+    wrong_target["recipient_key_id"] = json!("absent-peer");
+    assert_eq!(
+        encrypt_enabled(
+            owner_home.path(),
+            &json!({"network_id":network_id,"context":wrong_target})
+        )
+        .0,
+        403
+    );
+    let (status, prepared) = encrypt_enabled(
+        owner_home.path(),
+        &json!({"network_id":network_id,"context":relayed}),
+    );
+    assert_eq!(status, 200, "{prepared}");
+    assert_eq!(prepared["plaintext"], false);
+    assert!(!prepared.to_string().contains("opaque-content"));
+    let envelope: AgentNetworkCiphertextEnvelopeV1 =
+        serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    let message_id = &envelope.message_id;
+    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
     let mut altered = envelope.clone();
     altered.message_id = "00e8fbc1-2f5c-4437-b27d-e7b03309cc3d".into();
     let (status, blocked) = apply_relay_context_enabled(recipient_home.path(), &altered);
@@ -301,7 +294,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
 
     let (status, relayed_receipt) = apply_relay_context_enabled(recipient_home.path(), &envelope);
     assert_eq!(status, 202, "{relayed_receipt}");
-    assert_eq!(relayed_receipt["message_id"], message_id);
+    assert_eq!(relayed_receipt["message_id"], message_id.as_str());
     assert_eq!(relayed_receipt["package_id"], "relayed-context");
     assert_eq!(relayed_receipt["deduplicated"], false);
     assert_eq!(
@@ -330,7 +323,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         202
     );
     let pruned = load(recipient_home.path());
-    assert_eq!(pruned.context_proposals.len(), 1);
+    assert_eq!(pruned.context_proposals.len(), 2);
     assert_eq!(pruned.context_receipts[0].package_id, "context-example");
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
@@ -354,7 +347,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 202);
     assert_eq!(expired_retry["deduplicated"], true);
     let mut expired = load(recipient_home.path());
-    assert_eq!(expired.context_proposals.len(), 1);
+    assert_eq!(expired.context_proposals.len(), 2);
     assert_ne!(
         expired.networks[0].mls_snapshot,
         pruned.networks[0].mls_snapshot

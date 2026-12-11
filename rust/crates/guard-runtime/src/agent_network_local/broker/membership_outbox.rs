@@ -72,6 +72,17 @@ fn refresh_envelope(
     envelope: &mut AgentNetworkCiphertextEnvelopeV1,
     signer: &Ed25519KeyPair,
 ) -> Result<(), (u16, Value)> {
+    stamp_envelope(envelope)?;
+    envelope.signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(signer.sign(&envelope_signing_bytes(envelope)).as_ref());
+    envelope
+        .validate()
+        .map_err(|_| failure(400, "network_membership_envelope_invalid"))
+}
+
+pub(in crate::agent_network_local) fn stamp_envelope(
+    envelope: &mut AgentNetworkCiphertextEnvelopeV1,
+) -> Result<(), (u16, Value)> {
     let mut random = [0u8; 28];
     getrandom::fill(&mut random).map_err(|_| failure(500, "network_random_unavailable"))?;
     random[6] = (random[6] & 0x0f) | 0x40;
@@ -93,11 +104,7 @@ fn refresh_envelope(
         (now + chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     envelope.aad_sha256.clear();
     envelope.aad_sha256 = hex::encode(Sha256::digest(envelope_signing_bytes(envelope)));
-    envelope.signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(signer.sign(&envelope_signing_bytes(envelope)).as_ref());
-    envelope
-        .validate()
-        .map_err(|_| failure(400, "network_membership_envelope_invalid"))
+    Ok(())
 }
 
 pub(in crate::agent_network_local) fn valid_recipient_uaid(uaid: &str) -> bool {
