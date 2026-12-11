@@ -191,8 +191,6 @@ pub(super) fn final_pipeline_write(model: &CanonicalCommandV1) -> bool {
                 && !segment.path_overridden
                 && segment.executable.as_deref().is_some_and(|executable| {
                     PIPE_FILTERS.contains(&executable)
-                        || (executable == "sed"
-                            && super::segment_proof::stdin_filter_segment(segment))
                         || (index == 0 && pipe_source(executable, &segment.arguments))
                 })
         })
@@ -488,3 +486,7 @@ fn private_scratch_parent(_argument: &str, _home_dir: Option<&str>) -> bool {
 #[cfg(all(test, windows))]
 #[path = "chain_temporary_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(test)]
+#[path = "chain_temporary_sed_tests.rs"]
+mod sed_tests;

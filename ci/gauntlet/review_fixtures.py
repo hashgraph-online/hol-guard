@@ -11,6 +11,7 @@ from .extension_catalog_fixtures import CATALOG_CASE, catalog_checks
 from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .realism_fixtures import write_windows_launcher
+from .session_folder import GITHUB_FILTERED_LOG_CASE
 
 GITHUB_REVIEW_CASE = "github-review-work-enabled-permissions"
 # A repository named after Guard reaches `gh api` as `repos/{owner}/hol-guard/...`.
@@ -31,7 +32,6 @@ GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tai
 GITHUB_ACCOUNT_SWITCH_CREATE_CASE = "github-allow-account-switch-then-cd-and-create"
 # A run view handed the id a run list lookup prints, the way a user reads the latest failed run.
 GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
-GITHUB_FILTERED_LOG_CASE = "omp-native-filter-ci-log-to-scratch"
 # A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
 GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 # Opens a draft pull request and comments, each with a quoted here-document text.
