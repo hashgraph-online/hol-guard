@@ -467,14 +467,16 @@ impl LocalMlsGroup {
             })
     }
 
+    pub(crate) fn has_applied_commit(&self, serialized_commit: &[u8]) -> bool {
+        self.seen_commits
+            .iter()
+            .any(|commit| commit == serialized_commit)
+    }
+
     #[allow(dead_code)]
     pub fn apply_commit(&mut self, serialized_commit: &[u8]) -> Result<(), String> {
         self.require_active()?;
-        if self
-            .seen_commits
-            .iter()
-            .any(|commit| commit == serialized_commit)
-        {
+        if self.has_applied_commit(serialized_commit) {
             return Err("MLS commit was already applied".to_string());
         }
         let message = MlsMessageIn::tls_deserialize_exact(serialized_commit)

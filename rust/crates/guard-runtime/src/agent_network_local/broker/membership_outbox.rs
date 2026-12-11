@@ -172,7 +172,7 @@ fn configure(home: &Path, body: &Value) -> Reply {
         .iter()
         .find(|network| network.network_id == network_id)
         .ok_or_else(|| failure(404, "network_not_found"))?;
-    owner_signer(&state, network)?;
+    let signer = owner_signer(&state, network)?;
     let group = restore_group(&state, &network_id)?;
     let mut devices = std::collections::HashSet::new();
     let mut uaids = std::collections::HashSet::new();
@@ -186,6 +186,13 @@ fn configure(home: &Path, body: &Value) -> Reply {
         }
     }
     let count = recipients.len();
+    let dropped = reconcile_deliveries(
+        &mut state,
+        &network_id,
+        &grant.runtime_id,
+        &recipients,
+        &signer,
+    )?;
     let network = state
         .networks
         .iter_mut()
@@ -196,7 +203,44 @@ fn configure(home: &Path, body: &Value) -> Reply {
         recipients,
     });
     save(home, &state).map_err(|code| failure(500, code))?;
-    Ok(json!({"recipient_count":count}))
+    Ok(json!({"recipient_count":count,"discarded_pending":dropped}))
+}
+
+// Preserve queued epochs for the same confirmed recipient. A route moved to
+// another sender needs a new transport ID because broker receipts bind the
+// original ID to the original sender.
+fn reconcile_deliveries(
+    state: &mut State,
+    network_id: &str,
+    runtime_id: &str,
+    recipients: &[MembershipDestination],
+    signer: &Ed25519KeyPair,
+) -> Result<usize, (u16, Value)> {
+    let mut discarded = 0;
+    let mut entries = Vec::with_capacity(state.membership_outbox.len());
+    for mut entry in std::mem::take(&mut state.membership_outbox) {
+        if entry.envelope.network_id != network_id {
+            entries.push(entry);
+            continue;
+        }
+        if !recipients.iter().any(|recipient| {
+            recipient.recipient_key_id == entry.envelope.recipient_key_id
+                && recipient.recipient_uaid == entry.recipient_uaid
+        }) {
+            discarded += usize::from(!entry.acknowledged);
+            continue;
+        }
+        if entry.runtime_id != runtime_id {
+            entry.runtime_id = runtime_id.to_owned();
+            if !entry.acknowledged {
+                refresh_envelope(&mut entry.envelope, signer)?;
+                entry.last_attempt = None;
+            }
+        }
+        entries.push(entry);
+    }
+    state.membership_outbox = entries;
+    Ok(discarded)
 }
 
 pub(in crate::agent_network_local) fn queue_configured_membership(
@@ -205,14 +249,18 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
     group: &LocalMlsGroup,
     ciphertext: &str,
     signer: &Ed25519KeyPair,
-) -> Result<(), (u16, Value)> {
+) -> Result<bool, (u16, Value)> {
+    state.membership_outbox.retain(|entry| {
+        entry.envelope.network_id != network_id
+            || group.contains_peer(entry.envelope.recipient_key_id.as_bytes())
+    });
     let Some(mut routing) = state
         .networks
         .iter()
         .find(|network| network.network_id == network_id)
         .and_then(|network| network.membership_routing.clone())
     else {
-        return Ok(());
+        return Ok(true);
     };
     let wire = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(ciphertext)
@@ -223,6 +271,23 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
     routing
         .recipients
         .retain(|recipient| group.contains_peer(recipient.recipient_key_id.as_bytes()));
+    if let Some(network) = state
+        .networks
+        .iter_mut()
+        .find(|network| network.network_id == network_id)
+    {
+        network.membership_routing = (!routing.recipients.is_empty()).then(|| routing.clone());
+    }
+    let unacknowledged = state
+        .membership_outbox
+        .iter()
+        .filter(|entry| !entry.acknowledged)
+        .count();
+    if unacknowledged + routing.recipients.len() > OUTBOX_LIMIT {
+        // Membership changes are local operations. Their signed update is
+        // still retained for manual delivery if the relay has no space.
+        return Ok(false);
+    }
     let commit = RetainedCommit {
         network_id,
         epoch: group.current_epoch(),
@@ -232,14 +297,7 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
     for recipient in &routing.recipients {
         append_delivery(state, &routing.runtime_id, recipient, &commit)?;
     }
-    if let Some(network) = state
-        .networks
-        .iter_mut()
-        .find(|network| network.network_id == network_id)
-    {
-        network.membership_routing = (!routing.recipients.is_empty()).then_some(routing);
-    }
-    Ok(())
+    Ok(true)
 }
 
 fn queue(home: &Path, body: &Value) -> Reply {
@@ -371,53 +429,84 @@ fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, V
         .ok_or_else(|| failure(502, "broker_membership_receipt_invalid"))
 }
 
-fn prepare_batch(home: &Path, grant: &PairedGrant) -> Result<Vec<PendingMembership>, (u16, Value)> {
+fn prepare_batch(home: &Path, grant: &PairedGrant) -> Vec<String> {
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let state = load(home);
+    let mut oldest = std::collections::HashMap::new();
+    for entry in state
+        .membership_outbox
+        .iter()
+        .filter(|entry| !entry.acknowledged && entry.runtime_id == grant.runtime_id)
+    {
+        let key = (&entry.envelope.network_id, &entry.envelope.recipient_key_id);
+        let first = oldest.entry(key).or_insert(entry);
+        if entry.envelope.epoch < first.envelope.epoch {
+            *first = entry;
+        }
+    }
+    let mut entries: Vec<_> = oldest.into_values().collect();
+    entries.sort_by_key(|entry| {
+        (
+            entry.last_attempt.as_deref(),
+            entry.envelope.epoch,
+            entry.envelope.message_id.as_str(),
+        )
+    });
+    entries
+        .into_iter()
+        .take(FLUSH_LIMIT)
+        .map(|entry| entry.envelope.message_id.clone())
+        .collect()
+}
+
+fn prepare_attempt(
+    home: &Path,
+    grant: &PairedGrant,
+    message_id: &str,
+) -> Result<Option<PendingMembership>, (u16, Value)> {
     let _lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
-    let mut indices: Vec<_> = state
-        .membership_outbox
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| !entry.acknowledged && entry.runtime_id == grant.runtime_id)
-        .map(|(index, _)| index)
-        .collect();
-    indices.sort_by_key(|index| {
-        let entry = &state.membership_outbox[*index];
-        (entry.last_attempt.as_deref(), entry.envelope.epoch)
-    });
-    let has_attempts = !indices.is_empty();
-    let mut batch = Vec::new();
-    for index in indices.into_iter().take(FLUSH_LIMIT) {
-        let entry = &state.membership_outbox[index];
-        let signer = owner_for_peer(
-            &state,
-            &entry.envelope.network_id,
-            &entry.envelope.recipient_key_id,
-        );
-        let entry = &mut state.membership_outbox[index];
-        entry.last_attempt = Some(crate::agent_network_local::core::now());
-        if let Ok(signer) = signer {
-            if !not_expired(&entry.envelope.expires_at) {
-                refresh_envelope(&mut entry.envelope, &signer)?;
-            }
-            batch.push(entry.clone());
+    let Some(index) = state.membership_outbox.iter().position(|entry| {
+        !entry.acknowledged
+            && entry.runtime_id == grant.runtime_id
+            && entry.envelope.message_id == message_id
+    }) else {
+        return Ok(None);
+    };
+    let envelope = &state.membership_outbox[index].envelope;
+    let signer = match owner_for_peer(&state, &envelope.network_id, &envelope.recipient_key_id) {
+        Ok(signer) => signer,
+        Err((_, body)) if body["error"] == "network_membership_recipient_invalid" => {
+            state.membership_outbox.remove(index);
+            save(home, &state).map_err(|code| failure(500, code))?;
+            return Ok(None);
         }
+        Err(answer) => return Err(answer),
+    };
+    let entry = &mut state.membership_outbox[index];
+    entry.last_attempt = Some(crate::agent_network_local::core::now());
+    if !not_expired(&entry.envelope.expires_at) {
+        refresh_envelope(&mut entry.envelope, &signer)?;
     }
-    if has_attempts {
-        save(home, &state).map_err(|code| failure(500, code))?;
-    }
-    Ok(batch)
+    let entry = entry.clone();
+    save(home, &state).map_err(|code| failure(500, code))?;
+    Ok(Some(entry))
 }
 
 fn flush(home: &Path, body: &Value) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
-    let batch = prepare_batch(home, &grant)?;
+    let batch = prepare_batch(home, &grant);
     let mut completed = 0;
-    for entry in batch {
+    for queued_id in batch {
         gate(home)?;
+        let Some(entry) = prepare_attempt(home, &grant, &queued_id)? else {
+            continue;
+        };
         let message_id = &entry.envelope.message_id;
         let response = exchange(
             home,

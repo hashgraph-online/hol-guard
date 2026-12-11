@@ -29,7 +29,7 @@ const inviteFields = {
   mls_material_signature: 128,
 } satisfies Record<keyof AgentNetworkJoinInvite, number>;
 const maxInviteLength = 260 * 1024;
-const maxKeyPackageLength = Math.ceil(32 * 1024 * 4 / 3);
+const maxKeyPackageLength = 32 * 1024;
 const maxJoinRequestLength = maxKeyPackageLength + 640;
 
 function validKeyPackage(value: unknown): value is string {
@@ -140,6 +140,7 @@ function CopyValue({ id, label, value }: { id: string; label: string; value: str
 
 export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) => void }) {
   const [request, setRequest] = useState<AgentNetworkJoinRequest | null>(null);
+  const [connectedAddress, setConnectedAddress] = useState<string>();
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"request" | "join" | null>(null);
@@ -147,6 +148,7 @@ export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) =
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = invite !== null && (!Number.isFinite(expiresAt) || expiresAt <= Date.now());
+  const relayAddress = connectedAddress ?? request?.relay_uaid;
 
   async function requestInvite() {
     setPending("request");
@@ -182,13 +184,12 @@ export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) =
         <p className="my-2 text-sm text-brand-dark/80">Send a join request to the Network owner through a channel you trust.</p>
         {request
           ? <CopyValue id="network-join-request" label="Join request"
-              value={request.relay_uaid ? JSON.stringify(request) : request.key_package} />
+              value={relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package} />
           : <ActionButton variant="outline" disabled={pending !== null} onClick={() => void requestInvite()}>
             {pending === "request" ? "Creating request…" : "Create join request"}
           </ActionButton>}
-        <NetworkRelayConnect onConnected={(address) => setRequest((current) =>
-          current ? { ...current, relay_uaid: address } : current)} />
-        {request?.relay_uaid ? (
+        <NetworkRelayConnect onConnected={setConnectedAddress} />
+        {request && relayAddress ? (
           <details className="mt-4 text-sm text-brand-dark">
             <summary className="cursor-pointer font-medium">Share a manual join request</summary>
             <CopyValue id="network-join-request-manual" label="Manual join request" value={request.key_package} />
@@ -263,6 +264,9 @@ export function NetworkInvitePanel({ networkId }: { networkId: string }) {
           <CopyValue id="network-owner-fingerprint" label="Owner fingerprint" value={prepared.invite.owner_fingerprint_sha256} />
           <p className="mt-4 text-sm text-brand-dark/80">If the Network already has members, send them this membership update so they can continue receiving messages.</p>
           <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
+          {!prepared.relayQueued ? (
+            <p className="mt-3 text-sm text-brand-dark" role="status">The relay queue is full. Share this membership update with existing members.</p>
+          ) : null}
           {prepared.relayEnabled ? <p className="mt-3 text-sm text-brand-dark" role="status">Future membership updates will be sent to this member through the relay.</p> : null}
           <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); setRelayConfirmed(false); }}>Invite another member</ActionButton>
         </>

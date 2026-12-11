@@ -10,6 +10,7 @@ use crate::agent_network_mls::{
 };
 use base64::Engine;
 use openmls::prelude::tls_codec::Serialize as TlsSerialize;
+use openmls::prelude::CredentialType;
 
 const MEMBERSHIP_UPDATE_LIMIT: usize = 32;
 
@@ -195,27 +196,60 @@ pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
         Ok(key_package) => key_package,
         Err(_) => return (400, json!({"error":"network_mls_key_package_invalid"})),
     };
-    let relay_peer = if let Some(address) = body.get("confirmed_relay_uaid") {
-        let credential = key_package.leaf_node().credential();
-        let peer = std::str::from_utf8(credential.serialized_content())
-            .ok()
-            .filter(|peer| {
-                !peer.is_empty()
-                    && peer.len() <= 128
-                    && peer.bytes().all(|byte| byte.is_ascii_graphic())
-                    && *peer != state.device_key_id
-                    && !group.contains_peer(peer.as_bytes())
-            });
-        match (
-            peer,
-            address.as_str().filter(|uaid| valid_recipient_uaid(uaid)),
-        ) {
-            (Some(peer), Some(uaid)) => Some((peer, uaid)),
-            _ => return (400, json!({"error":"network_membership_route_invalid"})),
-        }
+    let credential = key_package.leaf_node().credential();
+    if credential.credential_type() != CredentialType::Basic {
+        return (400, json!({"error":"network_mls_key_package_invalid"}));
+    }
+    let peer = credential.serialized_content();
+    let relay_address = if let Some(address) = body.get("confirmed_relay_uaid") {
+        let Some(uaid) = address.as_str().filter(|uaid| valid_recipient_uaid(uaid)) else {
+            return (400, json!({"error":"network_membership_route_invalid"}));
+        };
+        Some(uaid)
     } else {
         None
     };
+    let request_digest = hex::encode(Sha256::digest(
+        json!([
+            network_id,
+            hex::encode(Sha256::digest(&key_package_bytes)),
+            relay_address
+        ])
+        .to_string(),
+    ));
+    state.mls_invite_receipts.retain(|receipt| {
+        chrono::DateTime::parse_from_rfc3339(&receipt.expires_at)
+            .is_ok_and(|expires| expires.with_timezone(&chrono::Utc) > chrono::Utc::now())
+    });
+    if group.contains_peer(peer) {
+        if let Some(receipt) = state
+            .mls_invite_receipts
+            .iter()
+            .find(|receipt| receipt.request_digest == request_digest)
+        {
+            return (201, receipt.response.clone());
+        }
+        return (409, json!({"error":"network_mls_member_exists"}));
+    }
+    if peer == state.device_key_id.as_bytes() {
+        return (409, json!({"error":"network_mls_member_exists"}));
+    }
+    let relay_peer = match relay_address {
+        Some(uaid) => {
+            let Some(peer) = std::str::from_utf8(peer).ok().filter(|peer| {
+                !peer.is_empty()
+                    && peer.len() <= 128
+                    && peer.bytes().all(|byte| byte.is_ascii_graphic())
+            }) else {
+                return (400, json!({"error":"network_membership_route_invalid"}));
+            };
+            Some((peer, uaid))
+        }
+        None => None,
+    };
+    if state.mls_invite_receipts.len() >= MAX_NETWORK_INVITE_RECEIPTS {
+        return (429, json!({"error":"network_invite_limit"}));
+    }
     let Ok((commit, welcome)) = group.add_member_with_commit(&key_package) else {
         return (409, json!({"error":"network_mls_membership_change_failed"}));
     };
@@ -227,11 +261,12 @@ pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
     };
     let mls_epoch = group.current_epoch();
     let update = signed_update(&signer, &network_id, mls_epoch, &commit);
-    if let Err(answer) =
-        queue_configured_membership(&mut state, &network_id, &group, &update.commit, &signer)
-    {
-        return answer;
-    }
+    let relay_queued =
+        match queue_configured_membership(&mut state, &network_id, &group, &update.commit, &signer)
+        {
+            Ok(queued) => queued,
+            Err(answer) => return answer,
+        };
     // The new member starts from its Welcome. Only existing members get this commit.
     if let Some((peer, uaid)) = relay_peer {
         if !group.contains_peer(peer.as_bytes()) {
@@ -250,25 +285,36 @@ pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
     } else {
         return (404, json!({"error":"network_not_found"}));
     }
-    if save(home, &state).is_err() {
-        return (500, json!({"error":"network_state_write_failed"}));
-    }
-    (
-        201,
-        json!({
+    let Some(expires_at) = invite["expires_at"].as_str().map(str::to_owned) else {
+        return (500, json!({"error":"network_invite_invalid"}));
+    };
+    let response = json!({
             "network_id":network_id,"invite":invite,"commit":update.commit,
             "mls_commit_signature":update.mls_commit_signature,
             "welcome":encode(&welcome),"ratchet_tree":encode(&tree),
             "mls_material_signature":sign_owner_mls(&signer, &network_id, &[invite_id.as_bytes(), &welcome, &tree]),
-            "mls_epoch":mls_epoch,"plaintext":false,"relay_enabled":relay_peer.is_some()
-        }),
-    )
+            "mls_epoch":mls_epoch,"plaintext":false,"relay_enabled":relay_peer.is_some(),
+            "relay_queued":relay_queued
+    });
+    state.mls_invite_receipts.push(MlsInviteReceipt {
+        request_digest,
+        expires_at,
+        response: response.clone(),
+    });
+    if save(home, &state).is_err() {
+        return (500, json!({"error":"network_state_write_failed"}));
+    }
+    (201, response)
 }
 
 pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    remove_member_enabled(home, body)
+}
+
+pub(super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -336,11 +382,11 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     };
     let commit_signature = sign_owner_mls(&signer, &network_id, &[&commit]);
     let commit = encode(&commit);
-    if let Err(answer) =
-        queue_configured_membership(&mut state, &network_id, &group, &commit, &signer)
-    {
-        return answer;
-    }
+    let relay_queued =
+        match queue_configured_membership(&mut state, &network_id, &group, &commit, &signer) {
+            Ok(queued) => queued,
+            Err(answer) => return answer,
+        };
     let network = &mut state.networks[network_index];
     network.mls_snapshot = Some(encode(&snapshot));
     let receipt = MlsRemovalReceipt {
@@ -359,7 +405,7 @@ pub(crate) fn remove_member(home: &Path, body: &Value) -> (u16, Value) {
     }
     (
         201,
-        json!({"network_id":network_id,"commit":commit,"mls_commit_signature":commit_signature,"mls_epoch":committed_epoch,"state":"member_removed","deduplicated":false,"plaintext":false}),
+        json!({"network_id":network_id,"commit":commit,"mls_commit_signature":commit_signature,"mls_epoch":committed_epoch,"state":"member_removed","deduplicated":false,"plaintext":false,"relay_queued":relay_queued}),
     )
 }
 
@@ -491,6 +537,14 @@ fn persist_membership_update(
         Ok(group) => group,
         Err(answer) => return answer,
     };
+    if group.has_applied_commit(commit) {
+        if let Some(epoch) = private_commit_epoch(commit, network_id.as_bytes()) {
+            return (
+                202,
+                json!({"network_id":network_id,"mls_epoch":epoch,"state":"committed","deduplicated":true,"plaintext":false}),
+            );
+        }
+    }
     if group.apply_commit(commit).is_err() {
         return (409, json!({"error":"network_mls_commit_rejected"}));
     }

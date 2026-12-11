@@ -21,6 +21,8 @@ const MAX_CONTEXT_PROPOSALS: usize = 1000;
 const MAX_REPLAY_RECORDS: usize = 4096;
 const MAX_HOOK_EFFECTS: usize = 4096;
 const MAX_AUDIT_RECORDS: usize = 4096;
+#[cfg(feature = "agent_network_mls")]
+const MAX_NETWORK_INVITE_RECEIPTS: usize = 32;
 
 pub(crate) static NETWORK_STATE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -57,6 +59,18 @@ pub(crate) struct State {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     membership_runtimes: Vec<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_invite_receipts: Vec<MlsInviteReceipt>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MlsInviteReceipt {
+    request_digest: String,
+    expires_at: String,
+    response: Value,
 }
 
 #[cfg(feature = "agent_network_mls")]

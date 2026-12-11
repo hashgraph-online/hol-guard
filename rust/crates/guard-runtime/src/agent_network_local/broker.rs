@@ -130,10 +130,14 @@ fn pair(home: &Path, body: &Value) -> Reply {
         .ok()
         .filter(PairedGrant::validate)
         .ok_or_else(|| (502, json!({"error":"broker_grant_invalid"})))?;
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     gate(home)?;
-    let reply = store_grant(&mut store, &grant)?;
+    // Save the index first. A failed secret write leaves an inactive index
+    // entry, which readers ignore and a future pairing can reclaim.
     relay_worker::record_membership_runtime(home, &grant.runtime_id)?;
-    Ok(reply)
+    store_grant(&mut store, &grant)
 }
 
 fn grant_key(runtime_id: &str) -> String {
@@ -376,6 +380,19 @@ mod tests {
         let (status, first) = mls_lifecycle::add_member_enabled(home, &alice);
         assert_eq!(status, 201, "{first}");
         assert_eq!(first["relay_enabled"], true);
+        assert_eq!(
+            mls_lifecycle::add_member_enabled(home, &alice),
+            (201, first)
+        );
+        let mut duplicate_device = invite("alice-device", "uaid:aid:unused");
+        duplicate_device
+            .as_object_mut()
+            .unwrap()
+            .remove("confirmed_relay_uaid");
+        assert_eq!(
+            mls_lifecycle::add_member_enabled(home, &duplicate_device).1["error"],
+            "network_mls_member_exists"
+        );
         assert!(core::load(home).membership_outbox.is_empty());
 
         let bob = invite("bob-device", "uaid:aid:bob");
@@ -386,12 +403,40 @@ mod tests {
             mls_lifecycle::add_member_enabled(home, &duplicated_address).0,
             409
         );
-        let state = core::load(home);
+        let mut state = core::load(home);
         assert_eq!(state.networks[0].mls_add_updates.len(), 2);
         assert_eq!(state.membership_outbox.len(), 1);
         let queued = serde_json::to_value(&state.membership_outbox[0]).unwrap();
         assert_eq!(queued["recipient_uaid"], "uaid:aid:alice");
         assert_eq!(queued["envelope"]["recipient_key_id"], "alice-device");
         assert_eq!(queued["envelope"]["ciphertext"], second["commit"]);
+
+        state
+            .membership_outbox
+            .resize(512, state.membership_outbox[0].clone());
+        core::save(home, &state).unwrap();
+        let mut offline = invite("offline-device", "uaid:aid:unused");
+        offline
+            .as_object_mut()
+            .unwrap()
+            .remove("confirmed_relay_uaid");
+        let (status, offline) = mls_lifecycle::add_member_enabled(home, &offline);
+        assert_eq!(status, 201, "{offline}");
+        assert_eq!(offline["relay_queued"], false);
+
+        let remove = |member_index, request_id, epoch| {
+            mls_lifecycle::remove_member_enabled(
+                home,
+                &json!({
+                    "network_id":network_id,"member_index":member_index,"request_id":request_id,"epoch":epoch,
+                }),
+            )
+        };
+        let (status, bob_removed) = remove(2, "remove-bob", &offline["mls_epoch"]);
+        assert_eq!(status, 201, "{bob_removed}");
+        assert_eq!(bob_removed["relay_queued"], false);
+        let (status, alice_removed) = remove(1, "remove-alice", &bob_removed["mls_epoch"]);
+        assert_eq!(status, 201, "{alice_removed}");
+        assert!(core::load(home).membership_outbox.is_empty());
     }
 }

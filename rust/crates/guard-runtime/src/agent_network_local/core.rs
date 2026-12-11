@@ -29,6 +29,8 @@ pub(crate) fn fresh() -> State {
         membership_outbox: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
         membership_runtimes: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_invite_receipts: Vec::new(),
     }
 }
 fn recovery_state(reason: &str) -> State {

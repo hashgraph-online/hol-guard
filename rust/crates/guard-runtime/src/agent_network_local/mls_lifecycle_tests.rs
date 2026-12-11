@@ -104,6 +104,15 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
     assert_eq!(retry["mls_epoch"], first["mls_epoch"]);
     assert_eq!(retry["deduplicated"], true);
 
+    // A queued broker redelivery may outlive the small direct receipt cache.
+    let mut reloaded = load(recipient_home.path());
+    reloaded.networks[0].mls_received_updates.clear();
+    save(recipient_home.path(), &reloaded).unwrap();
+    let (status, older_retry) = apply_membership_update(recipient_home.path(), &payload);
+    assert_eq!(status, 202, "{older_retry}");
+    assert_eq!(older_retry["mls_epoch"], first["mls_epoch"]);
+    assert_eq!(older_retry["deduplicated"], true);
+
     let mut altered = payload;
     altered["mls_commit_signature"] = json!(encode(&[0; 64]));
     assert_eq!(

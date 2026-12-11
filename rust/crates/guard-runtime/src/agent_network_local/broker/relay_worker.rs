@@ -23,20 +23,15 @@ pub(super) fn check_membership_capacity(home: &Path) -> Result<(), (u16, Value)>
     Ok(())
 }
 
+/// Called under NETWORK_STATE_LOCK before publishing the encrypted grant.
 pub(super) fn record_membership_runtime(home: &Path, runtime_id: &str) -> Result<(), (u16, Value)> {
-    let _lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if state.recovery.required {
         return Err((409, json!({"error":"network_recovery_required"})));
     }
-    if state.membership_runtimes.iter().any(|id| id == runtime_id) {
-        return Ok(());
-    }
     state
         .membership_runtimes
-        .retain(|id| load_grant(home, &json!({"runtime_id":id})).is_ok());
+        .retain(|id| id != runtime_id && load_grant(home, &json!({"runtime_id":id})).is_ok());
     if state.membership_runtimes.len() >= ACTIVE_RUNTIME_LIMIT {
         return Err((429, json!({"error":"broker_membership_runtime_limit"})));
     }
@@ -72,6 +67,9 @@ pub(crate) fn kick_membership_relay(home: &Path) {
     if gate(home).is_err() || IN_FLIGHT.load(Ordering::Acquire) {
         return;
     }
+    let Ok(_state_lock) = NETWORK_STATE_LOCK.try_lock() else {
+        return;
+    };
     let state = load(home);
     if state.recovery.required || state.networks.is_empty() || state.membership_runtimes.is_empty()
     {

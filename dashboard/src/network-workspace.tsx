@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 import { HiMiniBeaker, HiMiniLockClosed, HiMiniShieldCheck } from "react-icons/hi2";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
@@ -12,6 +12,7 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [proposals, setProposals] = useState<AgentNetworkContextProposal[]>([]);
   const [workItems, setWorkItems] = useState<AgentNetworkWorkItem[]>([]);
   const [agents, setAgents] = useState<AgentNetworkAgent[]>([]);
@@ -36,11 +37,17 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
   const localNetworks = status?.local_networks ?? [];
   const selectedNetwork = localNetworks.find((network) => network.network_id === routeNetworkId);
 
-  function openNetwork(networkId: string) {
+  const refreshNetworkStatus = useCallback(() => {
     const request = ++collectionRequests.current.status;
+    setStatusUnavailable(false);
     void fetchAgentNetworkStatus().then((value) => {
       if (request === collectionRequests.current.status) setStatus(value);
-    }).catch(() => setMessage("Guard could not refresh local Networks."));
+    }).catch(() => {
+      if (request === collectionRequests.current.status) setStatusUnavailable(true);
+    });
+  }, []);
+
+  function openNetwork(networkId: string) {
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
 
@@ -49,7 +56,18 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
     setCreating(true);
     setMessage(null);
     try {
-      const created = await createAgentNetwork(name.trim());
+      const displayName = name.trim();
+      const created = await createAgentNetwork(displayName);
+      setStatus((current) => {
+        const networks = current?.local_networks ?? [];
+        if (!current || networks.some((item) => item.network_id === created.network_id)) return current;
+        return {
+          ...current,
+          networks: current.networks + 1,
+          local_networks: [...networks,
+          { network_id: created.network_id, display_name: displayName, can_invite: true }],
+        };
+      });
       setOpen(false);
       openNetwork(created.network_id);
     } catch {
@@ -60,9 +78,8 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
   }
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    const request = ++collectionRequests.current.status;
-    void fetchAgentNetworkStatus().then((value) => { if (request === collectionRequests.current.status) setStatus(value); }).catch(() => setMessage("Guard could not read local Network state."));
-  }, [props.alphaEligible, props.enabled]);
+    refreshNetworkStatus();
+  }, [props.alphaEligible, props.enabled, refreshNetworkStatus, route]);
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== 'context') return;
     const request = ++collectionRequests.current.proposals;
@@ -168,6 +185,12 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
         </form>
       ) : null}
       {message ? <p className="mt-4 text-sm text-brand-dark" role="status">{message}</p> : null}
+      {statusUnavailable ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-brand-dark">
+          <p role="status">Guard could not refresh local Networks.</p>
+          <ActionButton variant="outline" onClick={refreshNetworkStatus}>Retry</ActionButton>
+        </div>
+      ) : null}
     </section>
   </div>;
 }

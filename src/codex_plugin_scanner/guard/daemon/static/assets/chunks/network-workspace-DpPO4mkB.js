@@ -15,7 +15,7 @@ const inviteFields = {
   mls_material_signature: 128
 };
 const maxInviteLength = 260 * 1024;
-const maxKeyPackageLength = Math.ceil(32 * 1024 * 4 / 3);
+const maxKeyPackageLength = 32 * 1024;
 const maxJoinRequestLength = maxKeyPackageLength + 640;
 function validKeyPackage(value) {
   return typeof value === "string" && value.length <= maxKeyPackageLength && /^[A-Za-z0-9_-]+$/.test(value);
@@ -129,6 +129,7 @@ function CopyValue({ id, label, value }) {
 }
 function NetworkJoinPanel({ onJoined }) {
   const [request, setRequest] = reactExports.useState(null);
+  const [connectedAddress, setConnectedAddress] = reactExports.useState();
   const [inviteText, setInviteText] = reactExports.useState("");
   const [confirmed, setConfirmed] = reactExports.useState(false);
   const [pending, setPending] = reactExports.useState(null);
@@ -136,6 +137,7 @@ function NetworkJoinPanel({ onJoined }) {
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = invite !== null && (!Number.isFinite(expiresAt) || expiresAt <= Date.now());
+  const relayAddress = connectedAddress ?? request?.relay_uaid;
   async function requestInvite() {
     setPending("request");
     setError("");
@@ -170,11 +172,11 @@ function NetworkJoinPanel({ onJoined }) {
         {
           id: "network-join-request",
           label: "Join request",
-          value: request.relay_uaid ? JSON.stringify(request) : request.key_package
+          value: relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package
         }
       ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending !== null, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: (address) => setRequest((current) => current ? { ...current, relay_uaid: address } : current) }),
-      request?.relay_uaid ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: setConnectedAddress }),
+      request && relayAddress ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Share a manual join request" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-join-request-manual", label: "Manual join request", value: request.key_package })
       ] }) : null
@@ -255,6 +257,7 @@ function NetworkInvitePanel({ networkId }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-owner-fingerprint", label: "Owner fingerprint", value: prepared.invite.owner_fingerprint_sha256 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark/80", children: "If the Network already has members, send them this membership update so they can continue receiving messages." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-membership-update", label: "Membership update", value: JSON.stringify(prepared.membershipUpdate) }),
+      !prepared.relayQueued ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "status", children: "The relay queue is full. Share this membership update with existing members." }) : null,
       prepared.relayEnabled ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "status", children: "Future membership updates will be sent to this member through the relay." }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
         setPrepared(null);
@@ -389,6 +392,7 @@ function NetworkWorkspace(props) {
   const [open, setOpen] = reactExports.useState(false);
   const [creating, setCreating] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState(null);
+  const [statusUnavailable, setStatusUnavailable] = reactExports.useState(false);
   const [proposals, setProposals] = reactExports.useState([]);
   const [workItems, setWorkItems] = reactExports.useState([]);
   const [agents, setAgents] = reactExports.useState([]);
@@ -412,11 +416,16 @@ function NetworkWorkspace(props) {
   }
   const localNetworks = status?.local_networks ?? [];
   const selectedNetwork = localNetworks.find((network) => network.network_id === routeNetworkId);
-  function openNetwork(networkId) {
+  const refreshNetworkStatus = reactExports.useCallback(() => {
     const request = ++collectionRequests.current.status;
+    setStatusUnavailable(false);
     void fetchAgentNetworkStatus().then((value) => {
       if (request === collectionRequests.current.status) setStatus(value);
-    }).catch(() => setMessage("Guard could not refresh local Networks."));
+    }).catch(() => {
+      if (request === collectionRequests.current.status) setStatusUnavailable(true);
+    });
+  }, []);
+  function openNetwork(networkId) {
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
   async function createNetwork() {
@@ -424,7 +433,20 @@ function NetworkWorkspace(props) {
     setCreating(true);
     setMessage(null);
     try {
-      const created = await createAgentNetwork(name.trim());
+      const displayName = name.trim();
+      const created = await createAgentNetwork(displayName);
+      setStatus((current) => {
+        const networks = current?.local_networks ?? [];
+        if (!current || networks.some((item) => item.network_id === created.network_id)) return current;
+        return {
+          ...current,
+          networks: current.networks + 1,
+          local_networks: [
+            ...networks,
+            { network_id: created.network_id, display_name: displayName, can_invite: true }
+          ]
+        };
+      });
       setOpen(false);
       openNetwork(created.network_id);
     } catch {
@@ -435,11 +457,8 @@ function NetworkWorkspace(props) {
   }
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    const request = ++collectionRequests.current.status;
-    void fetchAgentNetworkStatus().then((value) => {
-      if (request === collectionRequests.current.status) setStatus(value);
-    }).catch(() => setMessage("Guard could not read local Network state."));
-  }, [props.alphaEligible, props.enabled]);
+    refreshNetworkStatus();
+  }, [props.alphaEligible, props.enabled, refreshNetworkStatus, route]);
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "context") return;
     const request = ++collectionRequests.current.proposals;
@@ -659,7 +678,11 @@ function NetworkWorkspace(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: creating || !name.trim(), children: creating ? "Creating Network…" : "Create Network" })
         ] })
       ] }) : null,
-      message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark", role: "status", children: message }) : null
+      message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark", role: "status", children: message }) : null,
+      statusUnavailable ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap items-center gap-2 text-sm text-brand-dark", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not refresh local Networks." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: refreshNetworkStatus, children: "Retry" })
+      ] }) : null
     ] })
   ] });
 }

@@ -2565,6 +2565,7 @@ export type AgentNetworkPreparedInvite = {
   invite: AgentNetworkJoinInvite;
   membershipUpdate: AgentNetworkMembershipUpdate;
   relayEnabled: boolean;
+  relayQueued: boolean;
 };
 
 export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
@@ -2596,6 +2597,7 @@ export async function prepareAgentNetworkInvite(
     ratchet_tree: string;
     mls_material_signature: string;
     relay_enabled?: boolean;
+    relay_queued?: boolean;
   }>("/v1/agent-network/members", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2607,6 +2609,7 @@ export async function prepareAgentNetworkInvite(
   });
   return {
     relayEnabled: response.relay_enabled === true,
+    relayQueued: response.relay_queued !== false,
     invite: {
       ...response.invite,
       mls_welcome: response.welcome,
