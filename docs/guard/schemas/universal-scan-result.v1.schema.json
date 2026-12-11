@@ -98,7 +98,25 @@
         "evidenceHash": {"$ref": "#/$defs/sha256"},
         "redacted": {"const": true},
         "timedOut": {"type": "boolean"},
-        "statusCode": {"type": "integer", "minimum": 100, "maximum": 599}
+        "statusCode": {"type": "integer", "minimum": 100, "maximum": 599},
+        "rateLimit": {
+          "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
+          "type": "object",
+          "required": ["stage"],
+          "additionalProperties": false,
+          "properties": {
+            "stage": {"enum": ["endpoint", "resource-metadata", "issuer-metadata"]},
+            "retryAfterSeconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+          }
+        }
+      },
+      "if": {"required": ["rateLimit"]},
+      "then": {
+        "required": ["statusCode"],
+        "properties": {"transport": {"const": "streamable-http"}},
+        "if": {"properties": {"rateLimit": {"properties": {"stage": {"const": "endpoint"}}}}},
+        "then": {"properties": {"statusCode": {"const": 429}}},
+        "else": {"properties": {"statusCode": {"enum": [401, 403]}}}
       }
     },
     "decision": {

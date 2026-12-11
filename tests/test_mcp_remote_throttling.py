@@ -2,15 +2,19 @@
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from codex_plugin_scanner import pinned_https, verification
 from codex_plugin_scanner.cli_ui import build_verification_text
-from codex_plugin_scanner.models import ScanResult
 from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse
 from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.scanner import scan_plugin
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
@@ -93,9 +97,15 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
     result = verification.VerificationResult(False, tuple(cases), "sample", tuple(traces))
     payload = verification.build_verification_payload(result)
     assert "Retry after 42 seconds." in build_verification_text(payload)
-    scan = ScanResult(score=94, grade="A", categories=(), timestamp="2026-11-30T00:00:00Z", plugin_dir="sample")
-    evidence = build_json_payload(scan, verification=result)["universal"]["evidence"]
-    remote = next(entry for entry in evidence if entry["type"] == "remote")
+    scan = scan_plugin(ROOT / "tests" / "fixtures" / "good-plugin")
+    report = build_json_payload(scan, verification=result)
+    scan_schema = json.loads((ROOT / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    universal_schema = json.loads(
+        (ROOT / "docs" / "guard" / "schemas" / "universal-scan-result.v1.schema.json").read_text(encoding="utf-8")
+    )
+    Draft202012Validator(scan_schema).validate(report)
+    Draft202012Validator(universal_schema).validate(report["universal"])
+    remote = next(entry for entry in report["universal"]["evidence"] if entry["type"] == "remote")
     stage = {"/mcp": "endpoint", resource_path: "resource-metadata", issuer_path: "issuer-metadata"}[limited_path]
     assert remote["receipts"][0]["rateLimit"] == {"stage": stage, "retryAfterSeconds": 42}
     assert remote["receipts"][0]["statusCode"] == (429 if limited_path == "/mcp" else 401)
