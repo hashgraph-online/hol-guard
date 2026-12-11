@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from typing import Any, Protocol
 
-from .native_guard_store import NativeGuardStoreUnavailable
+from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES, NativeGuardStoreUnavailable
 from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .native_store_policy import encode_key
 from .project_identity import _process_directory
@@ -77,6 +79,7 @@ class StoreExactCloudLocalOnceMixin:
         *,
         now: str,
         fresh_allow_authorized: bool,
+        review_admission: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         # The resident checks the decision, replays a recorded resume, reads
         # an allow's exact authority on the evidence the daemon published,
@@ -91,7 +94,22 @@ class StoreExactCloudLocalOnceMixin:
             "fresh_allow_authorized": fresh_allow_authorized,
             "native_evidence": True,
         }
-        result = self._native_store_call("complete_codex_live_decision", args)
+        review_json: str | None = None
+        if review_admission is not None:
+            with suppress(TypeError, ValueError, RecursionError):
+                review_json = json.dumps(dict(review_admission), sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+        def complete() -> object:
+            call_args = args
+            if review_json is not None:
+                candidate = {**args, "review_admission_json": review_json}
+                # Leave room for the store envelope. Older residents and large
+                # witnesses can still take the independent admission call.
+                if len(json.dumps(candidate)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024:
+                    call_args = candidate
+            return self._native_store_call("complete_codex_live_decision", call_args)
+
+        result = complete()
         evidence_error: Exception | None = None
         if isinstance(result, Mapping) and result.get("error") == _EVIDENCE_REQUIRED:
             if isinstance(request, str):
@@ -103,7 +121,7 @@ class StoreExactCloudLocalOnceMixin:
             args["fresh_allow_authorized"] = fresh_allow_authorized
             args["authority_gathered"] = True
             # Never retried: the lookup records a refused row's integrity audit.
-            result = self._native_store_call("complete_codex_live_decision", args)
+            result = complete()
         if not isinstance(result, Mapping):
             return {"completed": False, "error": "continuation_not_recorded"}
         if evidence_error is not None and result.get("error") == "exact_approval_authority_missing":
