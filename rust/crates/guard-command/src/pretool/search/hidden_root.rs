@@ -42,6 +42,8 @@ pub(super) fn repository_hidden_listing_walk(
     if value.is_empty()
         || value.starts_with(['-', '~'])
         || value.contains(HAZARDS)
+        // The screen judges the trimmed spelling; the walk must name the same.
+        || value != value.trim()
         || !crate::pretool::read_paths::repository_hidden_directory(
             value,
             context.home_dir,

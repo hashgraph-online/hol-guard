@@ -43,6 +43,9 @@ fn checkout() -> (PathBuf, PathBuf) {
     // A link planted below an otherwise ordinary hidden root.
     write(project.join(".storybook/public/logo.svg"), "<svg/>\n");
     symlink(home.join(".ssh"), project.join(".storybook/assets")).unwrap();
+    // A space-led twin of `.next` that leads outside the checkout.
+    write(home.join(".ssh/static/notes.txt"), "synthetic\n");
+    symlink(home.join(".ssh"), project.join(" .next")).unwrap();
     let status = std::process::Command::new("git")
         .args(["init", "-q"])
         .current_dir(&project)
@@ -149,6 +152,9 @@ fn a_guarded_or_linked_hidden_root_keeps_its_review() {
         // A link below the root would print where it points.
         "ls -lR .storybook",
         "find .storybook",
+        // The screen trims an operand; the listing would not.
+        "ls -R ' .next/static'",
+        "find ' .next/static' -type f",
         // A content search is not a names-only listing.
         "grep -r token .next",
     ] {
