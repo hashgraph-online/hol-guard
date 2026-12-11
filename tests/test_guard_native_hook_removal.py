@@ -13,7 +13,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
-@pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report"])
+@pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report", "finish-report"])
 def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_mode: str
 ) -> None:
@@ -45,14 +45,22 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
         return {"status": "partial", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []}
 
     def native_report(feature, command, request, **_kwargs):
-        assert feature == "native-hook-removal-full-report-v1"
         assert command == "hook-removal-sweep"
         if report_mode == "older-peer":
             return None
-        assert request["op"] == "report"
-        report_input = request["report"]
+        if report_mode == "finish-report":
+            assert feature == "native-hook-removal-finish-report-v1"
+            assert request["op"] == "finish-report"
+            finish = request["finish_report"]
+            assert finish["entries"] == [copied]
+            report_input = finish["report"]
+            full = {**finish, "backups": [{key: value for key, value in copied.items() if key != "sha256"}]}
+        else:
+            assert feature == "native-hook-removal-full-report-v1"
+            assert request["op"] == "report"
+            report_input = request["report"]
+            full = report_input["full"]
         assert [outcome["adapter_uninstall"] for outcome in report_input["outcomes"]] == ["ok", "error", "skipped"]
-        full = report_input["full"]
         assert full["retain_existing"] is True
         answer = {
             "dry_run": False,
@@ -72,6 +80,7 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", target)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: report_mode == "finish-report")
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", native_report)
     monkeypatch.setattr(hook_removal, "removal_report", report)
     monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
@@ -83,7 +92,55 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
     assert result["removed_hook_count"] == 1
     assert result["backups"] == [{key: value for key, value in copied.items() if key != "sha256"}]
     assert calls == [("claude-code", []), ("codex", [copied["original_path"]])]
-    assert bool(legacy_reports) is (report_mode != "full-report")
+    assert bool(legacy_reports) is (report_mode not in ("finish-report", "full-report"))
+
+
+@pytest.mark.parametrize("reply_lost", [False, True])
+def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, monkeypatch, reply_lost):
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep
+
+    context = _context(tmp_path)
+    plans = [hook_removal.HarnessPlan("claude-code", hook_count=1)]
+    finalized = []
+
+    def finish(feature, command, request, **_kwargs):
+        assert feature == "native-hook-removal-finish-report-v1"
+        assert command == "hook-removal-sweep"
+        args = request["finish_report"]
+        assert args["retain_existing"] is False
+        finalized.append(args)
+        if reply_lost:
+            return None
+        return {
+            "dry_run": False,
+            "status": "removed",
+            "removed_hook_count": 1,
+            "affected_harness_count": 1,
+            "remaining": [],
+            "harnesses": args["harnesses"],
+            "backup_dir": None,
+            "backups": [],
+            "reinstall_command": hook_removal.REINSTALL_COMMAND,
+        }
+
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
+    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: ({"adapter_uninstall": "ok"}, []))
+    monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", finish)
+    monkeypatch.setattr(hook_removal, "full_removal_report", lambda *_a, **_k: {})
+    monkeypatch.setattr(hook_removal, "finalize_backups", lambda *_a, **_k: pytest.fail("backup finalization replayed"))
+    monkeypatch.setattr(
+        hook_removal,
+        "removal_report",
+        lambda *_args: {"status": "removed", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []},
+    )
+
+    report = remove_all_guard_hooks(context=context, store=cast("GuardStore", object()))
+    assert len(finalized) == 1
+    assert report["status"] == ("partial" if reply_lost else "removed")
+    assert report["harnesses"] == finalized[0]["harnesses"]
+    assert report["backups"] == []
 
 
 def test_native_target_preserves_managed_uninstall_fields_and_failure(
