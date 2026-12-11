@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from codex_plugin_scanner.guard import native_payload_facts
+from codex_plugin_scanner.guard import hook_execution_environment, native_payload_facts
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
@@ -93,6 +93,8 @@ def test_cold_cli_lookup_deadline_stays_within_the_harness_budget(monkeypatch, h
 
 
 def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monkeypatch):
+    for name in hook_execution_environment.LIBRARY_SEARCH_PATH_NAMES:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOOK_FIXTURE_PRIVATE", "fixture-value")
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.quotePath")
@@ -127,8 +129,13 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
 
 
 def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_large(monkeypatch):
-    payload = {**_PAYLOAD, "eventName": "x" * (60 * 1024)}
-    monkeypatch.setenv("NODE_OPTIONS", "x" * (455 * 1024))
+    payload = {"hook_event_name": "PreToolUse", "eventName": ""}
+    payload["eventName"] = "x" * (64 * 1024 - len(json.dumps(payload)))
+    inputs = {"NODE_OPTIONS": ""}
+    inputs["NODE_OPTIONS"] = "x" * (448 * 1024 - len(json.dumps(inputs)))
+    monkeypatch.setattr(
+        hook_execution_environment, "cli_hook_environment_inputs", lambda: (inputs, {"test": "identity"})
+    )
 
     def answer(_feature, _command, request, **_kwargs):
         assert isinstance(request, RequestWithFeatures)
