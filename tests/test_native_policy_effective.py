@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -13,6 +13,8 @@ from codex_plugin_scanner.guard import native_policy_effective as client
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.store import GuardStore
 
 
 @pytest.fixture(autouse=True)
@@ -238,6 +240,88 @@ def test_publish_returns_the_policy_and_the_views_rust_derived(monkeypatch, tmp_
     assert fields["blocked_request_mode"] == "ask"
     assert fields["managed_policy_status"] == config.managed_policy_status
     assert "managed_policy_hash" in fields
+
+
+def test_publication_requests_watch_stamps_and_a_managed_view_together(monkeypatch, tmp_path: Path) -> None:
+    structured = {
+        "managed_policy_status": None,
+        "managed_policy_hash": None,
+        "managed_locked_settings": [],
+        "managed_policy": None,
+    }
+    views = {
+        **_VIEWS,
+        "publication_settings": {
+            "structured_output": structured,
+            "watch_ends": {"protection_posture": 100, "harnesses": {"codex": 50}},
+        },
+    }
+    seen = _install(monkeypatch, {"ok": True, "policy": {}, "views": views}, status=_PUBLISH_STATUS)
+    config = GuardConfig(
+        guard_home=tmp_path,
+        workspace=None,
+        watch_auto_revert_hours=2,
+        watch_entered_at="2024-01-01T00:00:00Z",
+    )
+    _, _, _, settings = client.compose_native_publication_with_settings((config,))
+    assert settings == client.PublicationSettings(structured, (100, {"codex": 50}))
+    requested = seen[0]["configs"][0]["publication_settings"]
+    assert requested["structured_output"]["managed_policy"] is None
+    assert requested["watch"]["auto_revert_hours"] == 2
+    assert requested["watch"]["watch_entered_at"] == "2024-01-01T00:00:00Z"
+
+
+def test_optional_publication_settings_leave_room_for_the_policy(monkeypatch, tmp_path: Path) -> None:
+    seen = _install(monkeypatch, {"ok": True, "policy": {}, "views": _VIEWS}, status=_PUBLISH_STATUS)
+    config = GuardConfig(guard_home=tmp_path, workspace=None)
+    policy_config = client._config_fields(config)
+    config_size = len(json.dumps([policy_config], separators=(",", ":"), default=client._json_default))
+    monkeypatch.setattr(client, "_CONFIG_BUDGET_BYTES", config_size)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.harness_posture.compose_watch_revert_deadlines",
+        lambda _: (None, {}),
+    )
+
+    _, _, _, settings = client.compose_native_publication_with_settings((config,), observed={})
+
+    assert "publication_settings" not in seen[0]["configs"][0]
+    assert settings.watch_ends == (None, {})
+
+
+@pytest.mark.parametrize("older_peer", [False, True])
+def test_publisher_uses_legacy_views_only_when_the_old_reply_omits_settings(
+    monkeypatch, tmp_path: Path, older_peer: bool
+) -> None:
+    views = dict(_VIEWS)
+    if not older_peer:
+        views["publication_settings"] = {"structured_output": None, "watch_ends": None}
+    _install(monkeypatch, {"ok": True, "policy": {}, "views": views}, status=_PUBLISH_STATUS)
+    config = GuardConfig(guard_home=tmp_path, workspace=None)
+    monkeypatch.setattr("codex_plugin_scanner.guard.config.load_guard_config", lambda *args, **kwargs: config)
+    legacy_calls = []
+
+    def legacy_structured(_configs):
+        legacy_calls.append("structured")
+        return {"managed_policy": None}
+
+    def legacy_watch(_configs):
+        legacy_calls.append("watch")
+        return 100, {"codex": 50}
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_structured.uniform_structured_output_view",
+        legacy_structured,
+    )
+    monkeypatch.setattr("codex_plugin_scanner.guard.harness_posture.compose_watch_revert_deadlines", legacy_watch)
+    store = cast("GuardStore", SimpleNamespace(guard_home=tmp_path, read_observed_mcp_tool_actions=dict))
+    publisher = NativePolicySnapshotPublisher(store=store)
+    try:
+        assert publisher._compiled_effective_policy() == {}
+        assert legacy_calls == (["structured", "watch"] if older_peer else [])
+        assert publisher._compiled_structured_output_view == ({"managed_policy": None} if older_peer else None)
+        assert publisher._compiled_watch_ends == ((100, {"codex": 50}) if older_peer else None)
+    finally:
+        publisher.close()
 
 
 def test_publish_needs_its_own_capability(monkeypatch, tmp_path: Path) -> None:

@@ -15,6 +15,8 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping
+from contextlib import suppress
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from .native_policy_snapshot_constants import NativePolicySnapshotError
@@ -37,6 +39,9 @@ _INVALID = "native_policy_effective_invalid"
 # A publication adds up to six bound harness views of at most 256 KiB each to
 # a composed policy that alone may fill the default reply cap.
 _PUBLISH_VIEW_BYTES = 2 * 1024 * 1024
+# The native request allows 4 MiB of configs and two resident replies of
+# observed choices. Optional views must never crowd out the policy itself.
+_CONFIG_BUDGET_BYTES = 4 * 1024 * 1024
 # The composer is a pure function of one binary and its request. An unchanged
 # request against that same digest must not respawn the runtime.
 _MEMO_LIMIT = 32
@@ -102,20 +107,49 @@ def _call(
     observed: Mapping[str, object] | None = None,
     deadline_monotonic: float | None = None,
     guard_home: Path | None = None,
+    publication_settings: bool = False,
 ) -> dict[str, Any]:
     from .native_resident_command import resident_command_answer
     from .native_runtime import _MAX_RESPONSE_BYTES, _run_native_process
 
+    configs = tuple(configs)
+    fields = [_config_fields(config) for config in configs]
+    if publication_settings:
+        from .harness_posture import watch_deadline_input
+        from .native_policy_snapshot_direct_lane_structured import structured_output_view
+
+        for config, packed in zip(configs, fields, strict=True):
+            try:
+                watch = watch_deadline_input(cast("GuardConfig", config))
+                _ = json.dumps(watch, allow_nan=False)
+            except (OSError, RuntimeError, TypeError, ValueError):
+                watch = None
+            packed["publication_settings"] = {
+                "structured_output": structured_output_view(config),
+                "watch": watch,
+            }
     request: dict[str, object] = {
         "schema": POLICY_EFFECTIVE_SCHEMA,
         "op": op,
         "guard_config": guard_config,
-        "configs": [_config_fields(config) for config in configs],
+        "configs": fields,
     }
     if observed is not None:
         request["observed"] = dict(observed)
     try:
         text = json.dumps(request, separators=(",", ":"), default=_json_default)
+        if (
+            publication_settings
+            and len(text) > _CONFIG_BUDGET_BYTES
+            and (
+                observed is None
+                or len(text) > _CONFIG_BUDGET_BYTES + 2 * _MAX_RESPONSE_BYTES
+                or len(json.dumps(fields, separators=(",", ":"), default=_json_default)) > _CONFIG_BUDGET_BYTES
+            )
+        ):
+            for packed in fields:
+                packed.pop("publication_settings", None)
+            text = json.dumps(request, separators=(",", ":"), default=_json_default)
     except (TypeError, ValueError) as error:
         raise NativePolicySnapshotError("native_policy_snapshot_policy_invalid") from error
     deadline = time.monotonic() + POLICY_EFFECTIVE_TIMEOUT_SECONDS
@@ -273,6 +307,57 @@ def compose_native_publication(
     all three from the same request.
     """
 
+    policy, blocked_mode, harnesses, _settings = _compose_publication(
+        configs,
+        observed=observed,
+        deadline_monotonic=deadline_monotonic,
+        guard_home=guard_home,
+        publication_settings=False,
+    )
+    return policy, blocked_mode, harnesses
+
+
+@dataclass(frozen=True, slots=True)
+class PublicationSettings:
+    structured_output: dict[str, object] | None
+    watch_ends: tuple[int | None, dict[str, int]] | None
+
+
+def compose_native_publication_with_settings(
+    configs: tuple[GuardConfig, ...],
+    *,
+    observed: Mapping[str, object] | None = None,
+    guard_home: Path | None = None,
+) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings]:
+    policy, blocked_mode, harnesses, settings = _compose_publication(
+        configs,
+        observed=observed,
+        deadline_monotonic=None,
+        guard_home=guard_home,
+        publication_settings=True,
+    )
+    if settings is None:
+        from .config_file_io import ConfigFileTrustError
+        from .harness_posture import compose_watch_revert_deadlines
+        from .native_policy_snapshot_direct_lane_structured import uniform_structured_output_view
+
+        # Older native composers do not return publication settings.
+        structured_output = uniform_structured_output_view(configs)
+        watch_ends = None
+        with suppress(ConfigFileTrustError, OSError, RuntimeError, ValueError):
+            watch_ends = compose_watch_revert_deadlines(configs)
+        settings = PublicationSettings(structured_output, watch_ends)
+    return policy, blocked_mode, harnesses, settings
+
+
+def _compose_publication(
+    configs: tuple[GuardConfig, ...],
+    *,
+    observed: Mapping[str, object] | None,
+    deadline_monotonic: float | None,
+    guard_home: Path | None,
+    publication_settings: bool,
+) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings | None]:
     if not configs or any(isinstance(config, Mapping) for config in configs):
         raise NativePolicySnapshotError("native_policy_snapshot_policy_invalid")
     response = _call(
@@ -282,10 +367,32 @@ def compose_native_publication(
         observed=observed,
         deadline_monotonic=deadline_monotonic,
         guard_home=guard_home,
+        publication_settings=publication_settings,
     )
     views = response["views"]
     return (
         cast("dict[str, object]", response["policy"]),
         cast("str | None", views.get("blocked_request_mode")),
         cast("dict[str, object]", views["mcp_relay_harnesses"]),
+        _publication_settings(views["publication_settings"]) if "publication_settings" in views else None,
     )
+
+
+def _publication_settings(value: object) -> PublicationSettings:
+    if not isinstance(value, dict) or set(value) != {"structured_output", "watch_ends"}:
+        raise NativePolicySnapshotError(_INVALID)
+    structured = value["structured_output"]
+    if structured is not None and not isinstance(structured, dict):
+        raise NativePolicySnapshotError(_INVALID)
+    watch = value["watch_ends"]
+    if watch is None:
+        return PublicationSettings(structured, None)
+    if not isinstance(watch, dict) or set(watch) != {"protection_posture", "harnesses"}:
+        raise NativePolicySnapshotError(_INVALID)
+    posture = watch["protection_posture"]
+    harnesses = watch["harnesses"]
+    if not (posture is None or type(posture) is int) or not isinstance(harnesses, dict):
+        raise NativePolicySnapshotError(_INVALID)
+    if not all(isinstance(harness, str) and type(end) is int for harness, end in harnesses.items()):
+        raise NativePolicySnapshotError(_INVALID)
+    return PublicationSettings(structured, (posture, harnesses))
