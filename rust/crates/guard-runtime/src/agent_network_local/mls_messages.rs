@@ -89,10 +89,11 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             Err(_) => return (400, json!({"error":"network_context_package_invalid"})),
         },
         EncryptionInput::ContextDocuments(draft) => {
-            let mut delivery = match super::super::context_documents::prepare(&network_id, draft, &group) {
-                Ok(delivery) => delivery,
-                Err(error) => return (400, json!({"error":error})),
-            };
+            let mut delivery =
+                match super::super::context_documents::prepare(&network_id, draft, &group) {
+                    Ok(delivery) => delivery,
+                    Err(error) => return (400, json!({"error":error})),
+                };
             let serialized = serde_json::to_vec(&delivery);
             delivery.content_key.zeroize();
             match serialized {
@@ -101,7 +102,9 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             }
         }
     };
-    if recipient.is_some() && plaintext.len() > guard_contracts::AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES {
+    if recipient.is_some()
+        && plaintext.len() > guard_contracts::AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES
+    {
         return (
             400,
             json!({"error":"network_context_ciphertext_too_large",
