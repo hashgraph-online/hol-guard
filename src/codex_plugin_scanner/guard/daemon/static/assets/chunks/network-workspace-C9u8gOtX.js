@@ -1,5 +1,134 @@
-import { r as reactExports, j as jsxRuntimeExports, B as Badge, A as ActionButton, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, o as ask, s as submitAgentNetworkHookEffect, q as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, t as fetchSettings, u as previewAgentNetworkContext, v as updateAgentNetworkContextProposal, w as connectAgentNetworkEnrollment, x as checkAgentNetworkEnrollment, y as confirmAgentNetworkEnrollment, z as quoteAgentNetworkEnrollment, C as AgentNetworkEnrollmentConflictError, D as createAgentNetworkJoinRequest, E as joinAgentNetwork, F as prepareAgentNetworkInvite, G as refreshAgentNetworkKeys, I as listAgentNetworkMembershipUpdates, J as applyAgentNetworkMembershipUpdate, K as connectAgentNetworkRelay, L as fetchAgentNetworkStatus, M as fetchAgentNetworkContextProposals, N as fetchAgentNetworkAgents, O as fetchAgentNetworkAudit, P as fetchAgentNetworkRecovery, Q as fetchAgentNetworkWork, R as EmptyState, W as WorkspacePageHeader, T as HiMiniBeaker, U as HiMiniLockClosed, V as HiMiniShieldCheck, X as SectionLabel, Y as updateAgentNetworkWork, Z as registerAgentNetworkAgent, $ as updateAgentNetworkAgent, a0 as acknowledgeAgentNetworkRecovery, a1 as createAgentNetwork } from "../guard-dashboard.js";
+import { r as reactExports, o as fetchAgentNetworkWork, j as jsxRuntimeExports, A as ActionButton, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as connectAgentNetworkEnrollment, z as checkAgentNetworkEnrollment, C as confirmAgentNetworkEnrollment, D as quoteAgentNetworkEnrollment, E as AgentNetworkEnrollmentConflictError, F as createAgentNetworkJoinRequest, G as joinAgentNetwork, I as prepareAgentNetworkInvite, J as refreshAgentNetworkKeys, K as listAgentNetworkMembershipUpdates, L as applyAgentNetworkMembershipUpdate, M as connectAgentNetworkRelay, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as EmptyState, W as WorkspacePageHeader, V as HiMiniBeaker, X as HiMiniLockClosed, Y as HiMiniShieldCheck, Z as SectionLabel, $ as registerAgentNetworkAgent, a0 as updateAgentNetworkAgent, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-NkBxSRHd.js";
+const controls = {
+  awaiting_approval: ["cancel"],
+  approved: ["cancel"],
+  running: ["pause", "stop"],
+  paused: ["stop", "cancel"],
+  completed: [],
+  canceled: [],
+  stopped: [],
+  expired: []
+};
+const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
+function NetworkWorkRow({ work, busy, onAction, now = Date.now() }) {
+  const deadline = Date.parse(work.deadline_at);
+  const available = controls[work.state] ?? [];
+  const overdue = available.length > 0 && deadline <= now;
+  const actions = overdue ? [...available, "expire"] : available;
+  let tone = "info";
+  if (work.state === "completed") tone = "green";
+  else if (overdue || work.state === "awaiting_approval") tone = "amber";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "break-all text-brand-dark", children: work.work_id }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
+        work.mode === "run" ? "Run" : "Plan",
+        " · ",
+        work.budget_units.toLocaleString(),
+        " budget ",
+        work.budget_units === 1 ? "unit" : "units"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
+        overdue ? "Deadline passed" : "Deadline",
+        " · ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: work.deadline_at, children: Number.isFinite(deadline) ? new Date(deadline).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" }) : "Unavailable" })
+      ] }),
+      work.result_digest && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-2 text-sm text-slate-700", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer", children: "Result digest" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "select-all break-all", children: work.result_digest })
+      ] })
+    ] }),
+    actions.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2 sm:max-w-[55%] sm:justify-end", children: actions.map((action) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ActionButton,
+      {
+        disabled: busy,
+        variant: "outline",
+        "aria-label": labels[action] + " " + work.work_id,
+        onClick: () => onAction(action),
+        children: labels[action]
+      },
+      action
+    )) })
+  ] });
+}
+function NetworkWorkPanel({ active }) {
+  const [items, setItems] = reactExports.useState(null);
+  const [pending, setPending] = reactExports.useState(true);
+  const [changing, setChanging] = reactExports.useState(false);
+  const [loadFailed, setLoadFailed] = reactExports.useState(false);
+  const [changeFailed, setChangeFailed] = reactExports.useState(false);
+  const [revision, setRevision] = reactExports.useState(0);
+  const [, tick] = reactExports.useState(0);
+  const now = Date.now();
+  const nextDeadline = active ? items?.reduce((next, work) => {
+    const deadline = Date.parse(work.deadline_at);
+    return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;
+  }, Infinity) : void 0;
+  reactExports.useEffect(() => {
+    if (nextDeadline === void 0 || !Number.isFinite(nextDeadline)) return;
+    const delay = Math.max(0, Math.min(nextDeadline - Date.now(), 2147483647));
+    const timer = window.setTimeout(() => tick((value) => value + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [nextDeadline, now]);
+  reactExports.useEffect(() => {
+    if (!active || changing) return;
+    setPending(true);
+    let current = true;
+    void fetchAgentNetworkWork().then((response) => {
+      if (current) {
+        setItems(response.items);
+        setLoadFailed(false);
+      }
+    }).catch(() => {
+      if (current) {
+        setItems(null);
+        setLoadFailed(true);
+      }
+    }).finally(() => {
+      if (current) setPending(false);
+    });
+    return () => {
+      current = false;
+    };
+  }, [active, changing, revision]);
+  async function change(id, action) {
+    setPending(true);
+    setChanging(true);
+    setChangeFailed(false);
+    try {
+      await updateAgentNetworkWork(id, action);
+    } catch {
+      setChangeFailed(true);
+    }
+    setChanging(false);
+    setRevision((value) => value + 1);
+  }
+  if (!active) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", "aria-busy": pending, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending, variant: "quiet", onClick: () => {
+      setChangeFailed(false);
+      setPending(true);
+      setRevision((value) => value + 1);
+    }, children: pending ? "Checking work…" : "Refresh work" }),
+    loadFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: "Guard could not load work. Refresh to check the latest state." }),
+    changeFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: "Guard could not confirm the change. Check the latest state before trying again." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", className: "text-sm text-slate-600", children: items?.length === 0 && "No delegated work has been requested." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-200", children: items?.map((work) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      NetworkWorkRow,
+      {
+        work,
+        busy: pending,
+        now,
+        onAction: (action) => void change(work.work_id, action)
+      },
+      work.work_id
+    )) })
+  ] });
+}
 const deliveryLabels = {
   accepted: "Accepted by the relay",
   acknowledged: "Received by the recipient",
@@ -1184,11 +1313,10 @@ function NetworkWorkspace(props) {
   const [message, setMessage] = reactExports.useState(null);
   const [statusUnavailable, setStatusUnavailable] = reactExports.useState(false);
   const [proposals, setProposals] = reactExports.useState([]);
-  const [workItems, setWorkItems] = reactExports.useState([]);
   const [agents, setAgents] = reactExports.useState([]);
   const [audit, setAudit] = reactExports.useState([]);
   const [recovery, setRecovery] = reactExports.useState(null);
-  const collectionRequests = reactExports.useRef({ status: 0, proposals: 0, agents: 0, audit: 0, recovery: 0, work: 0 });
+  const collectionRequests = reactExports.useRef({ status: 0, proposals: 0, agents: 0, audit: 0, recovery: 0 });
   const readingProposals = reactExports.useRef(false);
   const [registering, setRegistering] = reactExports.useState(false);
   const [agentForm, setAgentForm] = reactExports.useState({ agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" });
@@ -1304,13 +1432,6 @@ function NetworkWorkspace(props) {
       if (request === collectionRequests.current.recovery) setRecovery(value);
     }).catch(() => setMessage("Guard could not read Network recovery state."));
   }, [props.alphaEligible, props.enabled]);
-  reactExports.useEffect(() => {
-    if (!props.alphaEligible || !props.enabled || activeTab !== "work") return;
-    const request = ++collectionRequests.current.work;
-    void fetchAgentNetworkWork().then((response) => {
-      if (request === collectionRequests.current.work) setWorkItems(response.items);
-    }).catch(() => setMessage("Guard could not read delegated work."));
-  }, [activeTab, props.alphaEligible, props.enabled]);
   if (!props.alphaEligible || !props.enabled) return /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyState, { title: props.alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build", body: props.alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.", tone: "teach", action: props.alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0 });
   const tabs = [
     ["activity", "Activity"],
@@ -1346,22 +1467,9 @@ function NetworkWorkspace(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: activeTab === "activity" ? "Encrypted activity, at a glance" : activeTab === "agents" ? "Members and trust" : activeTab === "context" ? "Quarantined context proposals" : activeTab === "work" ? "Bounded delegation" : activeTab === "policies" ? "Admission policy" : "Local audit" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: activeTab === "activity" ? "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states." : activeTab === "agents" ? "Verify fingerprints and capabilities before an agent can share context." : activeTab === "context" ? "Review packages from verified Network members before keeping them in CIGAR." : activeTab === "work" ? "Every Plan or Run has a capability pack, budget, deadline, pause, and stop control." : activeTab === "policies" ? "Choose who may join, what may be shared, and which actions require approval." : "Receipts contain decisions and digests without conversation content." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: activeTab === "activity" ? "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states." : activeTab === "agents" ? "Verify fingerprints and capabilities before an agent can share context." : activeTab === "context" ? "Review packages from verified Network members before keeping them in CIGAR." : activeTab === "work" ? "Work across this device. Changes update the local record. Check the executor before assuming a running task has stopped." : activeTab === "policies" ? "Choose who may join, what may be shared, and which actions require approval." : "Receipts contain decisions and digests without conversation content." }),
       activeTab === "context" && selectedNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id) : null,
-      activeTab === "work" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-5 space-y-3", children: workItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No delegated work has been requested." }) : workItems.map((work) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl border border-slate-200 p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: work.work_id }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs text-slate-500", children: [
-            work.mode,
-            " · budget ",
-            work.budget_units,
-            " · deadline ",
-            work.deadline_at
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: work.state === "completed" ? "success" : work.state === "awaiting_approval" ? "warning" : "info", children: work.state })
-        ] }),
-        work.state === "awaiting_approval" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void updateAgentNetworkWork(work.work_id, "cancel").then(() => setWorkItems((items) => items.map((item) => item.work_id === work.work_id ? { ...item, state: "canceled" } : item))), children: "Cancel" }) : null
-      ] }) }, work.work_id)) }) : null
+      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { active: activeTab === "work" })
     ] }),
     activeTab === "agents" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-slate-300 p-4", children: [

@@ -144,7 +144,7 @@ fn matching_action(fresh: &Map<String, Value>, stored: &Map<String, Value>) -> b
 ///
 /// An empty answer is the hook pipeline's "nothing to say about this": there
 /// is no decision to disagree with, so the stored allow stands.
-fn fresh_allow_authorized(fresh_review: &Value) -> bool {
+pub(crate) fn fresh_allow_authorized(fresh_review: &Value) -> bool {
     let Some(review) = fresh_review.as_object() else {
         return false;
     };

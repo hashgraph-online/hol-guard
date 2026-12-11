@@ -10,17 +10,22 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
+from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
 from codex_plugin_scanner.guard.cli import commands_support_hook_payload as hook_payload_support
 from codex_plugin_scanner.guard.cli.commands_support_hook_payload import (
     _action_envelope_json,
     _hook_action_envelope,
 )
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterError
 from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
+
+
+def revalidate_codex_live_allow(*args, **kwargs) -> bool:
+    review = revalidation_module.review_codex_live_allow(*args, **kwargs)
+    return review is not None and hook_compose.legacy_live_allow_authorized(review, kwargs.get("guard_home"))
 
 
 def _raw_input_runtime() -> SimpleNamespace:
@@ -45,12 +50,13 @@ def native_live_allow(
     queries are routed to the session home instead.
     """
 
-    compose = revalidation_module.native_hook_compose
-    monkeypatch.setattr(
-        revalidation_module,
-        "native_hook_compose",
-        lambda kind, fields, *, guard_home: compose(kind, fields, guard_home=_native_context_home),
-    )
+    compose = hook_compose.native_hook_compose
+
+    def session_compose(kind, fields, *, guard_home):
+        return compose(kind, fields, guard_home=_native_context_home)
+
+    monkeypatch.setattr(revalidation_module, "native_hook_compose", session_compose)
+    monkeypatch.setattr(hook_compose, "native_hook_compose", session_compose)
     precheck = revalidation_module._native_precheck
 
     def session_precheck(facts, hook_payload, *, workspace, home_dir, guard_home):

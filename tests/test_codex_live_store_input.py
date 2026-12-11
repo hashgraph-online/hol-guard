@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from tests.test_codex_live_decision_revalidation import _raw_input_runtime
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
@@ -28,6 +27,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
 ) -> None:
     hook_input = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
     hook_payload = {"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}}
+    verdict = {"decision": "allow"}
     runtime = _raw_input_runtime()
     reviewed = []
     projection = {
@@ -51,17 +51,18 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
 
     def reviewer(payload, workspace, claimed_hash, request_id):
         reviewed.append((payload, workspace, claimed_hash, request_id))
-        return {}
+        return verdict
 
     def no_legacy_decode(_payload):
         pytest.fail("The Python payload decoder ran after native decoding")
 
+    def unexpected_settlement(*_args, **_kwargs):
+        pytest.fail("The fresh review called the legacy verdict operation")
+
     monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: runtime)
     monkeypatch.setattr(revalidation_module, "_call", precheck)
     monkeypatch.setattr(revalidation_module, "_hook_payload", no_legacy_decode)
-    monkeypatch.setattr(
-        revalidation_module, "native_hook_compose", lambda *_args, **_kwargs: {"fresh_allow_authorized": True}
-    )
+    monkeypatch.setattr(revalidation_module, "native_hook_compose", unexpected_settlement)
     prepared = (
         {
             "precheck": {
@@ -73,7 +74,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
         if prepared_by_store
         else None
     )
-    assert revalidate_codex_live_allow(
+    reviewed_verdict = revalidation_module.review_codex_live_allow(
         {"workspace": str(tmp_path)},
         {"hook_input": hook_input},
         home_dir=tmp_path,
@@ -82,4 +83,5 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
         authority_resolved=True,
         prepared=prepared,
     )
+    assert reviewed_verdict == verdict
     assert reviewed == [(hook_payload, tmp_path, "fixture-approval-hash", "fixture-request")]

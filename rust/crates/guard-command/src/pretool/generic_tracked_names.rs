@@ -27,7 +27,7 @@ impl GenericSignals {
         if self.sensitive_target
             && !self.non_path_sensitive_target
             && !self.declares_secret_object
-            && self.names_only_tracked_documents(decision, context.cwd)
+            && self.names_only_tracked_documents(decision, context)
         {
             self.sensitive_target = false;
             self.independent_sensitive_target = false;
@@ -39,8 +39,9 @@ impl GenericSignals {
     fn names_only_tracked_documents(
         &self,
         decision: Option<&Result<PreToolDecisionV1, String>>,
-        cwd: Option<&str>,
+        context: PathContext<'_>,
     ) -> bool {
+        let cwd = context.cwd;
         let paths_proven = self
             .path_values
             .iter()
@@ -73,11 +74,29 @@ impl GenericSignals {
                 None,
             );
             let listing = crate::pretool::search_scope_tracked::listing::listing_only(model);
-            let words: Vec<&String> = command_words(model).collect();
-            let command = crate::pretool::source_file_words::without_source_file_names(
+            let mut words: Vec<&String> = command_words(model).collect();
+            let mut command = crate::pretool::source_file_words::without_source_file_names(
                 command.to_owned(),
                 &words,
             );
+            if !moves && decision.explicitly_benign && decision.decision == "allow" {
+                for segment in &model.segments {
+                    if crate::pretool::source_reads::source_glob_read_segment(segment, context) {
+                        for word in segment
+                            .arguments
+                            .iter()
+                            .filter(|word| word.contains(['*', '?']))
+                        {
+                            if let Some(at) = names::standalone(&command, word) {
+                                command.replace_range(at..at + word.len(), " ");
+                                // Only this argument was proven. A duplicate in
+                                // another segment still needs its own proof.
+                                words.retain(|other| !std::ptr::eq(*other, word));
+                            }
+                        }
+                    }
+                }
+            }
             without_tracked_words(&command, words, cwd, moves, &refs, templates, listing)
                 .is_some_and(|rest| !sensitive_command_input(&rest))
         }
@@ -144,3 +163,49 @@ fn writes_unproven_body(map: &serde_json::Map<String, Value>) -> bool {
 
 /// The destination keys of the whole-file writes hosts send.
 const WRITE_PATH_KEYS: [&str; 4] = ["file_path", "filePath", "path", "target_file"];
+
+#[cfg(all(test, unix))]
+#[test]
+fn checked_globs_leave_only_unproven_words_for_the_tracked_document_screen() {
+    // A hidden temporary ancestor would independently refuse this read.
+    let root = tempfile::Builder::new()
+        .prefix("reader-fixture-")
+        .tempdir()
+        .unwrap();
+    let home = root.path().canonicalize().unwrap();
+    let cwd = home.join("project");
+    std::fs::create_dir_all(cwd.join(".git")).unwrap();
+    std::fs::write(cwd.join("password_form.ts"), "export {};").unwrap();
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: cwd.to_str(),
+        ..Default::default()
+    };
+    assert!(crate::pretool::safe_reads::glob_file_matches("password_*.ts", context).is_some());
+    for (command, cleared) in [
+        ("wc -l password_*.ts", true),
+        ("wc -l password_*.ts && cat password_*.ts", true),
+        ("wc -l password_*.ts && echo password_*.ts", false),
+        ("wc -l password_*.ts && cat .env", false),
+    ] {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.into(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "guard-shell".into(),
+        })
+        .unwrap();
+        let decision = Ok(crate::pretool::pretool_decision(
+            model, "allow", "test", "test",
+        ));
+        let signals = GenericSignals {
+            command: Some(command.into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            signals.names_only_tracked_documents(Some(&decision), context),
+            cleared,
+            "{command}"
+        );
+    }
+}
