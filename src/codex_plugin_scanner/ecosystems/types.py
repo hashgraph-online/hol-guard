@@ -11,6 +11,7 @@ class Ecosystem(str, Enum):
     """Supported plugin ecosystems."""
 
     CODEX = "codex"
+    AGENT_PLUGINS = "agent-plugins"
     CLAUDE = "claude"
     DEEPSEEK_HARNESS = "deepseek-harness"
     GEMINI = "gemini"

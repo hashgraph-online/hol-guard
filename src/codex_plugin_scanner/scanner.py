@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .capabilities import extract_declared_capabilities, limit_capabilities
+from .checks.agent_plugins import check_agent_plugins
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks
 from .checks.code_quality import run_code_quality_checks
@@ -321,7 +322,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
 
-    for package in packages:
+    for package_index, package in enumerate(packages, start=1):
         package_root = package.root_path.resolve()
         if (
             package.ecosystem == Ecosystem.CODEX
@@ -544,18 +545,20 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             categories.append(CategoryResult(name=f"{prefix}Kimi Plugin", checks=kimi_checks))
             processed_packages.append(package)
 
-        if package.ecosystem in {Ecosystem.MCP, Ecosystem.SKILL}:
-            skill_context = resolve_skill_security_context(package_root, options)
-            mcp_context = resolve_mcp_security_context(
-                package_root,
-                options,
-                config_path=package.manifest_path if package.ecosystem is Ecosystem.MCP else None,
+        if package.ecosystem in {Ecosystem.AGENT_PLUGINS, Ecosystem.MCP, Ecosystem.SKILL}:
+            portable = package.ecosystem is Ecosystem.AGENT_PLUGINS
+            mcp_config_path = package.manifest_path if package.ecosystem is Ecosystem.MCP else None
+            if portable:
+                mcp_config_path = package_root / "mcp.json"
+            skill_context = resolve_skill_security_context(
+                package_root, options, skills_path="skills" if portable else None
             )
+            mcp_context = resolve_mcp_security_context(package_root, options, config_path=mcp_config_path)
             security_checks = _maybe_rebase_checks(
                 run_security_checks(
                     package_root,
                     instruction_files=_declared_instruction_files(package_root, package),
-                    mcp_config_path=package.manifest_path if package.ecosystem is Ecosystem.MCP else None,
+                    mcp_config_path=mcp_config_path,
                 )
                 + run_mcp_security_checks(package_root, options, mcp_context),
                 package_root,
@@ -584,10 +587,19 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     )
                     + skill_checks
                 )
-            label = "MCP Server" if package.ecosystem is Ecosystem.MCP else "Agent Skill"
+            compatibility_checks: tuple[CheckResult, ...] = ()
+            if portable:
+                label = "Agent Plugin Compatibility"
+                conformance, integration = check_agent_plugins(package_root, package_index)
+                compatibility_checks = _maybe_rebase_checks(
+                    (conformance,), package_root, scan_root_resolved, needs_rebase
+                )
+                integrations.append(integration)
+            else:
+                label = "MCP Server" if package.ecosystem is Ecosystem.MCP else "Agent Skill"
             categories.extend(
                 (
-                    CategoryResult(name=f"{prefix}{label}", checks=()),
+                    CategoryResult(name=f"{prefix}{label}", checks=compatibility_checks),
                     CategoryResult(name=f"{prefix}Security", checks=security_checks),
                     CategoryResult(name=f"{prefix}Skill Security", checks=skill_checks),
                     CategoryResult(name=f"{prefix}Operational Security", checks=operational_checks),
@@ -595,10 +607,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 )
             )
             processed_packages.append(package)
-            if package.ecosystem is Ecosystem.MCP:
-                integrations.extend(_build_mcp_integration_results(mcp_context, f"mcp:{package_root.name}"))
-            else:
-                integrations.extend(_build_skill_integration_results(skill_context, f"skill:{package_root.name}"))
+            package_label = package_index if portable else package_root.name
+            integration_label = f"{package.ecosystem.value}:{package_label}"
+            if portable or package.ecosystem is Ecosystem.MCP:
+                integrations.extend(_build_mcp_integration_results(mcp_context, integration_label))
+            if portable or package.ecosystem is Ecosystem.SKILL:
+                integrations.extend(_build_skill_integration_results(skill_context, integration_label))
 
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
     score = _score_categories(tuple(categories))
