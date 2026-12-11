@@ -67,7 +67,9 @@ export function isLoopbackOrigin(origin: string): boolean {
     /^127(?:\.\d{1,3}){3}$/.test(host) ||
     host === "0.0.0.0" ||
     host === "[::1]" ||
-    host === "[::]"
+    host === "[::]" ||
+    // An IPv4-mapped 127/8 address parses to `[::ffff:7fXX:XXXX]`; a mapped public address keeps its warning.
+    /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host)
   );
 }
 

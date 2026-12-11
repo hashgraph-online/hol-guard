@@ -24,13 +24,20 @@ import { isLoopbackOrigin } from "./browser-site-line";
     "http://0.0.0.0:3000",
     "http://[::]:3000",
     "http://127.1:3000",
+    "http://[::ffff:127.0.0.1]:3000",
+    "http://[::ffff:127.10.20.30]:3000",
   ]) {
     assert(!at(local).includes("data-browser-plaintext"), `T-BCC-76 ${local}: a page on this computer is not flagged`);
   }
   assert(!at("http://intranet.example.test", ["local_network"]).includes("data-browser-plaintext"), "T-BCC-77: a private-network page is not flagged");
   assert(at("HTTP://shop.example.test").includes("data-browser-plaintext"), "T-BCC-78: the scheme is read without case");
   // A host that only starts or ends like a local name still crosses the network.
-  for (const remote of ["http://localhost.example.test", "http://notlocalhost:3000", "http://127.0.0.1.example.test"]) {
+  for (const remote of [
+    "http://localhost.example.test",
+    "http://notlocalhost:3000",
+    "http://127.0.0.1.example.test",
+    "http://[::ffff:203.0.113.5]:3000",
+  ]) {
     assert(!isLoopbackOrigin(remote), `T-BCC-81 ${remote}: a remote host is not read as this computer`);
     assert(at(remote).includes("data-browser-plaintext"), `T-BCC-81 ${remote}: a remote http page is flagged`);
   }
@@ -44,6 +51,7 @@ import { isLoopbackOrigin } from "./browser-site-line";
   for (const path of [
     "/tmp/profile/Default/Cookies",
     "/tmp/profile/Default/Login Data",
+    "/tmp/profile/Default/Login Data For Account",
     "/tmp/ff/cookies.sqlite",
     "/tmp/ff/logins.json",
     "/tmp/home/.zsh_history",
