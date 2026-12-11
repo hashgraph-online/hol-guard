@@ -28,6 +28,83 @@ def test_hook_readiness_returns_publisher_facts_to_the_native_edge(monkeypatch, 
     worker.prepare_workspace_policy.assert_not_called()
 
 
+@pytest.mark.parametrize("action", ["begin", "wait", "retry"])
+def test_hook_readiness_runs_one_step_requested_by_the_native_edge(monkeypatch, tmp_path: Path, action: str) -> None:
+    workspace = tmp_path / "workspace"
+    proof = {"generation": 1, "policy_digest": "a" * 64, "publication": "b" * 32}
+    publisher = SimpleNamespace(
+        register_workspace=Mock(),
+        start=Mock(),
+        nudge_retry=Mock(),
+        wait_until_ready=Mock(return_value=False),
+        workspace_policy_pending=Mock(return_value=True),
+        workspace_admissible_without_overlay=Mock(return_value=False),
+        current_workspace_readiness_binding=Mock(return_value={"direct_lane_proof": proof}),
+        last_error="native_policy_snapshot_resident_changed",
+        resident_failure_streak=lambda: 2,
+    )
+    worker = SimpleNamespace(
+        _publish_native_policy=True,
+        policy_snapshot_publisher=publisher,
+        prepare_workspace_policy=Mock(),
+        workspace_readiness_facts=Mock(),
+    )
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    monkeypatch.setattr(hook_calls.time, "monotonic", lambda: 100.0)
+    step = {"action": action} if action == "begin" else {"action": action, "wait_ms": 500}
+    deadline = hook_calls.LIBRARY_CALL_DEADLINE.set(100.3)
+    try:
+        result = hook_calls.hook_ready(
+            Mock(),
+            {
+                "workspace": str(workspace),
+                "workspace_preparation_version": 2,
+                "readiness_proof_version": 1,
+                "workspace_convergence": step,
+            },
+        )
+    finally:
+        hook_calls.LIBRARY_CALL_DEADLINE.reset(deadline)
+    assert result["workspace_preparation"] == {
+        "acknowledged": True,
+        "covered_by_ack": False,
+        "overlay_pending": True,
+    }
+    assert result["direct_lane_proof"] == proof
+    assert result["workspace_convergence"]["last_error"] == "native_policy_snapshot_resident_changed"
+    assert result["workspace_convergence"]["resident_failure_streak"] == 2
+    publisher.register_workspace.assert_called_once_with(workspace, deadline=100.3)
+    publisher.start.assert_called_once_with()
+    assert publisher.nudge_retry.call_count == (0 if action == "wait" else 1)
+    if action == "begin":
+        publisher.wait_until_ready.assert_not_called()
+    else:
+        publisher.wait_until_ready.assert_called_once_with(100.3, workspace=workspace)
+    worker.prepare_workspace_policy.assert_not_called()
+    worker.workspace_readiness_facts.assert_not_called()
+
+
+def test_expired_native_readiness_does_not_start_publication(monkeypatch, tmp_path: Path) -> None:
+    publisher = Mock()
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    monkeypatch.setattr(hook_calls.time, "monotonic", lambda: 100.0)
+    deadline = hook_calls.LIBRARY_CALL_DEADLINE.set(99.0)
+    try:
+        result = hook_calls.hook_ready(
+            Mock(),
+            {
+                "workspace": str(tmp_path / "workspace"),
+                "workspace_preparation_version": 2,
+                "workspace_convergence": {"action": "begin"},
+            },
+        )
+    finally:
+        hook_calls.LIBRARY_CALL_DEADLINE.reset(deadline)
+    assert result == {}
+    assert publisher.mock_calls == []
+
+
 @pytest.mark.parametrize("version", [{}, {"readiness_proof_version": 1}, {"readiness_proof_version": True}])
 def test_hook_readiness_only_returns_a_publication_proof_to_the_negotiated_caller(
     monkeypatch, tmp_path: Path, version: dict[str, object]

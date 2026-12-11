@@ -132,6 +132,19 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     native_preparation = type(preparation_version) is int and preparation_version == 1
     deadline = time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
     try:
+        if type(preparation_version) is int and preparation_version == 2:
+            from ..hook_review.hook_worker_readiness import workspace_readiness_step
+
+            caller_deadline = LIBRARY_CALL_DEADLINE.get()
+            if caller_deadline is not None:
+                deadline = min(deadline, caller_deadline)
+            return workspace_readiness_step(
+                server.hook_worker,
+                Path(workspace),
+                args.get("workspace_convergence"),
+                deadline=deadline,
+                include_proof=supports_proof,
+            )
         if native_preparation:
             return server.hook_worker.workspace_readiness_facts(
                 Path(workspace), deadline=deadline, include_proof=supports_proof
