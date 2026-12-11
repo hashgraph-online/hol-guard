@@ -527,6 +527,9 @@ pub(super) fn compose_with(
     for pattern in patterns() {
         lines.push(regex_rule("file-read* file-write*", &pattern));
     }
+    // Crate sources such as `pkcs8`'s `private_key_info.rs` share a name with
+    // the key files those patterns withhold; see `cargo_sources`.
+    lines.extend(super::super::cargo_sources::reopen_rules(&input.exec_roots));
     // The one exception: a committed, secret-free document those patterns
     // name, which the read review already opens. It is reopened for reading
     // only, by its exact canonical path, so writing, replacing or renaming it

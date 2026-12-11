@@ -615,3 +615,37 @@ fn the_reopened_page_cannot_be_swapped_for_another_file() {
     assert!(workspace.join(PAGE).is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A crate that names a module `private_key_info`, as `pkcs8` does, must
+/// compile in a contained `cargo test`: the profile reopens the granted
+/// caches' Rust sources for reading after the credential denials that hide
+/// key-named files, and never for writing.
+#[test]
+fn granted_cargo_caches_reopen_their_rust_sources_after_the_credential_denials() {
+    let caches = super::toolchains::host_cargo_caches();
+    let Some((_, registry)) = caches.iter().find(|(name, _)| *name == "registry") else {
+        return;
+    };
+    let mut value = input("/w/proj");
+    value.exec_roots = vec![registry.clone()];
+    let profile = workspace_profile::compose(&value, &[], &[]).unwrap();
+    let lines: Vec<&str> = profile.lines().collect();
+    let reopen = lines
+        .iter()
+        .position(|line| {
+            line.starts_with("(allow file-read* (regex ")
+                && line.contains(&format!(
+                    "{}/src/",
+                    regex::escape(registry.to_str().unwrap()).replace('\\', "\\\\")
+                ))
+        })
+        .expect("the registry sources are reopened");
+    let denial = lines
+        .iter()
+        .rposition(|line| line.contains("private_key") || line.contains("[pP][rR][iI]"))
+        .expect("the key-name credential denial");
+    assert!(denial < reopen);
+    assert!(!lines[reopen].contains("file-write"));
+    let without = workspace_profile::compose(&input("/w/proj"), &[], &[]).unwrap();
+    assert!(!without.contains("/src/.+"));
+}
