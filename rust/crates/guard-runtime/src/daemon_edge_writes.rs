@@ -300,7 +300,7 @@ pub(super) fn respond(
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
         reads.report_activity();
         let (status, body, no_store) =
-            route_calls::respond(args, &payload, route_calls::call_resident(config, name))?;
+            route_calls::respond_resident(config, reads, name, args, &payload)?;
         return Some((status, body, caller.cors_origin, no_store));
     }
     if request.method == "POST"
