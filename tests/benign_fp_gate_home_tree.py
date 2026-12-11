@@ -51,6 +51,15 @@ def write_home_tree(home: Path) -> None:
     # A plain file beside the checkouts. A middle glob such as `~/Code/*/packages`
     # can never expand through it, so it must not stop that listing.
     _write(home / "Code" / "README.md", "# Checkouts\n")
+    # A crate cargo unpacked into the registry, with the plain files its source
+    # folder keeps beside the index directories.
+    registry = home / ".cargo" / "registry" / "src"
+    crate = registry / "index.crates.io-0123456789abcdef" / "tinyjson-1.0.4"
+    _write(crate / "Cargo.toml", '[package]\nname = "tinyjson"\nversion = "1.0.4"\n')
+    _write(crate / "src" / "lib.rs", "pub mod de;\n")
+    _write(crate / "src" / "de.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
+    _write(registry / ".DS_Store", "\0")
+    _write(registry / "CACHEDIR.TAG", "Signature\n")
     _write(
         home / "Code" / "codegen-lab" / ".cargo" / "config.toml",
         '[build]\njobs = 2\nrustflags = ["-Zcodegen-backend=./backend.so"]\n',
