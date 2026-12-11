@@ -378,7 +378,7 @@ export function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyReq
     try {
       const result = await refreshAgentNetworkKeys(networkId, epoch);
       setRekeyMessage(result.relay_queued
-        ? "The key update is queued for members."
+        ? "The relay queued the update for connected members. Share it from Recent membership updates with other members."
         : "Copy the latest membership update below and share it with each member.");
     } catch {
       setRekeyMessage("Guard could not confirm the key update. Check Recent membership updates before trying again.");
