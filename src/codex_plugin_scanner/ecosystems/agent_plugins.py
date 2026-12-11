@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import suppress
 from pathlib import Path
 
-from ..path_support import read_text_file_within_root, resolves_within_root
+from ..capabilities import CAPABILITY_MANIFEST_KEYS
+from ..path_support import iter_safe_matching_files, read_text_file_within_root, resolves_within_root
+from ..skill_frontmatter import read_skill_metadata
 from .base import iter_safe_recursive_files
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 _SCHEMA = re.compile(r"https://agent-plugins\.org/schemas/[0-9]+\.[0-9]+\.[0-9]+/plugin\.schema\.json")
 _HOST_MANIFEST_DIRECTORIES = frozenset({".codex-plugin", ".claude-plugin", ".kimi-plugin"})
+_MAX_PORTABLE_SKILLS = 1_000
 
 
 def _read_manifest(path: Path) -> dict[str, object]:
@@ -50,6 +54,7 @@ class AgentPluginsAdapter:
         manifest_path = candidate.manifest_path or root / "plugin.json"
         manifest = _read_manifest(manifest_path)
         components: dict[str, tuple[str, ...]] = {}
+        component_manifests: list[dict[str, object]] = []
         for component in ("skills", "assets"):
             path = root / component
             if resolves_within_root(root, path) and path.is_dir():
@@ -57,6 +62,14 @@ class AgentPluginsAdapter:
         mcp = root / "mcp.json"
         if resolves_within_root(root, mcp) and mcp.is_file():
             components["mcp_files"] = ("mcp.json",)
+            component_manifests.append(_read_manifest(mcp))
+        if "skills" in components:
+            for skill in iter_safe_matching_files(root, root / "skills", "*/SKILL.md")[:_MAX_PORTABLE_SKILLS]:
+                with suppress(OSError, ValueError, RuntimeError):
+                    frontmatter = read_skill_metadata(root, skill) or {}
+                    component_manifests.append(
+                        {key: frontmatter[key] for key in CAPABILITY_MANIFEST_KEYS if key in frontmatter}
+                    )
         name = manifest.get("name")
         version = manifest.get("version")
         return NormalizedPackage(
@@ -68,4 +81,5 @@ class AgentPluginsAdapter:
             version=version if isinstance(version, str) else None,
             components=components,
             raw_manifest=manifest,
+            component_manifests=tuple(component_manifests),
         )

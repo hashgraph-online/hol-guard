@@ -247,7 +247,10 @@ def extract_declared_capabilities(packages: Iterable[NormalizedPackage]) -> tupl
                 safe = _safe_scalar(name, key=component, category=component)
                 if safe is not None:
                     values.add(f"component:{component}:{safe}")
-        _extract_manifest(package.raw_manifest, values, state=state)
+        for manifest in (package.raw_manifest, *package.component_manifests):
+            _extract_manifest(manifest, values, state=state)
+            if state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                break
         if state["nodes"] > _MAX_TRAVERSAL_NODES:
             break
         if len(values) >= _MAX_CAPABILITIES:

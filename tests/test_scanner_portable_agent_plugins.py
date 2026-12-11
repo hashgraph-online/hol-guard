@@ -47,9 +47,20 @@ def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
     _write_plugin(tmp_path, version="1.2.0")
     skill = tmp_path / "skills" / "trail-guide"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: trail-guide\ndescription: Read trail maps.\n---\n", encoding="utf-8")
+    (skill / "SKILL.md").write_text(
+        "---\nname: trail-guide\ndescription: Read trail maps.\nallowed-tools: Read Grep\n---\n",
+        encoding="utf-8",
+    )
     (tmp_path / "mcp.json").write_text(
-        '{"mcpServers":{"trails":{"type":"streamable-http","url":"https://example.test/mcp"}}}', encoding="utf-8"
+        json.dumps(
+            {
+                "mcpServers": {
+                    "trails": {"type": "streamable-http", "url": "https://example.test/mcp?area=north"},
+                    "maps": {"type": "stdio", "command": "./bin/maps", "env": {"DEMO_MODE": "sample-value"}},
+                }
+            }
+        ),
+        encoding="utf-8",
     )
     requests = []
 
@@ -64,6 +75,16 @@ def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
     assert result.packages[0].name == "trail-guide"
     assert result.packages[0].version == "1.2.0"
     assert result.packages[0].components == ("mcp_files", "skills")
+    expected = {
+        "commands:./bin/maps",
+        "environment_keys:DEMO_MODE",
+        "network_destinations:https://example.test",
+        "tools:Read",
+        "tools:Grep",
+    }
+    assert expected <= set(result.packages[0].declared_capabilities)
+    assert expected <= set(result.declared_capabilities)
+    assert all("sample-value" not in item and "area=north" not in item for item in result.declared_capabilities)
     assert requests == [{"command": "conformance", "root": str(tmp_path.resolve()), "spec": "agent-plugins-1.0"}]
     assert result.integrations[0].status == "completed"
     assert result.integrations[0].metadata["conformant"] == "true"
