@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.library_calls import REGISTRY, run_library_call
@@ -24,6 +27,7 @@ from codex_plugin_scanner.guard.live_process_identity import (
 )
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.test_codex_live_decision import _seed_resolved_request
 from tests.test_native_review_codex_live_wait import _allow_once
 
 
@@ -53,6 +57,79 @@ def test_malformed_arguments_are_refused(tmp_path: Path) -> None:
     guard_home = tmp_path / "guard"
     assert _call(guard_home, {"request_id": "r-1"})["error"]["message"] == "invalid_arguments"  # type: ignore[index]
     assert _call(guard_home, {"request_id": "", "payload": {}})["error"]["message"] == "invalid_arguments"  # type: ignore[index]
+
+
+def test_native_live_decision_completes_and_replays_a_block_without_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request_id = "request-native-terminal-block"
+    store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="block", with_exact_allow=False)
+
+    def unexpected_call(*_args: object) -> dict[str, object]:
+        return {"status": 503, "body": {"error": "unexpected_worker_call"}, "no_store": True}
+
+    monkeypatch.setitem(REGISTRY, "hook.codex_live_decision", unexpected_call)
+    daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{daemon.port}/v1/requests/{request_id}/live-decision",
+            data=b"{}",
+            headers={
+                "Content-Type": "application/json",
+                "X-Guard-Token": daemon.auth_token,
+            },
+            method="POST",
+        )
+        for replayed in (False, True):
+            with urllib.request.urlopen(request, timeout=5) as response:
+                assert response.status == 200
+                body = json.load(response)
+            assert body["action"] == "block"
+            assert body["completed"] is True
+            assert body["replayed"] is replayed
+        resume = store.get_request_resume(request_id)
+        assert resume is not None
+        assert resume["status"] == "skipped"
+    finally:
+        daemon.stop()
+
+
+def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request_id = "request-native-fresh-review"
+    store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="allow", with_exact_allow=True)
+    payload = {"hook_input": '{"hook_event_name":"PreToolUse"}'}
+    calls: list[dict[str, object]] = []
+
+    def review(_store: GuardStore, args: dict[str, object]) -> dict[str, object]:
+        calls.append(args)
+        return {"status": 409, "body": {"completed": False, "error": "fresh_review_fixture"}, "no_store": False}
+
+    monkeypatch.setitem(REGISTRY, "hook.codex_live_decision", review)
+    daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{daemon.port}/v1/requests/{request_id}/live-decision",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(request, timeout=5)
+        assert refused.value.code == 409
+        with refused.value as response:
+            assert json.load(response) == {"completed": False, "error": "fresh_review_fixture"}
+        assert len(calls) == 1
+        assert calls[0]["request_id"] == request_id
+        assert calls[0]["payload"] == payload
+        resume = store.get_request_resume(request_id)
+        assert resume is not None
+        assert resume["status"] == "pending"
+    finally:
+        daemon.stop()
 
 
 @pytest.mark.parametrize("hook_input", ["approved", "changed-command", "changed-session"])
@@ -121,8 +198,7 @@ def test_live_decision_releases_only_the_approved_codex_action(
         assert resume["status"] == "sent"
         with sqlite3.connect(store.guard_home / "guard.db") as connection:
             (admissions,) = connection.execute(
-                "select count(*) from guard_continuation_effects "
-                "where event_name = 'native-review.call-admitted'"
+                "select count(*) from guard_continuation_effects where event_name = 'native-review.call-admitted'"
             ).fetchone()
         assert admissions == 1
     else:
