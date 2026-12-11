@@ -200,7 +200,10 @@ fn consume_with(
 /// The answer the hook receives spends the approval.
 #[cfg(unix)]
 fn final_answer(ledger: SpendLedger) {
-    assert!(ledger.commit(), "the final answer could not spend its approval");
+    assert!(
+        ledger.commit(),
+        "the final answer could not spend its approval"
+    );
 }
 
 /// Building an answer only looks at the approval: one that then defers to the
