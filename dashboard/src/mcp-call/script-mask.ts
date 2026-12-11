@@ -29,8 +29,6 @@ const URL_AUTHORITY =
 const TEMPLATE_IN_USERINFO = /\$\{/;
 /** A JSON web token: three dot-joined base64url parts, each holding a digit, the last 20 or more long. */
 const JWT = /(?<![A-Za-z0-9_\-.])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\-.])/g;
-/** Spaces and comments, then `(`: the word before it names a called function. */
-const CALL_AFTER = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\(/y;
 
 /** A random-looking word mixes letters and digits; a long name like `get_user_profile_settings` does not. */
 function opaque(word: string): boolean {
@@ -50,8 +48,27 @@ function keyShaped(word: string): boolean {
 
 /** A word right before `(`, even with comments between, names the called function and stays visible. */
 function called(text: string, end: number): boolean {
-  CALL_AFTER.lastIndex = end;
-  return CALL_AFTER.test(text);
+  let at = end;
+  while (at < text.length) {
+    if (/\s/.test(text[at])) {
+      at += 1;
+    } else if (text.startsWith("/*", at)) {
+      const close = text.indexOf("*/", at + 2);
+      if (close < 0) {
+        return false;
+      }
+      at = close + 2;
+    } else if (text.startsWith("//", at)) {
+      const close = text.indexOf("\n", at + 2);
+      if (close < 0) {
+        return false;
+      }
+      at = close + 1;
+    } else {
+      return text[at] === "(";
+    }
+  }
+  return false;
 }
 
 /** Each part of a token is hidden on its own, so its dots stay where they were. */

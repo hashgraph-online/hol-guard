@@ -99,4 +99,9 @@ maskScriptSecrets(`${"a".repeat(200000)}()`);
 maskScriptSecrets("a".repeat(200000));
 assert(Date.now() - started < 2000, "T-SMK 11: a long run of letters stays fast");
 
+// T-SMK-12: many comments after a word are skipped in linear time.
+const commentsStarted = Date.now();
+maskScriptSecrets(`${CALLED}/*${"*//*".repeat(50000)}`);
+assert(Date.now() - commentsStarted < 2000, "T-SMK 12: repeated comments stay fast");
+
 console.log("script-mask tests passed");

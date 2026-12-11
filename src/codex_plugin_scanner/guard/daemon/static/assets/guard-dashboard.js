@@ -14873,7 +14873,6 @@ const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
 const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
 const TEMPLATE_IN_USERINFO = /\$\{/;
 const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
-const CALL_AFTER = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\(/y;
 function opaque(word) {
   return /[A-Za-z]/.test(word) && /\d/.test(word);
 }
@@ -14884,8 +14883,27 @@ function keyShaped(word) {
   return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
 }
 function called(text2, end) {
-  CALL_AFTER.lastIndex = end;
-  return CALL_AFTER.test(text2);
+  let at = end;
+  while (at < text2.length) {
+    if (/\s/.test(text2[at])) {
+      at += 1;
+    } else if (text2.startsWith("/*", at)) {
+      const close = text2.indexOf("*/", at + 2);
+      if (close < 0) {
+        return false;
+      }
+      at = close + 2;
+    } else if (text2.startsWith("//", at)) {
+      const close = text2.indexOf("\n", at + 2);
+      if (close < 0) {
+        return false;
+      }
+      at = close + 1;
+    } else {
+      return text2[at] === "(";
+    }
+  }
+  return false;
 }
 function maskToken(token) {
   const parts = token.split(".");
