@@ -2010,7 +2010,9 @@ mod preview;
 #[path = "hook_evidence_guard_event.rs"]
 mod guard_event;
 
-pub use guard_event::{GuardEventRecord, POLICY_SOURCE_FENCE_WINDOW_EVENT};
+pub use guard_event::{
+    GuardEventRecord, CONTAINED_RUN_FAILED_EVENT, POLICY_SOURCE_FENCE_WINDOW_EVENT,
+};
 
 pub use preview::{
     build_invocation_preview, build_invocation_preview_from_payload, checked_command_from_payload,

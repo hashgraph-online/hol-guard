@@ -56,6 +56,8 @@ use std::sync::TryLockError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+#[path = "hook_evidence_contained_failure.rs"]
+mod contained_failure;
 #[path = "hook_evidence_final_pre_tool.rs"]
 mod final_pre_tool;
 #[path = "hook_evidence_post_tool.rs"]
@@ -138,6 +140,8 @@ pub(crate) enum HookEvidenceWriterActionV1 {
         succeeded: bool,
     },
     SubmitPostToolActivity(post_tool::PostToolActivity),
+    /// A contained run that failed, sent by the workspace sink.
+    SubmitContainedFailure(contained_failure::ContainedFailure),
     /// `submit_native_decision_receipt` (:243).
     SubmitNativeDecisionReceipt {
         receipt: Map<String, Value>,
@@ -442,6 +446,7 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
         HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) => {
             activity.submit(&guard_home, &request.source)
         }
+        HookEvidenceWriterActionV1::SubmitContainedFailure(failure) => failure.submit(&guard_home),
         HookEvidenceWriterActionV1::Start => {
             with_writer(&guard_home, &request.source, stats_payload).map_err(started)
         }

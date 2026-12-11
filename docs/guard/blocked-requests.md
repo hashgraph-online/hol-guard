@@ -42,3 +42,26 @@ contained run prints say so, so an agent can plan around it:
   limit that was hit (a write, a program start, the network, a read, a PTY or
   the Docker socket). The limits stay denied; use a non-interactive form of
   the command, or keep what it needs inside the workspace.
+
+## When a contained run fails before it starts
+
+A contained run can also fail before the command itself starts: Guard could
+not authorize the remaining command, could not read its request, or refused a
+setting the run inherited. The run exits without running anything outside the
+sandbox, and Guard does three things so the failure is never silent:
+
+- the agent receives the reason code and a recovery step: retry once, and if
+  it fails the same way, run `hol-guard doctor` and report the reason code;
+- the activity log gets a failed `PostToolUseFailure` row for the call, tagged
+  with the harness;
+- the local event log gets a `contained_run_failed` event naming the harness,
+  the execution profile (`kind`), the reason code and the exit status.
+
+When the Guard runtime is not running, nothing can be recorded and the agent's
+note says so. Failures that happen before Guard can tell which Guard home the
+run belongs to (a malformed launcher invocation) are not recorded either.
+
+For false-positive triage, group `contained_run_failed` events by reason code,
+kind and harness. A reason code that recurs for one harness on ordinary work is
+a defect in how Guard prepares that harness's contained runs, not a protection
+working as designed.

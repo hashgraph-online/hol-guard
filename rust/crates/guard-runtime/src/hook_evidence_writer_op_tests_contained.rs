@@ -1,0 +1,86 @@
+//! A contained run the sink reports as failed reaches the live writer as a
+//! failed activity and a `contained_run_failed` event, and never starts one.
+
+use serde_json::{json, Value};
+
+use super::{activity_rows, call, store_home};
+
+fn failure(payload: Option<Value>) -> Value {
+    let mut action = json!({
+        "action": "submit_contained_failure",
+        "harness": "omp",
+        "kind": "workspace-contained-v1",
+        "reason_code": "pytest_restricted_external_pythonpath",
+        "exit_code": 126,
+    });
+    if let Some(payload) = payload {
+        action["payload"] = payload;
+    }
+    action
+}
+
+fn call_payload() -> Value {
+    json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "bash",
+        "tool_use_id": "call-1",
+        "tool_input": {"command": "pytest"},
+    })
+}
+
+#[test]
+fn a_contained_failure_is_recorded_as_a_failed_activity_and_an_event() {
+    let home = store_home("writer-op-contained", "record_basic");
+    let started = call(&home, json!({"action": "start"}));
+    assert_eq!(started["status"], json!("ok"));
+
+    let recorded = call(&home, failure(Some(call_payload())));
+    assert_eq!(recorded["status"], json!("ok"), "{recorded}");
+    assert_eq!(recorded["payload"]["queued"], json!(true));
+    assert_eq!(recorded["payload"]["activity_queued"], json!(true));
+
+    let stopped = call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+    assert_eq!(stopped["payload"]["drained"], json!(true));
+    let rows = activity_rows(&home);
+    let rows = rows.as_array().expect("rows");
+    assert_eq!(rows.len(), 1, "one activity row: {rows:?}");
+    assert_eq!(rows[0]["harness"], json!("omp"));
+    assert_eq!(rows[0]["hook_phase"], json!("post_failure"), "{rows:?}");
+}
+
+#[test]
+fn a_failure_without_a_call_still_queues_its_event() {
+    let home = store_home("writer-op-contained-bare", "record_basic");
+    call(&home, json!({"action": "start"}));
+    let recorded = call(&home, failure(None));
+    assert_eq!(recorded["payload"]["queued"], json!(true));
+    assert_eq!(recorded["payload"]["activity_queued"], json!(false));
+    call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+    assert_eq!(activity_rows(&home), json!([]));
+}
+
+#[test]
+fn a_contained_failure_never_starts_a_writer() {
+    let home = store_home("writer-op-contained-idle", "record_basic");
+    let recorded = call(&home, failure(Some(call_payload())));
+    assert_eq!(recorded["payload"]["queued"], json!(false));
+    assert_eq!(recorded["payload"]["activity_queued"], json!(false));
+    let stats = call(&home, json!({"action": "stats"}));
+    assert_eq!(stats["payload"]["started"], json!(false));
+}
+
+#[test]
+fn a_contained_failure_must_name_its_harness_kind_and_reason() {
+    let home = store_home("writer-op-contained-names", "record_basic");
+    for (field, value) in [
+        ("harness", ""),
+        ("kind", "two words"),
+        ("reason_code", &*"x".repeat(129)),
+    ] {
+        let mut action = failure(None);
+        action[field] = Value::String(value.to_owned());
+        let refused = call(&home, action);
+        assert_eq!(refused["status"], json!("error"));
+        assert_eq!(refused["code"], json!("invalid_contained_failure"));
+    }
+}
