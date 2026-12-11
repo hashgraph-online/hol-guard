@@ -99,12 +99,7 @@ impl NativeEvidenceConsumer {
                 ..CommittedBatch::default()
             };
             note_counters(store.guard_home(), queue);
-            return observed.into_wire_with_consumer(
-                queue,
-                acknowledged,
-                Some(self.status(false)),
-                None,
-            );
+            return observed.into_wire_with_consumer(queue, acknowledged, Some(self.status(false)));
         }
 
         let mut state = self.exclusive_until(deadline)?;
@@ -129,7 +124,7 @@ impl NativeEvidenceConsumer {
             && !queue.has_unsettled_work()
             && store.evidence_consumer_binding(publication, true).is_some();
         note_counters(store.guard_home(), queue);
-        outcome.into_wire_with_consumer(queue, acknowledged, Some(self.status(quiesced)), None)
+        outcome.into_wire_with_consumer(queue, acknowledged, Some(self.status(quiesced)))
     }
 
     fn status(&self, quiesced: bool) -> Value {
@@ -138,6 +133,14 @@ impl NativeEvidenceConsumer {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         json!({"quiesced": quiesced, "totals": *totals})
+    }
+
+    pub(super) fn legacy_totals(&self) -> Option<Value> {
+        let totals = self
+            .totals
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        (totals.pages != 0 || totals.records != 0 || totals.failures != 0).then(|| json!(*totals))
     }
 
     fn commit(

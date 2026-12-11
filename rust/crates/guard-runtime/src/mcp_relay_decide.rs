@@ -370,7 +370,7 @@ fn admit(
     let (snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(EVIDENCE_UNDRAINED);
     }
     let session = session_config::session_settings(

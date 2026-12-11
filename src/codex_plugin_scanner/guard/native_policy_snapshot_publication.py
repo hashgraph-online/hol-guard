@@ -356,7 +356,10 @@ class NativePolicySnapshotPublicationMixin:
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
                     consumer_receipt=readiness_lease.confirm_consumer if readiness_lease is not None else None,
-                    consumer_attempt=publisher._record_direct_evidence_consumer_attempt,
+                    consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
+                        publication,
+                        resident_generation=publisher._live_resident_generation() if publication is not None else None,
+                    ),
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None

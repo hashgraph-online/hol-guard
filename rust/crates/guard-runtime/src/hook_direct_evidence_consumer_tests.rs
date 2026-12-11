@@ -128,36 +128,76 @@ fn request(
 #[test]
 fn shutdown_after_a_lost_reply_matches_only_a_submitted_consumer() {
     let fixture = managed_fixture("native-evidence-uncertain-publication");
-    let request = |attempted: &str, previous: Option<&str>| {
+    let request = |attempted: &str, previous: Option<&str>, generation: Option<u64>| {
         let request = serde_json::from_value(json!({
             "guard_home": fixture.store.guard_home(),
             "batch": {
                 "budget_ms": 50,
                 "shutdown": true,
-                "consumer_candidates": {"attempted": attempted, "previous": previous}
+                "consumer_candidates": {
+                    "attempted": attempted,
+                    "previous": previous,
+                    "resident_generation": generation
+                }
             }
         }))
         .unwrap();
         commit_page(&request, &fixture.store)
             .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
     };
-    let legacy = request(FIRST, None).unwrap();
+    assert_eq!(request(FIRST, None, None).unwrap_err(), STALE);
+    assert_eq!(
+        request(FIRST, None, Some(GENERATION + 1)).unwrap_err(),
+        STALE
+    );
+    let legacy = request(FIRST, None, Some(GENERATION)).unwrap();
     assert_eq!(legacy["legacy_quiesced"], true);
+
+    let mut legacy_lane = binding(&fixture, fixture.root.to_str().unwrap());
+    legacy_lane["evidence_drain"] = json!(true);
+    push(&fixture, Some(legacy_lane.clone())).unwrap();
+    write_current_ack(&fixture);
+    assert_eq!(
+        request(FIRST, None, Some(GENERATION)).unwrap_err(),
+        "direct_lane_ack_mismatch"
+    );
+    std::fs::remove_file(ack_path(&fixture)).unwrap();
+    assert!(fixture.store.direct_lane_accepts_emergency_evidence());
+    let producer = fixture.store.direct_evidence().track_producer();
+    assert_eq!(
+        request(FIRST, None, Some(GENERATION)).unwrap()["legacy_quiesced"],
+        false
+    );
+    assert!(!fixture.store.direct_lane_accepts_emergency_evidence());
+    drop(producer);
+    assert_eq!(
+        request(FIRST, None, Some(GENERATION)).unwrap()["legacy_quiesced"],
+        true
+    );
 
     let lease = bind(&fixture, SECOND);
     write_ack(&fixture, SECOND);
     let queue = fixture.store.direct_evidence();
     assert!(queue.offer(json!({"kind": "settled-evidence"})));
-    assert_eq!(request(FIRST, None).unwrap_err(), STALE);
-    assert_eq!(request(SECOND, None).unwrap_err(), STALE);
+    assert_eq!(request(FIRST, None, None).unwrap_err(), STALE);
+    assert_eq!(request(SECOND, None, None).unwrap_err(), STALE);
     assert_eq!(queue.pending_len(), 1);
 
     std::fs::remove_file(ack_path(&fixture)).unwrap();
     drop(lease);
-    let drained = request(FIRST, Some(SECOND)).unwrap();
+    let drained = request(FIRST, Some(SECOND), None).unwrap();
     assert_eq!(drained["consumer"]["quiesced"], true);
     assert_eq!(queue.pending_len(), 0);
-    assert_eq!(request(SECOND, None).unwrap()["consumer"]["quiesced"], true);
+    assert_eq!(
+        request(SECOND, None, None).unwrap()["consumer"]["quiesced"],
+        true
+    );
+
+    push(&fixture, Some(legacy_lane)).unwrap();
+    let legacy = request(SECOND, None, Some(GENERATION)).unwrap();
+    assert_eq!(legacy["legacy_quiesced"], true);
+    assert_eq!(legacy["record_count"], 0);
+    assert_eq!(legacy["native_totals"]["records"], 1);
 }
 
 #[test]

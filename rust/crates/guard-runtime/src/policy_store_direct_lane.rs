@@ -25,6 +25,7 @@ use guard_policy_snapshot::{
     DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -70,6 +71,7 @@ pub(crate) struct DirectLaneBinding {
     pub(crate) harness_postures: Option<BTreeMap<String, String>>,
     pub(crate) local_cli_block_rules: Option<bool>,
     pub(crate) evidence_drain: Option<bool>,
+    legacy_evidence_sealed: AtomicBool,
     evidence_consumer: Option<String>,
     consumer_ack_settle_until: OnceLock<Instant>,
     pub(crate) contained_sink_command: Option<Vec<String>>,
@@ -91,6 +93,12 @@ pub(crate) struct DirectLaneBinding {
     pub(crate) connector_setup_notice: Option<bool>,
     /// Whether the drain skips a direct answer's activity the resident queued.
     pub(crate) resident_activity: Option<bool>,
+}
+
+impl DirectLaneBinding {
+    pub(crate) fn accepts_evidence(&self) -> bool {
+        self.evidence_drain == Some(true) && !self.legacy_evidence_sealed.load(Ordering::SeqCst)
+    }
 }
 
 /// The daemon's policy-integrity key, held only in memory.
@@ -131,6 +139,7 @@ impl DirectLaneBinding {
             harness_postures: None,
             local_cli_block_rules: None,
             evidence_drain: None,
+            legacy_evidence_sealed: AtomicBool::new(false),
             evidence_consumer: None,
             consumer_ack_settle_until: OnceLock::new(),
             contained_sink_command: None,
@@ -193,6 +202,7 @@ impl PolicySnapshotStore {
                 harness_postures: binding.harness_postures,
                 local_cli_block_rules: binding.local_cli_block_rules,
                 evidence_drain: binding.evidence_drain,
+                legacy_evidence_sealed: AtomicBool::new(false),
                 evidence_consumer: binding.evidence_consumer,
                 consumer_ack_settle_until: OnceLock::new(),
                 contained_sink_command: binding.contained_sink_command,
@@ -252,9 +262,8 @@ impl PolicySnapshotStore {
     pub(crate) fn direct_lane_evidence_drain(&self) -> bool {
         self.direct_lane.lock().is_ok_and(|binding| {
             binding
-                .as_ref()
-                .and_then(|binding| binding.evidence_drain)
-                .unwrap_or(false)
+                .as_deref()
+                .is_some_and(DirectLaneBinding::accepts_evidence)
         })
     }
 
@@ -267,6 +276,55 @@ impl PolicySnapshotStore {
                 .is_some(),
             None => self.direct_lane_evidence_drain(),
         }
+    }
+
+    /// Fence new legacy producers only after the publisher's ACK and readiness lease are gone.
+    pub(crate) fn seal_legacy_evidence_for_shutdown(
+        &self,
+    ) -> Result<Option<Arc<DirectLaneBinding>>, DirectLaneDefer> {
+        let binding = self
+            .direct_lane
+            .lock()
+            .map_err(|_| DirectLaneDefer::Unbound)?;
+        if !matches!(
+            self.read_direct_lane_ack(),
+            Err(DirectLaneDefer::AckMissing)
+        ) {
+            return Err(DirectLaneDefer::AckMismatch);
+        }
+        if let Some(binding) = binding.as_ref() {
+            if binding.evidence_consumer.is_some() {
+                return Err(DirectLaneDefer::AckMismatch);
+            }
+            #[cfg(unix)]
+            if binding
+                .workspace_readiness_lease
+                .as_ref()
+                .is_some_and(|lease| readiness_lease::held(&self.state_base, lease))
+            {
+                return Err(DirectLaneDefer::AckMismatch);
+            }
+            binding.legacy_evidence_sealed.store(true, Ordering::SeqCst);
+        }
+        Ok(binding.clone())
+    }
+
+    pub(crate) fn legacy_evidence_seal_holds(
+        &self,
+        sealed: Option<&Arc<DirectLaneBinding>>,
+    ) -> bool {
+        self.direct_lane.lock().is_ok_and(|binding| {
+            let same_binding = match (binding.as_ref(), sealed) {
+                (Some(current), Some(sealed)) => Arc::ptr_eq(current, sealed),
+                (None, None) => true,
+                _ => false,
+            };
+            same_binding
+                && matches!(
+                    self.read_direct_lane_ack(),
+                    Err(DirectLaneDefer::AckMissing)
+                )
+        })
     }
 
     /// The store source the bound daemon's evidence writer runs with, when

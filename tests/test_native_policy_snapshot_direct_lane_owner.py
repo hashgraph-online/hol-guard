@@ -16,6 +16,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher_inputs import NativePolicySnapshotPublisherInputs
 from codex_plugin_scanner.guard.resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -127,6 +128,23 @@ def test_shutdown_drains_the_consumer_accepted_during_a_publication(tmp_path: Pa
         release.set()
         thread.join(timeout=1)
         publisher.close()
+
+
+def test_lost_publication_can_bind_only_one_live_generation(tmp_path: Path) -> None:
+    publisher = NativePolicySnapshotPublisherInputs()
+    publisher.guard_home = tmp_path
+    publisher._last_runtime_status = SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64))
+    runtime = tmp_path / "native-runtime"
+    own = runtime / f"resident-v3-{'a' * 16}"
+    foreign = runtime / f"resident-v3-{'b' * 16}"
+    own.mkdir(parents=True)
+    foreign.mkdir()
+    (foreign / "generation-99.json").touch()
+    assert publisher._live_resident_generation() is None
+    (own / "generation-17.json").touch()
+    assert publisher._live_resident_generation() == 17
+    (own / "generation-18.json").touch()
+    assert publisher._live_resident_generation() is None
 
 
 def test_consumer_publication_yields_the_existing_workspace_readiness_proof(tmp_path: Path, clock: list[int]) -> None:

@@ -368,7 +368,7 @@ fn answer(
     // apply, ahead of the edge's allow and any saved allow; Watch only
     // records it.
     let exact_command_block = store.exact_command_block && !recording_only;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(HookDirectDefer::EvidenceUndrained);
     }
     // The resident owns the direct evidence write. A binding that advertises

@@ -62,6 +62,8 @@ struct ConsumerCandidates {
     attempted: String,
     #[serde(default)]
     previous: Option<String>,
+    #[serde(default)]
+    resident_generation: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,6 +151,9 @@ pub(crate) fn commit_page(
             };
             return queue.consumer.request(store, &accepted, batch, deadline);
         }
+        if candidates.resident_generation != Some(store.evidence_consumer_generation()) {
+            return Err("direct_hook_evidence_consumer_stale".to_owned());
+        }
     }
     if let Some(publication) = &batch.consumer {
         store.require_guard_home(&request.guard_home)?;
@@ -162,6 +167,15 @@ pub(crate) fn commit_page(
     if native && batch.shutdown {
         return Err("direct_hook_evidence_native_consumer".to_owned());
     }
+    let legacy_seal = if batch.consumer_candidates.is_some() {
+        Some(
+            store
+                .seal_legacy_evidence_for_shutdown()
+                .map_err(|error| error.code().to_owned())?,
+        )
+    } else {
+        None
+    };
     let acknowledged = if native {
         None
     } else {
@@ -171,6 +185,12 @@ pub(crate) fn commit_page(
     // even if a refresh has withdrawn the publication. It shares the gate
     // with the scheduler and final flush.
     let result = commit_while(batch.shutdown, deadline, || {
+        if legacy_seal
+            .as_ref()
+            .is_some_and(|seal| !store.legacy_evidence_seal_holds(seal.as_ref()))
+        {
+            return Ok(None);
+        }
         if batch.shutdown && store.evidence_consumer_publication().is_some() {
             return Ok(None);
         }
@@ -182,7 +202,7 @@ pub(crate) fn commit_page(
         .map(Some)
     })
     .and_then(|mut outcome| {
-        let legacy_quiesced = batch.consumer_candidates.is_some().then(|| {
+        outcome.legacy_quiesced = legacy_seal.as_ref().map(|seal| {
             let observed = match drained_writer_health(store.guard_home()) {
                 DrainedWriterHealth::Observed(fatal) => {
                     if outcome.store_fatal.is_none() {
@@ -196,9 +216,10 @@ pub(crate) fn commit_page(
                 && outcome.failure.is_none()
                 && outcome.store_fatal.is_none()
                 && !queue.has_unsettled_work()
-                && store.evidence_consumer_publication().is_none()
+                && store.legacy_evidence_seal_holds(seal.as_ref())
         });
-        outcome.into_wire_with_consumer(queue, acknowledged, None, legacy_quiesced)
+        outcome.native_totals = queue.consumer.legacy_totals();
+        outcome.into_wire(queue, acknowledged)
     });
     if result.is_ok() {
         note_counters(Path::new(&request.guard_home), queue);

@@ -165,8 +165,9 @@ class ResidentEvidenceDrain:
             return False
         if attempted is not None:
             batch_request["consumer_candidates"] = {
-                "attempted": attempted,
+                "attempted": attempted[0],
                 "previous": consumer[1] if consumer is not None else None,
+                "resident_generation": attempted[1],
             }
         elif consumer is not None:
             batch_request["consumer"] = {"resident_generation": consumer[0], "publication": consumer[1]}
@@ -231,19 +232,23 @@ class ResidentEvidenceDrain:
             self.pages += pages
             self.records += count
             self.failures += int(failed)
+            if isinstance(decoded, dict):
+                self._observe_native_totals(decoded.get("epoch"), decoded.get("native_totals"))
             if attempted is not None:
                 self._consumer_quiesced = isinstance(decoded, dict) and decoded.get("legacy_quiesced") is True
         return more
 
     def _observe_consumer(self, decoded: dict[str, object], *, shutdown: bool) -> None:
         raw_status = decoded.get("consumer")
-        epoch = decoded.get("epoch")
-        if not isinstance(raw_status, dict) or not isinstance(epoch, str):
+        if not isinstance(raw_status, dict):
             return
         status = cast("dict[str, object]", raw_status)
-        raw_totals = status.get("totals")
-        if not isinstance(raw_totals, dict):
-            return
+        if self._observe_native_totals(decoded.get("epoch"), status.get("totals")) and shutdown:
+            self._consumer_quiesced = status.get("quiesced") is True
+
+    def _observe_native_totals(self, epoch: object, raw_totals: object) -> bool:
+        if not isinstance(epoch, str) or not isinstance(raw_totals, dict):
+            return False
         totals = cast("dict[str, object]", raw_totals)
         pages, records, failures = (totals.get(field) for field in ("pages", "records", "failures"))
         if (
@@ -254,11 +259,11 @@ class ResidentEvidenceDrain:
             or type(failures) is not int
             or failures < 0
         ):
-            return
+            return False
         previous = self._consumer_totals
         if previous is not None and previous[0] == epoch:
             if pages < previous[1] or records < previous[2] or failures < previous[3]:
-                return
+                return False
             self.pages += pages - previous[1]
             self.records += records - previous[2]
             self.failures += failures - previous[3]
@@ -267,16 +272,15 @@ class ResidentEvidenceDrain:
             self.records += records
             self.failures += failures
         self._consumer_totals = (epoch, pages, records, failures)
-        if shutdown:
-            self._consumer_quiesced = status.get("quiesced") is True
+        return True
 
     def _consumer_publication(self) -> tuple[int, str] | None:
         reader = getattr(self._host.policy_snapshot_publisher, "direct_evidence_consumer", None)
         return cast("tuple[int, str] | None", reader()) if callable(reader) else None
 
-    def _consumer_attempt(self) -> str | None:
+    def _consumer_attempt(self) -> tuple[str, int | None] | None:
         reader = getattr(self._host.policy_snapshot_publisher, "direct_evidence_consumer_attempt", None)
-        return cast("str | None", reader()) if callable(reader) else None
+        return cast("tuple[str, int | None] | None", reader()) if callable(reader) else None
 
     def _recover_writer_store(
         self,

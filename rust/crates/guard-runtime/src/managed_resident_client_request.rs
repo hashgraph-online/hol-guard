@@ -46,7 +46,8 @@ fn startup_limit(payload: &[u8]) -> Duration {
 
 fn publication_scoped_evidence(envelope: &serde_json::Value) -> bool {
     envelope["operation"] == "hook_direct_evidence_commit"
-        && !envelope["request"]["batch"]["consumer"].is_null()
+        && (!envelope["request"]["batch"]["consumer"].is_null()
+            || !envelope["request"]["batch"]["consumer_candidates"].is_null())
 }
 
 /// A new resident cannot answer diagnostics about an existing instance or
@@ -621,6 +622,7 @@ mod startup_limit_tests {
             br#"{"operation":"resident_health"}"#
         ));
         assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer":{"resident_generation":7}}}}"#));
+        assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer_candidates":{"attempted":"test"}}}}"#));
         assert!(!requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":false}}}"#));
         assert!(!requires_live_resident(
             br#"{"operation":"prompt_analyze"}"#

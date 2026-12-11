@@ -149,6 +149,36 @@ def test_native_shutdown_cannot_claim_quiescence_without_a_transport(tmp_path: P
     assert drain.stop(timeout_seconds=0) is False
 
 
+def test_legacy_batch_reconciles_unobserved_native_totals(tmp_path: Path) -> None:
+    host = _host(tmp_path)
+    executable = tmp_path / "runtime"
+    publications: list[tuple[int, str] | None] = [(17, "a" * 32)]
+    host.policy_snapshot_publisher = SimpleNamespace(
+        _last_runtime_status=SimpleNamespace(
+            identity=SimpleNamespace(path=executable),
+            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
+        ),
+        direct_evidence_consumer=lambda: publications[0],
+    )
+    before = {"pages": 1, "records": 2, "failures": 0}
+    later = {"pages": 2, "records": 5, "failures": 0}
+    replies = iter(
+        [
+            _batch(record_count=0, pages=0, consumer={"quiesced": False, "totals": before}),
+            _batch(record_count=2, native_totals=later),
+            _batch(record_count=0, pages=0, native_totals=later),
+        ]
+    )
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, lambda **_: next(replies)))
+
+    assert drain.drain_once() is False
+    assert (drain.pages, drain.records) == (1, 2)
+    publications[0] = None
+    assert drain.drain_once() is False
+    assert drain.drain_once() is False
+    assert (drain.pages, drain.records) == (3, 7)
+
+
 @pytest.mark.parametrize(
     ("reply", "quiet"),
     [
@@ -176,7 +206,7 @@ def test_uncertain_consumer_shutdown_requires_reconciliation(
             identity=SimpleNamespace(path=executable),
             capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
         ),
-        direct_evidence_consumer_attempt=lambda: publication,
+        direct_evidence_consumer_attempt=lambda: (publication, 17),
     )
     clock = [0.0]
 
@@ -187,7 +217,7 @@ def test_uncertain_consumer_shutdown_requires_reconciliation(
 
     def client(*, payload: bytes, **_values: object) -> bytes | None:
         batch = json.loads(payload)["request"]["batch"]
-        assert batch["consumer_candidates"] == {"attempted": publication, "previous": None}
+        assert batch["consumer_candidates"] == {"attempted": publication, "previous": None, "resident_generation": 17}
         assert batch["shutdown"] is True
         assert "consumer" not in batch
         return reply
