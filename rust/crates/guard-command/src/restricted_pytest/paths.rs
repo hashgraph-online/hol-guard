@@ -52,6 +52,11 @@ pub(super) fn inherited_pythonpath(value: &str, workspace: &Path, cwd: &Path) ->
         let Ok(text) = restricted_pythonpath(raw_entry, workspace, cwd) else {
             continue;
         };
+        // A canonical path holding the separator would read as several
+        // entries once joined, and one of them could leave the workspace.
+        if text.contains(':') {
+            continue;
+        }
         if !entries.contains(&text) {
             entries.push(text);
         }

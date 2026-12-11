@@ -213,6 +213,18 @@ fn an_inherited_pythonpath_outside_the_workspace_is_dropped_not_fatal() {
         Some(workspace.join("src").to_string_lossy().as_ref())
     );
 
+    // A symlink inside the workspace whose canonical path holds the separator
+    // is dropped: joined, it would read as an extra outside entry.
+    #[cfg(unix)]
+    {
+        let split = workspace.join("pkg:extra");
+        fs::create_dir(&split).unwrap();
+        std::os::unix::fs::symlink(&split, workspace.join("link")).unwrap();
+        let linked = format!("{outside}:{}", workspace.join("link").display());
+        let environment = run(&BTreeMap::new(), Some(&linked)).unwrap();
+        assert!(!environment.contains_key("PYTHONPATH"));
+    }
+
     let command: BTreeMap<String, String> = [("PYTHONPATH".to_owned(), outside.clone())]
         .into_iter()
         .collect();
