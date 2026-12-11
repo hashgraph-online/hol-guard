@@ -7,6 +7,7 @@ from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 from ..path_support import read_text_file_within_root
@@ -34,11 +35,8 @@ def _local_path(target: str) -> str | None:
     return None
 
 
-def _local_markdown_targets(content: str) -> Iterator[tuple[str, int | None]]:
-    lines = content.splitlines()
-    closing = skill_frontmatter_end(lines)
-    body_start = closing + 1 if closing is not None else 0
-    for block in _MARKDOWN.parse("\n".join(lines[body_start:])):
+def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tuple[str, int | None]]:
+    for block in blocks:
         if block.type != "inline":
             continue
         line = None
@@ -89,8 +87,20 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
 
     findings: list[Finding] = []
     seen: set[str] = set()
-    gap = None
-    for target, line in _local_markdown_targets(content):
+    lines = content.splitlines()
+    closing = skill_frontmatter_end(lines)
+    body_start = closing + 1 if closing is not None else 0
+    blocks = _MARKDOWN.parse("\n".join(lines[body_start:]))
+    gap: IntegrationResult | None = None
+    # MarkdownIt stops parsing the body of a container opened at its nesting limit.
+    if any(
+        block.type in {"blockquote_open", "list_item_open"} and block.level + 1 >= _MARKDOWN.options.maxNesting
+        for block in blocks
+    ):
+        message = "Local file references may be incomplete because Markdown reached the nesting limit."
+        gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
+
+    for target, line in _local_markdown_targets(blocks, body_start):
         if target in seen:
             continue
         if len(seen) >= _MAX_LOCAL_TARGETS or len(findings) >= _MAX_FINDINGS:
