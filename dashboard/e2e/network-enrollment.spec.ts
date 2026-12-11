@@ -79,6 +79,8 @@ test("work cancellation reloads after a conflict and blocks duplicate changes", 
   const requests: string[] = [];
   let releaseReload!: () => void;
   const holdReload = new Promise<void>((resolve) => { releaseReload = resolve; });
+  let releaseRetry!: () => void;
+  const holdRetry = new Promise<void>((resolve) => { releaseRetry = resolve; });
   let state = "awaiting_approval";
   await page.route("**/v1/agent-network/work**", async (route) => {
     const request = route.request();
@@ -94,6 +96,7 @@ test("work cancellation reloads after a conflict and blocks duplicate changes", 
       state = "approved";
       return route.fulfill({ status: 409, json: { error: "work_state_conflict" } });
     }
+    await holdRetry;
     state = "canceled";
     return route.fulfill({ json: { work_id: "review #7", state, result_digest: null } });
   });
@@ -105,6 +108,11 @@ test("work cancellation reloads after a conflict and blocks duplicate changes", 
   releaseReload();
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await cancel.click();
+  await expect(cancel).toBeDisabled();
+  await openTab("Activity");
+  await openTab("Work");
+  await expect(cancel).toBeDisabled();
+  releaseRetry();
   await expect(page.getByText("Canceled", { exact: true })).toBeVisible();
   await expect(cancel).toHaveCount(0);
   await expect(page.getByText(/Guard could not confirm the change/)).toHaveCount(0);

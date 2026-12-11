@@ -55,12 +55,15 @@ export function NetworkWorkRow({ work, busy, onAction }: {
   );
 }
 
-export function NetworkWorkPanel() {
+export function NetworkWorkPanel({ active }: { active: boolean }) {
   const [items, setItems] = useState<AgentNetworkWorkItem[] | null>(null);
   const [pending, setPending] = useState(true);
+  const [changing, setChanging] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
+    if (!active || changing) return;
+    setPending(true);
     let current = true;
     void fetchAgentNetworkWork().then(response => {
       if (current) setItems(response.items);
@@ -71,19 +74,22 @@ export function NetworkWorkPanel() {
       }
     }).finally(() => { if (current) setPending(false); });
     return () => { current = false; };
-  }, [revision]);
+  }, [active, changing, revision]);
 
   async function change(id: string, action: Control) {
     setPending(true);
+    setChanging(true);
     setError("");
     try {
       await updateAgentNetworkWork(id, action);
     } catch {
       setError("Guard could not confirm the change. Check the latest state before trying again.");
     }
+    setChanging(false);
     setRevision(value => value + 1);
   }
 
+  if (!active) return null;
   return <div className="mt-4" aria-busy={pending}>
     <ActionButton disabled={pending} variant="quiet" onClick={() => {
       setError("");
