@@ -52,18 +52,20 @@ fn syntax() -> Syntax {
 
 #[test]
 fn the_configured_binding_yields_its_exact_argv_and_channel() {
-    let modern = manifest(&["hook_probe", "native_receipt"]);
-    let (argv, environment, channel) = installed(&modern, &config(1), &mut syntax()).unwrap();
-    assert_eq!(argv, vec!["/rt", "codex-hook-bridge", CONFIG]);
-    assert!(environment.is_empty());
-    assert!(channel);
+    for roles in [&["native_receipt"][..], &["hook_probe", "native_receipt"]] {
+        let observed = manifest(roles);
+        let (argv, environment, channel) = installed(&observed, &config(1), &mut syntax()).unwrap();
+        assert_eq!(argv, vec!["/rt", "codex-hook-bridge", CONFIG]);
+        assert!(environment.is_empty());
+        assert!(channel);
+    }
     let legacy = manifest(&[]);
     assert!(!installed(&legacy, &config(1), &mut syntax()).unwrap().2);
 }
 
 #[test]
-fn a_disabled_duplicated_or_half_channel_binding_is_invalid() {
-    let modern = manifest(&["hook_probe", "native_receipt"]);
+fn a_disabled_duplicated_or_probe_only_binding_is_invalid() {
+    let modern = manifest(&["native_receipt"]);
     let mut disabled = config(1);
     disabled["features"]["hooks"] = json!(false);
     for (manifest, config) in [

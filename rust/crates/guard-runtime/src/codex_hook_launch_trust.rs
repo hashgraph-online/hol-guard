@@ -39,7 +39,6 @@ const REQUIRED_ROLES: [&str; 7] = [
     "runtime_trust",
     "windows_job",
 ];
-const OBSERVATION_ROLES: [&str; 2] = ["hook_probe", "native_receipt"];
 
 /// A refusal: `(reason, message)`. Launch refusals carry [`LAUNCH_INVALID`];
 /// file refusals carry their file reason, manifest refusals their manifest
@@ -302,13 +301,16 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
     Ok(packaged)
 }
 
-/// Every launch role, plus either all observation roles or none of them.
+/// Every launch role, plus a receipt channel if supported. Older installs
+/// also recorded the Python probe marker alongside the receipt.
 fn complete(packaged: &Packaged<'_>) -> Checked<()> {
-    let has = |role: &&str| packaged.iter().any(|(name, _)| name == role);
-    let required = REQUIRED_ROLES.iter().all(has);
-    let observed = OBSERVATION_ROLES.iter().filter(|role| has(role)).count();
-    let complete = packaged.len() == REQUIRED_ROLES.len() + observed
-        && (observed == 0 || observed == OBSERVATION_ROLES.len());
+    let has = |role: &str| packaged.iter().any(|(name, _)| *name == role);
+    let required = REQUIRED_ROLES.into_iter().all(has);
+    let receipt = has("native_receipt");
+    let legacy_probe = has("hook_probe");
+    let complete = packaged.len()
+        == REQUIRED_ROLES.len() + usize::from(receipt) + usize::from(legacy_probe)
+        && (!legacy_probe || receipt);
     if !required || !complete {
         return Err(invalid("package identity is incomplete"));
     }
