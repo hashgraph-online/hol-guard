@@ -47,11 +47,13 @@ contained run prints say so, so an agent can plan around it:
 
 A contained run can also fail before the command itself starts: Guard could
 not authorize the remaining command, could not read its request, or refused a
-setting the run inherited. The run exits without running anything outside the
-sandbox, and Guard does three things so the failure is never silent:
+setting the run inherited. No unapproved command runs outside the sandbox,
+though an approved host step such as `git worktree add` may already have
+finished. Guard does three things so the failure is never silent:
 
-- the agent receives the reason code and a recovery step: retry once, and if
-  it fails the same way, run `hol-guard doctor` and report the reason code;
+- the agent receives the reason code and the failure's own recovery note
+  (retry the action, or only its remaining part when a host step already
+  ran), and is told to run `hol-guard doctor` if it fails the same way again;
 - the activity log gets a failed `PostToolUseFailure` row for the call, tagged
   with the harness;
 - the local event log gets a `contained_run_failed` event naming the harness,
