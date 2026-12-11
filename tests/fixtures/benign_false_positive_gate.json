@@ -60833,6 +60833,38 @@
       "expect": "allow"
     },
     {
+      "id": "for-loop-guarded-subshell-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in app dashboard; do [ -d \"$d\" ] && (cd \"$d\" && ls); done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "for-loop-if-guarded-subshell-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in app dashboard; do if [ -d $d ]; then (cd $d && pwd && ls); fi; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "subshell-group-list-then-echo",
       "fix_area": "shell",
       "harnesses": [
