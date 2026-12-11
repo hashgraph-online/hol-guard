@@ -1,7 +1,7 @@
 """Read-only snapshot of the resident's direct-hook diagnostic counts.
 
-The native resident counts and logs the outcomes. The evidence drain copies
-those counts into this snapshot for the route diagnostics readers.
+The native resident counts and projects the outcomes. The evidence drain
+stores the latest projection for route diagnostics readers.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Mapping
-from typing import Final
+from typing import Final, TypeGuard
 
 ROUTE_HARNESS_SLOTS: Final = (
     "codex",
@@ -32,10 +32,11 @@ ROUTE_HARNESS_SLOTS: Final = (
 )
 _MAX_OUTCOMES: Final = 64
 _OUTCOME_CODE: Final = re.compile(r"[a-z_]{1,64}")
+_NATIVE_COUNTER_SCHEMA: Final = "guard-hook-direct-route-counters.v1"
 
 
 def decode_route_counters(value: object) -> dict[str, dict[str, int]] | None:
-    """The resident's counts from a drain page, or ``None`` when malformed."""
+    """Decode an unversioned drain page from an older resident."""
 
     if not isinstance(value, Mapping):
         return None
@@ -57,6 +58,17 @@ def decode_route_counters(value: object) -> dict[str, dict[str, int]] | None:
     return decoded
 
 
+def _native_counter_map(value: object) -> TypeGuard[dict[str, dict[str, int]]]:
+    if not isinstance(value, dict):
+        return False
+    for harness, outcomes in value.items():
+        if not isinstance(harness, str) or not isinstance(outcomes, dict):
+            return False
+        if any(not isinstance(code, str) or type(count) is not int or count < 0 for code, count in outcomes.items()):
+            return False
+    return True
+
+
 class ResidentRouteCounterSnapshot:
     """Keep native resident counters available to existing diagnostics readers."""
 
@@ -65,9 +77,19 @@ class ResidentRouteCounterSnapshot:
         self._resident: tuple[str, dict[str, dict[str, int]]] | None = None
 
     def observe_page(self, epoch: object, counters: object) -> None:
-        decoded = decode_route_counters(counters)
-        if decoded is None or not isinstance(epoch, str) or not epoch:
+        if not isinstance(epoch, str) or not epoch:
             return
+        if isinstance(counters, Mapping) and counters.get("schema") == _NATIVE_COUNTER_SCHEMA:
+            # Rust owns the harness and outcome vocabulary. Check the transport
+            # shape before retaining the map for diagnostic readers.
+            by_harness = counters.get("by_harness")
+            if not _native_counter_map(by_harness):
+                return
+            decoded = by_harness
+        else:
+            decoded = decode_route_counters(counters)
+            if decoded is None:
+                return
         with self._lock:
             self._resident = (epoch, decoded)
 

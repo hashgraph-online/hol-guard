@@ -4,6 +4,9 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
+from codex_plugin_scanner.guard import resident_route_counters
 from codex_plugin_scanner.guard.resident_evidence_drain import ResidentEvidenceDrain, _decode_batch
 from codex_plugin_scanner.guard.resident_route_counters import (
     ResidentRouteCounterSnapshot,
@@ -70,6 +73,23 @@ def test_a_new_page_feeds_the_snapshot_through_the_drain(tmp_path: Path) -> None
     assert drain.drain_once() is False
     assert drain.failures == 0
     assert host.hook_counters.snapshot() == {"epoch": EPOCH, "resident": RESIDENT["by_harness"]}
+
+
+def test_a_native_projection_does_not_run_the_legacy_decoder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    host = _Host(tmp_path)
+    monkeypatch.setattr(resident_route_counters, "decode_route_counters", lambda _: pytest.fail("decoded twice"))
+    native = {"schema": "guard-hook-direct-route-counters.v1", **RESIDENT}
+    malformed = [[], {"codex": 1}, {"codex": {"answer": True}}, {"codex": {"answer": -1}}]
+    replies = iter([_page(counters=native), *(_page(counters={**native, "by_harness": value}) for value in malformed)])
+    drain = ResidentEvidenceDrain(host, transport=lambda: (tmp_path, lambda **_: next(replies)))
+    expected = {"epoch": EPOCH, "resident": RESIDENT["by_harness"]}
+
+    assert drain.drain_once() is False
+    assert host.hook_counters.snapshot() == expected
+    for _ in malformed:
+        assert drain.drain_once() is False
+        assert host.hook_counters.snapshot() == expected
+    assert drain.failures == 0
 
 
 def test_a_new_daemon_drains_an_old_resident_page(tmp_path: Path) -> None:
