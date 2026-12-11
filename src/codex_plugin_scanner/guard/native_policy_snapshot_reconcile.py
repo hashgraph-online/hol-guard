@@ -16,12 +16,6 @@ logger = logging.getLogger(__name__)
 # Errors a store or filesystem read can raise while another process holds the
 # database. They say nothing about whether the policy changed.
 _UNREADABLE_INPUT_ERRORS = (NativePolicySnapshotError, OSError, RuntimeError, ValueError, sqlite3.Error)
-# The periodic pass recompiles every policy input, which costs several
-# authenticated store reads. When no watched input moved since the last
-# compile, that compile proves only inputs that change without a file write
-# (an expiring record, say), so it runs on this slower backstop instead of
-# every pass.
-_UNCHANGED_RECOMPILE_SECONDS = 5.0
 
 # The periodic recheck runs at most once a second. A pass takes tens of
 # milliseconds on a fast host but over a second on a loaded or emulated one
@@ -77,8 +71,7 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
             if previous_inputs.get(path) != current_inputs.get(path)
         }
         publisher._input_fingerprint = fingerprint
-        compiled = _policy_input_changed(publisher, fingerprint[0], changed_paths)
-        if compiled:
+        if publisher._policy_input_changed(changed_paths):
             publisher._republish_preserving_watch()
     started = publisher._monotonic_clock()
     if started >= publisher._reconcile_due_monotonic:
@@ -88,7 +81,7 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
             # a scope opens its own connection and parses the whole schema, so
             # the pass shares one connection.
             with publisher.store.connection_scope():
-                if _recompile_due(publisher, fingerprint[0]) and _policy_input_changed(publisher, fingerprint[0], None):
+                if publisher._policy_input_changed():
                     publisher._republish_preserving_watch()
                 # A changed rule (such as an MCP server allowed in the
                 # approval center) only lives in the database, which is a
@@ -109,36 +102,6 @@ def _schedule_next_recheck(publisher: NativePolicySnapshotPublisher, started: fl
     finished = publisher._monotonic_clock()
     idle = min((finished - started) * _RECHECK_IDLE_FACTOR, _RECHECK_MAX_IDLE_SECONDS)
     publisher._reconcile_due_monotonic = max(started + _RECHECK_INTERVAL_SECONDS, finished + idle)
-
-
-def _policy_input_changed(
-    publisher: NativePolicySnapshotPublisher, stats: object, changed_paths: set[str] | None
-) -> bool:
-    # Cleared first: a compile that raises leaves no proof behind it.
-    publisher._policy_compiled_at = None
-    changed = publisher._policy_input_changed(changed_paths)
-    publisher._policy_compiled_at = (stats, publisher._monotonic_clock())
-    return changed
-
-
-def _recompile_due(publisher: NativePolicySnapshotPublisher, stats: object) -> bool:
-    """Whether the periodic pass must recompile the effective inputs.
-
-    It may skip only after a compile that saw these same watched-file stats,
-    that left the snapshot acknowledged and the inputs readable, and that is
-    younger than the backstop. Anything else -- a moved file, a withdrawn or
-    pending snapshot, an unavailable input -- recompiles on this pass.
-    """
-
-    compiled = getattr(publisher, "_policy_compiled_at", None)
-    if compiled is None or compiled[0] != stats:
-        return True
-    if publisher._monotonic_clock() - compiled[1] >= _UNCHANGED_RECOMPILE_SECONDS:
-        return True
-    observed = publisher._observed_policy_fingerprint
-    with publisher._condition:
-        acked = publisher._acked
-    return not acked or observed is None or observed[0] in {"", "unavailable"}
 
 
 def _treat_inputs_as_changed(publisher: NativePolicySnapshotPublisher) -> None:
