@@ -29,8 +29,8 @@ import { assert, card, item, render } from "./browser-call-fixtures";
 
   // A decoded line break ends a comment, so the code after it keeps its own visible line.
   const hidden = open("javascript:// harmless%0Aalert(1)");
-  const code = hidden.slice(hidden.indexOf('data-browser-fact="browser_local_code"'));
-  assert(code.includes("whitespace-pre-wrap") && code.includes("harmless↵\nalert(1)"), "T-BLC-6: a line break in run code stays a marked break");
+  const codeRow = hidden.slice(hidden.indexOf('data-browser-fact="browser_local_code"'));
+  assert(codeRow.includes("whitespace-pre-wrap") && codeRow.includes("harmless↵\nalert(1)"), "T-BLC-6: a line break in run code stays a marked break");
   const tabbed = open("file:///tmp/a%09b.txt");
   assert(tabbed.includes("/tmp/a\\u0009b.txt"), "T-BLC-7: other control characters in a local path are shown escaped");
 
