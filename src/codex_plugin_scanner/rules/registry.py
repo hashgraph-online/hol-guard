@@ -24,6 +24,17 @@ _PUBLISHED_RULE_DOCS = {
 _PUBLISHED_RULE_LINKS_BY_ID = {
     "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
 }
+_SAFE_EXAMPLES = {
+    "SKILL_FRONTMATTER_INVALID": (
+        "In the YAML frontmatter of skills/summarize/SKILL.md, use name: summarize and a nonempty description."
+    ),
+    "MCP_REMOTE_URL_INSECURE": (
+        "Set the MCP server URL to its verified HTTPS endpoint, such as https://mcp.example/mcp."
+    ),
+    "GITHUB_ACTIONS_WRITE_ALL": (
+        "Set contents: read for a checkout-only job and grant additional scopes only to jobs that need them."
+    ),
+}
 
 
 def _rule(
@@ -48,7 +59,9 @@ def _rule(
             f"{_DOC_ROOT}/{docs_slug}.md" if docs_slug in _PUBLISHED_RULE_DOCS else f"{_DOC_ROOT}/README.md#{docs_slug}"
         ),
         fixable=fixable,
-        safe_example=f"Use a documented safe configuration that avoids {title.lower()}, then rerun the scanner.",
+        safe_example=_SAFE_EXAMPLES.get(
+            rule_id, f"Use a documented safe configuration that avoids {title.lower()}, then rerun the scanner."
+        ),
         dangerous_example=f"Ship with {title.lower()} present or enabled without reviewing its impact.",
     )
 
@@ -112,6 +125,10 @@ def list_rule_specs() -> tuple[RuleSpec, ...]:
 
 def get_rule_spec(rule_id: str) -> RuleSpec | None:
     return _RULES_BY_ID.get(rule_id)
+
+
+def get_rule_safe_example(rule_id: str) -> str | None:
+    return _SAFE_EXAMPLES.get(rule_id)
 
 
 def get_rule_docs_url(rule_id: str) -> str:
