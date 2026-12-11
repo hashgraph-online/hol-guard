@@ -12,6 +12,13 @@ impl PolicySnapshotStore {
         admit: impl FnOnce(PolicySnapshotV3, &Path) -> Result<AdmittedPolicySnapshot, String>,
     ) -> Result<Vec<u8>, String> {
         let direct_lane = request.direct_lane.take();
+        if direct_lane
+            .as_ref()
+            .is_some_and(|binding| binding.evidence_consumer.is_some())
+            && (!cfg!(unix) || self.resident_generation == 0)
+        {
+            return Err("direct_hook_evidence_consumer_unavailable".to_owned());
+        }
         let workspace_readiness_publication = if cfg!(unix) {
             direct_lane
                 .as_ref()

@@ -328,6 +328,38 @@ fn a_start_builds_the_writer_before_any_submission() {
     assert_eq!(stopped["payload"]["drained"], json!(true));
 }
 
+#[test]
+fn the_drain_acknowledges_only_the_named_failure_without_waiting_or_starting_a_writer() {
+    use super::{
+        acknowledge_drained_fatal, canonical_home, drained_fatal, while_slot_busy, with_running,
+    };
+
+    let home = store_home("writer-op-drain-ack", "record_basic");
+    assert!(acknowledge_drained_fatal(&home, "old"));
+    assert!(drained_fatal(&home).is_none());
+    assert_eq!(
+        call(&home, json!({"action": "start"}))["payload"]["running"],
+        true
+    );
+    with_running(&canonical_home(&home), |resident| {
+        resident.fatal.record("native_guard_store_sqlite_corrupt");
+    })
+    .unwrap();
+    let fatal = drained_fatal(&home).unwrap();
+    let id = fatal["id"].as_str().unwrap();
+
+    assert!(acknowledge_drained_fatal(&home, "old"));
+    assert_eq!(drained_fatal(&home).as_ref(), Some(&fatal));
+    while_slot_busy(&home, || assert!(!acknowledge_drained_fatal(&home, id)));
+    assert_eq!(drained_fatal(&home).as_ref(), Some(&fatal));
+    assert!(acknowledge_drained_fatal(&home, id));
+    assert_eq!(drained_fatal(&home), Some(Value::Null));
+    assert_eq!(
+        call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+}
+
 /// A home no writer was ever built for is idle, not faulty. A reader that
 /// treats a stopped writer as something to repair needs the two apart.
 #[test]
