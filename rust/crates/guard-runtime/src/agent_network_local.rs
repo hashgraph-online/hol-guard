@@ -111,6 +111,20 @@ struct ContextProposal {
     cigar_scope_id: Option<String>,
     #[serde(default)]
     cigar_source_installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextRelayReceipt {
+    runtime_id: String,
+    message_id: String,
+    #[serde(default)]
+    expires_at: String,
+    #[serde(default)]
+    last_attempt_sequence: u64,
+    displayed: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -148,6 +162,8 @@ struct RetiredContextReceipt {
     state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cigar_scope_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
