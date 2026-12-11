@@ -199,6 +199,7 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             assert payload.get("decision") in {"allow", "deny"}
             assert reviewed[-1]["default_harness"] == "omp"
             assert reviewed[-1]["runtime_harness"] == runtime_harness
+            assert reviewed[-1]["workspace_policy_observed"] is True
             assert "params" not in reviewed[-1]
         assert len(reviewed) == 3
         assert prepared_workspaces == [workspace.resolve()] * 3

@@ -3435,6 +3435,7 @@ def test_build_trust_doctor_payload_verifies_official_pipx_command_path(
 
     class _FakeDistribution:
         version = "9.9.9"
+        files = None
 
         def read_text(self, _filename: str) -> str | None:
             return None

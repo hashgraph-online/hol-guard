@@ -327,6 +327,7 @@ class HookWorker(HookWorkerNativeMixin):
         claim_saved_approval: bool = True,
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
+        workspace_policy_observed: bool = False,
     ) -> dict[str, object]:
         """Review a hook HTTP payload and return harness JSON.
 
@@ -337,6 +338,8 @@ class HookWorker(HookWorkerNativeMixin):
 
         Native external source-reference permission uses the route identity
         in ``default_harness``.
+        When the daemon reports successful preparation, this worker still
+        reads the publisher's current acknowledged binding before review.
         """
         # Keep caller metadata intact across the resident boundary. The outer
         # hook bridge stamps this field; a direct daemon caller has no trusted
@@ -445,6 +448,7 @@ class HookWorker(HookWorkerNativeMixin):
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
                 claim_saved_approval=claim_saved_approval and not lifecycle_settlement_attempted,
+                workspace_policy_observed=workspace_policy_observed,
             )
 
     def _record_post_tool_activity(
