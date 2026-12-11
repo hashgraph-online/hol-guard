@@ -25,9 +25,40 @@ import json
 import os
 import secrets
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 _MAX_ACK_BYTES = 4096
+
+
+@contextlib.contextmanager
+def ack_file_lock(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock shared by every process writing the ACK."""
+
+    import fcntl
+
+    descriptor = os.open(
+        path.with_name(f".{path.name}.lock"),
+        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+        0o600,
+    )
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def ensure_private_ack_directory(directory: Path) -> None:
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(directory, 0o700)
+    metadata = os.lstat(directory)
+    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid():
+        raise OSError("direct lane ACK directory is not private")
+    if stat.S_IMODE(metadata.st_mode) & 0o077:
+        # Owner-only. A directory needs the execute bit, and 0o644 would leave it readable.
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
+        os.chmod(directory, 0o700)
 
 
 def renewable(ack_path: Path, target: tuple[int, str] | None) -> bool:
@@ -128,7 +159,30 @@ class WorkspaceReadinessLease:
             self._descriptor = -1
 
 
-def hold_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease:
+def stage_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease | None:
+    """Hold a private lease while the resident considers the publication."""
+
+    if os.name != "posix":
+        return None
+    try:
+        state = ack_path.parent.parent
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(state, 0o700)
+        metadata = os.lstat(state)
+        if (
+            not stat.S_ISDIR(metadata.st_mode)
+            or metadata.st_uid != os.geteuid()
+            or stat.S_IMODE(metadata.st_mode) & 0o077
+        ):
+            return None
+        ensure_private_ack_directory(ack_path.parent)
+        with ack_file_lock(ack_path):
+            return _hold_workspace_readiness(ack_path)
+    except (OSError, RuntimeError):
+        return None
+
+
+def _hold_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease:
     """Create one private file and hold its kernel lock until withdrawal."""
 
     import fcntl

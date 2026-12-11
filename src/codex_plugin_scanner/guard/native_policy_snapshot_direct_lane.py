@@ -21,21 +21,22 @@ import base64
 import contextlib
 import json
 import os
-import stat
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
 from .native_policy_snapshot_direct_lane_owner import (
     WorkspaceReadinessLease,
+    ack_file_lock,
+    ensure_private_ack_directory,
     hold_liveness,
-    hold_workspace_readiness,
     names_target,
     prune_liveness,
     renewable,
+    stage_workspace_readiness,
     writer_alive,
 )
 from .native_policy_snapshot_direct_lane_windows import unlink_windows_ack, write_windows_ack
@@ -377,25 +378,7 @@ class NativePolicySnapshotDirectLaneAck:
             return False
 
     def _new_workspace_readiness_lease(self) -> WorkspaceReadinessLease | None:
-        if os.name != "posix":
-            return None
-        path = self._direct_lane_ack_path()
-        try:
-            state = path.parent.parent
-            with contextlib.suppress(FileExistsError):
-                os.mkdir(state, 0o700)
-            metadata = os.lstat(state)
-            if (
-                not stat.S_ISDIR(metadata.st_mode)
-                or metadata.st_uid != os.geteuid()
-                or stat.S_IMODE(metadata.st_mode) & 0o077
-            ):
-                return None
-            _ensure_private_directory(path.parent)
-            with _ack_file_lock(path):
-                return hold_workspace_readiness(path)
-        except (OSError, RuntimeError):
-            return None
+        return stage_workspace_readiness(self._direct_lane_ack_path())
 
     def _release_workspace_readiness_lease(self) -> None:
         lease = self._workspace_readiness_lease
@@ -532,7 +515,7 @@ class NativePolicySnapshotDirectLaneAck:
                 if names_target(path, owned):
                     unlink_windows_ack(self.guard_home, path)
                 return
-            with _ack_file_lock(path):
+            with ack_file_lock(path):
                 if names_target(path, owned):
                     path.unlink()
         except FileNotFoundError:
@@ -563,7 +546,7 @@ class NativePolicySnapshotDirectLaneAck:
                 return
             if not path.parent.is_dir():
                 return
-            with _ack_file_lock(path):
+            with ack_file_lock(path):
                 with contextlib.suppress(FileNotFoundError):
                     if not writer_alive(path):
                         path.unlink()
@@ -615,8 +598,8 @@ class NativePolicySnapshotDirectLaneAck:
                 self._direct_lane_written_target = target
                 self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
                 return
-            _ensure_private_directory(path.parent)
-            with _ack_file_lock(path):
+            ensure_private_ack_directory(path.parent)
+            with ack_file_lock(path):
                 if unless_superseded and not renewable(path, target):
                     return
                 temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
@@ -647,36 +630,6 @@ class NativePolicySnapshotDirectLaneAck:
             self._release_workspace_readiness_lease()
             return
         self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
-
-
-@contextlib.contextmanager
-def _ack_file_lock(path: Path) -> Iterator[None]:
-    """Hold an exclusive lock shared by every process writing `path`."""
-
-    import fcntl
-
-    descriptor = os.open(
-        path.with_name(f".{path.name}.lock"),
-        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
-        0o600,
-    )
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(descriptor)
-
-
-def _ensure_private_directory(directory: Path) -> None:
-    with contextlib.suppress(FileExistsError):
-        os.mkdir(directory, 0o700)
-    metadata = os.lstat(directory)
-    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid():
-        raise OSError("direct lane ACK directory is not private")
-    if stat.S_IMODE(metadata.st_mode) & 0o077:
-        # Owner-only. A directory needs the execute bit, and 0o644 would leave it readable.
-        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
-        os.chmod(directory, 0o700)
 
 
 def _now_ms() -> int:
