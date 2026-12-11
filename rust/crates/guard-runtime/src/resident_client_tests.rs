@@ -146,27 +146,33 @@ fn rejects_response_bound_to_another_request() {
 }
 #[cfg(unix)]
 #[test]
-fn rejects_response_digest_mismatch() {
-    use std::io::Write as _;
+fn committed_response_drains_and_validates_a_closed_peers_reply() {
     use std::os::unix::net::UnixStream;
-    use std::thread;
 
-    let (mut client, mut server) = UnixStream::pair().unwrap();
     let request_id = [3u8; FRAME_REQUEST_ID_BYTES];
-    thread::spawn(move || {
-        let response = b"{}";
+    let response = b"{}";
+    let digest: [u8; FRAME_DIGEST_BYTES] = Sha256::digest(response).into();
+    for (digest, valid) in [(digest, true), ([0; FRAME_DIGEST_BYTES], false)] {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
         let mut header = Vec::new();
         header.extend_from_slice(RESPONSE_MAGIC);
         header.extend_from_slice(&request_id);
-        header.extend_from_slice(&[0u8; FRAME_DIGEST_BYTES]);
+        header.extend_from_slice(&digest);
         header.extend_from_slice(&(response.len() as u32).to_be_bytes());
         server.write_all(&header).unwrap();
         server.write_all(response).unwrap();
-    });
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let error = read_response(&mut client, &request_id, deadline).unwrap_err();
-    assert_eq!(error.code, "native_client_response_digest_mismatch");
-    assert!(!error.retryable_teardown);
+        drop(server);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let result = read_committed_response(&mut client, &request_id, deadline);
+        if valid {
+            assert_eq!(result.unwrap(), response);
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.code, "native_client_response_digest_mismatch");
+            assert!(!error.retryable_teardown);
+        }
+    }
 }
 
 #[test]

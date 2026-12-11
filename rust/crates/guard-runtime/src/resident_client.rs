@@ -91,7 +91,7 @@ fn read_response_part(
     output: &mut [u8],
     deadline: Instant,
 ) -> Result<(), ResidentClientError> {
-    crate::hardening::read_exact_by(stream, output, deadline)
+    crate::hardening::read_reply_exact_by(stream, output, deadline)
         .map_err(|_| ResidentClientError::fatal("native_client_frame_read_failed".to_owned()))
 }
 
