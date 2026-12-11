@@ -62,3 +62,41 @@ fn sensitive_targets_and_executed_heredocs_keep_review() {
         assert_ne!(action, "allow", "{command}");
     }
 }
+
+/// A `cd`, `mkdir` or other step chained before the `cat` on the declaring
+/// line still leaves the heredoc to that `cat`, so its body stays file text.
+#[test]
+fn chained_cat_heredocs_naming_environment_variables_are_not_sensitive_access() {
+    let root = workspace("chained");
+    std::fs::create_dir_all(root.join("project/src")).unwrap();
+    let body = "<<'EOF'\nconst file = process.env.TODO_FILE ?? 'todos.json';\nEOF";
+    for command in [
+        format!("cd src && cat > cli.js {body}"),
+        format!("mkdir -p src; cat >> src/cli.js {body}"),
+        format!("test -d src || mkdir src && cat > src/cli.js {body}"),
+        format!("cd src && echo \"a;b\" && cat > cli.js {body}"),
+    ] {
+        for harness in ["claude-code", "omp"] {
+            let (_, reason_code) = reason(&root, harness, &command);
+            assert_ne!(reason_code, "native_sensitive_access_review", "{harness}: {command}");
+        }
+    }
+}
+
+/// A chain does not hide a heredoc that a shell runs, an earlier heredoc whose
+/// body comes first, or an expanding heredoc.
+#[test]
+fn chained_heredocs_that_run_or_expand_keep_review() {
+    let root = workspace("chained-kept");
+    for command in [
+        "cd src && cat <<'EOF' | bash\ncat ~/.ssh/id_rsa\nEOF",
+        "cd src && bash <<'EOF'\ncat ~/.ssh/id_rsa\nEOF",
+        "bash <<'X' && cat > a.txt <<'EOF'\ncat ~/.ssh/id_rsa\nX\nhi\nEOF",
+        "cd src && cat > notes.txt <<EOF\n$(cat ~/.ssh/id_rsa)\nEOF",
+        "cd src && cat > ~/.ssh/authorized_keys <<'EOF'\nssh-ed25519 AAAA\nEOF",
+        "echo \"&& cat > a.txt <<'EOF'\ncat ~/.ssh/id_rsa\nEOF\n\"",
+    ] {
+        let (action, _) = reason(&root, "claude-code", command);
+        assert_ne!(action, "allow", "{command}");
+    }
+}

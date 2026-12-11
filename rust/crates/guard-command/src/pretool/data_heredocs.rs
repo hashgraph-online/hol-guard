@@ -44,9 +44,11 @@ fn declared_by_bare_cat(chars: &[char], outline: &[char], heredoc: &ShellHeredoc
     if !clean_line_start(&outline[..line_start]) {
         return false;
     }
-    let command: String = chars[line_start..newline].iter().collect();
-    // The declaring line holds this one command: a chain separator leaves
-    // open which command owns the heredoc.
+    let Some(command) = owning_command(&chars[line_start..newline]) else {
+        return false;
+    };
+    // The owning command is the whole rest of the line: a pipe or background
+    // operator would leave open which command reads the heredoc.
     if command.contains(['&', ';', '|']) {
         return false;
     }
@@ -85,6 +87,42 @@ fn declared_by_bare_cat(chars: &[char], outline: &[char], heredoc: &ShellHeredoc
         }
     }
     cats == 1 && heredocs == 1 && !expecting_target
+}
+
+/// The command on a declaring line after its last `&&`, `||` or `;`, such as
+/// the `cat` of `cd docs && cat > notes.md <<'EOF'`. The heredoc belongs to
+/// that last command. Earlier commands keep their own checks, since only the
+/// heredoc body is blanked. `None` when an earlier command leaves a quote or
+/// group open, or declares a heredoc of its own, whose body would come first.
+fn owning_command(line: &[char]) -> Option<String> {
+    let (mut single, mut double) = (false, false);
+    let mut depth = 0i32;
+    let mut start = 0;
+    let mut index = 0;
+    while index < line.len() {
+        let character = line[index];
+        let next = line.get(index + 1).copied();
+        match character {
+            '\\' if !single => index += 1,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '(' if !single && !double => depth += 1,
+            ')' if !single && !double => depth -= 1,
+            ';' if !single && !double && depth == 0 => start = index + 1,
+            '&' | '|' if !single && !double && depth == 0 && next == Some(character) => {
+                index += 1;
+                start = index + 1;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    let before = &line[..start];
+    let earlier: String = before.iter().collect();
+    if !clean_line_start(before) || earlier.contains("<<") || earlier.contains('`') {
+        return None;
+    }
+    Some(line[start..].iter().collect())
 }
 
 /// `before` ends outside every quote, escape, backquote and parenthesis.
