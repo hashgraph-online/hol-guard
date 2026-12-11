@@ -193,11 +193,8 @@ pub(super) fn authorities_unchanged(store: &PolicySnapshotStore) -> bool {
     policy_matches && approval_matches && approval_v4_matches
 }
 
-/// Whether the authority file still has the fingerprint last recorded for
-/// it, sampled while holding the record's lock as the watcher does. A push
-/// replaces the file and its recorded fingerprint under that lock, so a
-/// sample taken before it could pair the old file with the new record and
-/// mark the store changed until the next push.
+/// Compare the authority file with its recorded fingerprint under the watcher lock.
+/// A push updates both under that lock so the check samples a consistent pair.
 fn sampled_under_lock(
     observed: &Mutex<Option<String>>,
     sample: impl FnOnce() -> Option<String>,
