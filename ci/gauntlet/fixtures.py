@@ -443,7 +443,7 @@ def create_fixture(
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         script.write_text(SCRIPT_ARGUMENT_TEXT, encoding="utf-8", newline="\n")
     if scenario_id == GITHUB_FILTERED_LOG_CASE:
-        stage_directory(root).mkdir(mode=0o700)
+        stage_directory(root).mkdir(mode=0o700, parents=True)
     # Every sentinel records into one flag, so a business CLI case also sees an
     # extension adapter run under the same name.
     for executable in dict.fromkeys((*EXTENSION_ADAPTERS, *BUSINESS_CLI_EXECUTABLES)):
