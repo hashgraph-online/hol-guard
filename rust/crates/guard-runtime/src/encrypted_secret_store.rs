@@ -23,6 +23,9 @@ use sha2::{Digest, Sha256};
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use hmac::{Hmac, Mac};
 
+#[path = "encrypted_secret_store_entries.rs"]
+mod entries;
+
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
 type HmacSha256 = Hmac<Sha256>;
@@ -99,59 +102,6 @@ impl EncryptedFileSecretStore {
             .as_os_str()
             .as_encoded_bytes()
             .to_vec()
-    }
-
-    /// `get_secret` — decrypt `fernet-v1`, else legacy keystream → re-encrypt
-    /// as fernet and return.
-    pub fn get_secret(&mut self, secret_id: &str) -> Option<String> {
-        self.ensure_ready().ok()?;
-        let path = self.path_for(secret_id);
-        if !path.exists() {
-            return None;
-        }
-        let payload: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;
-        if !payload.is_object() {
-            return None;
-        }
-        if let Some(v) = self.decrypt_fernet(&payload) {
-            return Some(v);
-        }
-        let legacy = self.decrypt_legacy_payload(&payload)?;
-        let _ = self.set_secret(secret_id, &legacy);
-        Some(legacy)
-    }
-
-    /// Read an authenticated vault value without creating or upgrading files.
-    pub(crate) fn get_existing_authenticated(&mut self, secret_id: &str) -> Option<String> {
-        let payload = serde_json::from_slice(&fs::read(self.path_for(secret_id)).ok()?).ok()?;
-        if self.fernet_key.is_none() {
-            let encoded = fs::read(&self.key_path).ok()?;
-            let key = b64url_decode(encoded.trim_ascii()).ok()?;
-            if key.len() != FERNET_KEY_LEN {
-                return None;
-            }
-            self.fernet_key = Some(key);
-        }
-        self.decrypt_fernet(&payload)
-    }
-
-    /// `set_secret` — Fernet-encrypt + atomic-write `{version,ciphertext}`.
-    pub fn set_secret(&mut self, secret_id: &str, value: &str) -> std::io::Result<()> {
-        self.ensure_ready()?;
-        let payload = self.encrypt_fernet(value)?;
-        let path = self.path_for(secret_id);
-        self.atomic_write_bytes(&path, serde_json::to_string(&payload)?.as_bytes(), 0o600)
-    }
-
-    /// `delete_secret`.
-    pub fn delete_secret(&mut self, secret_id: &str) {
-        if self.ensure_ready().is_err() {
-            return;
-        }
-        let path = self.path_for(secret_id);
-        if path.exists() {
-            let _ = fs::remove_file(path);
-        }
     }
 
     /// `_encrypt_fernet` → `{version:"fernet-v1", ciphertext:<token>}`.
