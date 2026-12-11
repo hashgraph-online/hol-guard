@@ -92,7 +92,7 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
         def without_report(
             feature: str, command: str, request: Mapping[str, object], *, output_limit: int, timeout_seconds: float
         ) -> dict[str, object] | None:
-            if request["op"] == "report":
+            if request["op"] in ("report", "finish-report"):
                 return None
             return native_answer(feature, command, request, output_limit=output_limit, timeout_seconds=timeout_seconds)
 
