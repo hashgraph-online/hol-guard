@@ -70,6 +70,15 @@ impl EncryptedFileSecretStore {
         Ok(())
     }
 
+    /// The policy-integrity mint already holds the vault's key-init lock
+    /// across its corruption check and initialization.
+    pub(crate) fn ensure_ready_with_key_init_lock(&mut self) -> std::io::Result<()> {
+        if self.fernet_key.is_none() {
+            self.fernet_key = Some(load_or_create_fernet_key_locked(&self.key_path)?);
+        }
+        Ok(())
+    }
+
     /// `_path_for` — `/` and `:` → `_`, suffix `.enc`.
     pub(crate) fn path_for(&self, secret_id: &str) -> PathBuf {
         let normalized: String = secret_id
@@ -243,6 +252,10 @@ pub(crate) fn load_or_create_fernet_key(key_path: &Path) -> std::io::Result<Vec<
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let lock = options.open(key_path.with_file_name(".key-init.lock"))?;
     crate::resident_state::try_lock_exclusive_briefly(&lock)?;
+    load_or_create_fernet_key_locked(key_path)
+}
+
+fn load_or_create_fernet_key_locked(key_path: &Path) -> std::io::Result<Vec<u8>> {
     let existing = match fs::read(key_path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
