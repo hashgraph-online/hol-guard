@@ -1,4 +1,4 @@
-use super::core::{capability, gate};
+use super::core::gate;
 use super::delivery::bounded_ascii;
 use super::*;
 use crate::cloud_bundle_fetch::{brokered, SyncError};
