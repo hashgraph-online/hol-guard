@@ -183,6 +183,12 @@ fn crowded_home() -> PathBuf {
     write(home.join("code/deploy-key.pem"), "INERT KEY\n");
     write(home.join("shared/team/bin/tool"), "\n");
     write(home.join("team/open/bin/tool"), "\n");
+    write(home.join("group/shared/bin/tool"), "\n");
+    std::fs::set_permissions(
+        home.join("group/shared"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o775),
+    )
+    .unwrap();
     std::fs::set_permissions(
         home.join("team/open"),
         std::os::unix::fs::PermissionsExt::from_mode(0o777),
@@ -227,6 +233,8 @@ fn a_crowded_glob_still_refuses_links_hidden_directories_and_shared_roots() {
         // A matched directory anyone may write, where the word below it could
         // become a link after the check.
         "ls ~/team/*/bin",
+        // A matched directory its group may write.
+        "ls ~/group/*/bin",
     ] {
         assert_not_allowed(&home, &home, command);
     }

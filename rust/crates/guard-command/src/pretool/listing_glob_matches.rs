@@ -94,6 +94,7 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
     {
         return None;
     }
+    let home_owner = context.home_dir.and_then(home_owner);
     let mut current = vec![base];
     let mut expanded = false;
     let mut inspected_total = 0_usize;
@@ -104,9 +105,9 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
         let mut next = Vec::new();
         for directory in &current {
             if !component.contains(['*', '?']) {
-                // Another local user could swap this word for a link below a
-                // matched directory they may write, after this check.
-                if expanded && super::super::listing_temporary::writable_by_anyone(directory) {
+                // Another user could swap this word for a link below a matched
+                // directory they may write, after this check.
+                if expanded && another_user_may_write(directory, home_owner) {
                     return None;
                 }
                 let path = directory.join(component);
@@ -125,7 +126,7 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
             }
             // Another local user could plant a link here between this check
             // and the shell's expansion.
-            if super::super::listing_temporary::writable_by_anyone(directory) {
+            if another_user_may_write(directory, home_owner) {
                 return None;
             }
             let pattern = component.to_ascii_lowercase();
@@ -183,6 +184,38 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
                 .flatten()
         })
         .collect()
+}
+
+/// The user that owns the home directory, whose directories only it writes.
+#[cfg(unix)]
+fn home_owner(home: &str) -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(home).ok().map(|metadata| metadata.uid())
+}
+
+#[cfg(not(unix))]
+fn home_owner(_home: &str) -> Option<u32> {
+    None
+}
+
+/// Whether someone other than the home owner could change `directory`'s
+/// entries between this check and the shell's expansion: anyone may write it,
+/// its group may, or another user owns it. Root's directories are trusted, as
+/// they are everywhere else. Without a known home owner nothing is trusted.
+#[cfg(unix)]
+fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(owner) = home_owner else {
+        return true;
+    };
+    std::fs::metadata(directory).ok().is_none_or(|metadata| {
+        metadata.mode() & 0o022 != 0 || (metadata.uid() != 0 && metadata.uid() != owner)
+    })
+}
+
+#[cfg(not(unix))]
+fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool {
+    false
 }
 
 /// Shell matching of `*` and `?` over ASCII bytes.
