@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -122,16 +122,27 @@ def run_calibration() -> dict[str, Any]:
                 "id": case_id,
                 "label": case["label"],
                 "expectedRule": case.get("rule"),
+                "expectedSurface": case["surface"],
                 **runs[0],
                 "reproducible": runs[0] == runs[1],
             }
         )
+    by_target: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for result in results:
+        if result["label"] in LABELED_CASES:
+            by_target[(result["expectedRule"], result["expectedSurface"])].append(result)
     return {
         "schemaVersion": REPORT_VERSION,
         "scannerVersion": __version__,
         "corpusDigest": _json_digest(corpus),
         "cases": results,
-        "metrics": summarize(results),
+        "metrics": {
+            **summarize(results),
+            "byRuleAndSurface": [
+                {"rule": rule, "surface": surface, **summarize(cases)}
+                for (rule, surface), cases in sorted(by_target.items())
+            ],
+        },
     }
 
 
