@@ -48,6 +48,9 @@ def write_home_tree(home: Path) -> None:
     # library, which `rustc` loads while it answers the target query.
     _write(home / "Code" / "codegen-lab" / "Cargo.toml", '[package]\nname = "codegen-lab"\nversion = "0.1.0"\n')
     _write(home / "Code" / "codegen-lab" / "src" / "main.rs", "fn main() {}\n")
+    # A plain file beside the checkouts. A middle glob such as `~/Code/*/packages`
+    # can never expand through it, so it must not stop that listing.
+    _write(home / "Code" / "README.md", "# Checkouts\n")
     _write(
         home / "Code" / "codegen-lab" / ".cargo" / "config.toml",
         '[build]\njobs = 2\nrustflags = ["-Zcodegen-backend=./backend.so"]\n',
