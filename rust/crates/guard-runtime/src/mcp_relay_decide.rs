@@ -335,6 +335,7 @@ pub(crate) fn evaluate(
     request: McpRelayDecideRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
+    let _producer = policy_store.direct_evidence().track_producer();
     encode(decide(&request, policy_store))
 }
 
@@ -369,7 +370,7 @@ fn admit(
     let (snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(EVIDENCE_UNDRAINED);
     }
     let session = session_config::session_settings(

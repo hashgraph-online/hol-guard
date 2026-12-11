@@ -43,7 +43,7 @@ impl PolicySnapshotStore {
     }
 }
 
-fn held(state_base: &Path, lease: &WorkspaceReadinessLease) -> bool {
+pub(super) fn held(state_base: &Path, lease: &WorkspaceReadinessLease) -> bool {
     let Some(file) = open_lease(state_base, lease) else {
         return false;
     };

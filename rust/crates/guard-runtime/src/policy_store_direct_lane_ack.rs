@@ -22,6 +22,8 @@ pub(super) struct DirectLaneAckV1 {
     pub(super) policy_digest: String,
     pub(super) lease_expires_at_ms: u64,
     #[serde(default)]
+    pub(super) evidence_consumer: Option<String>,
+    #[serde(default)]
     windows_publication: Option<String>,
     #[serde(default)]
     windows_owner: Option<WindowsAckOwner>,

@@ -1,0 +1,280 @@
+//! Exclusive managed-resident ownership of queued direct evidence.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
+use std::sync::Arc;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::thread;
+#[cfg(unix)]
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use super::batch_outcome::{commit_while, CommittedBatch};
+use super::{acknowledge, commit_queued, note_counters, Batch, ConsumerPublication};
+use crate::hook_evidence_writer_op::{drained_fatal, drained_writer_health, DrainedWriterHealth};
+use crate::policy_store::PolicySnapshotStore;
+
+#[cfg(unix)]
+const POLL: Duration = Duration::from_millis(250);
+#[cfg(unix)]
+const IDLE: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_millis(5);
+const BUSY: &str = "direct_hook_evidence_consumer_busy";
+const STALE: &str = "direct_hook_evidence_consumer_stale";
+
+#[derive(Default)]
+pub(crate) struct NativeEvidenceConsumer {
+    gate: Mutex<ConsumerState>,
+    totals: Mutex<Totals>,
+    running: AtomicBool,
+}
+
+#[derive(Default)]
+pub(super) struct ConsumerState {
+    retired: Option<String>,
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+struct Totals {
+    pages: usize,
+    records: usize,
+    failures: usize,
+}
+
+impl NativeEvidenceConsumer {
+    pub(super) fn legacy_exclusive(&self) -> Result<MutexGuard<'_, ConsumerState>, String> {
+        self.gate.lock().map_err(|_| BUSY.to_owned())
+    }
+
+    #[cfg(unix)]
+    fn try_exclusive(&self) -> Result<MutexGuard<'_, ConsumerState>, String> {
+        self.gate.try_lock().map_err(|_| BUSY.to_owned())
+    }
+
+    pub(super) fn exclusive_until(
+        &self,
+        deadline: Instant,
+    ) -> Result<MutexGuard<'_, ConsumerState>, String> {
+        loop {
+            if Instant::now() >= deadline {
+                return Err(BUSY.to_owned());
+            }
+            match self.gate.try_lock() {
+                Ok(guard) if Instant::now() < deadline => return Ok(guard),
+                Ok(_) => return Err(BUSY.to_owned()),
+                Err(TryLockError::Poisoned(_)) => return Err(BUSY.to_owned()),
+                Err(TryLockError::WouldBlock) => {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(BUSY.to_owned());
+                    }
+                    thread::sleep(RETRY.min(remaining));
+                }
+            }
+        }
+    }
+
+    pub(super) fn request(
+        &self,
+        store: &PolicySnapshotStore,
+        requested: &ConsumerPublication,
+        batch: &Batch,
+        deadline: Instant,
+    ) -> Result<Vec<u8>, String> {
+        let publication = requested.publication.as_str();
+        if requested.resident_generation != store.evidence_consumer_generation()
+            || store.evidence_consumer_publication().as_deref() != Some(publication)
+        {
+            return Err(STALE.to_owned());
+        }
+        let queue = store.direct_evidence();
+        // Observers neither acquire the consumer gate nor start a writer.
+        if !batch.shutdown {
+            let acknowledged = acknowledge(store, batch);
+            let observed = CommittedBatch {
+                store_fatal: pending_fatal(store),
+                ..CommittedBatch::default()
+            };
+            note_counters(store.guard_home(), queue);
+            return observed.into_wire_with_consumer(queue, acknowledged, Some(self.status(false)));
+        }
+
+        let mut state = self.exclusive_until(deadline)?;
+        if store.evidence_consumer_binding(publication, true).is_none() {
+            return Err(STALE.to_owned());
+        }
+        state.retired = Some(publication.to_owned());
+        let acknowledged = acknowledge(store, batch);
+        let mut outcome = self.commit(store, publication, true, deadline)?;
+        let observed = match drained_writer_health(store.guard_home()) {
+            DrainedWriterHealth::Observed(fatal) => {
+                if outcome.store_fatal.is_none() {
+                    outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
+                }
+                true
+            }
+            DrainedWriterHealth::Busy => false,
+        };
+        let quiesced = observed
+            && outcome.failure.is_none()
+            && outcome.store_fatal.is_none()
+            && !queue.has_unsettled_work()
+            && store.evidence_consumer_binding(publication, true).is_some();
+        note_counters(store.guard_home(), queue);
+        outcome.into_wire_with_consumer(queue, acknowledged, Some(self.status(quiesced)))
+    }
+
+    fn status(&self, quiesced: bool) -> Value {
+        let totals = self
+            .totals
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        json!({"quiesced": quiesced, "totals": *totals})
+    }
+
+    pub(super) fn legacy_totals(&self) -> Option<Value> {
+        let totals = self
+            .totals
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        (totals.pages != 0 || totals.records != 0 || totals.failures != 0).then(|| json!(*totals))
+    }
+
+    fn commit(
+        &self,
+        store: &PolicySnapshotStore,
+        publication: &str,
+        shutdown: bool,
+        deadline: Instant,
+    ) -> Result<CommittedBatch, String> {
+        let home = store.guard_home();
+        let queue = store.direct_evidence();
+        let result = commit_while(shutdown, deadline, || {
+            if !shutdown && !self.running.load(Ordering::Acquire) {
+                return Ok(None);
+            }
+            let Some(binding) = store.evidence_consumer_binding(publication, shutdown) else {
+                return Ok(None);
+            };
+            let page = commit_queued(
+                home.to_str().ok_or_else(|| STALE.to_owned())?,
+                queue,
+                binding.review.review_oauth_source.as_deref(),
+            )?;
+            Ok(Some(page))
+        });
+        // Keep cumulative diagnostics so a lost observer reply cannot lose
+        // counts. The queue epoch scopes them to this resident generation.
+        let mut totals = self
+            .totals
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        match &result {
+            Ok(batch) => {
+                totals.pages = totals.pages.saturating_add(batch.pages);
+                totals.records = totals.records.saturating_add(batch.record_count);
+                totals.failures = totals
+                    .failures
+                    .saturating_add(usize::from(batch.failure.is_some()));
+            }
+            Err(_) => totals.failures = totals.failures.saturating_add(1),
+        }
+        result
+    }
+
+    #[cfg(unix)]
+    fn tick(&self, store: &PolicySnapshotStore) -> bool {
+        if store.direct_evidence().pending_len() == 0 {
+            return false;
+        }
+        let Ok(state) = self.try_exclusive() else {
+            return false;
+        };
+        let Some(publication) = store.evidence_consumer_publication() else {
+            return false;
+        };
+        if state.retired.as_deref() == Some(&publication)
+            || !matches!(
+                drained_writer_health(store.guard_home()),
+                DrainedWriterHealth::Observed(fatal) if fatal.as_ref().is_none_or(Value::is_null)
+            )
+        {
+            return false;
+        }
+        let outcome = self.commit(store, &publication, false, Instant::now() + POLL);
+        note_counters(store.guard_home(), store.direct_evidence());
+        outcome.is_ok_and(|batch| {
+            batch.record_count > 0 && batch.failure.is_none() && batch.store_fatal.is_none()
+        })
+    }
+}
+
+fn pending_fatal(store: &PolicySnapshotStore) -> Option<Value> {
+    drained_fatal(store.guard_home()).filter(|fatal| !fatal.is_null())
+}
+
+#[cfg(unix)]
+pub(crate) struct EvidenceWorker {
+    store: Arc<PolicySnapshotStore>,
+    thread: Option<JoinHandle<()>>,
+}
+
+#[cfg(unix)]
+pub(crate) fn start_native_consumer(
+    store: &Arc<PolicySnapshotStore>,
+) -> Result<EvidenceWorker, String> {
+    store
+        .direct_evidence()
+        .consumer
+        .running
+        .store(true, Ordering::Release);
+    let worker_store = Arc::clone(store);
+    let thread = thread::Builder::new()
+        .name("guard-direct-evidence".to_owned())
+        .spawn(move || {
+            let consumer = &worker_store.direct_evidence().consumer;
+            let mut wait = POLL;
+            while consumer.running.load(Ordering::Acquire) {
+                wait = if consumer.tick(&worker_store) {
+                    POLL
+                } else {
+                    (wait * 2).min(IDLE)
+                };
+                thread::park_timeout(wait);
+            }
+        })
+        .map_err(|_| {
+            store
+                .direct_evidence()
+                .consumer
+                .running
+                .store(false, Ordering::Release);
+            "direct_hook_evidence_consumer_start_failed".to_owned()
+        })?;
+    Ok(EvidenceWorker {
+        store: Arc::clone(store),
+        thread: Some(thread),
+    })
+}
+
+#[cfg(unix)]
+impl Drop for EvidenceWorker {
+    fn drop(&mut self) {
+        self.store
+            .direct_evidence()
+            .consumer
+            .running
+            .store(false, Ordering::Release);
+        if let Some(worker) = self.thread.take() {
+            worker.thread().unpark();
+            let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "hook_direct_evidence_consumer_tests.rs"]
+mod tests;

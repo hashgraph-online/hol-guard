@@ -134,6 +134,7 @@ class NativePolicySnapshotPublisher(
         self._wall_clock = wall_clock or time.time
         self._monotonic_clock = monotonic_clock or time.monotonic
         self._condition = threading.Condition()
+        self._direct_evidence_publish_lock = threading.Lock()
         self._publish_event = threading.Event()
         # Set once on close; also cancels the publisher thread's native helpers.
         self._close_event = threading.Event()
@@ -204,6 +205,18 @@ class NativePolicySnapshotPublisher(
 
     def close(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         return self.close_contained(timeout_seconds=timeout_seconds, deadline_monotonic=deadline_monotonic)
+
+    def quiesce_direct_evidence(self, stop: Callable[..., bool], *, deadline_monotonic: float) -> bool:
+        """Withdraw the lane and let the last admitted publication finish before draining."""
+
+        self.enable_direct_evidence_drain(False)
+        remaining = max(0.0, deadline_monotonic - time.monotonic())
+        if not self._direct_evidence_publish_lock.acquire(timeout=remaining):
+            return False
+        try:
+            return stop(timeout_seconds=max(0.0, deadline_monotonic - time.monotonic()))
+        finally:
+            self._direct_evidence_publish_lock.release()
 
     def close_contained(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         """Retain publication ownership until the publisher thread exits."""
