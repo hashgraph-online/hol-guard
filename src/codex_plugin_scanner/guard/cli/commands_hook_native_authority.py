@@ -340,6 +340,7 @@ def route_native_hook(
     store: GuardStore,
     output_stream: TextIO | None = None,
     admission: CliAdmission | None = None,
+    started_at: float | None = None,
 ) -> int:
     """Review a hook through the daemon's review path and emit its result.
 
@@ -353,7 +354,9 @@ def route_native_hook(
         capture_environment = HOOK_EXECUTION_ENVIRONMENT_KEY not in payload
         if admission is None:
             admission = native_cli_hook_admission(
-                payload, started_at=time.monotonic(), capture_environment=capture_environment
+                payload,
+                started_at=time.monotonic() if started_at is None else started_at,
+                capture_environment=capture_environment,
             )
         event_name, deadline, environment = admission
         response = None

@@ -171,3 +171,13 @@ def test_cli_input_returns_payload_and_admission_together(monkeypatch):
         json.loads(raw),
         ("PreToolUse", 100.75, None),
     )
+
+
+@pytest.mark.parametrize("current_time", [109.0, 110.0])
+def test_cli_input_fallback_uses_the_existing_admission_window(monkeypatch, current_time):
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: current_time)
+
+    result = native_cli_hook_input(event_file=None, raw_text="{}", started_at=100.0)
+
+    assert result == (({}, ("PreToolUse", 110.0, None)) if current_time >= 110.0 else None)

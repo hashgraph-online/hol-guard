@@ -223,14 +223,19 @@ def native_cli_hook_input(
         except UnicodeEncodeError:
             return None
 
+    deadline = started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
     facts = runtime_answer(
         _CLI_INPUT_FEATURE,
         "hook-cli-input",
         request,
         output_limit=_CLI_INPUT_WIRE_LIMIT,
-        deadline=started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS,
+        deadline=deadline,
     )
     if facts is None:
+        if time.monotonic() >= deadline:
+            # The caller cannot inspect the input again after its admission
+            # window. An unknown event takes the deciding fail-closed shape.
+            return {}, ("PreToolUse", deadline, None)
         return None
     payload = facts.get("payload")
     if payload is None:

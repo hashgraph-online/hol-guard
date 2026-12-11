@@ -51,10 +51,11 @@ def _run_guard_hook_command(
     event_file = getattr(args, "event_file", None)
     if not event_file and input_text is None:
         input_text, _ = read_stdin_text()
+    started_at = time.monotonic()
     native_input = native_cli_hook_input(
         event_file=Path(event_file) if event_file else None,
         raw_text=input_text,
-        started_at=time.monotonic(),
+        started_at=started_at,
     )
     if native_input is None:
         payload = _load_hook_payload(event_file, input_text=input_text, harness=args.harness, normalize=False)
@@ -69,6 +70,7 @@ def _run_guard_hook_command(
         store=store,
         output_stream=output_stream,
         admission=admission,
+        started_at=started_at,
     )
 
 
