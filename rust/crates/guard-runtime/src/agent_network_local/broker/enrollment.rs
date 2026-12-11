@@ -1,0 +1,144 @@
+//! Owner-confirmed runtime registration and scoped relay setup.
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RuntimeRegistration {
+    runtime_id: String,
+    uaid: Option<String>,
+    registration: String,
+    #[serde(default)]
+    awaiting_credits: bool,
+}
+
+fn registration_view(raw: &[u8], expected_runtime: Option<&str>) -> Reply {
+    let runtime: RuntimeRegistration = serde_json::from_slice(raw)
+        .ok()
+        .filter(|runtime: &RuntimeRegistration| {
+            is_uuid(&runtime.runtime_id)
+                && expected_runtime.is_none_or(|expected| runtime.runtime_id == expected)
+                && match runtime.registration.as_str() {
+                    "pending" => runtime.uaid.is_none(),
+                    "failed" => runtime.uaid.is_none() && !runtime.awaiting_credits,
+                    "registered" => {
+                        !runtime.awaiting_credits
+                            && runtime
+                                .uaid
+                                .as_deref()
+                                .is_some_and(membership_outbox::valid_recipient_uaid)
+                    }
+                    _ => false,
+                }
+        })
+        .ok_or_else(|| (502, json!({"error":"broker_runtime_invalid"})))?;
+    Ok(
+        json!({"runtime_id":runtime.runtime_id,"uaid":runtime.uaid,"registration":runtime.registration,
+        "awaiting_credits":runtime.awaiting_credits}),
+    )
+}
+
+pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    let key = owner_key(body)?;
+    let invalid = || (400, json!({"error":"enrollment_confirmation_invalid"}));
+    if !body.as_object().is_some_and(|fields| fields.len() == 5) {
+        return Err(invalid());
+    }
+    let quote = body
+        .get("quote_id")
+        .and_then(Value::as_str)
+        .filter(|quote| is_uuid(quote))
+        .ok_or_else(invalid)?;
+    let fee = body
+        .get("accepted_fee_credits")
+        .and_then(Value::as_u64)
+        .filter(|fee| *fee <= i32::MAX as u64)
+        .ok_or_else(invalid)?;
+    let (display_name, provider) = registration_identity(body)?;
+    let raw = exchange(
+        home,
+        BrokerOperation::Register { owner_key: &key },
+        &json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider}),
+    )?;
+    registration_view(&raw, None)
+}
+
+pub(super) fn enrollment_status(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    let key = owner_key(body)?;
+    let Some(id) = body
+        .get("runtime_id")
+        .and_then(Value::as_str)
+        .filter(|id| is_uuid(id))
+    else {
+        return Err((400, json!({"error":"invalid_runtime_id"})));
+    };
+    let raw = exchange(
+        home,
+        BrokerOperation::RegistrationStatus {
+            owner_key: &key,
+            runtime_id: id,
+        },
+        &json!({}),
+    )?;
+    registration_view(&raw, Some(id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PendingPair {
+    grant_id: String,
+    pairing_code: String,
+    expires_at: String,
+}
+
+impl Drop for PendingPair {
+    fn drop(&mut self) {
+        self.pairing_code.zeroize();
+    }
+}
+
+pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    let key = owner_key(body)?;
+    let Some(runtime_id) = body
+        .get("runtime_id")
+        .and_then(Value::as_str)
+        .filter(|id| is_uuid(id))
+    else {
+        return Err((400, json!({"error":"invalid_runtime_id"})));
+    };
+    let raw = exchange(
+        home,
+        BrokerOperation::StartPairing { owner_key: &key },
+        &json!({"runtimeId":runtime_id}),
+    )?;
+    let pending: PendingPair = serde_json::from_slice(&raw)
+        .ok()
+        .filter(|pair: &PendingPair| is_uuid(&pair.grant_id) && not_expired(&pair.expires_at))
+        .ok_or_else(|| (502, json!({"error":"broker_pairing_invalid"})))?;
+    complete_pairing(
+        home,
+        &pending.pairing_code,
+        Some((runtime_id, &pending.grant_id)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enrollment_status_binds_the_runtime_and_preserves_the_full_registry_identity() {
+        let id = "68294d43-217b-4e5b-8fac-1ef6759653a8";
+        let uaid = "uaid:aid:example;uid=example;registry=hol;proto=a2a;nativeId=runtime%3Afixture";
+        let registered = json!({"runtimeId":id,"registration":"registered","uaid":uaid});
+        assert_eq!(
+            registration_view(registered.to_string().as_bytes(), Some(id)).unwrap()["uaid"],
+            uaid
+        );
+        assert!(registration_view(registered.to_string().as_bytes(), Some("different")).is_err());
+        let invalid = json!({"runtimeId":id,"registration":"pending","uaid":uaid});
+        assert!(registration_view(invalid.to_string().as_bytes(), None).is_err());
+    }
+}

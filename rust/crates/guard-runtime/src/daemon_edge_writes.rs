@@ -106,6 +106,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/connect-relay"
                 | "/v1/agent-network/broker/quote"
                 | "/v1/agent-network/broker/register"
+                | "/v1/agent-network/broker/registration"
                 | "/v1/agent-network/broker/membership/poll"
                 | "/v1/agent-network/broker/membership/queue"
                 | "/v1/agent-network/broker/membership/flush"
@@ -165,6 +166,8 @@ pub(super) fn respond(
             crate::agent_network_local::broker_quote(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/register" {
             crate::agent_network_local::broker_register(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/registration" {
+            crate::agent_network_local::broker_registration_status(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/poll" {
             crate::agent_network_local::broker_membership_poll(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/queue" {

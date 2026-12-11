@@ -2556,6 +2556,58 @@ export async function fetchAgentNetworkCapability(): Promise<Record<string, unkn
   return readJson<Record<string, unknown>>("/v1/agent-network/capability");
 }
 
+export type AgentNetworkEnrollmentQuote = {
+  quote_id: string;
+  expires_at: string;
+  registration_fee_credits: number | null;
+};
+
+export type AgentNetworkEnrollment = {
+  runtime_id: string;
+  uaid: string | null;
+  registration: "pending" | "registered" | "failed";
+  awaiting_credits: boolean;
+};
+
+export type AgentNetworkEnrollmentConfirmation = {
+  display_name: string;
+  declared_provider: string;
+  quote_id: string;
+  accepted_fee_credits: number;
+};
+
+export class AgentNetworkEnrollmentConflictError extends Error {}
+
+export function quoteAgentNetworkEnrollment(ownerKey: string): Promise<AgentNetworkEnrollmentQuote> {
+  return readJson("/v1/agent-network/broker/quote", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey }),
+  });
+}
+
+export async function confirmAgentNetworkEnrollment(
+  ownerKey: string, confirmation: AgentNetworkEnrollmentConfirmation,
+): Promise<AgentNetworkEnrollment> {
+  const response = await fetchWithGuardAuth("/v1/agent-network/broker/register", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...confirmation, owner_key: ownerKey }),
+  });
+  if (response.status === 409) throw new AgentNetworkEnrollmentConflictError();
+  if (!response.ok) throw new Error("Guard could not confirm registration.");
+  return response.json();
+}
+
+export function checkAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<AgentNetworkEnrollment> {
+  return readJson("/v1/agent-network/broker/registration", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
+  });
+}
+
+export function connectAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<{ relay_uaid: string }> {
+  return readJson("/v1/agent-network/broker/pair", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
+  });
+}
+
 export type AgentNetworkInvite = {
   network_id: string;
   display_name: string;
