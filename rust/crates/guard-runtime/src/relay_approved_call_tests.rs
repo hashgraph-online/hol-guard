@@ -134,3 +134,29 @@ fn a_row_whose_mac_does_not_verify_is_never_claimed() {
         .unwrap();
     assert!(!claim_in(&connection, CALL, "relay-a", SERVER, NOW + 1, KEY).unwrap());
 }
+
+#[test]
+fn a_record_writes_all_of_its_row_or_none_of_it() {
+    let connection = store();
+    let rows = |connection: &Connection| -> i64 {
+        connection
+            .query_row(
+                "select count(*) from guard_relay_approved_calls",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    // The insert fails after the expired rows were deleted. One transaction
+    // takes the write lock once, so the delete goes back with it.
+    connection
+        .execute_batch(
+            "create trigger refuse before insert on guard_relay_approved_calls \
+             begin select raise(abort, 'refused'); end;",
+        )
+        .unwrap();
+    let other = "ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66";
+    assert!(record_in(&connection, &approved(other), NOW + HANDOFF_SECONDS, KEY).is_err());
+    assert_eq!(1, rows(&connection));
+    assert!(connection.is_autocommit());
+}

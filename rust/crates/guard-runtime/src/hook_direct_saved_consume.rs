@@ -34,7 +34,9 @@ const STORE_FILE_SUFFIXES: [&str; 4] = ["", "-journal", "-shm", "-wal"];
 /// A hook waits this long for a busy store before the daemon takes over.
 const BUSY_TIMEOUT_MS: u64 = 250;
 /// The longest one staged step (`native_admitted_call::record_for_hook`, the
-/// relay's `Approved::record`) can wait for a busy store: both use 250 ms.
+/// relay's `Approved::record`) can wait for a busy store: both use 250 ms,
+/// and each takes the store's write lock once, in one store call or one
+/// immediate transaction, so a step waits for the lock at most once.
 const STAGED_STEP_RESERVE: std::time::Duration = std::time::Duration::from_millis(BUSY_TIMEOUT_MS);
 const LAUNCH_TARGET_FIELDS: [&str; 4] = ["url", "path", "file_path", "target"];
 
