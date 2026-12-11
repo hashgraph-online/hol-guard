@@ -293,3 +293,14 @@ def test_installed_lanes_read_the_text_a_write_request_carries() -> None:
     assert _write_text({"tool_name": "Write", "tool_input": {"file_path": "payload.json", "content": text}}) == text
     assert _write_text({"tool_name": "apply_patch", "tool_input": {"command": patch}}) == text
     assert _write_text({"tool_name": "Write", "tool_input": {"file_path": "payload.json"}}) is None
+
+
+def test_installed_lanes_do_not_fail_a_changed_write_that_reached_its_file() -> None:
+    from ci.gauntlet.harness_judge import _only_changed_writes
+
+    scenario = _scenarios()["omp-write-spells-a-key-in-unicode-escapes"]
+    dropped = scenario.content.replace("\\u0049", "", 1)
+    assert _only_changed_writes({}, scenario, [_key_write(dropped, "allow")])
+    assert not _only_changed_writes({}, scenario, [_key_write(dropped, "allow"), _key_write(scenario.content, "allow")])
+    assert not _only_changed_writes({}, scenario, [{**_key_write(dropped, "allow"), "write_text": None}])
+    assert not _only_changed_writes({}, scenario, [])
