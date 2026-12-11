@@ -30,6 +30,7 @@ use crate::hook_process_spawn::{isolated_daemon_start_command, isolated_guard_cl
 pub(crate) const LAUNCH_INVALID: &str = "codex_hook_launch_invalid";
 const SCHEMA_VERSION: i64 = 2;
 const STATE_FILE: &str = "daemon-state.json";
+pub(crate) const LEGACY_PROBE_FILE: &str = "runtime_transition_hook_probe.py";
 const REQUIRED_ROLES: [&str; 7] = [
     "bridge",
     "daemon_entrypoint",
@@ -322,7 +323,7 @@ fn verify_observation_paths(packaged: &Packaged<'_>, runtime_path: &Path) -> Che
     let beside = |name: &str| Value::from(spelled(&canonical(&runtime_path.with_file_name(name))));
     let path_of = |role: &str| packaged_role(packaged, role).map(|identity| identity.get("path"));
     for (role, name) in [
-        ("hook_probe", "runtime_transition_hook_probe.py"),
+        ("hook_probe", LEGACY_PROBE_FILE),
         ("native_receipt", "native_decision_receipt.py"),
     ] {
         if packaged.iter().any(|(found, _)| *found == role) && path_of(role)? != Some(&beside(name))

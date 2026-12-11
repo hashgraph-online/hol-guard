@@ -176,6 +176,54 @@ fn a_packaged_path_the_installation_no_longer_names_is_stale() {
 }
 
 #[test]
+fn an_older_manifest_may_bind_the_probe_at_its_original_path() {
+    for frozen in [false, true] {
+        let fixture = Fixture::new();
+        let mut request = fixture.request();
+        let current_receipt = fixture.bridge.with_file_name("native_decision_receipt.py");
+        let source_probe = fixture.bridge.with_file_name(LEGACY_PROBE_FILE);
+        let (receipt, probe) = if frozen {
+            (&fixture.bridge, &fixture.bridge)
+        } else {
+            fs::write(&current_receipt, b"# receipt\n").unwrap();
+            fs::write(&source_probe, b"# legacy probe marker\n").unwrap();
+            (&current_receipt, &source_probe)
+        };
+        for path in [receipt, probe] {
+            request.canonical_paths.insert(text(path), text(path));
+        }
+        request
+            .expected
+            .as_mut()
+            .unwrap()
+            .packaged_paths
+            .insert("native_receipt".to_owned(), text(receipt));
+        let files = manifest_mut(&mut request)["packaged_files"]
+            .as_array_mut()
+            .unwrap();
+        files.push(identity(receipt, "native_receipt", false));
+        files.push(identity(probe, "hook_probe", false));
+        expect(&request, "codex_hook_manifest_valid", "valid");
+
+        let mut wrong_path = request.clone();
+        manifest_mut(&mut wrong_path)["packaged_files"][2] =
+            identity(&fixture.interpreter, "hook_probe", false);
+        expect(
+            &wrong_path,
+            "codex_hook_manifest_packaged_files_stale",
+            "stale",
+        );
+        let mut wrong_digest = request.clone();
+        manifest_mut(&mut wrong_digest)["packaged_files"][2]["sha256"] = json!("0".repeat(64));
+        expect(
+            &wrong_digest,
+            "codex_hook_hook_probe_hash_mismatch",
+            "tampered",
+        );
+    }
+}
+
+#[test]
 fn a_manifest_that_still_records_the_retired_bridge_runtime_role_is_stale() {
     // An install from before `bridge_runtime` was retired: its manifest lists
     // a role the installation no longer names. Status says "stale" and points
