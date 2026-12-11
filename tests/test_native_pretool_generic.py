@@ -272,7 +272,7 @@ def test_cli_hook_authority_uses_a_settled_native_direct_answer_without_worker(
     assert response["guard_transition_observation"] == {"kind": "fixture"}
 
 
-@pytest.mark.parametrize("worker_route", [None, "review"])
+@pytest.mark.parametrize("worker_route", [None, "hook_review"])
 def test_cli_hook_authority_keeps_deferred_reviews_on_the_worker_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

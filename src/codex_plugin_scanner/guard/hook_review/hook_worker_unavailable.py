@@ -48,7 +48,7 @@ def legacy_worker_route(harness: str, event: str, payload: Mapping[str, object])
         return "permission_passthrough"
     if event == "PreToolUse" and stripped_harness == "cursor":
         return "cursor_pretool"
-    return "review"
+    return "hook_review"
 
 
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:

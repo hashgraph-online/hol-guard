@@ -24,7 +24,7 @@ pub(crate) fn select(harness: &str, event: &str, payload: &Map<String, Value>) -
     if harness == "cursor" && event == "PreToolUse" {
         return "cursor_pretool";
     }
-    "review"
+    "hook_review"
 }
 
 #[cfg(test)]
@@ -41,17 +41,17 @@ mod tests {
             select(" Claude_Code ", "PostToolUse", payload),
             "claude_question"
         );
-        assert_eq!(select("codex", "PostToolUse", payload), "review");
-        assert_eq!(select("claude-code", "PreToolUse", payload), "review");
+        assert_eq!(select("codex", "PostToolUse", payload), "hook_review");
+        assert_eq!(select("claude-code", "PreToolUse", payload), "hook_review");
         assert_eq!(select("cursor", "PreToolUse", payload), "cursor_pretool");
-        assert_eq!(select("cursor", "PostToolUse", payload), "review");
+        assert_eq!(select("cursor", "PostToolUse", payload), "hook_review");
         assert_eq!(
             select("copilot", "copilotPermissionRequest", payload),
             "permission_passthrough"
         );
         assert_eq!(
             select("codex", "copilotPermissionRequest", payload),
-            "review"
+            "hook_review"
         );
         assert_eq!(
             select("codex", "PermissionRequest", payload),
@@ -59,7 +59,7 @@ mod tests {
         );
         assert_eq!(
             select("claude-code", "PermissionRequest", payload),
-            "review"
+            "hook_review"
         );
     }
 }

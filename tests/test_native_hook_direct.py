@@ -218,11 +218,11 @@ def test_native_hook_direct_rejects_malformed_review_edge_with_harness_response(
     [
         ({"outcome": "answer", "edge": _EDGE}, True),
         ({"outcome": "defer", "reason": "review_queue"}, True),
-        ({"outcome": "defer", "reason": "review_queue", "worker_route": "review"}, True),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": "hook_review"}, True),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": "cursor_pretool"}, True),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": "unknown"}, False),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": {}}, False),
-        ({"outcome": "answer", "edge": _EDGE, "worker_route": "review"}, False),
+        ({"outcome": "answer", "edge": _EDGE, "worker_route": "hook_review"}, False),
     ],
 )
 def test_resident_request_validates_the_direct_union(

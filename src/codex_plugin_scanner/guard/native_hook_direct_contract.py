@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 DIRECT_RESULT_SCHEMA = "guard-hook-direct-result.v1"
-_WORKER_ROUTES = ("review", "claude_question", "permission_passthrough", "cursor_pretool")
+_WORKER_ROUTES = ("hook_review", "claude_question", "permission_passthrough", "cursor_pretool")
 
 
 def is_valid_direct_result(decoded: Mapping[str, object]) -> bool:
