@@ -139,7 +139,10 @@ fn claude_refresh_owned_checks_for_a_transition_again_after_requesting_facts() {
     fs::write(&path, original).unwrap();
 
     let ask = |extra| home.ask("claude-code", "claude_refresh_owned", owned(extra));
-    assert_eq!(ask(json!({})), json!({"reply": {"facts": null}}));
+    assert_eq!(
+        ask(json!({"native_live_facts": true})),
+        json!({"reply": {"facts": null}})
+    );
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
 
     let current = original.replace("user-stop", "updated-stop");

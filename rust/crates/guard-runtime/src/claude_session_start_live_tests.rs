@@ -157,6 +157,58 @@ fn verified_live_daemon_yields_its_loopback_url() {
 }
 
 #[test]
+fn owned_refresh_facts_require_the_installed_tree_and_the_same_daemon_generation() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    let package = site.join("codex_plugin_scanner");
+    std::fs::create_dir_all(&package).unwrap();
+    let module = package.join("__init__.py");
+    std::fs::write(&module, "# installed fixture\n").unwrap();
+    let source = site.to_str().unwrap();
+    let executable = root.path().join("python");
+    let executable = executable.to_str().unwrap();
+    let version = crate::PACKAGE_VERSION;
+    let fingerprint =
+        crate::runtime_fingerprint::installed_fingerprint(source, version, None).unwrap();
+    let (home, listener, state) = live_home("ss-owned-refresh", |state| {
+        state.insert("executable".into(), json!(executable));
+        state.insert("source_root".into(), json!(source));
+        state.insert("runtime_fingerprint".into(), json!(fingerprint));
+    });
+    let derived = || {
+        verified_installed_daemon(
+            &home.state_path,
+            executable,
+            source,
+            version,
+            Instant::now() + Duration::from_secs(5),
+        )
+    };
+
+    std::fs::write(&module, "# distinct local in-place change\n").unwrap();
+    assert!(derived().is_none());
+    std::fs::write(&module, "# installed fixture\n").unwrap();
+
+    let port = listener.local_addr().unwrap().port();
+    let daemon = serve(
+        listener,
+        state.clone(),
+        vec![Reply::Challenge, Reply::Health(200, CURRENT_HEALTH, None)],
+    );
+    let installed = derived().expect("the verified daemon supplies the URL");
+    assert_eq!(installed.url, format!("http://127.0.0.1:{port}"));
+    assert_eq!(
+        daemon.join().unwrap(),
+        ["/v1/daemon/identity-challenge", "/healthz"]
+    );
+    assert!(installed.still_current(&home.state_path));
+    let mut replaced = state;
+    replaced.insert("state_id".into(), json!("replacement-generation"));
+    home.write_state(&replaced);
+    assert!(!installed.still_current(&home.state_path));
+}
+
+#[test]
 fn missing_or_unbound_token_is_refused_before_any_connection() {
     let (home, _listener, _state) = live_home("ss-live-token-missing", |_| {});
     std::fs::remove_file(home.home.join("daemon-auth-token")).unwrap();

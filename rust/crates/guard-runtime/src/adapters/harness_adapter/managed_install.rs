@@ -44,7 +44,7 @@ mod detected_harnesses;
 mod guard_home_redirect;
 
 /// The longest a request may wait for the locks, as the owned ops cap it.
-const MAX_WAIT: Duration = Duration::from_secs(600);
+pub(super) const MAX_WAIT: Duration = Duration::from_secs(600);
 
 fn number(fields: &Map<String, Value>, key: &str) -> Owned<u64> {
     fields.get(key).and_then(Value::as_u64).ok_or(INVALID)
