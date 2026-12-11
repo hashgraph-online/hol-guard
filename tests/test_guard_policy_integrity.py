@@ -3315,6 +3315,7 @@ def test_build_trust_doctor_payload_detects_editable_install(tmp_path: Path, mon
 
     class _FakeDistribution:
         version = "9.9.9"
+        files = None
 
         def read_text(self, filename: str) -> str | None:
             if filename == "direct_url.json":
@@ -3357,6 +3358,7 @@ def test_build_trust_doctor_payload_tolerates_distribution_path_error(
 
     class _FakeDistribution:
         version = "9.9.9"
+        files = None
 
         def read_text(self, _filename: str) -> str | None:
             return None
@@ -3397,6 +3399,7 @@ def test_build_trust_doctor_payload_reports_missing_command_path_help(
 
     class _FakeDistribution:
         version = "9.9.9"
+        files = None
 
         def read_text(self, _filename: str) -> str | None:
             return None

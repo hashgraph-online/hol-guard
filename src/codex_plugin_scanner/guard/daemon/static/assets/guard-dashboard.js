@@ -12906,6 +12906,9 @@ function HiMiniExclamationCircle(props) {
 function HiMiniEllipsisHorizontal(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" }, "child": [] }] })(props);
 }
+function HiMiniDocument(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 3.5A1.5 1.5 0 0 1 4.5 2h6.879a1.5 1.5 0 0 1 1.06.44l4.122 4.12A1.5 1.5 0 0 1 17 7.622V16.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 16.5v-13Z" }, "child": [] }] })(props);
+}
 function HiMiniDocumentText(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
@@ -14970,8 +14973,8 @@ const SHOWN$1 = 5;
 const MAX_SHOWN_PART = 240;
 const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
 const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
-const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
-const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data( For Account)?|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
 function tail(text2) {
   return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
 }
@@ -14994,14 +14997,20 @@ function pathsOf(value) {
   const list2 = Array.isArray(value) ? value : [value];
   return list2.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
 }
-function driverArguments(input) {
+function driverArguments(input, harness, mcpServer = null) {
+  if (harness?.trim().toLowerCase() !== "cline") return input;
   const inner = recordOf(input?.arguments);
   const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
-  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
+  const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
+  return inner !== null && identified ? inner : input;
 }
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
-  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
+  const input = driverArguments(
+    selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
+    item.harness,
+    item.action_envelope_json?.mcp_server
+  );
   if (input === null) return null;
   const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
   if (paths.length === 0) return null;
@@ -15071,14 +15080,14 @@ function joined(values) {
 function pageHost(origin) {
   return origin === null ? null : urlSite(origin);
 }
-function cookieInput(input) {
-  const inner = driverArguments(input) ?? input;
+function cookieInput(input, harness, mcpServer) {
+  const inner = driverArguments(input, harness, mcpServer) ?? input;
   return typeof inner.method === "string" && isRecord$f(inner.params) ? inner.params : inner;
 }
-function cookieFacts(verb, record2, origin, unread = false) {
+function cookieFacts(verb, record2, origin, unread = false, harness = null, mcpServer = null) {
   if (!COOKIE_VERBS.has(verb)) return [];
   if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
-  const input = cookieInput(record2);
+  const input = cookieInput(record2, harness, mcpServer);
   const entries = [input, ...list(input.cookies).filter(isRecord$f)];
   const names = [];
   const sites = [];
@@ -15113,6 +15122,101 @@ function siteText(sites, page) {
   const text2 = joined(sites);
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
+}
+const URL_KEYS = ["targetUrl", "url", "uri", "href", "link"];
+const SHOWN_MAX = 160;
+const HOST_MAX = 48;
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+function directUrl(input) {
+  const values = /* @__PURE__ */ new Set();
+  let raw = null;
+  for (const key of URL_KEYS) {
+    const value = input?.[key];
+    if (typeof value !== "string") continue;
+    values.add(value.trim());
+    raw ??= value;
+  }
+  if (values.size !== 1) return null;
+  const [only] = values;
+  return only.length > 0 ? raw : null;
+}
+const CDP_DESTINATION = /* @__PURE__ */ new Set(["Page.navigate", "Target.createTarget"]);
+function urlOf(input, harness, mcpServer) {
+  const args = driverArguments(input, harness, mcpServer);
+  if (typeof args?.method === "string") {
+    const params = recordOf(args.params);
+    return CDP_DESTINATION.has(args.method) && params !== null ? directUrl({ url: params.url }) : null;
+  }
+  return directUrl(args);
+}
+function browserText(raw) {
+  let text2 = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
+  while (/^view-source:/i.test(text2)) text2 = text2.slice("view-source:".length);
+  return text2;
+}
+function decoded(text2) {
+  return text2.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    let out = "";
+    let at = 0;
+    while (at < run.length) {
+      let took = 0;
+      for (let bytes = 4; bytes >= 1 && took === 0; bytes--) {
+        const size = 3 * bytes;
+        if (at + size > run.length) continue;
+        try {
+          out += decodeURIComponent(run.slice(at, at + size));
+          took = size;
+        } catch {
+        }
+      }
+      if (took === 0) {
+        out += run.slice(at, at + 3);
+        took = 3;
+      }
+      at += took;
+    }
+    return out;
+  });
+}
+function clipped(text2, max = SHOWN_MAX) {
+  if (text2.length <= max) return text2;
+  const half = Math.floor((max - 1) / 2);
+  return `${text2.slice(0, half)}…${text2.slice(text2.length - half)}`;
+}
+function localFile(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "file:") return null;
+    const path = decoded(parsed.pathname) || "/";
+    const host = parsed.hostname.toLowerCase();
+    if (host === "" || host === "localhost") return clipped(path);
+    return `${clipped(path, SHOWN_MAX - HOST_MAX - 4)} on ${clipped(host, HOST_MAX)}`;
+  } catch {
+    return null;
+  }
+}
+function localTargetFacts(verb, input, origin, harness = null, mcpServer = null) {
+  if (verb !== "navigate" || origin !== null) return [];
+  const raw = urlOf(input, harness, mcpServer);
+  if (raw === null) return [];
+  const url = browserText(raw);
+  const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
+  if (scheme === "file") {
+    const path = localFile(url);
+    return path === null ? [] : [{ label: "Local file", value: path, key: "browser_local_file", kind: "text" }];
+  }
+  if (scheme === "javascript") {
+    const code = decoded(url.slice(scheme.length + 1)).trim();
+    return [{ label: "Runs code", value: clipped(code.length > 0 ? code : "(empty)"), key: "browser_local_code", kind: "text" }];
+  }
+  if (scheme === "data") {
+    return [{ label: "Browser page", value: "A page written into the address (data: URL)", key: "browser_local_page", kind: "text" }];
+  }
+  if (scheme === void 0) return [];
+  if (scheme === "http" || scheme === "https") {
+    return [{ label: "Unconfirmed address", value: clipped(url), key: "browser_local_page", kind: "text" }];
+  }
+  return [{ label: "Browser page", value: clipped(url), key: "browser_local_page", kind: "text" }];
 }
 const VERBS = {
   navigate: { title: "Open a web page", effect: "act-as-you" },
@@ -15240,9 +15344,20 @@ function scriptText(input) {
 ${text2}`).join("\n\n");
 }
 const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
-function browserConsequence(verb, site, hasCode = true, inputShown = true) {
+function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false) {
   const on = site ?? "the page";
   switch (verb) {
+    case "navigate":
+      if (runsCode) {
+        return {
+          tone: "danger",
+          text: `Runs code from the address in ${on}. Page code can read what you see there and act as you. ${ACT_AS_YOU}`
+        };
+      }
+      return {
+        tone: "care",
+        text: `Opens ${site ?? "a page"} in the browser. Where you are signed in, the site sees the visit as you.`
+      };
     case "read":
     case "screenshot":
       return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
@@ -15291,10 +15406,13 @@ function browserSiteLabel(origin) {
 function explainBrowserCard(card, context) {
   const { title, effect } = VERBS[card.verb];
   const { input } = context;
+  const harness = context.harness ?? null;
+  const mcpServer = context.mcpServer ?? null;
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
+    ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
-    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
     ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
@@ -15310,7 +15428,13 @@ function explainBrowserCard(card, context) {
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(card.verb, site, code !== null, !card.detail.input_masked),
+    consequence: browserConsequence(
+      card.verb,
+      site,
+      code !== null,
+      !card.detail.input_masked,
+      card.risk_chips.includes("script_eval")
+    ),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
@@ -15456,7 +15580,13 @@ function explainMcpCall(item) {
   const harness = host?.requester ?? harnessDisplayName(item.harness);
   const connector = host?.app ?? (ref.server.length > 0 ? serviceDisplayName(ref.server) : UNKNOWN_SERVER);
   const browserCard = parseBrowserCard(item.browser_card);
-  const body = (browserCard !== null ? explainBrowserCard(browserCard, { connector, input, inputUnread: input === null && selected.text !== null }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
+  const body = (browserCard !== null ? explainBrowserCard(browserCard, {
+    connector,
+    input,
+    inputUnread: input === null && selected.text !== null,
+    harness: item.harness,
+    mcpServer: item.action_envelope_json?.mcp_server ?? null
+  }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
   return {
     ...body,
     consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
@@ -19441,13 +19571,13 @@ function dashboardSessionScope(token) {
   if (parts.length !== 3) {
     return null;
   }
-  const decoded = decodeBase64Url(parts[1] ?? "");
-  if (decoded === null) {
+  const decoded2 = decodeBase64Url(parts[1] ?? "");
+  if (decoded2 === null) {
     return null;
   }
   let claims;
   try {
-    claims = JSON.parse(decoded);
+    claims = JSON.parse(decoded2);
   } catch {
     return null;
   }
@@ -36716,10 +36846,31 @@ const FLAG_TONES = {
 function Flag({ tone, children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
 }
-const COOKIE_KEYS = /* @__PURE__ */ new Set(["browser_cookie_names", "browser_cookie_sites"]);
+const FACT_ICONS = {
+  browser_local_file: HiMiniDocument,
+  browser_local_code: HiMiniCodeBracket,
+  browser_local_page: HiMiniGlobeAlt,
+  browser_cookie_names: HiMiniCircleStack,
+  browser_cookie_sites: HiMiniCircleStack
+};
+function visibleControls(text2) {
+  return text2.replace(
+    /\r\n|[\u0000-\u001f\u007f-\u009f]/g,
+    (ch) => ch === "\n" || ch === "\r" || ch === "\r\n" ? "↵\n" : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
 function BrowserCookieRows({ facts }) {
-  const rows = facts.filter((fact2) => fact2.key !== void 0 && COOKIE_KEYS.has(fact2.key));
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: rows.map((fact2) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-fact": fact2.key, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCircleStack, label: fact2.label, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: fact2.value }) }) }, fact2.key)) });
+  const rows = facts.filter((fact2) => fact2.key !== void 0 && Object.hasOwn(FACT_ICONS, fact2.key));
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: rows.map((fact2) => {
+    const local = fact2.key?.startsWith("browser_local_") === true;
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-fact": fact2.key, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: FACT_ICONS[fact2.key], label: fact2.label, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "span",
+      {
+        className: local ? "whitespace-pre-wrap break-all font-mono text-[13px] text-brand-dark" : "break-words text-brand-dark",
+        children: local ? visibleControls(escapeBidi(fact2.value)) : escapeBidi(fact2.value)
+      }
+    ) }) }, `${fact2.key}:${fact2.label}`);
+  }) });
 }
 function approvalSetupHref() {
   const href = "/settings?section=approval";
@@ -37251,14 +37402,27 @@ function SiteName({ label, domain }) {
     )
   ] });
 }
+function isLoopbackOrigin(origin) {
+  let host;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.endsWith(".")) host = host.slice(0, -1);
+  return host === "localhost" || host.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/.test(host) || host === "0.0.0.0" || host === "[::1]" || host === "[::]" || // An IPv4-mapped 127/8 address parses to `[::ffff:7fXX:XXXX]`; a mapped public address keeps its warning.
+  /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
-  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
+  const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
     label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
     showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
       addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
+      plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
@@ -42329,10 +42493,10 @@ function parseExtensionRoute(pathname) {
   const encoded = pathname.slice("/extensions/".length);
   if (!encoded || encoded.includes("/")) return { kind: "invalid" };
   try {
-    const decoded = decodeURIComponent(encoded).trim().toLowerCase();
-    if (decoded === "command.dns") return { kind: "overview" };
-    if (!EXTENSION_ID_PATTERN.test(decoded)) return { kind: "invalid" };
-    return { kind: "detail", extensionId: decoded };
+    const decoded2 = decodeURIComponent(encoded).trim().toLowerCase();
+    if (decoded2 === "command.dns") return { kind: "overview" };
+    if (!EXTENSION_ID_PATTERN.test(decoded2)) return { kind: "invalid" };
+    return { kind: "detail", extensionId: decoded2 };
   } catch {
     return { kind: "invalid" };
   }

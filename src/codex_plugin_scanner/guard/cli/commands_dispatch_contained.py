@@ -63,7 +63,8 @@ def _run_guard_execute_contained_test_command(
     **_kwargs: object,
 ) -> int:
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
-    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
+    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
+    from ..native_payload_facts import current_hook_execution_environment
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
@@ -82,6 +83,24 @@ def _run_guard_execute_contained_test_command(
                 "guard_contained_test_rejected",
                 f"Execution directory is unavailable: {error}",
             ) from error
+
+    def authorize(original: dict[str, object]) -> dict[str, object]:
+        cwd = execution_workspace(original)
+        deadline = time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS
+        return try_native_hook_authority(
+            # Reuse the launch process's context for this exact sink attempt.
+            payload={
+                **original,
+                "guard_containment_receipt_only": True,
+                HOOK_EXECUTION_ENVIRONMENT_KEY: current_hook_execution_environment(deadline=deadline),
+            },
+            harness=str(getattr(args, "harness", "omp")),
+            home_dir=context.home_dir,
+            guard_home=guard_home,
+            workspace=cwd,
+            store=store,
+            deadline=deadline,
+        )
 
     request_validated = False
     try:
@@ -104,22 +123,7 @@ def _run_guard_execute_contained_test_command(
                 workspace=workspace,
                 timeout_seconds=int(args.timeout_seconds),
                 home_dir=context.home_dir,
-                authorize=lambda original: try_native_hook_authority(
-                    # The adapter snapshots the hook payload before stamping it, so
-                    # declare the environment this process will launch the command
-                    # from rather than letting Rust fall back to the resident's.
-                    payload={
-                        **original,
-                        "guard_containment_receipt_only": True,
-                        HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment(),
-                    },
-                    harness=str(getattr(args, "harness", "omp")),
-                    home_dir=context.home_dir,
-                    guard_home=guard_home,
-                    workspace=execution_workspace(original),
-                    store=store,
-                    deadline=time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS,
-                ),
+                authorize=authorize,
             )
     except RestrictedPytestError as error:
         print(f"{error.reason_code}: {error}", file=sys.stderr)

@@ -18,10 +18,6 @@ fn controls(
     enabled: bool,
     blocked: bool,
 ) -> CompiledNativeCommandControls {
-    let program = Arc::new(
-        NativeCommandProgram::from_packaged_bytes(&serde_json::to_vec(&output.program).unwrap())
-            .unwrap(),
-    );
     let mut targets = Vec::new();
     if enabled {
         targets.push(serde_json::json!({"target_kind":"extension", "target_id":"command.example-cli", "state":"enabled"}));
@@ -29,6 +25,17 @@ fn controls(
     if blocked {
         targets.push(serde_json::json!({"target_kind":"permission", "target_id":"command.example-cli.permission.destroy", "state":"disabled"}));
     }
+    controls_with_targets(output, targets)
+}
+
+fn controls_with_targets(
+    output: &CompiledSourceCatalog,
+    targets: Vec<Value>,
+) -> CompiledNativeCommandControls {
+    let program = Arc::new(
+        NativeCommandProgram::from_packaged_bytes(&serde_json::to_vec(&output.program).unwrap())
+            .unwrap(),
+    );
     let mut binding: NativeCommandControlBindingV1 = serde_json::from_value(serde_json::json!({
         "schema":"guard.native-command-control-binding.v1",
         "program_digest":program.program_digest,"catalog_digest":program.catalog_digest,"trust_digest":program.trust_digest,
@@ -38,6 +45,72 @@ fn controls(
     })).unwrap();
     binding.effective_digest = binding.compute_effective_digest().unwrap();
     CompiledNativeCommandControls::for_program(&binding, program).unwrap()
+}
+
+#[test]
+fn xrpl_muse_review_evidence_and_catalog_redact_private_inputs() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/command-source-xrpl-muse-skill.v1.json"
+    ))
+    .unwrap();
+    let output =
+        compile_fixture_build_request(&serde_json::to_vec(&fixture["build"]).unwrap()).unwrap();
+    let catalog = serde_json::to_string(&output.catalog).unwrap();
+    let private_path = "/tmp/xrpl-fixture-private-path";
+    let private_env = "synthetic-xrpl-env-value";
+    for (case_id, argument) in [
+        ("batch-wrapper-permission-disabled", "12345"),
+        (
+            "allowlist-add-quoted-reordered-permission-disabled",
+            "Treasury wallet",
+        ),
+    ] {
+        let case = fixture["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["id"] == case_id)
+            .unwrap();
+        let permission = case["disabled_permissions"][0].as_str().unwrap();
+        let rule_id = case["rule_id"].as_str().unwrap();
+        let fixture_command = case["command"].as_str().unwrap();
+        let command = fixture_command
+            .strip_prefix("env LC_ALL=C ")
+            .unwrap_or(fixture_command)
+            .replace(argument, private_path);
+        let command = format!("env XRPL_TEST_MARKER={private_env} {command}");
+        assert!(command.contains(private_path));
+        let controls = controls_with_targets(
+            &output,
+            vec![
+                serde_json::json!({"target_kind":"extension","target_id":"command.xrpl-muse-skill","state":"enabled"}),
+                serde_json::json!({"target_kind":"permission","target_id":permission,"state":"disabled"}),
+            ],
+        );
+        let result = crate::pretool::evaluate_pre_tool_envelope_with_extensions(
+            "claude-code",
+            "PreToolUse",
+            &serde_json::json!({"tool_name":"Bash","tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+        );
+        assert_eq!(result.minimum_action, "block", "{case_id}");
+        let observations = result.command_extensions.unwrap();
+        assert!(
+            observations
+                .observations
+                .iter()
+                .any(|row| row.rule_id == rule_id && row.effective_segment_indexes == [0]),
+            "{case_id}"
+        );
+        let evidence = serde_json::to_string(&observations).unwrap();
+        let stored_binding = serde_json::to_string(&observations.binding).unwrap();
+        for text in [&catalog, &evidence, &stored_binding] {
+            for private in [command.as_str(), private_path, private_env] {
+                assert!(!text.contains(private), "{case_id}");
+            }
+        }
+    }
 }
 
 #[test]

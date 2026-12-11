@@ -675,6 +675,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookAdapter(request) => {
                 crate::hook_adapter_op::evaluate_hook_adapter_request(&request)
             }
+            ResidentOperationV1::CodexLiveInput(request) => {
+                crate::hook_adapter_op::codex_live_input::evaluate(&request)
+            }
             ResidentOperationV1::HookArtifactCompose(request) => {
                 crate::hook_artifact_compose_op::evaluate_hook_artifact_compose_request(&request)
             }

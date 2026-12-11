@@ -80,6 +80,12 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib directory_trust::hook_workspace_windows_tests -- --nocapture
+    - name: Test Windows encrypted secret initialization
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib encrypted_secret_store::tests::parallel_secret_initialization_uses_the_same_key -- --exact
     - name: Test Windows compound command routing
       shell: pwsh
       run: |

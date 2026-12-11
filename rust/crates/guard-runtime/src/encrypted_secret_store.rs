@@ -247,7 +247,8 @@ pub(crate) fn load_or_create_fernet_key(key_path: &Path) -> std::io::Result<Vec<
         fs::create_dir_all(parent)?;
     }
     let mut options = fs::OpenOptions::new();
-    options.append(true).create(true);
+    // Windows LockFileEx requires read or write access beyond append-only access.
+    options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let lock = options.open(key_path.with_file_name(".key-init.lock"))?;

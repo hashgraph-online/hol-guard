@@ -27,6 +27,9 @@ use crate::guard_store_json::{add_micros_aware_isoformat, add_seconds_utc_isofor
 use crate::guard_store_outbox_identity::{correlation_id, correlation_shaped};
 use crate::policy_store::PolicySnapshotStore;
 
+#[path = "guard_store_codex_live_admission.rs"]
+mod admission;
+
 const SUSPENDED: &str = "suspended-response";
 
 /// `complete_codex_live_decision`.
@@ -58,7 +61,7 @@ pub(crate) fn complete(
     } else {
         "blocked_not_resumed"
     };
-    settle_on_fresh_authority(
+    let mut answer = settle_on_fresh_authority(
         || read_decision(connection, guard_home, args, owner, request_id, action),
         |decision| {
             let completion = record_with(connection, guard_home, args, &request, action, decision)?;
@@ -67,7 +70,17 @@ pub(crate) fn complete(
             }))
         },
         |decision| authority_moved(connection, decision),
-    )
+    )?;
+    if action == "allow" && answer["completed"] == true {
+        let review = args.raw("review_admission_json").and_then(Value::as_str);
+        let now = args.raw("now").and_then(Value::as_str);
+        if let Some((review, now)) = review.zip(now) {
+            if admission::record(connection, guard_home, now, review) {
+                answer["review_admission_handled"] = Value::Bool(true);
+            }
+        }
+    }
+    Ok(answer)
 }
 
 /// How many times one completion reads its allow's authority.

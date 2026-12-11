@@ -16,6 +16,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
+    crate::hook_worker_route::FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
     #[cfg(windows)]
@@ -188,6 +189,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::HOOK_ADAPTER_FEATURE,
     "hook-adapter-restart-wait-v1",
     guard_contracts::HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE,
+    crate::hook_adapter_op::codex_live_input::FEATURE,
     guard_contracts::MCP_TOOL_EVIDENCE_FEATURE,
     guard_contracts::LOCAL_MCP_GRANT_FEATURE,
     guard_contracts::MCP_PROXY_DECISION_FEATURE,
@@ -346,6 +348,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::REPORT_FEATURE,
     crate::hook_removal_sweep::FULL_REPORT_FEATURE,
     crate::hook_removal_sweep::FINISH_REPORT_FEATURE,
+    crate::hook_removal_sweep::progress::FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,
     "native-harness-version-compatibility-v1",
     "native-hook-removal-backup-v1",

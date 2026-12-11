@@ -40814,6 +40814,22 @@
       "expect": "allow"
     },
     {
+      "id": "queue-rustfmt-check-leads-a-chain",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --edition 2021 --check ${ORG}/service-api/src/lib.rs && echo ok"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "queue-rustfmt-check-after-cd-into-source-folder",
       "fix_area": "queue",
       "harnesses": [
@@ -40841,6 +40857,38 @@
       "tool": "shell",
       "tool_input": {
         "command": "cd ${PARENT}/src && rustfmt --edition 2021 --check main.rs"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-check-of-workspace-file-leads-a-chain",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --edition 2021 --check ${PARENT}/src/main.rs && echo ok"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-list-check-of-workspace-file-or-echo-then-ls",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --check -l ${PARENT}/src/main.rs || echo needs-format; ls ${PARENT}/src"
       },
       "cwd": "parent",
       "expect": "allow"
@@ -41061,6 +41109,34 @@
       "tool_input": {
         "pattern": "one",
         "path": "src/one.ts;README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-grep-path-list-longer-than-one-name",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "one",
+        "path": "README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-path-list-longer-than-one-name",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "read",
+      "tool_input": {
+        "path": "src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts"
       },
       "cwd": "worktree",
       "expect": "allow"

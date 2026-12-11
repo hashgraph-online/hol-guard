@@ -123,7 +123,9 @@ def _resident_request(
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
     restart_deadline = (
-        deadline_monotonic if operation == "hook_adapter" and "hook-adapter-restart-wait-v1" in features else None
+        deadline_monotonic
+        if operation in {"hook_adapter", "codex_live_input"} and "hook-adapter-restart-wait-v1" in features
+        else None
     )
     if restart_deadline is not None:
         now_micros = time.time_ns() // 1_000
@@ -240,6 +242,7 @@ def _resident_request(
             "approval_proof_decide",
             "hook_decide",
             "hook_adapter",
+            "codex_live_input",
             "request_context_build",
             "claim_approval_reuse_decisions",
             "approval_reuse_diagnostic",

@@ -330,3 +330,39 @@ fn one_level_globs_list_only_the_directory_they_name() {
         assert!(!allowed(&omp(&f, "app", "glob", input.clone())), "{input}");
     }
 }
+
+/// The host stats a `;` list as one path before it splits it. A list longer
+/// than the system allows for one name fails that lookup with a name-too-long
+/// error instead of not-found; it still names no entry, so each part gets
+/// its own proof.
+#[test]
+fn lists_too_long_to_look_up_whole_split_into_their_parts() {
+    let f = fixture();
+    let names: Vec<String> = (0..12)
+        .map(|n| format!("report-interval-metrics-{n:02}.test.ts"))
+        .collect();
+    for name in &names {
+        write(f.home.join("app").join(name), "synthetic fixture\n");
+    }
+    let list = names.join("; ");
+    assert!(list.len() > 255, "one path component must exceed NAME_MAX");
+    for tool in ["grep", "read"] {
+        let input = if tool == "grep" {
+            json!({"pattern": "buildReport|report-v2", "path": list})
+        } else {
+            json!({"path": list})
+        };
+        let result = omp(&f, "app", tool, input);
+        assert!(allowed(&result), "{tool}: {}", result.reason_code);
+    }
+    // A part that names a protected file still reviews the whole list.
+    let with_env = format!("{list}; .env");
+    for tool in ["grep", "read"] {
+        let input = if tool == "grep" {
+            json!({"pattern": "KEY", "path": with_env})
+        } else {
+            json!({"path": with_env})
+        };
+        assert!(!allowed(&omp(&f, "app", tool, input)), "{tool}");
+    }
+}

@@ -1,0 +1,48 @@
+"""Validate verification traces before using them as universal evidence."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+
+_SHA256 = re.compile(r"[a-f0-9]{64}")
+_EVIDENCE_TRANSPORTS = (("behavior", "stdio"), ("remote", "streamable-http"))
+
+
+def redacted_verification_traces(verification: Mapping[str, object] | None) -> list[Mapping[str, object]]:
+    """Keep supported, redacted receipts with valid hashes and status fields."""
+
+    traces = verification.get("traces") if verification is not None else None
+    if not isinstance(traces, list):
+        return []
+    accepted: list[Mapping[str, object]] = []
+    for trace in traces:
+        if not isinstance(trace, Mapping):
+            continue
+        evidence_hash = trace.get("evidenceHash")
+        transport = trace.get("transport")
+        if (
+            (trace.get("evidenceType", "behavior"), transport) not in _EVIDENCE_TRANSPORTS
+            or trace.get("redacted") is not True
+            or type(trace.get("timed_out")) is not bool
+            or not isinstance(evidence_hash, str)
+            or not _SHA256.fullmatch(evidence_hash)
+        ):
+            continue
+        status = trace.get("returncode")
+        if transport == "streamable-http" and (type(status) is not int or not 100 <= status <= 599):
+            continue
+        accepted.append(trace)
+    return accepted
+
+
+def successful_stdio_trace(trace: Mapping[str, object]) -> bool:
+    """A retained failure receipt never counts as successful discovery."""
+
+    exit_code = trace.get("returncode")
+    return (
+        trace.get("transport") == "stdio"
+        and trace.get("timed_out") is False
+        and type(exit_code) is int
+        and exit_code == 0
+    )
