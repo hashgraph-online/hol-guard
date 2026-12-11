@@ -14,11 +14,46 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
+def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(tmp_path, monkeypatch):
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
+
+    context = _context(tmp_path)
+    plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex", "cursor")]
+    calls: list[str] = []
+    acknowledged = {"results": [{"harness": "claude-code", "adapter_uninstall": "ok"}], "entries": []}
+
+    def step(op, _context, *, harness, workflow, **_kwargs):
+        assert op == "hook_removal_workflow"
+        calls.append(harness)
+        if harness == "claude-code":
+            return {"workflow": acknowledged, "next_harness": "codex"}
+        assert harness == "codex"
+        assert workflow == acknowledged
+        raise TimeoutError("native reply lost")
+
+    def finish(_context, workflow, *, transport_error):
+        assert workflow == acknowledged
+        assert transport_error == "TimeoutError: native reply lost"
+        return {"status": "partial", "harnesses": acknowledged["results"]}
+
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
+    monkeypatch.setattr(hook_removal_workflow, "ask", step)
+    monkeypatch.setattr(hook_removal_workflow, "finish_removal_workflow", finish)
+
+    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
+    report = remove_all_guard_hooks(context=context, store=store)
+    assert report["status"] == "partial"
+    assert calls == ["claude-code", "codex"]
+
+
 @pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report", "finish-report"])
 def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_mode: str
 ) -> None:
-    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 
     context = _context(tmp_path)
     plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex", "cursor")]
@@ -79,6 +114,7 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
         return answer
 
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", target)
     monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: report_mode == "finish-report")
@@ -98,7 +134,7 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
 
 @pytest.mark.parametrize("reply_lost", [False, True])
 def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, monkeypatch, reply_lost):
-    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 
     context = _context(tmp_path)
     plans = [hook_removal.HarnessPlan("claude-code", hook_count=1)]
@@ -144,6 +180,7 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
         }
 
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: ({"adapter_uninstall": "ok"}, entries))
     monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: True)
@@ -207,11 +244,13 @@ def test_native_target_preserves_managed_uninstall_fields_and_failure(
 def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from codex_plugin_scanner.guard import hook_removal
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not hook_removal._supports_native_targets():
         pytest.skip("runtime does not support the native removal target")
+    if hook_removal_workflow.supports_native_workflow():
+        monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("older target path invoked"))
     if runtime_offers("native-hook-removal-full-report-v1"):
         native_report = hook_removal._full_native_report
 
