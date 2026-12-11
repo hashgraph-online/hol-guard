@@ -141,10 +141,10 @@ pub(super) fn note(
             }
         }
     }
-    if let Some((span, line)) = covering::covering(tool, input, place.root, until) {
-        if !earlier.contains(&span) {
-            lines.push((Some(span), line));
-        }
+    let shown_before = |span: &Span| earlier.contains(span);
+    if let Some((span, line)) = covering::covering(tool, input, place.root, until, shown_before)
+    {
+        lines.push((Some(span), line));
     }
     let kept = fit(&lines);
     // Only the pointers the note carries count as shown, so one cut for

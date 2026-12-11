@@ -30,11 +30,14 @@ const SKIPPED: [&str; 9] = [
 const EDITORS: [&str; 3] = ["Edit", "MultiEdit", "Write"];
 
 /// The covering-tests line for an edit, with the span that marks it shown.
+/// `shown` says whether this session already had the file's pointer, which
+/// is checked before the walk so repeated edits of one file cost nothing.
 pub(super) fn covering(
     tool: &str,
     input: &Value,
     root: &Path,
     until: Instant,
+    shown: impl Fn(&Span) -> bool,
 ) -> Option<(Span, String)> {
     if !EDITORS.contains(&tool) {
         return None;
@@ -48,12 +51,28 @@ pub(super) fn covering(
     if stem.len() < 3 || stem == "init" || stem == "main" || stem == "conftest" {
         return None;
     }
+    let span = Span::new(&relative, 0, 0, "covering");
+    if shown(&span) {
+        return None;
+    }
     let tests = tests_for(root, stem, until)?;
     let listed = tests.join(" ");
+    let arguments: Vec<String> = tests.iter().map(|test| quoted(test)).collect();
+    let arguments = arguments.join(" ");
     let line = format!(
-        "Tests covering {relative}: {listed}. Run them with: python -m pytest -q {listed}"
+        "Tests covering {relative}: {listed}. From the project root, run: python -m pytest -q {arguments}"
     );
-    Some((Span::new(&relative, 0, 0, "covering"), line))
+    Some((span, line))
+}
+
+/// `path` as one shell argument: as is when it holds only safe characters,
+/// otherwise in single quotes.
+fn quoted(path: &str) -> String {
+    let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+    if !path.is_empty() && path.chars().all(safe) {
+        return path.to_owned();
+    }
+    format!("'{}'", path.replace('\'', r"'\''"))
 }
 
 /// Test files named for `stem` (`test_<stem>.py` or `<stem>_test.py`),
@@ -119,15 +138,42 @@ mod tests {
         json!({"file_path": root.join(file).to_str().unwrap()})
     }
 
+    fn fresh(_: &Span) -> bool {
+        false
+    }
+
+    #[test]
+    fn quotes_test_paths_the_shell_would_split() {
+        let dir = tree(&["src/cache.py", "integration tests/test_cache.py"]);
+        let edit = input(dir.path(), "src/cache.py");
+        let (_, line) = covering("Edit", &edit, dir.path(), later(), fresh).expect("pointer");
+        assert_eq!(
+            line,
+            "Tests covering src/cache.py: integration tests/test_cache.py. \
+From the project root, run: python -m pytest -q 'integration tests/test_cache.py'"
+        );
+        assert_eq!(quoted("it's/test_a.py"), r"'it'\''s/test_a.py'");
+    }
+
+    #[test]
+    fn skips_the_walk_once_the_pointer_was_shown() {
+        let dir = tree(&["src/util.py", "tests/test_util.py"]);
+        let root = dir.path();
+        let edit = input(root, "src/util.py");
+        let (span, _) = covering("Edit", &edit, root, later(), fresh).expect("pointer");
+        let shown = |seen: &Span| *seen == span;
+        assert!(covering("Edit", &edit, root, later(), shown).is_none());
+    }
+
     #[test]
     fn names_the_tests_for_an_edited_source_file() {
         let dir = tree(&["src/pkg/_cache.py", "tests/test_cache.py", "tests/unit/test_cache.py"]);
         let edit = input(dir.path(), "src/pkg/_cache.py");
-        let (_, line) = covering("Edit", &edit, dir.path(), later()).expect("pointer");
+        let (_, line) = covering("Edit", &edit, dir.path(), later(), fresh).expect("pointer");
         assert_eq!(
             line,
             "Tests covering src/pkg/_cache.py: tests/test_cache.py tests/unit/test_cache.py. \
-Run them with: python -m pytest -q tests/test_cache.py tests/unit/test_cache.py"
+From the project root, run: python -m pytest -q tests/test_cache.py tests/unit/test_cache.py"
         );
     }
 
@@ -135,25 +181,25 @@ Run them with: python -m pytest -q tests/test_cache.py tests/unit/test_cache.py"
     fn says_nothing_for_tests_other_tools_or_untested_files() {
         let dir = tree(&["src/util.py", "tests/test_util.py", "src/lonely.py"]);
         let root = dir.path();
-        assert!(covering("Edit", &input(root, "tests/test_util.py"), root, later()).is_none());
-        assert!(covering("Edit", &input(root, "src/lonely.py"), root, later()).is_none());
-        assert!(covering("Read", &input(root, "src/util.py"), root, later()).is_none());
+        assert!(covering("Edit", &input(root, "tests/test_util.py"), root, later(), fresh).is_none());
+        assert!(covering("Edit", &input(root, "src/lonely.py"), root, later(), fresh).is_none());
+        assert!(covering("Read", &input(root, "src/util.py"), root, later(), fresh).is_none());
     }
 
     #[test]
     fn skips_vendored_trees_and_files_outside_the_project() {
         let dir = tree(&["src/util.py", "venv/lib/test_util.py", ".tox/test_util.py"]);
         let root = dir.path();
-        assert!(covering("Edit", &input(root, "src/util.py"), root, later()).is_none());
+        assert!(covering("Edit", &input(root, "src/util.py"), root, later(), fresh).is_none());
         let other = tree(&["util.py"]);
         let outside = input(other.path(), "util.py");
-        assert!(covering("Write", &outside, root, later()).is_none());
+        assert!(covering("Write", &outside, root, later(), fresh).is_none());
     }
 
     #[test]
     fn gives_up_when_the_budget_is_spent() {
         let dir = tree(&["src/util.py", "tests/test_util.py"]);
         let root = dir.path();
-        assert!(covering("Edit", &input(root, "src/util.py"), root, Instant::now()).is_none());
+        assert!(covering("Edit", &input(root, "src/util.py"), root, Instant::now(), fresh).is_none());
     }
 }
