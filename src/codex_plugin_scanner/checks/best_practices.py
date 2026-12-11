@@ -97,6 +97,27 @@ def check_skills_directory(plugin_dir: Path) -> CheckResult:
     )
 
 
+def _standalone_skill_optional_field_issue(fields: dict[str, object]) -> str | None:
+    for name in ("license", "compatibility", "allowed-tools"):
+        if name not in fields:
+            continue
+        value = fields[name]
+        if not isinstance(value, str):
+            return f"{name} must be a string"
+        if name == "compatibility" and not value.strip():
+            return "compatibility must be a non-empty string"
+        if name == "compatibility" and len(value) > 500:
+            return "compatibility must be at most 500 characters"
+
+    if "metadata" in fields:
+        metadata = fields["metadata"]
+        if not isinstance(metadata, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str) for key, value in metadata.items()
+        ):
+            return "metadata must map strings to strings"
+    return None
+
+
 def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     manifest = load_manifest(plugin_dir)
     standalone_mode = manifest is None
@@ -174,6 +195,8 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
             issues.append((relative, "name must match its directory and use lowercase hyphenated form"))
         elif standalone_mode and len(description) > 1024:
             issues.append((relative, "description must be at most 1024 characters"))
+        elif standalone_mode and (issue := _standalone_skill_optional_field_issue(fields)):
+            issues.append((relative, issue))
 
     if not issues:
         return CheckResult(
@@ -196,7 +219,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 category="best-practices",
                 title="Skill frontmatter is invalid",
                 description=f"{path} is missing valid skill frontmatter: {reason}.",
-                remediation="Add YAML frontmatter with at least name and description fields.",
+                remediation="Supply a name and description in YAML frontmatter and correct the indicated field.",
                 file_path=path,
             )
             for path, reason in issues
