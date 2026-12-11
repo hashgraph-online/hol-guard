@@ -113,8 +113,10 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
             deadline = min(deadline, caller_deadline)
         # Malformed current steps must remain distinct from an older worker's
         # empty success. A valid step may report observed ACKs within grace.
+        proof_version = args.get("readiness_proof_version")
+        supports_proof = type(proof_version) is int and proof_version == 1
         return workspace_readiness_step(
-            worker, workspace, step, deadline=deadline, include_proof=False, allow_late_ready=True
+            worker, workspace, step, deadline=deadline, include_proof=supports_proof, allow_late_ready=True
         ) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}

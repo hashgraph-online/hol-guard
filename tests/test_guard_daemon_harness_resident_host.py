@@ -154,7 +154,7 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
         assert daemon._server.request_capacity is seeded
         reviewed: list[dict[str, Any]] = []
         original = worker.review_http_payload
-        prepared_workspaces: list[Path | None] = []
+        preparations: list[tuple[HookWorker, Path | None]] = []
         preparation_step = hook_worker_readiness.workspace_readiness_step
 
         def observe_preparation(
@@ -166,8 +166,8 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             include_proof: bool,
             allow_late_ready: bool = False,
         ) -> dict[str, object]:
-            if not include_proof and step == {"action": "begin"}:
-                prepared_workspaces.append(workspace)
+            if allow_late_ready and step == {"action": "begin"}:
+                preparations.append((owner, workspace))
             return preparation_step(
                 owner,
                 workspace,
@@ -203,7 +203,9 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             assert reviewed[-1]["workspace_policy_observed"] is True
             assert "params" not in reviewed[-1]
         assert len(reviewed) == 3
-        assert prepared_workspaces == [workspace.resolve()] * 3
+        # The cold hook prepares the workspace. Later hooks can reuse its proof.
+        assert 1 <= len(preparations) <= len(reviewed)
+        assert all(owner is worker and prepared == workspace.resolve() for owner, prepared in preparations)
         assert worker.metrics.snapshot()["routes"].get("native_resident", 0) >= 3
         assert daemon._server.hook_worker is worker
     finally:

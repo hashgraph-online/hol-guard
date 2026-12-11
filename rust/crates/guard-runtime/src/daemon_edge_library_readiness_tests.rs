@@ -59,18 +59,18 @@ fn readiness_uses_an_exact_workspace_and_the_child_that_prepared_it() {
         .unwrap(),
     )
     .unwrap();
-    let call = || {
+    let call = |method| {
         call_resident_within(
             &config,
-            "hook.ready",
+            method,
             json!({"workspace": "/work", "readiness_proof_version": PROOF_VERSION}),
             Duration::from_secs(5),
         )
     };
     let no_probe = |_: &Proof| panic!("workspace has no usable proof");
-    assert_eq!(call(), Ok(json!({"prepared": true})));
+    assert_eq!(call("hook.ready"), Ok(json!({"prepared": true})));
     assert!(!check_workspace(&config, "/work", no_probe));
-    assert_eq!(call(), Ok(reply(1)));
+    assert_eq!(call("hook.prepare"), Ok(reply(1)));
     assert!(!check_workspace(&config, "/work/child", no_probe));
     assert!(check_workspace(&config, "/work", |_| true));
 
