@@ -195,9 +195,11 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 #[cfg(feature = "agent_network_mls")]
                 if let guard_contracts::AgentNetworkHookEffectV1::Submit(binding) = &effect {
                     if binding.content_class == "encrypted_context" && review.decision == "allow" {
-                        let dispatch = store.network_dispatch_generation().and_then(|generation| {
-                            crate::agent_network_local::dispatch_context(home, generation, binding)
-                        });
+                        let dispatch = crate::agent_network_local::dispatch_context(
+                            home,
+                            || store.network_dispatch_generation(),
+                            binding,
+                        );
                         let mut response = serde_json::json!({
                             "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
                             "effect": effect,

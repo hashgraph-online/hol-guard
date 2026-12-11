@@ -4,11 +4,11 @@ use super::PolicySnapshotStore;
 impl PolicySnapshotStore {
     #[cfg(feature = "agent_network_mls")]
     pub(crate) fn network_dispatch_generation(&self) -> Result<u64, &'static str> {
-        let now = super::now_ms().map_err(|_| "network_policy_unavailable")?;
         let state = self
             .state
             .lock()
             .map_err(|_| "network_policy_unavailable")?;
+        let now = super::now_ms().map_err(|_| "network_policy_unavailable")?;
         let snapshot = state
             .snapshot
             .as_ref()

@@ -5,6 +5,14 @@ const deliveryLabels = {
   acknowledged: "Received by the recipient",
   expired: "Expired"
 };
+const noteByteLimit = 32 * 1024;
+const relayContextByteLimit = 60 * 1024;
+const encoder = new TextEncoder();
+function noteFitsRelay(text) {
+  const document2 = { id: "x".repeat(105), text, start_line: 1 };
+  const sealedBytes = encoder.encode(JSON.stringify([document2])).length + 12 + 16;
+  return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
+}
 function NetworkContextComposer({ networkId, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const [recipientKeyId, setRecipient] = reactExports.useState("");
@@ -19,8 +27,9 @@ function NetworkContextComposer({ networkId, recipients, pendingSends = [], work
   const [busy, setBusy] = reactExports.useState(false);
   const chosen = recipients.find((recipient) => recipient.key_id === recipientKeyId);
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
-  const size = new TextEncoder().encode(text).length;
-  const canPrepare = chosen && workspace && text.trim().length > 0 && size <= 32 * 1024;
+  const size = encoder.encode(text).length;
+  const fits = size <= noteByteLimit && noteFitsRelay(text);
+  const canPrepare = chosen && workspace && text.trim().length > 0 && fits;
   function finish(approved) {
     setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
   }
@@ -34,8 +43,15 @@ function NetworkContextComposer({ networkId, recipients, pendingSends = [], work
     if (!result.dispatch || result.review.decision !== "allow") {
       throw new Error("Guard is waiting for relay confirmation.");
     }
+    if (result.dispatch.state === "expired" && clearDraft && text) {
+      finish(approved);
+      resetSend();
+      setError("This send expired. Review and approve the note again to retry.");
+      onOutboxChange?.();
+      return;
+    }
     setState(result.dispatch.state);
-    if (clearDraft) setText("");
+    if (clearDraft && result.dispatch.state !== "expired") setText("");
     if (result.dispatch.state !== "accepted") finish(approved);
     onOutboxChange?.();
   }
@@ -155,17 +171,14 @@ function NetworkContextComposer({ networkId, recipients, pendingSends = [], work
             id: `${id}-note`,
             value: text,
             rows: 5,
-            maxLength: 32 * 1024,
+            maxLength: noteByteLimit,
+            "aria-invalid": !fits,
             "aria-describedby": `${id}-limit`,
             onChange: (event) => setText(event.target.value),
             className: "resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm"
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { id: `${id}-limit`, className: "text-xs font-normal text-slate-600", children: [
-          "Expires in 24 hours · ",
-          size.toLocaleString(),
-          " of 32,768 bytes"
-        ] })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: `${id}-limit`, className: "text-xs font-normal text-slate-600", children: fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes." })
       ] })
     ] }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),

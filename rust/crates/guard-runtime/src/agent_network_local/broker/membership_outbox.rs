@@ -529,6 +529,17 @@ pub(super) fn submit_retained_ciphertext(
     recipient_uaid: &str,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<String, (u16, Value)> {
+    match retained_ciphertext_receipt(home, grant, envelope)? {
+        Some(state) => Ok(state),
+        None => send_retained_ciphertext(home, grant, recipient_uaid, envelope),
+    }
+}
+
+pub(super) fn retained_ciphertext_receipt(
+    home: &Path,
+    grant: &PairedGrant,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> Result<Option<String>, (u16, Value)> {
     let message_id = &envelope.message_id;
     let token = &grant.token;
     let operation = if envelope.conversation_id.as_deref()
@@ -538,20 +549,31 @@ pub(super) fn submit_retained_ciphertext(
     } else {
         BrokerOperation::MembershipReceipt { token, message_id }
     };
-    let raw = match exchange(home, operation, &Value::Null) {
-        Ok(raw) => raw,
-        Err((404, _)) if not_expired(&envelope.expires_at) => {
-            gate(home)?;
-            exchange(
-                home,
-                BrokerOperation::SendCiphertext { token },
-                &json!({"recipient_uaid":recipient_uaid,"envelope":envelope}),
-            )?
-        }
-        Err((404, _)) => return Ok("expired".into()),
-        Err(error) => return Err(error),
-    };
-    Ok(read_receipt(&raw, message_id)?.state)
+    match exchange(home, operation, &Value::Null) {
+        Ok(raw) => Ok(Some(read_receipt(&raw, message_id)?.state)),
+        Err((404, _)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(super) fn send_retained_ciphertext(
+    home: &Path,
+    grant: &PairedGrant,
+    recipient_uaid: &str,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> Result<String, (u16, Value)> {
+    if !not_expired(&envelope.expires_at) {
+        return Ok("expired".into());
+    }
+    gate(home)?;
+    let raw = exchange(
+        home,
+        BrokerOperation::SendCiphertext {
+            token: &grant.token,
+        },
+        &json!({"recipient_uaid":recipient_uaid,"envelope":envelope}),
+    )?;
+    Ok(read_receipt(&raw, &envelope.message_id)?.state)
 }
 
 fn flush(home: &Path, body: &Value) -> Reply {
