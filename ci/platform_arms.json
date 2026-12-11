@@ -2203,6 +2203,14 @@
    "body": "4928f1f2006e"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "The backup and recovery record are both flushed with sync_all before uninstall on all platforms. Directory fsync is POSIX-only and is skipped on Windows, matching the removal evidence writer. The platform-neutral managed_target_skips_failed_backups_and_sweeps_after_adapter_failure test reopens both files before uninstall.",
+   "file": "rust/crates/guard-runtime/src/hook_removal_backup.rs",
+   "item": "fn sync_directory -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "4792471c9913"
+  },
+  {
    "verdict": "other-platform",
    "note": "Unix turns echo off with termios and Windows clears the console echo flag in their own arms; a platform Guard does not ship for refuses to read a key rather than echo it.",
    "file": "rust/crates/guard-runtime/src/integrations_providers_cli_hidden.rs",

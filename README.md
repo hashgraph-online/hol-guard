@@ -309,6 +309,9 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
+`universal` object in `plugin-scanner scan --format json` output.
+
 ## Codex Spec Alignment
 
 The scanner recognizes Codex plugin manifests, interface metadata, declared assets, and marketplace packages:
