@@ -319,7 +319,7 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
 - `verify --online` checks HTTP remote reachability and advertised OAuth metadata with credential-free requests.
   The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
   See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-- Stdio server execution remains a manual check.
+- `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 

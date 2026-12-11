@@ -3,7 +3,8 @@
 import json
 import re
 import time
-from typing import Protocol
+from ipaddress import IPv6Address
+from typing import NoReturn, Protocol, cast
 from urllib.parse import ParseResult, urlparse
 
 from .pinned_https import PinnedHTTPSResponse
@@ -25,6 +26,23 @@ class MetadataProbe(Protocol):
 
 # RFC 6749 section 3.3 defines the allowed characters in a single scope token.
 _SCOPE_TOKEN = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]+")
+_DNS_LABEL = re.compile(r"[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?", re.ASCII | re.IGNORECASE)
+
+
+def _valid_metadata_host(host: str, netloc: str) -> bool:
+    if netloc.startswith("["):
+        if "%" in host or not re.fullmatch(r"\[[^\[\]]+\](?::[0-9]+)?", netloc):
+            return False
+        try:
+            _ = IPv6Address(host)
+        except ValueError:
+            return False
+        return True
+    try:
+        dns_name = host.encode("idna").decode("ascii").removesuffix(".")
+    except UnicodeError:
+        return False
+    return len(dns_name) <= 253 and all(_DNS_LABEL.fullmatch(label) for label in dns_name.split("."))
 
 
 def https_metadata_url(value: object, *, allow_query: bool = True) -> ParseResult | None:
@@ -49,6 +67,7 @@ def https_metadata_url(value: object, *, allow_query: bool = True) -> ParseResul
         or parsed.password is not None
         or parsed.netloc.endswith(":")
         or port == 0
+        or not _valid_metadata_host(parsed.hostname, parsed.netloc)
     ):
         return None
     return parsed
@@ -159,14 +178,18 @@ def _metadata_media_types(response: PinnedHTTPSResponse) -> list[str]:
     ]
 
 
+def _reject_non_json_constant(_constant: str) -> NoReturn:
+    raise ValueError("Metadata contains a non-JSON numeric constant")
+
+
 def _metadata_document(response: PinnedHTTPSResponse) -> dict[str, object] | None:
     if response.body_truncated or not response.body_complete:
         return None
     if _metadata_media_types(response) != ["application/json"]:
         return None
     try:
-        payload = json.loads(response.body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        payload = json.loads(response.body.decode("utf-8"), parse_constant=_reject_non_json_constant)
+    except ValueError:
         return None
     return payload if isinstance(payload, dict) else None
 
@@ -233,7 +256,7 @@ def _probe_authorization_server_metadata(
         response_types = document.get("response_types_supported")
         advertised_grants = document.get("grant_types_supported", ["authorization_code"])
         grant_types = (
-            advertised_grants
+            cast("list[str]", advertised_grants)
             if isinstance(advertised_grants, list) and all(isinstance(item, str) for item in advertised_grants)
             else []
         )
@@ -263,7 +286,7 @@ def _probe_authorization_server_metadata(
                 "Authorization server metadata must advertise a valid HTTPS token endpoint",
                 "authorization-metadata",
             )
-        elif client_credentials and "authorization_code" not in grant_types:
+        elif set(grant_types) == {"client_credentials"}:
             cases.append(
                 VerificationCase(
                     "mcp",
@@ -323,6 +346,7 @@ def probe_remote_authorization_metadata(
     deadline: float,
     headers: tuple[tuple[str, str], ...],
 ) -> tuple[list[VerificationCase], dict[str, object]]:
+    endpoint = endpoint._replace(fragment="")
     metadata_url = _metadata_url_from_challenge(headers)
     candidates: list[ParseResult] = []
     if metadata_url:
@@ -425,6 +449,7 @@ def probe_remote_authorization_metadata(
             }
         if bearer_methods is not None:
             metadata_details["bearerHeaderAdvertised"] = "header" in bearer_methods
+            metadata_details["bearerBodyAdvertised"] = "body" in bearer_methods
             metadata_details["bearerQueryAdvertised"] = "query" in bearer_methods
             if "header" not in bearer_methods:
                 metadata_details["metadataStatus"] = "invalid"

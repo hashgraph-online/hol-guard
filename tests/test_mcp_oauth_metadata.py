@@ -42,17 +42,18 @@ def authorization_server(**changes):
 
 def probe(monkeypatch, responses, *, endpoint=ENDPOINT, headers=()):
     requests = []
+    connections = []
 
     def get(parsed, addresses, **_limits):
         requests.append(parsed.geturl())
-        assert parsed.hostname == "example.com"
-        assert addresses == ADDRESSES
+        connections.append((parsed.hostname, addresses))
         return responses.get(parsed.path, PinnedHTTPSResponse(404, (), b"", False))
 
     monkeypatch.setattr(verification, "probe_pinned_https_response", get)
     cases, evidence = verification._probe_remote_authorization_metadata(
         urlparse(endpoint), ADDRESSES, deadline=time.monotonic() + 1, headers=headers
     )
+    assert connections == [("example.com", ADDRESSES)] * len(requests)
     return cases, evidence, requests
 
 
@@ -63,7 +64,7 @@ def test_discovery_counts_scopes_without_exposing_them_or_fetching_advertised_en
             PRM_PATH: metadata_response(
                 protected_resource(
                     scopes_supported=["catalog:read", "catalog:read", "profile"],
-                    bearer_methods_supported=["header", "query"],
+                    bearer_methods_supported=["header", "body", "query"],
                 )
             ),
             AS_PATH: metadata_response(authorization_server(scopes_supported=["identity"])),
@@ -75,6 +76,7 @@ def test_discovery_counts_scopes_without_exposing_them_or_fetching_advertised_en
     assert evidence["resourceScopeCount"] == 2
     assert evidence["authorizationScopeCount"] == 1
     assert evidence["bearerHeaderAdvertised"] is True
+    assert evidence["bearerBodyAdvertised"] is True
     assert evidence["bearerQueryAdvertised"] is True
     assert evidence["authorizationEndpointHttps"] is True
     assert evidence["tokenEndpointHttps"] is True
@@ -107,8 +109,11 @@ def test_invalid_resource_metadata_does_not_lead_to_issuer_discovery(monkeypatch
         {"authorization_endpoint": "http://login.example.com/authorize"},
         {"token_endpoint": None},
         {"token_endpoint": "https://login.example.com/token#label"},
+        {"token_endpoint": "https://login|example.com/token"},
+        {"token_endpoint": "https://[2001:db8::1]extra/token"},
         {"response_types_supported": ["token"]},
         {"grant_types_supported": ["implicit"]},
+        {"grant_types_supported": ["client_credentials", "implicit"], "code_challenge_methods_supported": []},
         {"scopes_supported": ["two words"]},
     ],
 )
@@ -175,8 +180,34 @@ def test_configured_query_is_not_copied_to_inferred_metadata_request(monkeypatch
     assert requests == []
 
 
+def test_resource_comparison_ignores_fragment_but_keeps_query(monkeypatch):
+    resource = ENDPOINT + "?workspace=sample"
+    cases, evidence, requests = probe(
+        monkeypatch,
+        {
+            "/metadata": metadata_response(protected_resource(resource=resource)),
+            AS_PATH: metadata_response(authorization_server()),
+        },
+        endpoint=resource + "#section",
+        headers=(("www-authenticate", 'Bearer resource_metadata="https://example.com/metadata"'),),
+    )
+    assert all(case.passed for case in cases)
+    assert evidence["metadataStatus"] == "verified"
+    assert requests == ["https://example.com/metadata", f"https://example.com{AS_PATH}"]
+
+
+@pytest.mark.parametrize("constant", [float("nan"), float("inf"), float("-inf")])
+def test_non_json_numeric_values_in_resource_metadata_fail_closed(monkeypatch, constant):
+    cases, evidence, requests = probe(
+        monkeypatch, {PRM_PATH: metadata_response(protected_resource(extension=constant))}
+    )
+    assert not cases[-1].passed
+    assert evidence["metadataStatus"] == "invalid"
+    assert requests[0] == f"https://example.com{PRM_PATH}"
+
+
 def test_inferred_html_page_leaves_legacy_authorization_unverified(monkeypatch):
-    cases, evidence, _ = probe(
+    cases, evidence, requests = probe(
         monkeypatch,
         {
             PRM_PATH: PinnedHTTPSResponse(200, (("content-type", "text/html"),), b"<html></html>", False),
@@ -185,6 +216,7 @@ def test_inferred_html_page_leaves_legacy_authorization_unverified(monkeypatch):
 
     assert cases[0].classification == "unverified-authorization-metadata"
     assert evidence["metadataStatus"] == "missing"
+    assert requests[0] == f"https://example.com{PRM_PATH}"
 
 
 def test_verify_online_reports_invalid_metadata_in_the_remote_receipt(tmp_path, monkeypatch, capsys):
