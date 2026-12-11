@@ -420,7 +420,7 @@ class ResidentEvidenceClient:
         identifier, code = fatal.get("id"), fatal.get("code")
         if not isinstance(identifier, str) or not isinstance(code, str):
             return None
-        return identifier if self._try_recover_store(code) else None
+        return identifier if self._try_recover_store(code, require_recovery=True) else None
 
     def stop(self, *, timeout_seconds: float = 1.0) -> bool:
         """Drain the resident's writer for this home and drop it.
@@ -467,20 +467,22 @@ class ResidentEvidenceClient:
         if self._try_recover_store(code):
             self._pending_fatal, self._fatal_ack = None, identifier
 
-    def _try_recover_store(self, code: str) -> bool:
+    def _try_recover_store(self, code: str, *, require_recovery: bool = False) -> bool:
         """Use the store's own error mapping and recovery."""
         if code in _FATAL_STORE_CODES:
             try:
                 _raise_for_code(code, None)
             except sqlite3.DatabaseError as error:
                 try:
+                    if require_recovery:
+                        return self._store._recover_fatal_sqlite_store(error, accept_healthy=True)
                     self._store._recover_fatal_sqlite_store(error)
                 except Exception:
                     # The store is still broken. Keep the failure pending; the
                     # next reply from the resident asks for it again.
                     _LOGGER.exception("Guard store recovery failed for %s.", code)
                     return False
-        return True
+        return not require_recovery
 
 
 __all__ = [

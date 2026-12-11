@@ -242,9 +242,9 @@ def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Pa
     ]
 
 
-@pytest.mark.parametrize("acknowledged", [False, True])
+@pytest.mark.parametrize("recovered,acknowledged", [(False, False), (True, False), (True, True)])
 def test_legacy_shutdown_waits_for_the_recovered_fatal_acknowledgement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, acknowledged: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recovered: bool, acknowledged: bool
 ) -> None:
     executable = tmp_path / "runtime"
     host = _host(tmp_path)
@@ -254,7 +254,7 @@ def test_legacy_shutdown_waits_for_the_recovered_fatal_acknowledgement(
             capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_HEALTH_FEATURE]),
         )
     )
-    host.activity_writer = SimpleNamespace(recover_drain_store_fatal=lambda fatal: fatal["id"])
+    host.activity_writer = SimpleNamespace(recover_drain_store_fatal=lambda fatal: fatal["id"] if recovered else None)
     clock = [0.0]
 
     def sleep(seconds: float) -> None:
@@ -265,7 +265,7 @@ def test_legacy_shutdown_waits_for_the_recovered_fatal_acknowledgement(
 
     def client(*, payload: bytes, **_kwargs: object) -> bytes | None:
         requests.append(json.loads(payload)["request"]["batch"].get("store_fatal_ack"))
-        if len(requests) == 1:
+        if len(requests) == 1 or not recovered:
             return _batch(record_count=0, pages=0, store_fatal={"id": "fatal"})
         if acknowledged and len(requests) == 3:
             return _batch(record_count=0, pages=0, store_fatal_ack="fatal")
@@ -275,7 +275,7 @@ def test_legacy_shutdown_waits_for_the_recovered_fatal_acknowledgement(
 
     assert drain.stop(timeout_seconds=0.025) is acknowledged
     ack = {"epoch": "e1", "id": "fatal"}
-    assert requests == [None, ack, ack]
+    assert requests == ([None, ack, ack] if recovered else [None, None, None])
 
 
 @pytest.mark.parametrize("advertised", [False, True])

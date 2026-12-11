@@ -350,15 +350,19 @@ def test_a_reported_fatal_store_runs_the_store_recovery_once(
     assert len(writer._store.recovered) == 1
 
 
+@pytest.mark.parametrize("raises", [False, True])
 def test_drain_store_recovery_retries_locally_until_it_can_return_an_ack(
-    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, raises: bool
 ) -> None:
     recovered: list[BaseException] = []
 
-    def recover(error: BaseException, **_kwargs: object) -> bool:
+    def recover(error: BaseException, *, accept_healthy: bool) -> bool:
+        assert accept_healthy
         recovered.append(error)
         if len(recovered) == 1:
-            raise RuntimeError("rebuild is busy")
+            if raises:
+                raise RuntimeError("rebuild is busy")
+            return False
         return True
 
     def unexpected_transport(**_kwargs: object) -> None:

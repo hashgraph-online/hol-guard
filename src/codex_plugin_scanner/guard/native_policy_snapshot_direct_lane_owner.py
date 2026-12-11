@@ -90,9 +90,8 @@ def renewable(ack_path: Path, target: AckTarget | None) -> bool:
 def names_target(ack_path: Path, target: AckTarget) -> bool:
     """Whether the ACK on disk is the one written for `target`.
 
-    A publisher withdraws only its own ACK. A missing or malformed file names
-    nothing. An unreadable one counts as this publisher's, so a failed read
-    never leaves its ACK behind.
+    A missing or malformed file names nothing. A read failure for a consumer
+    ACK leaves its ownership pending. Legacy ACKs retain their existing fallback.
     """
 
     try:
@@ -102,7 +101,9 @@ def names_target(ack_path: Path, target: AckTarget) -> bool:
     except FileNotFoundError:
         return False
     except OSError:
-        return len(target) == 2
+        if len(target) == 3:
+            raise
+        return True
     try:
         ack = json.loads(text) if len(text) <= _MAX_ACK_BYTES else None
     except ValueError:

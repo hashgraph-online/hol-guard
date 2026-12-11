@@ -98,6 +98,7 @@ class ResidentEvidenceDrain:
         self.failures = 0
         self.last_failure: str | None = None
         self._counters = getattr(host, "hook_counters", None)
+        self._pending_store_fatal: tuple[str, str] | None = None
         self._store_fatal_ack: tuple[str, str] | None = None
         self._consumer_totals: tuple[str, int, int, int] | None = None
         self._consumer_quiesced: bool | None = None
@@ -118,7 +119,11 @@ class ResidentEvidenceDrain:
             return False
         while True:
             more = self.drain_once(deadline_monotonic=deadline)
-            handoff_complete = self._consumer_quiesced is not False and self._store_fatal_ack is None
+            handoff_complete = (
+                self._consumer_quiesced is not False
+                and self._pending_store_fatal is None
+                and self._store_fatal_ack is None
+            )
             if not more and handoff_complete:
                 return True
             remaining = deadline - time.monotonic()
@@ -197,6 +202,9 @@ class ResidentEvidenceDrain:
                 decoded = json.loads(output)
             except (TypeError, ValueError):
                 decoded = None
+        pending = self._pending_store_fatal
+        if pending is not None and isinstance(decoded, dict) and decoded.get("epoch") != pending[0]:
+            self._pending_store_fatal = None
         if (
             ack is not None
             and self._store_fatal_ack == ack
@@ -204,6 +212,8 @@ class ResidentEvidenceDrain:
             and (decoded.get("epoch") != ack[0] or decoded.get("store_fatal_ack") == ack[1])
         ):
             self._store_fatal_ack = None
+            if self._pending_store_fatal == ack:
+                self._pending_store_fatal = None
         self.last_failure = (
             decoded.get("failure") if isinstance(decoded, dict) and isinstance(decoded.get("failure"), str) else None
         )
@@ -263,10 +273,12 @@ class ResidentEvidenceDrain:
         *,
         health_handoff: bool,
     ) -> None:
+        identifier = fatal.get("id") if health_handoff else None
+        if isinstance(identifier, str):
+            self._pending_store_fatal = (epoch, identifier)
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             return
         if health_handoff:
-            identifier = fatal.get("id")
             recover = getattr(self._host.activity_writer, "recover_drain_store_fatal", None)
             if (
                 callable(recover)

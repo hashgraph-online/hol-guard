@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,7 +15,9 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     NativePolicySnapshotDirectLaneAck,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE
+from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the direct lane is Unix-only")
 
@@ -44,6 +48,7 @@ def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
     snapshot = {"generation": 3, "policy_digest": "3" * 64}
     first.enable_direct_evidence_drain(True, native_consumer=True)
     second.enable_direct_evidence_drain(True, native_consumer=True)
+    first._record_direct_evidence_consumer((17, "a" * 32))
     first._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "a" * 32))
     second._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "b" * 32))
     clock[0] += DIRECT_LANE_ACK_LEASE_MS
@@ -54,6 +59,74 @@ def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
     assert first.direct_evidence_consumer() == (17, "a" * 32)
     second.enable_direct_evidence_drain(False)
     assert not second._direct_lane_ack_path().exists()
+
+
+def test_consumer_withdrawal_can_retry_after_ownership_read_fails(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    consumer = (17, "a" * 32)
+    publisher.enable_direct_evidence_drain(True, native_consumer=True)
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer)
+    path = publisher._direct_lane_ack_path()
+    real_open = os.open
+
+    def fail_ack_read(filename, flags, *args, **kwargs):
+        if Path(filename) == path and flags & os.O_ACCMODE == os.O_RDONLY:
+            raise OSError("fixture temporarily cannot read ACK")
+        return real_open(filename, flags, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", fail_ack_read)
+        publisher.enable_direct_evidence_drain(False)
+    assert path.exists()
+    assert publisher._direct_lane_written_target == (3, snapshot["policy_digest"], consumer[1])
+
+    publisher.enable_direct_evidence_drain(False)
+    assert not path.exists()
+    assert publisher._direct_lane_written_target is None
+
+
+def test_shutdown_drains_the_consumer_accepted_during_a_publication(tmp_path: Path) -> None:
+    publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path / "guard-home"))
+    publisher._acked = True
+    publisher.enable_direct_evidence_drain(True, native_consumer=True)
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    old, new = (17, "a" * 32), (17, "b" * 32)
+    publisher._record_direct_evidence_consumer(old)
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=old)
+    entered, release = threading.Event(), threading.Event()
+    written: list[bool] = []
+    consumed: list[tuple[int, str] | None] = []
+
+    def renew() -> None:
+        with publisher._direct_evidence_publish_lock:
+            entered.set()
+            release.wait(timeout=10)
+            publisher._record_direct_evidence_consumer(new)
+            written.append(publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=new))
+
+    def stop(**_kwargs: object) -> bool:
+        consumed.append(publisher.direct_evidence_consumer())
+        return True
+
+    thread = threading.Thread(target=renew)
+    thread.start()
+    try:
+        assert entered.wait(timeout=1)
+        assert not publisher.quiesce_direct_evidence(stop, deadline_monotonic=time.monotonic())
+        assert not consumed
+        assert not publisher._direct_lane_ack_path().exists()
+        release.set()
+        assert publisher.quiesce_direct_evidence(stop, deadline_monotonic=time.monotonic() + 1)
+        assert written == [False]
+        assert consumed == [new]
+        assert not publisher._direct_lane_ack_path().exists()
+    finally:
+        release.set()
+        thread.join(timeout=1)
+        publisher.close()
 
 
 def test_consumer_publication_yields_the_existing_workspace_readiness_proof(tmp_path: Path, clock: list[int]) -> None:

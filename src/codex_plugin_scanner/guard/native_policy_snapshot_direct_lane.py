@@ -381,10 +381,6 @@ class NativePolicySnapshotDirectLaneAck:
             if os.name == "nt":
                 self._windows_ack_features = frozenset(runtime_features)
             self._write_direct_lane_ack_locked()
-            if self._direct_lane_lease_expires_at_ms > _now_ms() and (
-                consumer is not None or self._direct_evidence_drain_enabled
-            ):
-                self._direct_evidence_consumer = consumer
             if (
                 readiness_lease is not None
                 and readiness_lease.confirmed
@@ -492,6 +488,10 @@ class NativePolicySnapshotDirectLaneAck:
         with _ACK_LOCK:
             return self._direct_evidence_consumer
 
+    def _record_direct_evidence_consumer(self, consumer: tuple[int, str] | None) -> None:
+        with _ACK_LOCK:
+            self._direct_evidence_consumer = consumer
+
     def direct_hook_transport(self) -> tuple[Path, Callable[..., bytes | None]] | None:
         """Skip optional hook RPCs when this publisher cannot bind a home.
 
@@ -562,8 +562,13 @@ class NativePolicySnapshotDirectLaneAck:
             # A failed Windows binding or delete raises NativePolicySnapshotError.
             # The lease still bounds how long the resident can trust it.
             self._direct_lane_lease_expires_at_ms = 0
+            if owned is not None and len(owned) == 3 and os.name != "nt":
+                # Keep the ownership proof until a retry can verify the file
+                # is gone or belongs to a peer.
+                self._direct_lane_written_target = owned
         finally:
-            self._release_direct_lane_liveness()
+            if self._direct_lane_written_target is None:
+                self._release_direct_lane_liveness()
 
     def _withdraw_abandoned_direct_lane_ack(self) -> None:
         """Remove an ACK whose publisher is gone, never a live peer's.

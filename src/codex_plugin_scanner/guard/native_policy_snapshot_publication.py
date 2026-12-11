@@ -227,6 +227,11 @@ class NativePolicySnapshotPublicationMixin:
     @lifecycle.one_runtime
     def _publish_once(self, *, renew_after_generation: int | None = None) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
+        with publisher._direct_evidence_publish_lock:
+            self._publish_and_record_consumer(renew_after_generation=renew_after_generation)
+
+    def _publish_and_record_consumer(self, *, renew_after_generation: int | None) -> None:
+        publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
             if publisher._closed:
                 return
@@ -327,6 +332,15 @@ class NativePolicySnapshotPublicationMixin:
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             try:
                 business_source = publisher._compiled_business_source()
+                # Shutdown can withdraw the lane while this publication is being prepared.
+                if evidence_owned and not publisher.direct_evidence_bound():
+                    return
+                if (
+                    direct_lane is not None
+                    and "evidence_consumer" in direct_lane
+                    and not publisher.native_evidence_consumer_enabled()
+                ):
+                    return
                 snapshot, resident_generation = _publisher_api()._publish_snapshot_v3(
                     publisher=publisher,
                     identity=identity,
@@ -345,6 +359,12 @@ class NativePolicySnapshotPublicationMixin:
                         else None
                     ),
                 )
+                consumer = (
+                    (resident_generation, readiness_lease.publication)
+                    if readiness_lease is not None and readiness_lease.consumer_confirmed
+                    else None
+                )
+                publisher._record_direct_evidence_consumer(consumer)
             finally:
                 # The master is only an ephemeral input to derivation/signing;
                 # never retain it in publisher state or an exception context.
@@ -444,11 +464,6 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._direct_lane_structured_output = bound_structured_output_view(direct_lane)
                         publisher._bind_relay_and_saved_state(direct_lane)
                         evidence_drain = isinstance(direct_lane, Mapping) and direct_lane.get("evidence_drain") is True
-                        consumer = (
-                            (resident_generation, readiness_lease.publication)
-                            if readiness_lease is not None and readiness_lease.consumer_confirmed
-                            else None
-                        )
                         if publisher._publish_direct_lane_ack(
                             snapshot,
                             evidence_drain=evidence_drain,
