@@ -1,0 +1,186 @@
+use super::*;
+use crate::agent_network_local::context::apply_relay_context;
+use crate::agent_network_local::mls_lifecycle::apply_relay_membership;
+use guard_command::agent_network_transport::{
+    CONTEXT_CONVERSATION_ID, MEMBERSHIP_CONVERSATION_ID, MEMBERSHIP_INBOX_LIMIT,
+};
+
+#[derive(Clone, Copy)]
+pub(super) enum InboxLane {
+    Membership,
+    Context,
+}
+
+impl InboxLane {
+    fn conversation_id(self) -> &'static str {
+        match self {
+            Self::Membership => MEMBERSHIP_CONVERSATION_ID,
+            Self::Context => CONTEXT_CONVERSATION_ID,
+        }
+    }
+
+    fn verifies(self, envelope: &AgentNetworkCiphertextEnvelopeV1, receipt: &Value) -> bool {
+        match self {
+            Self::Membership => {
+                receipt.get("mls_epoch").and_then(Value::as_u64) == Some(envelope.epoch)
+            }
+            Self::Context => {
+                receipt.get("message_id").and_then(Value::as_str)
+                    == Some(envelope.message_id.as_str())
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Inbox {
+    items: Vec<InboxItem>,
+    ciphertext: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InboxItem {
+    message_id: String,
+    envelope: AgentNetworkCiphertextEnvelopeV1,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Acknowledgment {
+    message_id: String,
+    acknowledged: bool,
+}
+
+fn process_batch(
+    raw: &[u8],
+    lane: InboxLane,
+    mut apply: impl FnMut(&AgentNetworkCiphertextEnvelopeV1) -> (u16, Value),
+    mut acknowledge: impl FnMut(&str) -> Result<(), (u16, Value)>,
+) -> Reply {
+    let inbox: Inbox = serde_json::from_slice(raw)
+        .ok()
+        .filter(|inbox: &Inbox| inbox.ciphertext && inbox.items.len() <= MEMBERSHIP_INBOX_LIMIT)
+        .ok_or_else(|| (502, json!({"error":"broker_membership_inbox_invalid"})))?;
+    let mut items = inbox.items;
+    items.sort_by(|a, b| {
+        (&a.envelope.network_id, a.envelope.epoch).cmp(&(&b.envelope.network_id, b.envelope.epoch))
+    });
+    let mut acknowledged = 0;
+    let mut deferred = 0;
+    for item in items {
+        if item.message_id != item.envelope.message_id
+            || !is_uuid(&item.message_id)
+            || item.envelope.conversation_id.as_deref() != Some(lane.conversation_id())
+        {
+            deferred += 1;
+            continue;
+        }
+        let (status, receipt) = apply(&item.envelope);
+        if status >= 500 {
+            return Err((status, receipt));
+        }
+        if status != 202 || !lane.verifies(&item.envelope, &receipt) {
+            deferred += 1;
+            continue;
+        }
+        acknowledge(&item.message_id)?;
+        acknowledged += 1;
+    }
+    Ok(json!({"acknowledged":acknowledged,"deferred":deferred}))
+}
+
+pub(super) fn poll(home: &Path, body: &Value, lane: InboxLane) -> Reply {
+    gate(home)?;
+    let grant = load_grant(home, body)?;
+    let token = &grant.token;
+    let operation = match lane {
+        InboxLane::Membership => BrokerOperation::MembershipInbox { token },
+        InboxLane::Context => BrokerOperation::ContextInbox { token },
+    };
+    let raw = exchange(home, operation, &Value::Null)?;
+    process_batch(
+        &raw,
+        lane,
+        |envelope| match lane {
+            InboxLane::Membership => apply_relay_membership(home, envelope),
+            InboxLane::Context => apply_relay_context(home, envelope),
+        },
+        |message_id| {
+            gate(home)?;
+            let raw = exchange(
+                home,
+                BrokerOperation::Acknowledge {
+                    token: &grant.token,
+                    message_id,
+                },
+                &json!({}),
+            )?;
+            serde_json::from_slice::<Acknowledgment>(&raw)
+                .is_ok_and(|receipt| receipt.acknowledged && receipt.message_id == message_id)
+                .then_some(())
+                .ok_or_else(|| (502, json!({"error":"broker_membership_ack_invalid"})))
+        },
+    )
+}
+
+pub(crate) fn broker_membership_poll(home: &Path, body: &Value) -> (u16, Value) {
+    poll(home, body, InboxLane::Membership)
+        .map(|body| (200, body))
+        .unwrap_or_else(|error| error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inbox_acknowledges_only_durably_applied_membership_in_epoch_order() {
+        let item = |id: &str, epoch, conversation_id| {
+            json! ({
+                "messageId":id,
+                "envelope": {
+                    "message_id":id,"network_id":"network-receive","conversation_id":conversation_id,
+                    "epoch":epoch,"schema_version":"hol-agent-network-envelope/v1",
+                    "protocol_version":"hol-agent-network/1","sender_key_id":"owner",
+                    "recipient_key_id":"recipient","nonce":"AAAAAAAAAAAAAAAA","ciphertext":"AAAA",
+                    "aad_sha256":"0".repeat(64),"idempotency_key":id,"created_at":"",
+                    "expires_at":"","signature":"AAAAAAAAAAAAAAAA"
+                }
+            })
+        };
+        let epoch_two = "d39f63fe-9381-48e8-baea-df4f38b432a2";
+        let epoch_three = "8cc078ef-73e5-4777-b11c-7e10b704b1c3";
+        let epoch_four = "215918ab-d4c4-431a-a90a-82f924693144";
+        let raw = serde_json::to_vec(&json!({
+            "ciphertext":true,
+            "items":[item(epoch_four, 4, Some(MEMBERSHIP_CONVERSATION_ID)),
+                     item(epoch_three, 3, Some(MEMBERSHIP_CONVERSATION_ID)),
+                     item(epoch_two, 2, Some(MEMBERSHIP_CONVERSATION_ID)),
+                     item("02e6c068-e9a4-4d2a-8de9-f095741c88b5", 1, None)]
+        }))
+        .unwrap();
+        let mut applied = Vec::new();
+        let mut acknowledged = Vec::new();
+        let result = process_batch(
+            &raw,
+            InboxLane::Membership,
+            |envelope| {
+                applied.push(envelope.epoch);
+                match envelope.epoch {
+                    2 => (202, json!({"mls_epoch":2})),
+                    3 => (202, json!({"mls_epoch":2})),
+                    _ => (409, json!({"error":"network_mls_commit_rejected"})),
+                }
+            },
+            |id| {
+                acknowledged.push(id.to_string());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(applied, [2, 3, 4]);
+        assert_eq!(acknowledged, [epoch_two]);
+        assert_eq!(result, json!({"acknowledged":1,"deferred":3}));
+    }
+}

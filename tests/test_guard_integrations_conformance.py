@@ -62,16 +62,15 @@ def test_conformance_sends_absolute_paths(monkeypatch: pytest.MonkeyPatch, capsy
     assert result["passed"] is True
 
 
-def test_a_failing_check_prints_its_problems_and_exits_one(
+def test_a_failing_check_prints_metadata_only_and_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _record(monkeypatch, _answer("recordings"))
     assert cli.main(["guard", "integrations", "conformance", MANIFEST]) == 1
     out = capsys.readouterr().out
-    assert "provider.exampleshield fails conformance (9 recordings, 23 benign browser rows)." in out
-    assert "  FAIL  recordings" in out
-    assert "no recording answers unknown" in out
-    assert "  pass  share-set" in out
+    assert "Secret-provider conformance fails." in out
+    assert "provider.exampleshield" not in out
+    assert "no recording answers unknown" not in out
 
 
 def test_a_refusal_exits_two(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

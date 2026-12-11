@@ -536,5 +536,11 @@
       "name": "browser_wait_for_url",
       "verb": "Navigate"
     }
-  ]
+  ],
+  "pageProbe": {
+    "tool": "browser_tabs",
+    "arguments": {
+      "action": "list"
+    }
+  }
 }

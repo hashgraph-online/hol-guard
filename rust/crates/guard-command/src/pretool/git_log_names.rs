@@ -196,7 +196,7 @@ fn count_option(argument: &str) -> bool {
 
 /// A repository-relative pathspec whose only concern is that, as a glob, it
 /// might match a credential file name.
-fn listed_pathspec(pathspec: &str) -> bool {
+pub(super) fn listed_pathspec(pathspec: &str) -> bool {
     let normalized = super::super::normalized_haystack(pathspec);
     let relative = normalized.strip_prefix("./").unwrap_or(&normalized);
     !relative.is_empty()

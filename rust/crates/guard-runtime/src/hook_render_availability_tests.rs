@@ -86,12 +86,85 @@ fn unavailable_event_projects_aliases_and_permission_passthrough_in_rust() {
 }
 
 #[test]
+#[cfg(unix)]
+fn unavailable_event_can_include_the_structured_outage_for_its_canonical_event() {
+    use crate::policy_store::policy_store_direct_lane::tests::{binding, fixture, push};
+
+    let fixture = fixture("structured-outage");
+    push(&fixture, Some(binding(&fixture, "/work/repo"))).unwrap();
+    let mut req = request("unavailable_event");
+    req.harness = "oh_my_pi".into();
+    req.cli = Some(json!({
+        "payload": {"hook_event_name": "post_toolcall"},
+        "include_structured_outage": true,
+    }));
+    let unbound = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    assert!(unbound.payload.expect("payload")["response"]
+        .get("structured_outage")
+        .is_none());
+
+    let document = decode(evaluate_with_store(&req, Some(&fixture.store)).expect("encoded"))
+        .payload
+        .expect("payload")["response"]
+        .clone();
+    assert_eq!(document["event_name"], "PostToolUse");
+    assert_eq!(
+        document["structured_outage"]["structured_content_mediation"]["action"],
+        "withhold"
+    );
+}
+
+#[test]
+fn standalone_unavailable_event_matches_the_resident_without_recording_evidence() {
+    for (harness, wire_event, event) in [
+        ("claude-code", "PermissionRequestV2", "PermissionRequest"),
+        ("codex", "beforeShellExecution", "PreToolUse"),
+        ("pi", "post_toolcall", "PostToolUse"),
+    ] {
+        let payload = json!({"hook_event_name": wire_event});
+        let input = json!({"harness": harness, "payload": payload});
+        let standalone = unavailable_event::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+
+        let mut req = request("unavailable_event");
+        req.harness = harness.into();
+        req.cli = Some(json!({"payload": payload}));
+        let resident = decode(evaluate_hook_render_request(&req).expect("encoded"));
+        assert_eq!(resident.status, "ok");
+        assert_eq!(standalone, resident.payload.expect("payload")["response"]);
+        assert_eq!(standalone["event_name"], event);
+        assert_eq!(standalone["activity_recorded"], false);
+    }
+}
+
+#[test]
+fn standalone_unavailable_event_preserves_bounded_reason_fields() {
+    let input = json!({
+        "harness": "codex",
+        "payload": {"hook_event_name": "PreToolUse"},
+        "reason_code": "native_policy_update_pending",
+        "reason": "Policy update is still being applied.",
+        "prompt_reason": "Prompt policy update is still being applied.",
+    });
+    let standalone = unavailable_event::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+
+    assert_eq!(
+        standalone["response"]["reason_code"],
+        "native_policy_update_pending"
+    );
+    assert_eq!(
+        standalone["response"]["hookSpecificOutput"]["permissionDecisionReason"],
+        "Policy update is still being applied."
+    );
+}
+
+#[test]
 fn unavailable_event_denies_pre_tool_and_preserves_post_tool_activity_marker() {
     let mut req = request("unavailable_event");
     req.harness = "cursor".into();
     req.cli = Some(json!({
         "payload": {"hook_event_name": "PreToolUse"},
         "record_post_tool_activity": true,
+        "record_pre_tool_activity": true,
     }));
     let response = decode(evaluate_hook_render_request(&req).expect("encoded"));
     let document = response.payload.expect("payload")["response"].clone();
@@ -102,6 +175,29 @@ fn unavailable_event_denies_pre_tool_and_preserves_post_tool_activity_marker() {
         "deny"
     );
 }
+
+#[test]
+fn unavailable_event_watch_continue_is_rendered_by_rust() {
+    let mut req = request("unavailable_event");
+    req.harness = "pi".into();
+    req.cli = Some(json!({
+        "payload": {"hook_event_name": "PreToolUse"},
+        "record_post_tool_activity": false,
+        "watch_continue": true,
+        "reason_code": "native_command_control_binding_unavailable",
+    }));
+    let response = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    let document = response.payload.expect("payload")["response"].clone();
+    assert_eq!(document["event_name"], "PreToolUse");
+    assert_eq!(document["watch_continue"], true);
+    assert_eq!(document["response"]["decision"], "allow");
+    assert_eq!(document["response"]["policy_action"], "warn");
+    assert_eq!(
+        document["response"]["reason_code"],
+        "native_command_control_binding_unavailable"
+    );
+}
+
 #[test]
 fn fail_closed_verdict_uses_the_rust_contract_envelope() {
     let mut req = request("fail_closed_verdict");

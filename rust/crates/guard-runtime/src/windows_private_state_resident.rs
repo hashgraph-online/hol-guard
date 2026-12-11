@@ -80,7 +80,13 @@ mod tests {
             Ok(())
         }
 
-        fn delete(&self, directory: &str, name: &str, _: &str) -> Result<bool, String> {
+        fn delete(
+            &self,
+            directory: &str,
+            name: &str,
+            _: &str,
+            _: Option<&[u8]>,
+        ) -> Result<bool, String> {
             self.calls
                 .borrow_mut()
                 .push(format!("delete {directory} {name}"));

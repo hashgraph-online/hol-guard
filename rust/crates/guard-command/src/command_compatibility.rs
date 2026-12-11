@@ -21,6 +21,8 @@ pub(crate) mod environment;
 mod git;
 #[path = "command_compatibility/github.rs"]
 mod github;
+#[path = "command_compatibility/kubernetes_payloads.rs"]
+mod kubernetes_payloads;
 #[path = "command_compatibility/settles.rs"]
 mod settles;
 
@@ -30,11 +32,14 @@ pub(crate) use environment::{
     code_or_redirect_environment_name, credential_routing_environment_name, plain_printed_name,
 };
 pub(crate) use git::{
-    canonical_subcommand as canonical_git_subcommand, command_index as git_command_index,
+    canonical_subcommand as canonical_git_subcommand,
+    checkout_index_writes_work_tree_only as git_checkout_index_writes_work_tree_only,
+    command_index as git_command_index,
     repository_routes_verified as git_repository_routes_verified,
     rooted_hooks_inert as git_rooted_hooks_inert,
     runs_configured_program as git_runs_configured_program,
 };
+pub(crate) use kubernetes_payloads::prints_no_secret as kubernetes_prints_no_secret;
 pub(crate) use settles::segment_settles_uncertainty;
 
 /// Whether `name` changes nothing about how the Git command it prefixes runs:
@@ -289,11 +294,48 @@ pub(crate) fn sets_ordinary_variables(segment: &CommandSegmentV1) -> bool {
         && segment.tokens.len() == segment.environment_names.len()
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
-        && !segment.text.contains(['$', '`'])
-        && segment
-            .environment_names
-            .iter()
-            .all(|name| environment::ordinary_setting_name(name))
+        && ((expands_nothing(&segment.text)
+            && segment.environment_names.iter().all(|name| {
+                crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(
+                    name,
+                )
+            }))
+            || crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                segment.text.trim(),
+            ))
+}
+
+/// Whether `text` holds no expansion or substitution: every `$` and backtick
+/// sits inside single quotes or after a backslash, or opens an ANSI-C word.
+/// `$'…'` is single-quoted text with its escapes written out, so `x=$'a'`
+/// sets the same literal `x='a'` does; refusing it left the bare assignment an
+/// evaluation failure with no approval to give.
+fn expands_nothing(text: &str) -> bool {
+    let characters: Vec<char> = text.chars().collect();
+    let (mut index, mut double) = (0, false);
+    while index < characters.len() {
+        match characters[index] {
+            '\\' => index += 1,
+            '\'' if !double => {
+                let Some(close) = characters[index + 1..].iter().position(|c| *c == '\'') else {
+                    return false;
+                };
+                index += 1 + close;
+            }
+            '"' => double = !double,
+            '$' if !double && characters.get(index + 1) == Some(&'\'') => {
+                let Some((_, close)) = crate::parser_segments::ansi_c_word(&characters, index)
+                else {
+                    return false;
+                };
+                index = close;
+            }
+            '$' | '`' => return false,
+            _ => {}
+        }
+        index += 1;
+    }
+    !double
 }
 
 /// A list item such as `status=$?` or `dir=$ROOT` binds a name to another
@@ -310,10 +352,9 @@ fn binds_plain_parameters(segment: &CommandSegmentV1) -> bool {
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
         && plain_parameter_expansions(&segment.text)
-        && segment
-            .environment_names
-            .iter()
-            .all(|name| environment::ordinary_setting_name(name))
+        && segment.environment_names.iter().all(|name| {
+            crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
+        })
 }
 
 /// Names the shell keeps for a directory or the account it runs as. Setting
@@ -339,6 +380,8 @@ fn plain_parameter_expansions(text: &str) -> bool {
         match characters[index] {
             '`' => return false,
             '\\' => index += 2,
+            // Literal-only ANSI-C assignments are handled by expands_nothing.
+            // This separate parameter proof must not skip quoted spans.
             '$' => {
                 let rest = &characters[index + 1..];
                 let braced = rest.first() == Some(&'{');
@@ -353,7 +396,7 @@ fn plain_parameter_expansions(text: &str) -> bool {
                     Some(character) if name(character) => {
                         let length = inner.iter().take_while(|c| name(c)).count();
                         let referenced: String = inner[..length].iter().collect();
-                        if !(environment::ordinary_setting_name(&referenced)
+                        if !(crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(&referenced)
                             || readable_location_name(&referenced))
                         {
                             return false;
@@ -588,4 +631,16 @@ fn git_read_ignores_shell_variable(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             && name.bytes().any(|byte| byte.is_ascii_alphabetic())
             && crate::pretool::generic::chain_literals::inert::assigned::plain_name(name)
+}
+
+#[cfg(test)]
+mod parameter_expansion_regression_tests {
+    use super::{expands_nothing, plain_parameter_expansions};
+
+    #[test]
+    fn ansi_c_literal_proof_does_not_skip_parameter_expansion() {
+        assert!(expands_nothing("x=$'a'"));
+        assert!(plain_parameter_expansions("x=$?"));
+        assert!(!plain_parameter_expansions(r#"x="$'$GIT_DIR'""#));
+    }
 }

@@ -48,11 +48,14 @@ use super::{display, line_number, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
+#[path = "chain_literals_assigned_word.rs"]
+mod word;
 use scan::{
     assignment_name, command_begins, commented_or_dollar_quoted, echoed, expands, expansion,
     list_end, listed, occurrences, one_pipeline, operator_after, operator_before, plain_ahead,
     plain_quotes_dropped, single_quoted, steers, words,
 };
+use word::own_word;
 
 /// Parts of a name a program reads from its environment to choose another
 /// program, a file, a directory, a library or the options it runs with:
@@ -69,15 +72,19 @@ const STEERING_MARKERS: &str =
 /// no part of a name programs read to choose what they run.
 pub(crate) fn plain_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    super::super::ordinary_name(name)
+    super::super::shell_variable::ordinary_shell_variable(name)
         && (!name.bytes().any(|byte| byte.is_ascii_uppercase())
             || !STEERING_MARKERS
                 .split_ascii_whitespace()
                 .any(|marker| upper.contains(marker)))
 }
 
-/// The longest substitution read as an assigned value.
-const MAX_BODY_CHARS: usize = 256;
+/// The longest substitution read as an assigned value. The body is still
+/// judged as a command of its own, so this only bounds the scan: a body that
+/// names a launcher and a page by absolute path, as
+/// `$(~/.local/bin/chromium --headless --dump-dom "file:///home/dev/site/public/index.html" | awk ...)`
+/// does once `$PWD` is projected, easily passes 256 characters.
+const MAX_BODY_CHARS: usize = 1024;
 
 /// One assignment read out of a chain.
 pub(super) struct Inlined {
@@ -136,7 +143,18 @@ fn inline_span(
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut last_inlined = assignment.value_end;
     for at in occurrences(chars, &assignment.name) {
-        if at == assignment.name_start {
+        // The substitution runs in a subshell, so a plain word in its own
+        // text, such as `state` in `state=$(gh pr view --json state)`, can
+        // neither read nor set the name. An expansion, a subscript or
+        // arithmetic, which reads a bare name, still refuses.
+        let own_word = at > assignment.name_start
+            && at < assignment.value_end
+            && !assignment.raw.contains("((")
+            && matches!(
+                chars[at - 1],
+                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '='
+            );
+        if at == assignment.name_start || own_word {
             continue;
         }
         if at <= assignment.value_end
@@ -243,7 +261,9 @@ fn assignment(
     }
     // A temporary path or a date already has a stand-in the chain reads.
     if super::stand_in(body).is_some_and(|value| {
-        value != super::git_value::COMMIT_VALUE && value != line_number::LINE_VALUE
+        value != super::git_value::COMMIT_VALUE
+            && value != line_number::LINE_VALUE
+            && value != super::gh_id::ID_VALUE
     }) {
         return None;
     }

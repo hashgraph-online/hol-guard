@@ -2,22 +2,10 @@
 //! owner: heredocs that only feed data, plain `awk` filters and lookups that
 //! print where a program is without running it.
 
+#[path = "native_command_unmodeled_data_heredocs.rs"]
+mod data_heredocs;
 use super::SHELL_PREFIXES;
-
-/// Interpreters whose standard-input program is a heredoc this module reads.
-/// `-I` only takes away what Python would otherwise load: the `PYTHON*`
-/// environment, the user's site directory and the current directory on the
-/// import path.
-const HEREDOC_PYTHON: &[&str] = &[
-    "python",
-    "python3",
-    "python -",
-    "python3 -",
-    "python -I",
-    "python3 -I",
-    "python -I -",
-    "python3 -I -",
-];
+pub(super) use data_heredocs::data_heredocs;
 
 /// Text a Python program needs to reach the operating system, load code it
 /// computes, or inspect its own objects. A program with none of it and no
@@ -44,11 +32,23 @@ const PYTHON_UNBOUNDED: &[&str] = &[
     "type(",
 ];
 
-/// Whether `command`, the whole simple command a heredoc feeds, is Python
-/// reading its program from standard input. With no script operand Python
-/// reads it from standard input whether or not it is named as `-`.
-pub(crate) fn python_stdin(command: &str) -> bool {
-    HEREDOC_PYTHON.contains(&command)
+/// Whether Python reads the program as the bytes the heredoc spells. A
+/// coding declaration on either of the first two lines can re-decode the
+/// whole source into other text, and a non-ASCII character can stand for an
+/// ASCII name once Python normalizes identifiers, so either hides the words
+/// that name the programs it runs. Python ends a line at a carriage return as
+/// well as a newline, so both count when finding the first two lines.
+fn python_reads_as_spelled(body: &[&str]) -> bool {
+    let cookie = body
+        .iter()
+        .flat_map(|row| row.split('\r'))
+        .take(2)
+        .any(|line| {
+            line.trim_start_matches([' ', '\t', '\x0c'])
+                .starts_with('#')
+                && line.to_ascii_lowercase().contains("coding")
+        });
+    !cookie && body.iter().all(|row| row.is_ascii())
 }
 
 /// Whether a Python program reads only builtins, so it cannot start another
@@ -79,72 +79,6 @@ pub(crate) fn python_is_builtin_only(body: &[&str]) -> bool {
                     .is_none_or(|before| before.is_whitespace() || matches!(before, ';' | ':'))
         })
     })
-}
-
-/// Every heredoc in the text feeds data, and the text without them. A heredoc
-/// is data when its delimiter is quoted or its body expands nothing and it is
-/// closed. A `python` or `python3` that reads its program from one whose body
-/// uses only builtins is replaced by `true`, since it can own nothing.
-/// `None` for a heredoc that feeds anything but `cat` or such a program.
-/// The flag says whether text had any.
-pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
-    if !text.contains("<<") {
-        return Some((text.to_owned(), false));
-    }
-    let mut out: Vec<String> = Vec::new();
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let Some((before, after)) = line.split_once("<<") else {
-            out.push(line.to_owned());
-            continue;
-        };
-        if after.starts_with('<') {
-            return None;
-        }
-        let split = super::heredoc_lead::command_start(&out.join("\n"), before)?;
-        let strip_tabs = after.starts_with('-');
-        let after = after.strip_prefix('-').unwrap_or(after).trim_start();
-        let quoted = after.starts_with(['\'', '"']);
-        let end = after[usize::from(quoted)..]
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .map_or(after.len(), |at| at + usize::from(quoted));
-        let delimiter = after[..end].trim_matches(['\'', '"']);
-        let mut rest = &after[end..];
-        if quoted {
-            rest = rest.strip_prefix(['\'', '"'])?;
-        }
-        if delimiter.is_empty() || rest.contains("<<") {
-            return None;
-        }
-        let mut body = Vec::new();
-        loop {
-            let next = lines.next()?;
-            // The shell closes a heredoc only on the delimiter alone, after
-            // leading tabs for `<<-`.
-            let candidate = if strip_tabs {
-                next.trim_start_matches('\t')
-            } else {
-                next
-            };
-            if candidate == delimiter {
-                break;
-            }
-            body.push(next);
-        }
-        if !quoted && body.iter().any(|row| row.contains(['$', '`', '\\'])) {
-            return None;
-        }
-        let (lead, command) = before.split_at(split);
-        let command = command.trim();
-        let inert = HEREDOC_PYTHON.contains(&command) && python_is_builtin_only(&body);
-        // Any other program may do more than read its input.
-        if !inert && command.split_whitespace().next() != Some("cat") {
-            return None;
-        }
-        let command = if inert { "true" } else { command };
-        out.push(format!("{lead}{command}{rest}"));
-    }
-    Some((out.join("\n"), true))
 }
 
 /// One shell word or operator run, quoting kept, or `None` when a quote is
@@ -234,6 +168,7 @@ pub(super) fn without_plain_awk(shell: &str) -> String {
         return shell.to_owned();
     };
     let mut out: Vec<String> = Vec::new();
+    let mut replaced = false;
     let mut at_command = true;
     let mut index = 0;
     while index < pieces.len() {
@@ -306,10 +241,17 @@ pub(super) fn without_plain_awk(shell: &str) -> String {
         });
         if plain {
             out.push("true".to_owned());
+            replaced = true;
         } else {
             out.extend(pieces[index..end].iter().map(|(word, _)| word.clone()));
         }
         index = end;
+    }
+    // Rejoining the pieces spaces out every operator, so `$(ls)` came back as
+    // `$ ( ls )` and later reads saw a bare `(` where the shell has only a
+    // substitution. A text with no plain awk to drop keeps its own spelling.
+    if !replaced {
+        return shell.to_owned();
     }
     out.join(" ")
 }

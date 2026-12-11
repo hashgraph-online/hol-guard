@@ -142,6 +142,10 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookDirect(request) => {
                 crate::hook_direct::evaluate(request, require_policy_store()?)
             }
+            #[cfg(unix)]
+            ResidentOperationV1::HookDirectReadiness(request) => {
+                crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
+            }
             ResidentOperationV1::HookDirectEvidenceDrain(request) => {
                 let policy_store = require_policy_store()?;
                 let source = policy_store.direct_lane_writer_source();
@@ -162,14 +166,37 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookReviewBinding(request) => {
                 crate::hook_review_binding_op::evaluate(&request)
             }
+            ResidentOperationV1::HookReviewPauseEffect(request) => {
+                crate::hook_review_pause_effect_op::evaluate(&request, policy_store)
+            }
             ResidentOperationV1::HookPolicyAdmission(request) => {
                 crate::hook_policy_admission_op::evaluate(&request)
+            }
+            ResidentOperationV1::HookReviewPause(request) => {
+                crate::hook_review_pause_op::evaluate(&request)
             }
             ResidentOperationV1::HookConnectorFacts(request) => {
                 crate::hook_connector_facts_op::evaluate(&request)
             }
             ResidentOperationV1::HookPolicyFenceWindow(request) => {
                 crate::hook_policy_fence_window_op::evaluate(&request)
+            }
+            ResidentOperationV1::AgentNetworkHook(effect) => {
+                if !crate::guard_config_load::network_alpha_eligible() {
+                    return Err("native_request_schema_unsupported".to_owned());
+                }
+                let home = require_policy_store()?.guard_home();
+                if !crate::guard_config_load::agent_networks_enabled(home) {
+                    return Err("native_agent_network_disabled".to_owned());
+                }
+                let review = guard_hook_core::review_agent_network_effect(&effect);
+                let effect_digest = crate::agent_network_local::effect_digest(&effect);
+                crate::resident_protocol::encode_response(&serde_json::json!({
+                    "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
+                    "effect": effect,
+                    "effect_digest": effect_digest,
+                    "review": review,
+                }))
             }
             ResidentOperationV1::HookWorkspaceOverlayReadiness(request) => {
                 crate::policy_store::policy_store_direct_lane::subdirectory::evaluate_workspace_overlay_readiness(&request)
@@ -194,7 +221,11 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::McpRelayServerReport(request) => {
                 let policy_store =
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
-                crate::mcp_relay_servers::report(&request, policy_store.mcp_relay_servers())
+                crate::mcp_relay_servers::report(
+                    &request,
+                    policy_store.mcp_relay_servers(),
+                    policy_store.guard_home(),
+                )
             }
             ResidentOperationV1::ApprovalChallenge(request) => {
                 let policy_store =
@@ -302,6 +333,17 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::ContextDigest(request) => {
                 crate::context_digest::evaluate_context_digest_request(&request)
+            }
+            ResidentOperationV1::SecretBroker(request) => {
+                crate::secret_broker::evaluate(&request).and_then(|value| encode_response(&value))
+            }
+            ResidentOperationV1::SecretExecute(request) => {
+                let store = policy_store
+                    .ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
+                crate::secret_execute::evaluate(*request, store)
+            }
+            ResidentOperationV1::SecretHook(request) => {
+                crate::secret_hook::evaluate(&request).and_then(|value| encode_response(&value))
             }
             ResidentOperationV1::NativeBashPrepare(request) => {
                 let store = policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
@@ -531,6 +573,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::LocalCliGrantDecide(request) => {
                 crate::local_cli_grant_op::evaluate_local_cli_grant_request(&request)
+            }
+            ResidentOperationV1::LocalCliReallow(request) => {
+                crate::local_cli_reallow_op::evaluate_local_cli_reallow_request(&request)
             }
             ResidentOperationV1::LocalCliHelpParse(request) => {
                 crate::local_cli_help::evaluate_local_cli_help_parse_request(&request)
@@ -813,8 +858,6 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::ReleaseFeedProject(request) => {
                 crate::release_feed_op::evaluate_release_feed_project(&request)
             }
-            // Owner-private Windows state files inside the pinned Guard home,
-            // through the same held handles as `windows-private-state --stdin`.
             // Pure composition, the same bytes `policy-effective --stdin` prints.
             ResidentOperationV1::PolicyEffective(request) => {
                 crate::policy_effective::evaluate_resident(&request)
@@ -825,6 +868,8 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 policy_store.ok_or_else(|| "native_guard_config_resident_required".to_owned())?;
                 crate::guard_config_load::evaluate_resident(&request)
             }
+            // Owner-private Windows state files inside the pinned Guard home,
+            // through the same held handles as `windows-private-state --stdin`.
             ResidentOperationV1::WindowsPrivateState(request) => {
                 policy_store.ok_or_else(|| "native_windows_private_state_resident_required".to_owned())?;
                 crate::windows_private_state::resident::evaluate(&request)

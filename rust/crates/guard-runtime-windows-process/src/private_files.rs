@@ -1,5 +1,5 @@
 use std::ffi::OsStr;
-use std::io;
+use std::io::{self, Read};
 use std::mem::{offset_of, size_of, zeroed};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, RawHandle};
@@ -358,6 +358,31 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Read and delete the same private file while blocking in-place writers.
+pub(super) fn delete_if_content(path: &Path, expected: &[u8]) -> io::Result<bool> {
+    let file = match open_raw_with_access(
+        path,
+        false,
+        FILE_SHARE_READ | FILE_SHARE_DELETE,
+        GENERIC_READ | DELETE,
+    ) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    validate_handle(&file, false)?;
+    verify_private_file(&file)?;
+    let mut content = Vec::new();
+    (&file)
+        .take(expected.len() as u64 + 1)
+        .read_to_end(&mut content)?;
+    if content != expected {
+        return Ok(false);
+    }
+    delete_private_file_handle(&file)?;
+    Ok(true)
 }
 
 /// Delete a newly-created private file through its already-open handle.

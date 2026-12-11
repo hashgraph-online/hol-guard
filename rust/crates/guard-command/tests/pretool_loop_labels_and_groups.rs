@@ -1,4 +1,3 @@
-#![cfg(unix)]
 //! A `for` loop over a glob that labels each file it prints, or prints it only
 //! when a test holds:
 //!
@@ -12,6 +11,11 @@
 //! `printf` with a single-quoted format only prints that word, so the label
 //! is the same work whichever name it holds. Reads, redirections and pipes
 //! keep the old rule.
+//!
+//! These run on Windows too: there a lookup of a name holding `*` or `?`
+//! fails as an invalid name rather than a missing one, and the loop guard
+//! `[ -f "$f" ]` stayed in review until that error counted as proof that no
+//! file is literally named the pattern.
 
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
@@ -19,7 +23,11 @@ use std::path::{Path, PathBuf};
 
 fn action(harness: &str, command: &str, home: &Path, cwd: &Path) -> String {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
-        path: "/usr/bin:/bin".to_owned(),
+        path: if cfg!(windows) {
+            std::env::var("PATH").unwrap_or_default()
+        } else {
+            "/usr/bin:/bin".to_owned()
+        },
         environment_digest: "0".repeat(64),
         home: Some(home.to_str().unwrap().to_owned()),
         ..Default::default()
@@ -57,7 +65,11 @@ fn fixture() -> PathBuf {
     ] {
         std::fs::write(root.join(file), text).unwrap();
     }
-    let root = std::fs::canonicalize(root).unwrap();
+    // Windows canonical paths carry the `\\?\` verbatim prefix, which a shell
+    // never reports as its home or working directory.
+    let canonical = std::fs::canonicalize(root).unwrap();
+    let text = canonical.to_string_lossy();
+    let root = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
     let status = std::process::Command::new("git")
         .args(["init", "-q"])
         .current_dir(root.join("work/app"))

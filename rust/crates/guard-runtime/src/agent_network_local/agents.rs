@@ -1,0 +1,292 @@
+use super::core::{gate, now};
+use super::core::{load, save};
+use super::delivery::{audit_event, bounded_ascii, is_digest};
+use super::*;
+
+/// Register a runtime using metadata only. The private runtime key and any
+/// bearer material remain outside this local dashboard adapter.
+pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 256) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(agent_id) = bounded_ascii(body.get("agent_id"), 256) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(display_name) = bounded_ascii(body.get("display_name"), 120) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(provider) = bounded_ascii(body.get("provider"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(fingerprint_sha256) = bounded_ascii(body.get("fingerprint_sha256"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(capability_digest) = bounded_ascii(body.get("capability_digest"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    if !is_digest(&fingerprint_sha256) || !is_digest(&capability_digest) {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let public_key = body
+        .get("public_key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| value.len() == 43 || value.len() == 44)
+        .and_then(|value| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(value)
+                .ok()
+        });
+    if public_key.as_ref().is_none_or(|key| key.len() != 32) {
+        return (400, json!({"error":"public_key_required"}));
+    }
+    let public_key = public_key.expect("checked above");
+    let mut key_digest = Sha256::new();
+    key_digest.update(&public_key);
+    if hex::encode(key_digest.finalize()) != fingerprint_sha256 {
+        return (400, json!({"error":"fingerprint_mismatch"}));
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    if !state
+        .networks
+        .iter()
+        .any(|network| network.network_id == network_id)
+    {
+        return (403, json!({"error":"network_membership_required"}));
+    }
+    if let Some(existing) = state.agents.iter().find(|agent| agent.agent_id == agent_id) {
+        if existing.network_id != network_id {
+            return (409, json!({"error":"agent_network_conflict"}));
+        }
+        return (
+            202,
+            json!({
+                "agent_id": existing.agent_id,
+                "network_id": existing.network_id,
+                "state": existing.state,
+                "deduplicated": true,
+                "plaintext": false,
+            }),
+        );
+    }
+    if state.agents.len() >= 256 {
+        return (429, json!({"error":"agent_quota"}));
+    }
+    let timestamp = now();
+    state.agents.push(AgentRecord {
+        agent_id: agent_id.clone(),
+        network_id: network_id.clone(),
+        display_name,
+        provider,
+        fingerprint_sha256,
+        capability_digest,
+        public_key: Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(public_key)),
+        state: "pending_pairing".into(),
+        registered_at: timestamp.clone(),
+        last_seen_at: timestamp,
+    });
+    audit_event(
+        &mut state,
+        "runtime_registered",
+        &agent_id,
+        "pending_pairing",
+    );
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        201,
+        json!({"agent_id":agent_id,"network_id":network_id,"state":"pending_pairing","deduplicated":false,"plaintext":false}),
+    )
+}
+
+pub(crate) fn list_agents(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let state = load(home);
+    let items = state
+        .agents
+        .iter()
+        .map(|agent| {
+            json!({
+                "agent_id": agent.agent_id,
+                "network_id": agent.network_id,
+                "display_name": agent.display_name,
+                "provider": agent.provider,
+                "fingerprint_prefix": agent.fingerprint_sha256.get(..12).unwrap_or_default(),
+                "capability_state": if agent.state == "paired" { "verified" } else { "pending" },
+                "state": agent.state,
+                "registered_at": agent.registered_at,
+                "last_seen_at": agent.last_seen_at,
+            })
+        })
+        .collect::<Vec<_>>();
+    (
+        200,
+        json!({"items":items,"plaintext":false,"recovery_required":state.recovery.required}),
+    )
+}
+
+pub(crate) fn review_agent(
+    home: &Path,
+    agent_id: &str,
+    action: &str,
+    body: &Value,
+) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    if agent_id.is_empty() || agent_id.len() > 256 || !agent_id.is_ascii() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let next = match action {
+        "approve" => "paired",
+        "pause" => "paused",
+        "revoke" => "revoked",
+        _ => return (404, json!({"error":"not_found"})),
+    };
+    let mut state = load(home);
+    {
+        let Some(agent) = state
+            .agents
+            .iter_mut()
+            .find(|agent| agent.agent_id == agent_id)
+        else {
+            return (404, json!({"error":"not_found"}));
+        };
+        if agent.state == "revoked" {
+            return (409, json!({"error":"agent_state_conflict"}));
+        }
+        if next == "paired" {
+            let Some(fingerprint) = bounded_ascii(body.get("fingerprint_sha256"), 64) else {
+                return (400, json!({"error":"fingerprint_confirmation_required"}));
+            };
+            if fingerprint != agent.fingerprint_sha256 {
+                return (409, json!({"error":"fingerprint_mismatch"}));
+            }
+        }
+        agent.state = next.into();
+        agent.last_seen_at = now();
+    }
+    audit_event(&mut state, "member_reviewed", agent_id, next);
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        200,
+        json!({"agent_id":agent_id,"state":next,"plaintext":false}),
+    )
+}
+
+pub(crate) fn list_audit(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let state = load(home);
+    (
+        200,
+        json!({"items":state.audit,"plaintext":false,"recovery_required":state.recovery.required}),
+    )
+}
+
+pub(crate) fn recovery(home: &Path, action: Option<&str>) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    if let Some(action) = action {
+        if action != "acknowledge" {
+            return (404, json!({"error":"not_found"}));
+        }
+        if state.recovery.required {
+            state.recovery.required = false;
+            state.recovery.acknowledged_at = Some(now());
+            audit_event(&mut state, "recovery_acknowledged", "local-state", "ready");
+            if let Err(error) = save(home, &state) {
+                return (500, json!({"error":error}));
+            }
+        }
+    }
+    (
+        200,
+        json!({"required":state.recovery.required,"reason_code":state.recovery.reason_code,"acknowledged_at":state.recovery.acknowledged_at,"action":"verify_local_state","plaintext":false}),
+    )
+}
+
+/// Admit, reject, or report a quarantined CIGAR context package. The package
+/// remains opaque here. Only its id, state, and optional local reason are
+/// persisted, so a hook can recover after a restart without exposing context
+/// plaintext to the broker or to the dashboard transport.
+pub(crate) fn context_action(
+    home: &Path,
+    package_id: &str,
+    action: &str,
+    body: &Value,
+) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    if package_id.is_empty() || package_id.len() > 256 || !package_id.is_ascii() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let next_state = match action {
+        "admit" => "admitted",
+        "reject" => "rejected",
+        "report" => "reported",
+        _ => return (404, json!({"error":"not_found"})),
+    };
+    let reason = body
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(256).collect::<String>());
+    let mut state = load(home);
+    if let Err(error) = transition_context(&mut state, package_id, next_state) {
+        return error;
+    }
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        200,
+        json!({"package_id":package_id,"state":next_state,"reason":reason}),
+    )
+}
+
+pub(crate) fn transition_context(
+    state: &mut State,
+    package_id: &str,
+    next_state: &str,
+) -> Result<(), (u16, Value)> {
+    let Some(proposal) = state
+        .context_proposals
+        .iter_mut()
+        .find(|item| item.package.package_id == package_id)
+    else {
+        return Err((404, json!({"error":"not_found"})));
+    };
+    if proposal.state != "quarantined" {
+        return Err((409, json!({"error":"context_state_conflict"})));
+    }
+    if next_state == "admitted"
+        && !super::context::context_is_current(&proposal.package, chrono::Utc::now())
+    {
+        return Err((409, json!({"error":"context_expired"})));
+    }
+    proposal.state = next_state.into();
+    Ok(())
+}

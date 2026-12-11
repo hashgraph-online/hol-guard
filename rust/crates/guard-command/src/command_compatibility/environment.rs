@@ -141,6 +141,11 @@ const CODE_LOADING_MARKERS: &[&str] = &[
 /// projection still declines them.
 const REDIRECT_MARKERS: &[&str] = &["CONF", "HOME"];
 
+/// Exact names that make a program write a file of its own, which no marker
+/// above covers: `FFREPORT` makes `ffprobe` write the log `-report` writes.
+/// A command proven to write nothing would write it anyway.
+const REPORT_FILE_EXACT: &[&str] = &["FFREPORT"];
+
 /// Toolchain programs a build reads from the environment.
 const CODE_LOADING_NAMES: &[&str] = &[
     "AR", "AS", "CC", "CPP", "CXX", "FC", "LD", "LINK", "NM", "RANLIB",
@@ -215,12 +220,14 @@ pub(crate) fn trust_anchor_environment_name(name: &str) -> bool {
         .any(|marker| upper.contains(marker))
 }
 
-/// A code-loading setting, or one that redirects config or home. The
-/// env-prefix projection never strips either kind.
+/// A code-loading setting, one that redirects config or home, or one that
+/// makes a program write a report file. The env-prefix projection never
+/// strips any of them.
 pub(crate) fn code_or_redirect_environment_name(name: &str) -> bool {
     code_loading_environment_name(name) || {
         let upper = name.to_ascii_uppercase();
         REDIRECT_MARKERS.iter().any(|marker| upper.contains(marker))
+            || REPORT_FILE_EXACT.contains(&upper.as_str())
     }
 }
 

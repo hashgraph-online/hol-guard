@@ -30,6 +30,14 @@ calls. Make edits with apply_patch, not with a shell or Python script that write
 test that covers the change before you finish. Once it passes, the change is done: a full test run, \
 or a diff of your own edits, that nobody asked for costs another turn.";
 
+/// A note that shows only documents and data (copy, notes, price lists,
+/// exports) has no test to run; Codex models otherwise go looking for one.
+const ACT_ON_DOCUMENTS: &str = "The excerpts in this note are what the files hold now: \
+work from them instead of reading those lines again or searching for them. Write or edit the \
+files with apply_patch, and keep to the facts these files give (names, prices, dates, wording \
+rules). There is no test to run unless the request names one: once the file says what was asked, \
+the work is done.";
+
 /// Oh My Pi models open a todo list for most steps, often in a turn of its
 /// own, and read again lines a note already shows. Oh My Pi drops a note when
 /// the agent is busy, so Guard cannot tell whether an earlier one was shown,
@@ -52,6 +60,11 @@ pub(super) fn end_note(
     let Some(ending) = ending_for(harness) else {
         return;
     };
+    let ending = if harness == "codex" && documents_only(response) {
+        ACT_ON_DOCUMENTS
+    } else {
+        ending
+    };
     if !adds_hint(response, before, session) {
         return;
     }
@@ -68,6 +81,37 @@ fn ending_for(harness: &str) -> Option<&'static str> {
         "omp" => Some(SKIP_THE_LIST),
         _ => None,
     }
+}
+
+/// Languages of the excerpts a document-only note shows.
+const DOCUMENT_FENCES: [&str; 10] = [
+    "markdown", "csv", "tsv", "json", "yaml", "toml", "text", "html", "xml", "svg",
+];
+
+/// Whether the note shows excerpts and every one is a document, not code.
+/// An excerpt's fence is longer than any backtick run inside it, so a fence
+/// closes only on a bare run at least as long as its opener.
+fn documents_only(response: &Value) -> bool {
+    let Some(text) = response
+        .pointer("/hookSpecificOutput/additionalContext")
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    let (mut open, mut seen) = (0_usize, false);
+    for line in text.lines() {
+        let run = line.chars().take_while(|c| *c == '`').count();
+        if open == 0 && run >= 3 {
+            let tag = line.get(run..).unwrap_or("").trim();
+            if !DOCUMENT_FENCES.contains(&tag) {
+                return false;
+            }
+            (open, seen) = (run, true);
+        } else if open > 0 && run >= open && line.trim().len() == run {
+            open = 0;
+        }
+    }
+    seen
 }
 
 /// Whether `end_note` adds the hint: Guard added to this prompt, and the

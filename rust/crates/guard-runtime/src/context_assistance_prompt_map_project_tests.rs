@@ -31,9 +31,34 @@ pub(super) fn prompt_map(home: &Path, root: &Path, prompt: &str) -> Option<Strin
     changes_map(home, root, prompt, false)
 }
 
-/// The map as the hook builds it, for a prompt about this session's changes
-/// when `about_changes`.
+/// The map as the hook builds it for `app`'s prompt.
+pub(super) fn app_map(home: &Path, root: &Path, prompt: &str, app: &str) -> Option<String> {
+    app_changes_map(home, (root, root), prompt, false, app)
+}
+
+/// The map for `app`'s prompt in a session working in `cwd`, inside `root`.
+pub(super) fn app_map_in(
+    home: &Path,
+    at: (&Path, &Path),
+    prompt: &str,
+    app: &str,
+) -> Option<String> {
+    app_changes_map(home, at, prompt, false, app)
+}
+
 fn changes_map(home: &Path, root: &Path, prompt: &str, about_changes: bool) -> Option<String> {
+    app_changes_map(home, (root, root), prompt, about_changes, "codex")
+}
+
+/// The map as the hook builds it, for a prompt about this session's changes
+/// when `about_changes`, in a session working in `cwd` inside `root`.
+fn app_changes_map(
+    home: &Path,
+    (root, cwd): (&Path, &Path),
+    prompt: &str,
+    about_changes: bool,
+    app: &str,
+) -> Option<String> {
     let terms = crate::context_assistance_prompt_words::marked_terms(prompt);
     let words: Vec<String> = terms.iter().map(|(term, _)| term.clone()).collect();
     let quoted = crate::context_assistance_prompt_files::phrases(prompt);
@@ -44,13 +69,14 @@ fn changes_map(home: &Path, root: &Path, prompt: &str, about_changes: bool) -> O
     let map = mapped(
         home,
         root,
-        "codex",
+        app,
         &found,
         &terms,
         &quoted,
         prompt,
         about_changes,
         &[],
+        cwd,
         until,
     );
     map.map(|rendered| rendered.text)

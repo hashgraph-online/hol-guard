@@ -107,3 +107,17 @@ fn a_search_path_with_a_per_process_entry_proves_nothing() {
         assert!(search_path(Some(&environment(path))).is_none(), "{path}");
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn a_windows_search_path_with_a_blank_entry_still_proves_its_directories() {
+    let environment = |path: &str| guard_contracts::GuardExecutionEnvironmentV1 {
+        path: path.to_owned(),
+        ..Default::default()
+    };
+    let kept = search_path(Some(&environment(r"C:\Windows\System32;;C:\tools;"))).unwrap();
+    assert_eq!(kept.len(), 2);
+    for path in [r"bin;C:\Windows", r"C:\Windows;..\bin"] {
+        assert!(search_path(Some(&environment(path))).is_none(), "{path}");
+    }
+}

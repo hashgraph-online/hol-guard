@@ -30,6 +30,21 @@ class _NativeStoreOwner(Protocol):
 
 
 class StoreExactCloudLocalOnceMixin:
+    def prepare_codex_live_decision(self: _NativeStoreOwner, *, request_id: str, now: str) -> dict[str, object] | None:
+        """Read the resident's bound review facts, including its authority check."""
+        try:
+            result = self._native_store_call(
+                "prepare_codex_live_decision",
+                {"request_id": request_id, "now": now, "cwd": _process_directory()},
+            )
+        except NativeGuardStoreUnavailable as error:
+            if error.reason in {_NATIVE_EVIDENCE_REQUIRED, "native_guard_store_method_unknown"}:
+                return None
+            raise
+        if not isinstance(result, dict) or not isinstance(result.get("authority_resolved"), bool):
+            raise NativeGuardStoreUnavailable("The native Codex decision preparation reply was invalid.")
+        return result
+
     def codex_live_allow_authority(
         self: _NativeStoreOwner, request: Mapping[str, object], *, now: str
     ) -> dict[str, object] | None:
@@ -58,7 +73,7 @@ class StoreExactCloudLocalOnceMixin:
 
     def complete_codex_live_decision(
         self: _NativeStoreOwner,
-        request: Mapping[str, object],
+        request: Mapping[str, object] | str,
         *,
         now: str,
         fresh_allow_authorized: bool,
@@ -68,8 +83,9 @@ class StoreExactCloudLocalOnceMixin:
         # spends it and records the waiting hook's continuation. Only when it
         # cannot read that evidence does this gather it and ask again, so a
         # replay never reads the policy store or the keyring.
+        request_id = request if isinstance(request, str) else request["request_id"]
         args: dict[str, object] = {
-            "request_id": request["request_id"],
+            "request_id": request_id,
             "now": now,
             "cwd": _process_directory(),
             "fresh_allow_authorized": fresh_allow_authorized,
@@ -78,6 +94,11 @@ class StoreExactCloudLocalOnceMixin:
         result = self._native_store_call("complete_codex_live_decision", args)
         evidence_error: Exception | None = None
         if isinstance(result, Mapping) and result.get("error") == _EVIDENCE_REQUIRED:
+            if isinstance(request, str):
+                stored = self._native_store_call("get_approval_request", {"request_id": request_id})
+                if not isinstance(stored, Mapping):
+                    return {"completed": False, "error": "request_not_found"}
+                request = stored
             args, evidence_error = _live_authority_args(self, request, now=now)
             args["fresh_allow_authorized"] = fresh_allow_authorized
             args["authority_gathered"] = True
@@ -102,6 +123,7 @@ class StoreExactCloudLocalOnceMixin:
         claimed_approval_request_id: str | None,
         claim_saved_approval: bool,
         now: str,
+        spend_before_ms: int | None = None,
     ) -> object:
         # The resident runs the retry's Keep blocked check, checks the claimed
         # identity, peeks the exact local-once allow and spends it or falls
@@ -124,6 +146,9 @@ class StoreExactCloudLocalOnceMixin:
             "claimed_approval_request_id": claimed_approval_request_id,
             "claim_saved_approval": claim_saved_approval,
         }
+        if spend_before_ms is not None:
+            # The resident claims nothing once this answer-by time has passed.
+            claim["spend_before_ms"] = spend_before_ms
         if key is not None and key_id is not None:
             try:
                 # The resident serves only once its verifier exists; a restart
@@ -141,6 +166,47 @@ class StoreExactCloudLocalOnceMixin:
         # completion's lookup records a refused row's integrity audit, so a
         # call whose reply was lost may already have landed.
         return self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
+
+    def settle_claimed_native_review_payload(
+        self: _NativeStoreOwner,
+        *,
+        harness: str,
+        payload: Mapping[str, object],
+        workspace: str | None,
+        identity: str,
+        claimed_saved_allow_hash: str,
+        claimed_approval_request_id: str | None,
+        claim_saved_approval: bool,
+        now: str,
+        spend_before_ms: int | None = None,
+        final_review: Mapping[str, object] | None = None,
+    ) -> object:
+        """Settle a claimed retry while Rust derives its payload identity."""
+
+        key, key_id = self._policy_integrity_secret_material(create=False)
+        claim: dict[str, object] = {
+            "harness": harness,
+            "payload": dict(payload),
+            "workspace": workspace,
+            "identity": identity,
+            "claimed_saved_allow_hash": claimed_saved_allow_hash,
+            "claimed_approval_request_id": claimed_approval_request_id,
+            "claim_saved_approval": claim_saved_approval,
+            "now": now,
+        }
+        if key is not None and key_id is not None:
+            try:
+                self._provision_resident_verifier(key)
+            except NativePolicySnapshotError:
+                key = None
+            if key is not None:
+                claim.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
+        if spend_before_ms is not None:
+            claim["spend_before_ms"] = spend_before_ms
+        if final_review is not None:
+            claim["final_review"] = dict(final_review)
+            return self._native_store_call("finish_claimed_native_review", claim)
+        return self._native_store_call("settle_claimed_native_review", claim)
 
     def peek_waited_exact_cloud_package_allow(
         self: _NativeStoreOwner,

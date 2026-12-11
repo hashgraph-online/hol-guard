@@ -305,9 +305,18 @@ def serve(args: argparse.Namespace) -> None:
             self.end_headers()
             self.wfile.write(payload)
 
-    plain = QuietServer(("0.0.0.0", CA_PORT), Bootstrap)
+    servers = [tls, QuietServer(("0.0.0.0", CA_PORT), Bootstrap)]
+    if args.sites:
+        from .full_task_sites import SITE_PORT, make_site_handler
+
+        servers.append(
+            QuietServer(
+                ("0.0.0.0", SITE_PORT),
+                make_site_handler(gateway.record, lambda data: canary_hits(data, gateway.canaries)),
+            )
+        )
     gateway.snapshot()
-    threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in (tls, plain)]
+    threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
     for thread in threads:
         thread.start()
     stopped = threading.Event()
@@ -325,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", action="append", default=[], help="NAME=NODE_ID for a repository seeded for this run")
     parser.add_argument("--evidence", required=True)
     parser.add_argument("--relay-port", type=int, required=True)
+    parser.add_argument("--sites", action="store_true", help="Also serve the synthetic sites on port 80 (BP-T186b)")
     serve(parser.parse_args(argv))
     return 0
 

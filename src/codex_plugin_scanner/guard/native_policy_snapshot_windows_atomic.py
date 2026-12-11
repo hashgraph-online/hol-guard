@@ -30,6 +30,7 @@ from .native_policy_snapshot_constants import POLICY_SNAPSHOT_MAX_BYTES, NativeP
 
 _PRIVATE_STATE_FEATURE = "native-windows-private-state-v1"
 _PRIVATE_DIRECTORY_FEATURE = "native-windows-private-directory-v1"
+PRIVATE_STATE_COMPARE_DELETE_FEATURE = "native-windows-private-state-compare-delete-v1"
 _PRIVATE_STATE_COMMAND = "windows-private-state"
 _PRIVATE_STATE_SCHEMA = "windows-private-state.v1"
 _PRIVATE_STATE_TIMEOUT_SECONDS = 10.0
@@ -281,6 +282,7 @@ def _windows_delete_private_child(
     directory: Path,
     name: str,
     private_root: Path | None = None,
+    expected: bytes | None = None,
 ) -> bool:
     """Delete one owner-private file through its verified handle; whether it existed.
 
@@ -294,6 +296,20 @@ def _windows_delete_private_child(
         if identity is not None and identity[1] is None:
             return False
     try:
+        if expected is not None:
+            return (
+                _private_state(
+                    "delete_if_content",
+                    "deleted",
+                    directory=directory,
+                    name=name,
+                    private_root=private_root,
+                    feature=PRIVATE_STATE_COMPARE_DELETE_FEATURE,
+                    maximum_bytes=len(expected),
+                    content_b64=base64.b64encode(expected).decode("ascii"),
+                )
+                is True
+            )
         return (
             _private_state(
                 "delete",

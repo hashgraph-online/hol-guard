@@ -9,6 +9,8 @@
 use super::read_paths::hidden_listing;
 use super::{safe_reads, search};
 
+#[path = "listing_glob_matches.rs"]
+mod glob_matches;
 #[path = "listing_words.rs"]
 mod words;
 pub(super) use words::literal_words;
@@ -118,6 +120,8 @@ pub(super) fn safe_listing_segment(
                 search::safe_unmatched_listing_glob_operand(argument, context, recursive)
                     || (!recursive && leaf_glob_operand(argument, context))
                     || (!recursive
+                        && glob_matches::lists_like_its_matches(argument, arguments, context))
+                    || (!recursive
                         && search::safe_literal_bracket_listing_target(argument, context))
             }
         };
@@ -150,8 +154,10 @@ pub(super) fn listable_glob(value: &str, context: super::PathContext<'_>) -> boo
 pub(super) fn tested_glob_operand(value: &str, context: super::PathContext<'_>) -> bool {
     value.contains(['*', '?', '['])
         && (!value.starts_with('~') || no_literal_home_entry(context))
-        && expanded_path(value, context)
-            .is_some_and(|path| std::fs::symlink_metadata(path).is_err_and(|error| absent(&error)))
+        && expanded_path(value, context).is_some_and(|path| {
+            std::fs::symlink_metadata(path)
+                .is_err_and(|error| absent(&error) || unnameable_pattern(value, &error))
+        })
         && (safe_reads::glob_file_matches(value, context).is_some()
             || safe_reads::directory_glob_file_matches(value, context).is_some()
             || search::safe_unmatched_glob_operand(value, context, false))
@@ -257,6 +263,17 @@ fn absent(error: &std::io::Error) -> bool {
     )
 }
 
+/// Windows refuses `*` and `?` in any file name, so a pattern holding one
+/// cannot name an entry there. The lookup then fails with an invalid-name
+/// error instead of not-found; that is the same proof that no literal entry
+/// stands in for the pattern. `[` is a legal Windows name character, so a
+/// pattern whose only wildcard is a bracket class still needs not-found.
+fn unnameable_pattern(value: &str, error: &std::io::Error) -> bool {
+    cfg!(windows)
+        && value.contains(['*', '?'])
+        && error.kind() == std::io::ErrorKind::InvalidFilename
+}
+
 /// The path an operand names, with `~` and a relative cwd resolved.
 ///
 /// A `~` is expanded here from the declared `home_dir`, which is the home the
@@ -273,6 +290,8 @@ fn expanded_path(value: &str, context: super::PathContext<'_>) -> Option<std::pa
     if value.starts_with('~') {
         super::read_paths::expand_home_read_path(value, context.home_dir)
             .map(std::path::PathBuf::from)
+    } else if let Some(mapped) = git_bash_temporary_path(value, context) {
+        Some(mapped)
     } else if std::path::Path::new(value).is_absolute() {
         Some(std::path::PathBuf::from(value))
     } else {
@@ -282,6 +301,52 @@ fn expanded_path(value: &str, context: super::PathContext<'_>) -> Option<std::pa
         })?;
         Some(std::path::Path::new(&cwd).join(value))
     }
+}
+
+/// Git Bash mounts the user's temporary folder as `/tmp`, so on Windows a
+/// path spelled `/tmp/...` names a place below `<home>\AppData\Local\Temp`.
+/// Without that mapping the path reads as drive-relative (`C:\tmp\...`), a
+/// folder no shell uses. The mapping holds only while the user's own `TEMP`
+/// or `TMP` is that folder, so a shell whose `/tmp` is somewhere else keeps
+/// its review. Elsewhere `/tmp` is already a real path.
+#[cfg(windows)]
+fn git_bash_temporary_path(
+    value: &str,
+    context: super::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    let rest = value.strip_prefix("/tmp")?;
+    if !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+    let root = std::path::Path::new(context.home_dir?)
+        .join("AppData")
+        .join("Local")
+        .join("Temp");
+    let canonical_root = std::fs::canonicalize(&root).ok()?;
+    let mounted = ["TEMP", "TMP"].iter().all(|name| {
+        std::env::var_os(name).is_some_and(|spelled| {
+            std::fs::canonicalize(spelled).is_ok_and(|temporary| temporary == canonical_root)
+        })
+    });
+    if !mounted {
+        return None;
+    }
+    let mut mapped = root;
+    for part in rest.split('/').filter(|part| !part.is_empty()) {
+        if matches!(part, "." | "..") {
+            return None;
+        }
+        mapped.push(part);
+    }
+    Some(mapped)
+}
+
+#[cfg(not(windows))]
+fn git_bash_temporary_path(
+    _value: &str,
+    _context: super::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    None
 }
 
 /// Upper bound on the entries a leaf glob's directory may hold.
@@ -519,3 +584,7 @@ pub(super) fn follows_links(argument: &str) -> bool {
 #[cfg(test)]
 #[path = "listing_reads_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "listing_reads_windows_tests.rs"]
+mod windows_tests;

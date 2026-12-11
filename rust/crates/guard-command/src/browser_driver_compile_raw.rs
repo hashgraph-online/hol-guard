@@ -27,6 +27,16 @@ pub(super) struct RawDriver {
     pub volatile_fields: Vec<String>,
     #[serde(default, deserialize_with = "present")]
     pub icon: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub page_probe: Option<RawPageProbe>,
+}
+
+/// The read-only call that reports the page the browser shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawPageProbe {
+    pub tool: String,
+    pub arguments: UniqueMap<String>,
 }
 
 #[derive(Debug, Deserialize)]

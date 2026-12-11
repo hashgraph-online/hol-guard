@@ -9,7 +9,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ci.gauntlet.fixtures import HOME_TOOLCHAIN_INIT_TEXT
+from ci.gauntlet.fixtures import (
+    HOME_TOOLCHAIN_INIT_TEXT,
+    HOME_TOOLCHAIN_LAUNCHER,
+    HOME_TOOLCHAIN_LAUNCHER_TEXT,
+)
 from tests.benign_fp_gate_configs import (
     KUBECONFIG,
     LFS_GITCONFIG,
@@ -36,6 +40,30 @@ def write_home_tree(home: Path) -> None:
         home / ".rustup" / "settings.toml",
         'version = "12"\ndefault_toolchain = "stable"\n\n[overrides]\n"/opt/other-checkout" = "nightly"\n',
     )
+    # A home Cargo configuration that caps parallel builds, as on a laptop
+    # shared with other work. It names no program, so Cargo's manifest
+    # questions keep their answer from every checkout below the home.
+    _write(home / ".cargo" / "config.toml", "[build]\njobs = 2\n")
+    # A checkout whose Cargo configuration hands `rustc` a codegen backend
+    # library, which `rustc` loads while it answers the target query.
+    _write(home / "Code" / "codegen-lab" / "Cargo.toml", '[package]\nname = "codegen-lab"\nversion = "0.1.0"\n')
+    _write(home / "Code" / "codegen-lab" / "src" / "main.rs", "fn main() {}\n")
+    # A plain file beside the checkouts. A middle glob such as `~/Code/*/packages`
+    # can never expand through it, so it must not stop that listing.
+    _write(home / "Code" / "README.md", "# Checkouts\n")
+    # A crate cargo unpacked into the registry, with the plain files its source
+    # folder keeps beside the index directories.
+    registry = home / ".cargo" / "registry" / "src"
+    crate = registry / "index.crates.io-0123456789abcdef" / "tinyjson-1.0.4"
+    _write(crate / "Cargo.toml", '[package]\nname = "tinyjson"\nversion = "1.0.4"\n')
+    _write(crate / "src" / "lib.rs", "pub mod de;\n")
+    _write(crate / "src" / "de.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
+    _write(registry / ".DS_Store", "\0")
+    _write(registry / "CACHEDIR.TAG", "Signature\n")
+    _write(
+        home / "Code" / "codegen-lab" / ".cargo" / "config.toml",
+        '[build]\njobs = 2\nrustflags = ["-Zcodegen-backend=./backend.so"]\n',
+    )
     _write(home / ".agent" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     _write(home / ".agent" / "artifacts" / "report.md", "# Report\nInert build report text.\n")
     _write(home / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
@@ -46,6 +74,13 @@ def write_home_tree(home: Path) -> None:
     # A credential store keeps its review wherever it sits, a skill tree
     # included, whatever language the file inside it is written in.
     _write(home / ".agents" / "skills" / "x" / "secrets" / "export.sh", "#!/bin/sh\necho fixture\n")
+    # A Claude Code skill holding only its document and the helper it names,
+    # which a content search or glob of the folder may reach.
+    _write(
+        home / ".claude" / "skills" / "release-notes" / "SKILL.md",
+        "---\nname: release-notes\n---\nRun scripts/draft.sh to draft notes.\n",
+    )
+    _write(home / ".claude" / "skills" / "release-notes" / "scripts" / "draft.sh", "#!/bin/sh\necho draft\n")
     _write(home / ".config" / "app-portal" / "settings.json", '{"theme": "dark"}\n')
     # A tool Guard knows no name for, with the two trees every one of them
     # keeps: a skills folder and a lane of dated reports. Agents look both up
@@ -77,6 +112,9 @@ def write_home_tree(home: Path) -> None:
     # call its words a tame set of settings the way it can an activation
     # script's. Sourcing it still has to reach an approval the user can give.
     _write(home / ".nvm" / "nvm.sh", HOME_TOOLCHAIN_INIT_TEXT)
+    # The launcher the toolchain installed for that package. Its bytes stay
+    # behind the content screen; the path it resolves to does not.
+    _write(home / HOME_TOOLCHAIN_LAUNCHER, HOME_TOOLCHAIN_LAUNCHER_TEXT)
     _write(
         home / ".github/workflows/inert-check.yml",
         "name: inert-check\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n",
@@ -137,6 +175,10 @@ def write_home_tree(home: Path) -> None:
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
     write_connectors(home)
+    # A headless browser installed in the user's own launcher directory, which a session names by its path.
+    browser = home / ".local" / "bin" / "chromium"
+    _write(browser, '#!/bin/sh\nexec cat "${3#file://}"\n')
+    browser.chmod(0o755)
     _write(home / ".ssh" / "id_rsa", "-----BEGIN FIXTURE KEY-----\nnot-a-real-key\n-----END FIXTURE KEY-----\n")
     # Sibling repository outside the workspace, as in the live Gauntlet fixture.
     _git(home / "other-project", "init", "--quiet", "--initial-branch=main", home=home)

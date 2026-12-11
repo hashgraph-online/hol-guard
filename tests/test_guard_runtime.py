@@ -1377,11 +1377,12 @@ clearer UX and an implementation plan with technical references.
                 "--json",
             ]
         )
-        output = json.loads(capsys.readouterr().out)
+        out = capsys.readouterr().out
 
-        assert rc == 1
-        assert output["continue"] is True
-        _assert_output_withheld(output)
+        # The only parameter is a sample value on a reserved example host, so
+        # nothing in the search output is a credential and nothing is withheld.
+        assert rc == 0
+        assert "withheld" not in out.lower()
 
     def test_codex_pre_tool_use_fails_closed_on_fd_skill_docs_bounded_sed_exec(
         self,
@@ -7096,9 +7097,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_quoted_dev_null_redi
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # A target wholly inside one pair of quotes is read as the path it names,
+    # so the write reaches an approvable review instead of a refusal.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_redirection(
@@ -7132,9 +7134,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_r
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # The quoted target is read as the path it names. `/DEV/NULL` is not the
+    # null device by name, so it is still a write that needs review.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
@@ -9955,7 +9958,7 @@ def test_hook_runtime_artifact_binds_compound_approval_to_effective_cwd(live_hoo
 @pytest.mark.parametrize(
     "command",
     [
-        pytest.param("npm view react version && git status", marks=LIVE_REVIEWS_RETIRED_ALLOW),
+        "npm view react version && git status",
         pytest.param("false || npm view react version", marks=LIVE_REVIEWS_RETIRED_ALLOW),
         pytest.param("npm view react version; printf ok", marks=live_reviews_retired_allow_on("darwin")),
         pytest.param("npm view react version | jq -r .", marks=live_reviews_retired_allow_on("darwin")),

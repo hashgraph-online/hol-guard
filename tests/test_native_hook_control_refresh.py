@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_module
+from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
@@ -61,20 +62,108 @@ def test_refresh_releases_fence_and_keeps_original_deadline(
         finally:
             held.pop()
 
-    def publish(_generation: int | None) -> None:
+    def publish(_generation: int | None, *, deadline: float) -> None:
         assert not held, "publication must happen after the rejected review releases its shared lease"
+        assert deadline == review_deadline
 
     monkeypatch.setattr(review, "native_review_fence", fence)
     publisher = Mock(side_effect=publish)
     monkeypatch.setattr(worker.policy_snapshot_publisher, "request_control_binding_refresh", publisher)
     native = Mock(side_effect=[review.NativePolicyBindingRefreshError(code), ({"policy_action": "allow"}, True)])
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
-    deadline = time.monotonic() + 2
-    assert _call(worker, tmp_path, deadline)["policy_action"] == "allow"
+    review_deadline = time.monotonic() + 2
+    assert _call(worker, tmp_path, review_deadline)["policy_action"] == "allow"
     assert native.call_count == 2
-    assert [call.kwargs["deadline"] for call in native.call_args_list] == [deadline, deadline]
+    assert [call.kwargs["deadline"] for call in native.call_args_list] == [review_deadline, review_deadline]
     assert native.call_args_list[1].kwargs["policy_snapshot"]["generation"] == 2
     publisher.assert_called_once()
+
+
+def test_refresh_decision_uses_snapshot_loaded_by_attempt(
+    worker: HookWorker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @contextmanager
+    def fence(**_kwargs: object) -> Iterator[bool]:
+        yield True
+
+    monkeypatch.setattr(review, "native_review_fence", fence)
+    monkeypatch.setattr(
+        worker,
+        "_native_policy_snapshot",
+        Mock(return_value={"generation": 1, "mode": "enforce"}),
+    )
+    native = Mock(
+        side_effect=[
+            review.NativePolicyBindingRefreshError("native_command_control_authority_not_current"),
+            ({"policy_action": "allow"}, True),
+        ]
+    )
+    monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
+    decisions = Mock(return_value={"decision": "refresh", "generation": 2})
+    monkeypatch.setattr(review, "native_review_retry_decision", decisions)
+    deadline = time.monotonic() + 2
+    response = worker._review_native_edge(
+        payload={"hook_event_name": "UserPromptSubmit", "prompt": "What is 2 plus 2?"},
+        harness="grok",
+        event_name="UserPromptSubmit",
+        default_harness="grok",
+        home_dir=tmp_path,
+        guard_home=tmp_path / "guard",
+        workspace=tmp_path,
+        deadline=deadline,
+    )
+    assert response["policy_action"] == "allow"
+    assert decisions.call_args.kwargs["snapshot_present"] is True
+    assert decisions.call_args.kwargs["snapshot_enforcing"] is True
+    assert decisions.call_args.kwargs["generation"] is None
+
+
+def test_expired_refresh_decision_does_not_withdraw_acknowledged_snapshot(
+    worker: HookWorker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Clock:
+        now = 10.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+    clock = Clock()
+
+    @contextmanager
+    def fence(**_kwargs: object) -> Iterator[bool]:
+        yield True
+
+    monkeypatch.setattr(review, "native_review_fence", fence)
+    native = Mock(side_effect=review.NativePolicyBindingRefreshError("native_policy_snapshot_not_current"))
+    monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
+
+    def late_decision(**_kwargs: object) -> dict[str, object]:
+        clock.now = 11.0
+        return {"decision": "refresh", "generation": 2}
+
+    monkeypatch.setattr(review, "native_review_retry_decision", late_decision)
+    monkeypatch.setattr(review.time, "monotonic", clock.monotonic)
+    unavailable = Mock(return_value={"policy_action": "block"})
+    monkeypatch.setattr(native_module, "_record_unavailable_native", unavailable)
+    publisher = worker.policy_snapshot_publisher.request_control_binding_refresh
+    response = worker._review_native_edge(
+        payload={"hook_event_name": "UserPromptSubmit", "prompt": "What is 2 plus 2?"},
+        harness="grok",
+        event_name="UserPromptSubmit",
+        default_harness="grok",
+        home_dir=tmp_path,
+        guard_home=tmp_path / "guard",
+        workspace=tmp_path,
+        deadline=10.5,
+    )
+    assert response["policy_action"] == "block"
+    unavailable.assert_called_once()
+    assert native.call_count == 1
+    assert publisher.call_count == 0
 
 
 @pytest.mark.parametrize("action", ["review", "require-reapproval", "sandbox-required", "block"])
@@ -100,6 +189,11 @@ def test_missing_or_expired_deadline_stays_blocked(
 ) -> None:
     native = Mock(side_effect=review.NativePolicyBindingRefreshError("native_command_control_authority_not_current"))
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
+    monkeypatch.setattr(
+        evidence,
+        "native_unavailable_event_response",
+        Mock(return_value={"event_name": "UserPromptSubmit", "response": {"decision": "block"}}),
+    )
     assert _call(worker, tmp_path, deadline)["decision"] == "block"
     native.assert_called_once()
     worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
@@ -309,7 +403,8 @@ def test_superseded_snapshot_retries_with_refreshed_watch_binding(
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     assert _call(worker, tmp_path, time.monotonic() + 2)["policy_action"] == "allow"
     assert native.call_args_list[1].kwargs["policy_snapshot"]["generation"] == 4
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once_with(3)
+    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
+    assert worker.policy_snapshot_publisher.request_control_binding_refresh.call_args.args == (3,)
 
 
 def test_superseded_snapshot_without_fresh_ack_stays_blocked(
@@ -347,7 +442,7 @@ def test_superseded_watch_snapshot_without_fresh_ack_keeps_recording(
     )
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.render_recording_only_pre_tool",
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.native_render_recording_only_pre_tool",
         lambda *_args, **_kwargs: {"policy_action": "allow"},
     )
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
@@ -407,7 +502,8 @@ def test_superseded_post_tool_snapshot_retries_under_refreshed_binding(
     reasons, calls = _post_tool_rejections(worker, tmp_path, monkeypatch, codes, time.monotonic() + 2)
     assert [call["policy_snapshot"]["generation"] for call in calls] == [3, 4]
     assert [call["observe_mode"] for call in calls] == [False, True]
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once_with(3)
+    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
+    assert worker.policy_snapshot_publisher.request_control_binding_refresh.call_args.args == (3,)
     assert reasons == ["native_post_tool_unavailable"]
 
 
@@ -442,5 +538,6 @@ def test_post_tool_refresh_failure_keeps_unavailable_answer(
     codes = [review.SNAPSHOT_NOT_CURRENT_ERROR]
     reasons, calls = _post_tool_rejections(worker, tmp_path, monkeypatch, codes, time.monotonic() + 2)
     assert len(calls) == 1
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once_with(3)
+    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
+    assert worker.policy_snapshot_publisher.request_control_binding_refresh.call_args.args == (3,)
     assert reasons == ["native_post_tool_unavailable"]

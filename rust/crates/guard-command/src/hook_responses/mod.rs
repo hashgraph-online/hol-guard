@@ -161,7 +161,7 @@ fn review_permission_decision(canonical: &str) -> &'static str {
     // zcode opens its native permission prompt for review-tier decisions, so
     // its envelope must ask rather than deny.
     match canonical {
-        "codex" | "kimi" | "grok" | "hermes" | "devin" => "deny",
+        "codex" | "kimi" | "grok" | "hermes" | "devin" | "qoder" => "deny",
         _ => "ask",
     }
 }
@@ -188,6 +188,7 @@ pub fn pre_tool_review(
     let canonical = canonical_hook_harness(harness);
     let approval_url = trimmed(approval, "approval_url");
     let approval_request_id = trimmed(approval, "request_id");
+    let approval_center_url = trimmed(approval, "approval_center_url");
     if let (Some(_), Some(linked)) = (&approval_url, linked_reason) {
         reason = linked.to_owned();
     }
@@ -224,6 +225,9 @@ pub fn pre_tool_review(
     }
     if let Some(id) = &approval_request_id {
         rendered.insert("approval_request_id".into(), json!(id));
+    }
+    if let Some(center) = &approval_center_url {
+        rendered.insert("approval_center_url".into(), json!(center));
     }
     if let (Some(id), Some(url)) = (&approval_request_id, &approval_url) {
         rendered.insert("primary_approval_request_id".into(), json!(id));
@@ -346,6 +350,11 @@ pub fn prompt(harness: &str, response: &Object) -> Object {
             json!({ "hookEventName": "UserPromptSubmit", "additionalContext": reason }),
         );
     }
+    if canonical == "qoder" {
+        // Qoder's decision vocabulary is allow/deny; "deny" rejects the prompt
+        // (equivalent to exit 2). "block" is not a value Qoder honors.
+        output.insert("decision".into(), json!("deny"));
+    }
     output
 }
 
@@ -410,6 +419,24 @@ pub fn post_tool(harness: &str, response: &Object) -> Object {
         return object(vec![
             ("policy_action", json!(action)),
             ("hookSpecificOutput", specific),
+        ]);
+    }
+    if canonical == "qoder" {
+        // Qoder's PostToolUse cannot block or undo a completed call; it only
+        // injects context. Surface the reviewed warning as additionalContext.
+        return object(vec![
+            ("policy_action", json!("warn")),
+            (
+                "reason_code",
+                json!(text_or(response, "reason_code", "native_hook_edge_block")),
+            ),
+            (
+                "hookSpecificOutput",
+                json!({
+                    "hookEventName": "PostToolUse",
+                    "additionalContext": text_or(response, "reason", POST_BLOCK_REASON),
+                }),
+            ),
         ]);
     }
     if canonical == "claude-code" {

@@ -155,3 +155,212 @@ base: string): string {\n  return encodePath(base + input);\n}\n";
     );
     assert!(generic.is_none_or(|text| !text.contains("src/utility.ts:")));
 }
+
+#[test]
+fn a_module_constant_the_prompt_names_is_placed() {
+    let parser = "import sys\nfrom typing import Final\n\n# Nesting limit.\n\
+MAX_INLINE_NESTING: Final = sys.getrecursionlimit()\n\nMAX_KEY_PARTS: Final = 100\n\n\
+def parse_inline_table(src, pos, nest_lvl):\n    if nest_lvl > MAX_INLINE_NESTING:\n        \
+raise RecursionError\n    return pos\n";
+    let (home, _project, root) = project(ON, &[("src/tomli/_parser.py", parser)]);
+    let prompt = "Set smaller MAX_INLINE_NESTING to avoid worker thread crash";
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(text.contains("src/tomli/_parser.py:5"), "{text}");
+    assert!(
+        text.contains("MAX_INLINE_NESTING: Final = sys.getrecursionlimit()"),
+        "{text}"
+    );
+}
+
+/// Methods the prompt calls by name, with no class named, come from the
+/// class that holds them all: `update()` beside `add()` is the list's
+/// `update`, not the dict's that sorts before it.
+#[test]
+fn called_methods_come_from_the_class_holding_them_all() {
+    let dict = "class SortedDict(dict):\n    def update(self, *args):\n        return dict.update(self, *args)\n";
+    let list = "class SortedList:\n    def add(self, value):\n        self._items.append(value)\n\n    def update(self, iterable):\n        self._items.extend(sorted(iterable))\n";
+    let (home, _project, root) = project(
+        ON,
+        &[("pkg/sorteddict.py", dict), ("pkg/sortedlist.py", list)],
+    );
+    let prompt = "Fix update() ordering to be more consistent with add() ordering";
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(text.contains("pkg/sortedlist.py:5-6 def update"), "{text}");
+    assert!(!text.contains("pkg/sorteddict.py"), "{text}");
+}
+
+/// A fix to a method usually has to be made again where another class in the
+/// same file overrides it, so that override's first line is listed too,
+/// without its code.
+#[test]
+fn a_named_method_points_at_its_override_in_the_same_file() {
+    let list = "class SortedList:\n    def add(self, value):\n        self._items.append(value)\n\n    def update(self, iterable):\n        self._items.extend(sorted(iterable))\n\n\nclass SortedKeyList(SortedList):\n    def update(self, iterable):\n        self._items.extend(sorted(iterable, key=self._key))\n";
+    let (home, _project, root) = project(ON, &[("pkg/sortedlist.py", list)]);
+    let prompt = "Fix update() ordering to be more consistent with add() ordering";
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(text.contains("pkg/sortedlist.py:5-6 def update"), "{text}");
+    let first = text
+        .find("pkg/sortedlist.py:5-6 def update")
+        .unwrap_or(usize::MAX);
+    let other = text.find("pkg/sortedlist.py:10-11 def update").unwrap_or(0);
+    assert!(
+        first < other,
+        "the override follows the method it overrides: {text}"
+    );
+    assert!(!text[first..other].contains("def add"), "{text}");
+    let after = &text[other..];
+    assert!(
+        after.contains("a change to `SortedList.update` usually belongs here too"),
+        "{text}"
+    );
+}
+
+const LIB_RS: &str = "mod error;\nmod parse;\n\npub use crate::error::Error;\n\n\
+pub struct Version {\n    pub major: u64,\n}\n";
+const ERROR_RS: &str = "use core::fmt;\n\npub struct Error {\n    kind: ErrorKind,\n}\n\n\
+pub(crate) enum ErrorKind {\n    UnexpectedEnd,\n    LeadingZero,\n}\n\n\
+impl fmt::Display for Error {\n    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {\n\
+        f.write_str(\"error\")\n    }\n}\n";
+const PARSE_RS: &str = "use crate::error::{Error, ErrorKind};\n\n\
+pub fn parse(text: &str) -> Result<u64, Error> {\n    Err(Error::new(ErrorKind::UnexpectedEnd))\n}\n";
+
+/// A prompt word naming a Rust module (`error`) maps into the module's file,
+/// not the one-line `mod error;` that only says where it is.
+#[test]
+fn a_rust_module_named_by_the_prompt_maps_its_own_file() {
+    let cargo = ("Cargo.toml", "[package]\nname = \"semver\"\n");
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", LIB_RS),
+            ("src/error.rs", ERROR_RS),
+            ("src/parse.rs", PARSE_RS),
+        ],
+    );
+    let prompt = "Add a dedicated error for parsing Version from an empty string";
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(!text.contains("mod error;"), "{text}");
+    assert!(
+        text.contains("src/error.rs:7-10 pub(crate) enum ErrorKind {"),
+        "{text}"
+    );
+    // A module loaded from elsewhere by `#[path]` keeps its declaration.
+    let moved = LIB_RS.replace("mod error;", "#[path = \"errors/all.rs\"]\nmod error;");
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", moved.as_str()),
+            ("src/error.rs", ERROR_RS),
+        ],
+    );
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(!text.contains("src/error.rs:7-10"), "{text}");
+    // A scoped visibility and a trailing comment still declare the module.
+    let scoped = LIB_RS.replace("mod error;", "pub(in crate) mod error; // parse errors");
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", scoped.as_str()),
+            ("src/error.rs", ERROR_RS),
+        ],
+    );
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(
+        text.contains("src/error.rs:7-10 pub(crate) enum ErrorKind {"),
+        "{text}"
+    );
+    // `mod outer { mod error; }` loads from `src/outer/`, not `src/error.rs`.
+    let nested = LIB_RS.replace("mod error;", "mod outer {\n    mod error;\n}");
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", nested.as_str()),
+            ("src/error.rs", ERROR_RS),
+        ],
+    );
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(!text.contains("src/error.rs:7-10"), "{text}");
+}
+
+const MACROS_RS: &str = r#"/// Return early with an error if a condition is not satisfied.
+#[macro_export]
+macro_rules! ensure {
+    ($cond:expr) => {
+        if !$cond {
+            return Err($crate::Error::msg("condition failed"));
+        }
+    };
+}
+
+macro_rules! iterator_methods {
+    () => {
+        fn next(&mut self) -> Option<Self::Item> {
+            self.iter.next()
+        }
+    };
+}
+"#;
+
+/// A Rust macro is a definition: a prompt naming `ensure!` maps the macro, and
+/// a prompt naming the `macros` module outlines its macros, not the functions
+/// a macro body writes.
+#[test]
+fn a_rust_macro_is_a_definition_the_map_can_place() {
+    let cargo = ("Cargo.toml", "[package]\nname = \"anyhow\"\n");
+    let lib = "#[macro_use]\nmod macros;\n\npub struct Error {\n    msg: String,\n}\n";
+    let (home, _project, root) = project(
+        ON,
+        &[cargo, ("src/lib.rs", lib), ("src/macros.rs", MACROS_RS)],
+    );
+    for prompt in [
+        "Refer to Err by absolute path in `ensure!`",
+        "Improve the map/set macros",
+    ] {
+        let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+        assert!(
+            text.contains("-9 macro_rules! ensure {"),
+            "{prompt}: {text}"
+        );
+        assert!(!text.contains("fn next("), "{prompt}: {text}");
+    }
+}
+
+/// `Buf` written as code is the `Buf` trait, not the `pub mod buf;` named
+/// like it; and a module named by a plain word never stands for the
+/// `mod buf_impl;` lines of a `mod.rs` that only lists its modules.
+#[test]
+fn a_type_written_as_code_is_not_the_module_named_like_it() {
+    let cargo = ("Cargo.toml", "[package]\nname = \"bytes\"\n");
+    let lib = "pub mod buf;\n\npub struct Bytes {\n    len: usize,\n}\n";
+    let listing = "mod buf_impl;\nmod buf_mut;\n\npub use self::buf_impl::Buf;\n";
+    let buf_impl = r#"pub trait Buf {
+    fn remaining(&self) -> usize;
+
+    fn get_int(&mut self, nbytes: usize) -> i64 {
+        0
+    }
+}
+"#;
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", lib),
+            ("src/buf/mod.rs", listing),
+            ("src/buf/buf_impl.rs", buf_impl),
+            ("src/buf/buf_mut.rs", "pub trait BufMut {}\n"),
+        ],
+    );
+    let text = prompt_map(home.path(), &root, "`Buf` reads too few bytes").unwrap_or_default();
+    assert!(
+        text.contains("src/buf/buf_impl.rs:1-7 pub trait Buf {"),
+        "{text}"
+    );
+    assert!(!text.contains("mod buf"), "{text}");
+    let text = prompt_map(home.path(), &root, "Speed up the buf module").unwrap_or_default();
+    assert!(!text.contains("mod buf_impl;"), "{text}");
+}

@@ -56,6 +56,10 @@ use std::sync::TryLockError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+#[path = "hook_evidence_final_pre_tool.rs"]
+mod final_pre_tool;
+#[path = "hook_evidence_post_tool.rs"]
+mod post_tool;
 #[path = "hook_evidence_pre_tool.rs"]
 mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
@@ -64,7 +68,9 @@ mod registry;
 #[cfg(test)]
 pub(crate) use registry::while_slot_busy;
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
-pub(crate) use registry::{drained_fatal, record_direct, record_drained, record_edge_receipt};
+pub(crate) use registry::{
+    drained_fatal, record_direct, record_drained, record_edge_activity, record_edge_receipt,
+};
 
 pub(crate) const HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA: &str =
     "guard-hook-evidence-writer-request.v1";
@@ -72,7 +78,11 @@ pub(crate) const HOOK_EVIDENCE_WRITER_RESULT_SCHEMA: &str = "guard-hook-evidence
 /// The feature advertised to callers that route evidence here.
 pub(crate) const HOOK_EVIDENCE_WRITER_FEATURE: &str = "hook-evidence-writer-v1";
 pub(crate) const HOOK_EVIDENCE_POST_TOOL_FEATURE: &str = "hook-evidence-post-tool-v1";
+pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE: &str = "hook-post-tool-edge-evidence-v1";
+pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE: &str = "hook-post-tool-edge-evidence-v2";
 pub(crate) const HOOK_EVIDENCE_PRE_TOOL_FEATURE: &str = "hook-evidence-pre-tool-v1";
+pub(crate) const HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE: &str = "hook-evidence-final-pre-tool-v1";
+pub(crate) const HOOK_EDGE_EVIDENCE_FEATURE: &str = "hook-edge-evidence-v1";
 
 /// `submit_command_activity(approval_reuse_status=)` default (:153).
 const APPROVAL_REUSE_NOT_APPLICABLE: &str = "not-applicable";
@@ -115,8 +125,9 @@ pub(crate) enum HookEvidenceWriterActionV1 {
         #[serde(default = "approval_reuse_default")]
         approval_reuse_status: String,
     },
-    /// Project a finished pre-tool reply into command activity.
     SubmitPreToolActivity(pre_tool::PreToolActivity),
+    SubmitFinalPreToolActivity(final_pre_tool::FinalPreToolActivity),
+    SubmitHookEdgeEvidence(final_pre_tool::EdgeEvidence),
     /// `submit_composio_discovery` (:197-203). The Python entry point reads
     /// the tool name out of the payload and refuses an unsuccessful call, so
     /// the same narrowing happens here rather than at each caller.
@@ -125,16 +136,11 @@ pub(crate) enum HookEvidenceWriterActionV1 {
         payload: Map<String, Value>,
         succeeded: bool,
     },
-    /// Classify the tool result and queue discovery before command activity.
-    SubmitPostToolActivity {
-        harness: String,
-        event: String,
-        payload: Map<String, Value>,
-    },
+    SubmitPostToolActivity(post_tool::PostToolActivity),
     /// `submit_native_decision_receipt` (:243).
-    SubmitNativeDecisionReceipt { receipt: Map<String, Value> },
-    /// Build this home's writer without queueing anything.
-    ///
+    SubmitNativeDecisionReceipt {
+        receipt: Map<String, Value>,
+    },
     /// Construction recovers the journal, which the Python writer paid for at
     /// daemon startup because the daemon built the writer itself. A daemon
     /// that warms the writer this way keeps that replay off the first hook's
@@ -372,6 +378,12 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
         HookEvidenceWriterActionV1::SubmitPreToolActivity(activity) => {
             activity.submit(&guard_home, &request.source)
         }
+        HookEvidenceWriterActionV1::SubmitFinalPreToolActivity(activity) => {
+            final_pre_tool::submit(&guard_home, &request.source, activity)
+        }
+        HookEvidenceWriterActionV1::SubmitHookEdgeEvidence(evidence) => {
+            final_pre_tool::submit_edge(&guard_home, &request.source, evidence)
+        }
         HookEvidenceWriterActionV1::SubmitCommandActivity {
             harness,
             event,
@@ -426,22 +438,8 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
             .map_err(started)?;
             Ok(queued_payload(queued, reported))
         }
-        HookEvidenceWriterActionV1::SubmitPostToolActivity {
-            harness,
-            event,
-            payload,
-        } => {
-            let (queued, reported) = with_writer(&guard_home, &request.source, |resident| {
-                let queued = crate::edge_receipt::queue_post_tool_activity(
-                    &resident.writer,
-                    harness,
-                    event,
-                    payload,
-                );
-                (queued, signals(resident))
-            })
-            .map_err(started)?;
-            Ok(queued_payload(queued, reported))
+        HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) => {
+            activity.submit(&guard_home, &request.source)
         }
         HookEvidenceWriterActionV1::Start => {
             with_writer(&guard_home, &request.source, stats_payload).map_err(started)

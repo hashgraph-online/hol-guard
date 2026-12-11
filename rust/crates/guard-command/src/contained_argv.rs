@@ -1,4 +1,6 @@
 //! Portable bounded argv admission for contained Node, Vitest and inline runs.
+#[path = "contained_argv_preflight.rs"]
+mod preflight;
 #[cfg(test)]
 #[path = "contained_argv_tests.rs"]
 mod tests;
@@ -13,6 +15,33 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::LazyLock;
 
+/// The only caller settings the Windows read-only sink hands to a contained
+/// run; it drops every other name. Presentation and locale only.
+pub const WINDOWS_SINK_ENVIRONMENT: [&str; 22] = [
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "PATHEXT",
+    "COMSPEC",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_IDENTIFIER",
+    "OS",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "TZ",
+    "CI",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "TERM",
+    "COLUMNS",
+    "LINES",
+    "PYTHONUTF8",
+    "PYTHONIOENCODING",
+    "PYTHONUNBUFFERED",
+];
+
 const NODE_INVALID: &str = "node_test_restricted_invalid_command";
 const VITEST_INVALID: &str = "vitest_restricted_invalid_command";
 
@@ -20,7 +49,7 @@ const VITEST_INVALID: &str = "vitest_restricted_invalid_command";
 /// `bin` shim, `dist/cli.js` is the module that shim imports, and
 /// `node_modules/.bin/vitest` is the link the installer writes to the first
 /// of them, so every spelling starts the project's own installed runner.
-pub(crate) fn local_vitest_entry(argument: &str) -> bool {
+pub fn local_vitest_entry(argument: &str) -> bool {
     local_package_entry(argument, "vitest/vitest.mjs")
         || local_package_entry(argument, "vitest/dist/cli.js")
         || local_bin_entry(argument, "vitest")
@@ -372,6 +401,37 @@ pub fn tsx_test_runner_flags(command: &[String]) -> Result<Vec<String>, Restrict
     Ok(tsx_test_parts(command)?.map_or_else(Vec::new, |parts| parts.flags.to_vec()))
 }
 
+/// A tsx test run read into the words a planner re-emits.
+pub struct TsxTestCall {
+    /// The Node test-runner flags ahead of the script.
+    pub flags: Vec<String>,
+    /// The script, or the first path the test runner loads.
+    pub script: Option<String>,
+    /// The script's own arguments, or the further paths the runner loads.
+    pub arguments: Vec<String>,
+    /// Whether Node is its own test runner here, so every word is a path.
+    pub test_mode: bool,
+}
+
+/// The tsx test run a command spells, if it spells one.
+pub fn tsx_test_call(command: &[String]) -> Result<Option<TsxTestCall>, RestrictedPytestError> {
+    Ok(tsx_test_parts(command)?.map(|parts| TsxTestCall {
+        flags: parts.flags.to_vec(),
+        script: parts.script.cloned(),
+        arguments: parts.arguments.to_vec(),
+        test_mode: tsx_runner_test_mode(parts.flags),
+    }))
+}
+
+/// Whether Bun is handed an installed runner entry as the file to run, the
+/// run a Node launch of the same entry names.
+pub fn bun_runs_runner_entry(command: &[String]) -> bool {
+    bun_runner_entry_launch(command)
+}
+
+/// The interpreter flags in front of a contained Python run: the isolation
+/// flags, and `-u`, which only stops Python buffering its own output. Each may
+/// appear once; any other flag ends the run's admission.
 pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
     let mut flags = 0;
     let mut index = 1;
@@ -380,6 +440,7 @@ pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
             "-I" => 1,
             "-S" => 2,
             "-IS" | "-SI" => 3,
+            "-u" => 4,
             _ => break,
         };
         if flags & bits != 0 {
@@ -475,6 +536,9 @@ fn bun_runner_invocation(
 
 #[path = "contained_argv_runner_calls.rs"]
 mod runner_calls;
+#[path = "contained_argv_transform.rs"]
+mod transform;
+pub use transform::{transforms_through_esbuild, tsx_package_dir};
 #[path = "contained_argv_single_pass_runners.rs"]
 mod single_pass_runners;
 pub(crate) use runner_calls::{
@@ -847,6 +911,53 @@ fn manager_exec_runner(command: &[String]) -> Option<(&'static str, Vec<String>)
     manager_exec_tool(command).and_then(runner_tail)
 }
 
+/// Where each contained runner is installed: a file every release of the
+/// package ships, then the entry points those releases run, in the order they
+/// introduced them. Both platform planners and the Windows admission read this
+/// one table, so a runner the sink can stage is the runner admission checked.
+///
+/// Mocha ships `bin/mocha.js` from 10 on and an extensionless `bin/mocha` in 8
+/// and 9. AVA and tap each moved their entry without renaming the package, so
+/// the manifest is the marker and every entry is listed.
+pub fn runner_package_entries(tool: &str) -> (&'static str, &'static [&'static str]) {
+    match tool {
+        "jest" => ("jest/bin/jest.js", &["jest/bin/jest.js"]),
+        "mocha" => (
+            "mocha/package.json",
+            &["mocha/bin/mocha.js", "mocha/bin/mocha"],
+        ),
+        "ava" => (
+            "ava/package.json",
+            &[
+                "ava/entrypoints/cli.js",
+                "ava/entrypoints/cli.mjs",
+                "ava/cli.js",
+            ],
+        ),
+        "jasmine" => ("jasmine/package.json", &["jasmine/bin/jasmine.js"]),
+        "qunit" => ("qunit/package.json", &["qunit/bin/qunit.js"]),
+        "uvu" => ("uvu/package.json", &["uvu/bin.js"]),
+        "tape" => ("tape/package.json", &["tape/bin/tape"]),
+        "tsd" => ("tsd/package.json", &["tsd/dist/cli.js"]),
+        "tap" => (
+            "tap/package.json",
+            &["tap/dist/esm/run.mjs", "tap/bin/run.js"],
+        ),
+        // The tsx launcher itself. Only the Windows planner starts it, as the
+        // entry a `tsx --test` call names; the Unix planner starts Node with
+        // tsx's loader instead.
+        "tsx" => ("tsx/package.json", &["tsx/dist/cli.mjs"]),
+        "borp" => ("borp/package.json", &["borp/borp.js"]),
+        "poku" => ("poku/package.json", &["poku/lib/bin/index.js"]),
+        "lab" => ("@hapi/lab/package.json", &["@hapi/lab/bin/lab"]),
+        "cucumber-js" => (
+            "@cucumber/cucumber/package.json",
+            &["@cucumber/cucumber/bin/cucumber.js"],
+        ),
+        _ => ("vitest/vitest.mjs", &["vitest/vitest.mjs"]),
+    }
+}
+
 pub fn vitest_arguments(command: &[String]) -> Result<Vec<String>, RestrictedPytestError> {
     contained_runner_invocation(command).map(|(_, arguments)| arguments)
 }
@@ -1023,6 +1134,12 @@ fn command_words(input: &Value) -> Result<Vec<String>, RestrictedPytestError> {
                 "Invalid restricted execution request.",
             )
         })?;
+    // A single Python heredoc runs the program `python -c BODY` runs; the
+    // review routes it on that reading, so the planner is handed the same
+    // words. The receipt is still drawn over the command as issued.
+    if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(text) {
+        return Ok(argv);
+    }
     split_with(PLAIN_LEXER, text).map_err(|_| {
         RestrictedPytestError::new(
             "pytest_restricted_invalid_command",
@@ -1105,6 +1222,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             | "pytest_command"
             | "package_test_resolve"
             | "planned_route_argv"
+            | "transform_image_required"
     ) {
         return None;
     }
@@ -1128,6 +1246,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
         "node_tool_route" => crate::contained_node_tool::route_request(input, &command),
         "pytest_command" => Ok(json!(crate::pytest_argv::command_targets_pytest(&command))),
         "planned_route_argv" => Ok(json!(planned_route_argv(&command))),
+        "transform_image_required" => Ok(json!(transforms_through_esbuild(&command))),
         "package_test_resolve" => crate::contained_package_test::resolve(
             &command,
             input.get("scripts").and_then(Value::as_object),
@@ -1137,23 +1256,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             let (core, seconds) = crate::contained_run_prefix::run_prefix_peel(&command);
             Ok(json!({ "core": core, "seconds": seconds }))
         }
-        "command_prefix_split" => {
-            let drop_data = input
-                .get("drop_data")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let (core_index, assignments, dropped_data) =
-                crate::contained_prefix::command_prefix_split(&command, drop_data);
-            let assignments: Vec<Value> = assignments
-                .into_iter()
-                .map(|(name, value)| json!([name, value]))
-                .collect();
-            Ok(json!({
-                "core_index": core_index,
-                "assignments": assignments,
-                "dropped_data": dropped_data,
-            }))
-        }
+        "command_prefix_split" => Ok(preflight::split_reply(input, &command)),
         _ => unreachable!(),
     };
     Some(match result {
@@ -1208,6 +1311,22 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
     let bun = bun_vitest_invocation(command);
     let bun_test = bun_test_invocation(command) || bun_test_script_invocation(command);
     let entries = command.iter().skip(1).take(2);
+    let runner_entry = |entry: &str| {
+        local_vitest_entry(entry)
+            || local_jest_entry(entry)
+            || local_mocha_entry(entry)
+            || local_ava_entry(entry)
+            || local_jasmine_entry(entry)
+            || local_qunit_entry(entry)
+            || local_uvu_entry(entry)
+            || local_tape_entry(entry)
+            || local_tsd_entry(entry)
+            || local_tap_entry(entry)
+            || local_borp_entry(entry)
+            || local_poku_entry(entry)
+            || local_lab_entry(entry)
+            || local_cucumber_entry(entry)
+    };
     let vitest = !command.is_empty()
         && (matches!(
             name,
@@ -1232,23 +1351,7 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
             || bun_runner_entry_launch(command)
             || tsx_test_invocation(command)?.is_some()
             || (matches!(name, "node" | "nodejs")
-                && entries.clone().any(|v| {
-                    let entry = v.replace('\\', "/");
-                    local_vitest_entry(&entry)
-                        || local_jest_entry(&entry)
-                        || local_mocha_entry(&entry)
-                        || local_ava_entry(&entry)
-                        || local_jasmine_entry(&entry)
-                        || local_qunit_entry(&entry)
-                        || local_uvu_entry(&entry)
-                        || local_tape_entry(&entry)
-                        || local_tsd_entry(&entry)
-                        || local_tap_entry(&entry)
-                        || local_borp_entry(&entry)
-                        || local_poku_entry(&entry)
-                        || local_lab_entry(&entry)
-                        || local_cucumber_entry(&entry)
-                })));
+                && entries.clone().any(|v| runner_entry(&v.replace('\\', "/")))));
     let node_tool = bun.is_none()
         && !bun_test
         && !bun_runner_entry_launch(command)
@@ -1270,11 +1373,23 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
                 && entries
                     .clone()
                     .any(|v| !entry_tool(&v.replace('\\', "/")).is_empty())));
+    // On Windows a package's own entry (`node node_modules/jest/bin/jest.js`)
+    // also reads as a plain workspace script, but the route reads it as the
+    // runner or tool it launches and the receipt names that profile. The
+    // sink plans the first kind it is given, so the runner or tool has to be
+    // the only kind here. Only the entry node runs counts: a package path
+    // passed as an argument to the user's own script leaves it a script.
+    // `bun -e` keeps both: it is inline and a Bun tool.
+    let launched_entry = matches!(name, "node" | "nodejs")
+        && command.get(index).is_some_and(|v| {
+            let entry = v.replace('\\', "/");
+            runner_entry(&entry) || !entry_tool(&entry).is_empty()
+        });
     // The package-test alias travels with the other kinds so the sink reads
     // every route a command can take in one answer, and an ordinary contained
     // run never pays for a second reading to learn it is not an alias.
     Ok(json!({
-        "inline_eval": inline,
+        "inline_eval": inline && !launched_entry,
         "node_test": node_test_argv || bun_test,
         "vitest": vitest,
         "git": name == "git",

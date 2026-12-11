@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "comment": "Every non-Unix behaviour arm in rust/crates/*/src \u2014 `#[cfg(..)]` attribute or `cfg!(..)` expression \u2014 with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
+ "comment": "Every non-Unix behaviour arm in rust/crates/*/src — `#[cfg(..)]` attribute or `cfg!(..)` expression — with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
  "arms": [
   {
    "file": "rust/crates/guard-command/src/adapters/hook/hook_adapter_paths.rs",
@@ -49,6 +49,14 @@
    "item": "fn planned_route_argv(command: &[String]) -> Vec<String>",
    "cfg": "not(unix)",
    "body": "0911781b1f15"
+  },
+  {
+   "file": "rust/crates/guard-command/src/contained_package_test.rs",
+   "item": "fn script_tokens -- cfg! expression",
+   "verdict": "windows-equivalent",
+   "note": "npm runs the test script through cmd.exe on Windows, whose operators, `%`/`!` expansion, `^` escapes and literal apostrophes the script lexer does not model, so such a script keeps review there; Unix keeps the existing lexer. Proven by a_test_script_with_cmd_expansion_keeps_the_review_prompt on Windows.",
+   "cfg": "not(unix)",
+   "body": "85d1b8cd1895"
   },
   {
    "verdict": "windows-equivalent",
@@ -212,6 +220,22 @@
   },
   {
    "verdict": "other-platform",
+   "note": "Windows takes its own `#[cfg(windows)]` arm, which walks owner and writer access from the profile down to the list. This arm covers platforms Guard does not ship for and returns false, so `shasum -c LIST` keeps its review there.",
+   "file": "rust/crates/guard-command/src/pretool/digest_check_list.rs",
+   "item": "fn steady(_path: &Path, _metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(any(unix, windows))",
+   "body": "a638843eb5d7"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "Windows takes its own `#[cfg(windows)]` arm, which refuses a reparse point among the written path's ancestors. This arm covers platforms Guard does not ship for and returns false, so the checksum verification keeps its review there.",
+   "file": "rust/crates/guard-command/src/pretool/digest_check_list.rs",
+   "item": "fn written_path_closed(_written: &Path) -> bool",
+   "cfg": "not(any(unix, windows))",
+   "body": "1e33d24bf245"
+  },
+  {
+   "verdict": "other-platform",
    "note": "Windows compares drive and case in its own arm; elsewhere `false` refuses the spelling, which is the closed answer.",
    "file": "rust/crates/guard-command/src/pretool/directory_targets.rs",
    "item": "fn absolute_path_spelling_matches -- non-Unix block",
@@ -219,12 +243,20 @@
    "body": "03fa6ce1f4a9"
   },
   {
-   "file": "rust/crates/guard-command/src/pretool/env_prefix_reviewed.rs",
-   "item": "fn forwarded(_name: &str) -> bool",
    "verdict": "windows-unsupported",
-   "note": "Without the restricted launchers every setting counts as forwarded, so an environment-prefixed command is never admitted as plain data and stays reviewed. Fails closed, as the comment on the arm says.",
+   "note": "Off Unix every `cd` counts as one that may fail, so the read sequences keep proving the tail in the original directory as well. That is the behaviour before this relief: stricter, never looser. Windows directory search rights are ACLs that resolving `<dir>\\.` does not check, so the Unix probe is not a proof there.",
+   "file": "rust/crates/guard-command/src/pretool/entered_directory.rs",
+   "item": "fn enterable_directory -- cfg! expression",
+   "cfg": "unix",
+   "body": "faaa2d18c7ac"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "A caller setting counts as forwarded only when it is one of the names the Windows read-only sink keeps (presentation and locale names; the sink drops every other name), so the screen no longer treats every setting as forwarded there. Any name the sink keeps still stays reviewed.",
+   "file": "rust/crates/guard-command/src/pretool/env_prefix_reviewed.rs",
+   "item": "fn forwarded(name: &str) -> bool",
    "cfg": "not(unix)",
-   "body": "9f1d3ea48453"
+   "body": "2eb4ec89fe0e"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/generic_cursor_compaction_writes.rs",
@@ -291,6 +323,14 @@
    "body": "0d23cfc69082"
   },
   {
+   "verdict": "other-platform",
+   "note": "Neither Unix nor Windows: no shared temporary root is modelled, so no body file there is admitted. Windows has its own arm for a closed <drive>:\\tmp. Fails closed: the gh post stays reviewed.",
+   "file": "rust/crates/guard-command/src/pretool/git_routes_temporary.rs",
+   "item": "pub(in crate::pretool) fn owned_file_in_shared_root( _file: &std::path::Path, _context: super::super::PathContext<'_>, ) -> bool",
+   "cfg": "not(any(unix, windows))",
+   "body": "5f2cbf681cb9"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/git_routes_temporary.rs",
    "item": "fn sticky_shared_root(_root: &std::path::Path, _context: super::super::PathContext<'_>) -> bool",
    "verdict": "windows-unsupported",
@@ -339,6 +379,14 @@
    "body": "762f6d16e9cf"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Off Unix a `..` path is accepted only when the lexically joined path equals its own canonical spelling once the verbatim prefix is stripped. Windows resolves `..` by name, so that equality shows no junction, symbolic link, short name or case change sits on the way and the name-resolved path is the physical one. A `~` path with `..` is still refused everywhere, and the Windows-only sibling-checkout test keeps `../.ssh` listings and redirects under review.",
+   "file": "rust/crates/guard-command/src/pretool/hidden_listing.rs",
+   "item": "fn repository_hidden_canonical -- cfg! expression",
+   "cfg": "unix",
+   "body": "a02f921d6ad9"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "Windows carries no executable mode bit, so the arm asks only whether the resolved path is a regular file; a data file an installer left in `bin` therefore still reads as the program. The surrounding proof is what bounds it: `trusted_program_directory` rests on `home_loader_directory`, which is Unix-only and false here, so off Unix the directory must be a trusted install root, and the basename still decides what the command may do. Closing it needs an ACL read, not a mode mask.",
    "file": "rust/crates/guard-command/src/pretool/installed_program_path.rs",
@@ -353,6 +401,22 @@
    "note": "The group- and other-writable mode check is skipped, so a kubeconfig in a directory that other accounts can write is still trusted. The surrounding checks still require the file to sit outside the agent's own trees and outside any repository. Closing it needs an ACL read, not a mode mask.",
    "cfg": "not(unix)",
    "body": "a7b8cd6c3dcf"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no Unix owner id. The stub returns `None`, and its only caller, `another_user_may_write`, ignores it off Unix, so it changes nothing on Windows.",
+   "file": "rust/crates/guard-command/src/pretool/listing_glob_matches.rs",
+   "item": "fn home_owner(_home: &str) -> Option<u32>",
+   "cfg": "not(unix)",
+   "body": "b8c98276ee4c"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows directories carry ACLs, not Unix group and other write bits, so the group and ownership rule has nothing to read. The stub returns `false`, the same as `writable_by_anyone` off Unix, so a Windows listing glob keeps the decision it had before this check was added; the link, hidden-directory and match-count refusals still apply there.",
+   "file": "rust/crates/guard-command/src/pretool/listing_glob_matches.rs",
+   "item": "fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool",
+   "cfg": "not(unix)",
+   "body": "1fefcce91a68"
   },
   {
    "verdict": "windows-equivalent",
@@ -387,20 +451,84 @@
    "body": "183f9cc2819a"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "The Node test-runner reason code, named off Unix only because `resolved` there filters it to the runs the Windows test planner can stage. Unix reads the same string through its own route.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "const VITEST: &str",
+   "cfg": "not(unix)",
+   "body": "7e746b86d8f7"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Reads a core that starts with a home passthrough launcher (`~/.local/bin/run-queued -- <run>`) as the run after it, and keeps it only on the Node test-runner route. The Windows sink peel drops the same launcher before it runs the core with no shell, and the run is then authorized again as itself; Unix runs the script under its workspace sandbox instead.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn contained_test_reason -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "c79d8393100d"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Parses the run a passthrough launcher stands for. The launcher must be a home or absolute `sh`/`bash` script whose body is exactly an optional `[ \"$1\" = \"--\" ] && shift` and `exec \"$@\"`; any other script, a `--` without the shift line, or an inexact run keeps the review.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn launched_core( core: &CanonicalCommandV1, context: PathContext<'_>, ) -> Option<CanonicalCommandV1>",
+   "cfg": "not(unix)",
+   "body": "b7ffc4d01434"
+  },
+  {
    "verdict": "windows-unsupported",
-   "note": "Windows has no read-only package-test containment route at all: `resolved` there admits only the Node build and Node tool reasons, so no package-test receipt exists to root in a project that carries no repository. The Unix arm's wider root lookup would change nothing off Unix, and this arm returns `None` to say so.",
+   "note": "Windows has no read-only package-test containment route at all: `resolved` there filters only the Node build, Node tool and Node test-runner reasons, and `windows_contained` never admits a package-test reason, so no package-test receipt exists to root in a project that carries no repository. The Unix arm's wider root lookup would change nothing off Unix, and this arm returns `None` to say so.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn package_test_in_project( _model: &CanonicalCommandV1, _context: PathContext<'_>, ) -> Option<&'static str>",
    "cfg": "not(unix)",
    "body": "7a7a966e8274"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Only the Node build, Node tool, Node test-runner and package-test reasons are filtered here: each keeps its receipt only for a run the Windows planner can stage (a direct spelling or a named package script whose words are read from the nearest manifest, inside the session, from a flat npm or Yarn classic install); pnpm stores, tsx and Bun runs keep review. `npx` and `bunx` are read past the runner options the sink peels (`--no-install`, `--cwd DIR`), and a `--cwd` directory must resolve inside the session; options that fetch a package keep review. Every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn resolved( model: &CanonicalCommandV1, reason: &'static str, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> Option<&'static str>",
-   "verdict": "windows-unsupported",
-   "note": "Only the Node build and Node tool reasons are filtered here; every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
    "cfg": "not(unix)",
-   "body": "af913c8cf3ae"
+   "body": "2123d963f3c6"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows plans a contained package test only for a layout its sink stages: a `node --test` body needs stageable_layout and a tool body needs staged_install; any other layout keeps its review. Unix reads the run through the restricted-pytest planner. Proven off Unix by the Windows tests in pretool_windows_node_tools.rs.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn staged_package_test( model: &CanonicalCommandV1, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> bool",
+   "cfg": "not(unix)",
+   "body": "2e436189240b"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Routes a direct Node test runner call (runner name, npx, a manager's exec, or node on the runner entry) to the Windows AppContainer read-only test profile only when the runner is installed in a flat node_modules inside the session or inside the sibling repository a cd stepped into, including tsx's own `--test` launcher and Bun handed an installed runner entry; other Bun runs and pnpm stores keep the review, matching what the Windows sink can stage.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn staged_runner( model: &CanonicalCommandV1, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> bool",
+   "cfg": "not(unix)",
+   "body": "7e01637e5ac1"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Admits the words of a Node test runner call, typed directly or read from a package script, only in the forms the Windows sink plans: the runner's own spelling, npx, a manager's exec, node on the runner entry, tsx's `--test` launcher, the sink's own relaunch of tsx as Node importing the session's installed tsx loader, or Bun on an installed runner entry, with at most a heap bound, from a flat install inside the staged root; other Bun runs, other loaders and pnpm stores keep the review.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "2dd810403880"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Reads `node --import file:///<session>/node_modules/tsx/dist/loader.mjs <rest>`, the launch the Windows sink plans for a tsx run and asks for again, as `tsx <rest>`. Only a file URL with no query or fragment that canonicalizes to an existing tsx loader inside the session root qualifies; a sibling's or another package's loader, or a relative import, keeps the review.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn sink_tsx_launch(argv: &[String], session: &Path) -> Option<Vec<String>>",
+   "cfg": "not(unix)",
+   "body": "c6054a66703d"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Names the root a staged run copies: the session directory, or the sibling repository root the sink rebases its approved root to for a cd into it, as the Unix workspace route anchors a sibling run.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn staged_session( session: PathBuf, directory: &Path, spelled: Option<&Path>, context: PathContext<'_>, ) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "95fbd7cfc23d"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
@@ -411,12 +539,44 @@
    "body": "41886b49b7b5"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows-only helper: mirrors the Windows sink's dependency walk (real node_modules, no pnpm markers, no linked package, no Plug'n'Play loader) so a layout the sink would refuse keeps its review instead of failing at preparation; Unix reads the run through the restricted-pytest planner instead. Proven off Unix by the Windows tests in pretool_windows_node_tools.rs.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn stageable_layout(directory: &Path, session: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "f2f82dd5b2b7"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows-only helper: the same linked-package check the Windows sink makes before staging node_modules, so a linked install keeps its review. Proven off Unix by a_layout_the_runner_cannot_stage_keeps_the_review_prompt in pretool_windows_node_tools.rs.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn links_a_package(modules: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "a55c1f30748f"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows stages only a flat npm or Yarn classic install that stageable_layout accepts (no pnpm markers, linked packages or Plug'n'Play) and that holds the tool entry, where Unix reads the tool entries from the nearest node_modules. Proven off Unix by the Windows tests in pretool_windows_node_tools.rs. The entry must canonicalize inside the canonical install, as the sink requires.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn staged_install(directory: &Path, session: &Path, entries: &[&str]) -> bool",
-   "verdict": "windows-equivalent",
-   "note": "Probes the installed `node_modules` tree by path. pnpm markers are rejected the same way; the only Unix-specific part (`symlink_metadata` on a linked package) reads reparse points on Windows.",
    "cfg": "not(unix)",
-   "body": "7483a30be05b"
+   "body": "d37aafff3b99"
+  },
+  {
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn tool_script -- cfg! expression",
+   "verdict": "windows-equivalent",
+   "note": "npm runs scripts through cmd.exe on Windows, whose operators, `%` expansion and `^` escapes the plain word split does not model, so a script holding them keeps review there; Unix keeps the quote-aware split. Proven by a_script_with_an_attached_shell_operator_keeps_the_review_prompt on Windows.",
+   "cfg": "not(unix)",
+   "body": "94b4fe722182"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows reads the staged flat install (`staged_install`) where Unix reads the tool entries from the nearest node_modules: pnpm stores and PnP are refused because the sink cannot stage them.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn entries_installed(entries: &[&str], directory: &Path, workspace: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "1c5e63abfd9b"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/path_lookup_program.rs",
@@ -425,6 +585,14 @@
    "note": "On Windows the PATH-equivalence shortcut is explicitly disabled: this arm returns None, so bare_name_model does not rewrite an absolute executable into its bare name and the original, stricter full-path proof remains in force. The Unix-only integration tests prove the enabled path; the Windows behavior is fail-closed by this function and its Option gate.",
    "cfg": "not(unix)",
    "body": "586e43330142"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows only: a `/NAME` operand has no drive, and Git for Windows reads `/c/...` as a drive and `/usr`, `/tmp`, `/etc` and similar names from its own install folder. The arm admits only a missing path of plain name components outside those names, which prints a path and reads no bytes; Unix returns false and keeps its absolute-path rules. Proven by the Windows-only test in `tests_path_word_reads.rs`, which also refuses `..`, drive, install-folder and secret-shaped operands.",
+   "file": "rust/crates/guard-command/src/pretool/path_word_reads.rs",
+   "item": "fn windows_root_relative_missing -- cfg! expression",
+   "cfg": "unix",
+   "body": "0d130fa9560c"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/process_probes.rs",
@@ -459,20 +627,28 @@
    "body": "ba557e2f2b75"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Plain open on Windows. Windows named pipes live in their own namespace, not in a searched tree, so a path under a workspace cannot make the open wait on a writer; callers classify the opened file type themselves on both platforms.",
+   "file": "rust/crates/guard-command/src/pretool/regular_file.rs",
+   "item": "pub(crate) fn open_without_waiting(path: impl AsRef<Path>) -> io::Result<File>",
+   "cfg": "not(unix)",
+   "body": "4bc02095695d"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Check-then-open instead of a non-blocking open. Windows named pipes live in their own namespace, not in a searched tree, so the open cannot wait on a writer; the metadata check follows symlinks as the Unix open does and keeps only a regular file. The type check after the open in open_regular runs on both platforms.",
+   "file": "rust/crates/guard-command/src/pretool/regular_file.rs",
+   "item": "fn open_nonblocking(path: &Path) -> io::Result<File>",
+   "cfg": "not(unix)",
+   "body": "11bfe17cac2a"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "Windows has no owner or group-write bits to walk; the Windows temporary-copy screen in safe_writes.rs keeps deciding these copies on its own, so this arm adds no check there and changes nothing on Windows.",
    "file": "rust/crates/guard-command/src/pretool/safe_copies.rs",
    "item": "fn spelled_folders_private(_target: &Path, _context: PathContext<'_>) -> bool",
    "cfg": "not(unix)",
    "body": "23a9ecbc40a7"
-  },
-  {
-   "verdict": "windows-unsupported",
-   "note": "Off Unix the temporary-file removal proof is never offered: owner, link-count and folder-mode checks need Unix metadata, so every `rm` keeps its review on Windows exactly as before. The rm admission tests are #![cfg(unix)].",
-   "file": "rust/crates/guard-command/src/pretool/safe_links.rs",
-   "item": "fn removable_temporary_file -- cfg! expression",
-   "cfg": "unix",
-   "body": "5dea09afba8f"
   },
   {
    "verdict": "windows-unsupported",
@@ -619,12 +795,20 @@
    "body": "9b9d25eda431"
   },
   {
-   "file": "rust/crates/guard-command/src/pretool/worktree_writes.rs",
-   "item": "fn open_git_metadata(path: &Path) -> Option<std::fs::File>",
-   "verdict": "windows-equivalent",
-   "note": "Check-then-open instead of `O_NOFOLLOW`: the metadata probe rejects a reparse point and the open follows. A swap between the two is a narrow race inside a directory the account owns.",
+   "verdict": "windows-unsupported",
+   "note": "Windows grants no system text tools to a contained test run; with no link ownership to check, every chain reads as unsealed and the tool is left out, so the run sees the same failure it saw before.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/system_tools.rs",
+   "item": "fn sealed_links(_spelled: &Path) -> bool",
    "cfg": "not(unix)",
-   "body": "b307c1f8a5a3"
+   "body": "6b5d81c4f301"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows grants no system text tools to a contained test run; with no root ownership or mode bits to check, no program reads as sealed and none is added to the plan.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/system_tools.rs",
+   "item": "fn sealed_program(_path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "132e74539ba7"
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
@@ -1166,9 +1350,9 @@
    "verdict": "windows-equivalent",
    "note": "Reports what CPython's `os.stat` reported on Windows: `0o444` or `0o666` from the read-only attribute. The mode is only recorded in the backup record and given back to a restored file, where `set_mode` turns it into the same attribute, so a file Guard restores is as writable as it was.",
    "file": "rust/crates/guard-runtime/src/cloud_actions_host_apply_files.rs",
-   "item": "pub(super) fn file_mode(path: &Path) -> io::Result<u32>",
+   "item": "pub(crate) fn file_mode(path: &Path) -> io::Result<u32>",
    "cfg": "not(unix)",
-   "body": "dc8c03491ee8"
+   "body": "0c21cf5cedd6"
   },
   {
    "verdict": "windows-equivalent",
@@ -1452,10 +1636,10 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Output-filter matchers run only on Unix, as before the move: the Python sink found no root-owned `/usr/bin/grep` or `/bin/grep` and no owner-only `rg` in the Unix install directories on Windows, so every matcher stage answered as a missing program. The Windows arm keeps that answer, `hol-guard: <program>: not found` with status 127, pinned by `a_missing_matcher_exits_as_a_missing_program`, which is not `cfg(unix)`-gated and so runs in the Windows test job.",
+   "note": "Output-filter matchers run on Unix from the root-owned system tools and on Windows from the GNU tools Git for Windows installs under Program Files (`contained_output_match_windows.rs`, a real implementation outside this gate's `unix` predicates). This arm is left only for platforms that are neither, and answers every stage as a missing program, `hol-guard: <program>: not found` with status 127. On Windows the same answer still covers a tool Git does not ship, pinned by `a_missing_matcher_exits_as_a_missing_program` and `a_tool_git_does_not_ship_stays_missing`, which run in the Windows test job.",
    "file": "rust/crates/guard-runtime/src/contained_output_match.rs",
    "item": "fn matched(_input: &[u8], program: &str, _arguments: &[String]) -> Option<(Vec<u8>, Vec<u8>, i32)>",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "2c5228df1c67"
   },
   {
@@ -1561,6 +1745,14 @@
    "item": "pub(super) fn record_termination(_home: PathBuf)",
    "cfg": "not(unix)",
    "body": "65b14e7d9154"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The warm probe requires a POSIX file lock. The Windows route awaits the worker's workspace preparation response before acknowledging readiness.",
+   "file": "rust/crates/guard-runtime/src/daemon_edge_hook_readiness.rs",
+   "item": "fn readiness -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "c3c5b0aec95d"
   },
   {
    "verdict": "windows-permissive",
@@ -2027,6 +2219,22 @@
    "body": "4928f1f2006e"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "The backup and recovery record are both flushed with sync_all before uninstall on all platforms. Directory fsync is POSIX-only and is skipped on Windows, matching the removal evidence writer. The platform-neutral managed_target_skips_failed_backups_and_sweeps_after_adapter_failure test reopens both files before uninstall.",
+   "file": "rust/crates/guard-runtime/src/hook_removal_backup.rs",
+   "item": "fn sync_directory -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "4792471c9913"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "Unix turns echo off with termios and Windows clears the console echo flag in their own arms; a platform Guard does not ship for refuses to read a key rather than echo it.",
+   "file": "rust/crates/guard-runtime/src/integrations_providers_cli_hidden.rs",
+   "item": "pub(super) fn read_line() -> std::io::Result<String>",
+   "cfg": "not(any(unix, windows))",
+   "body": "2d76958baa8d"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/isolation_provider_registry.rs",
    "item": "fn writable_by_others(_metadata: &std::fs::Metadata) -> bool",
    "verdict": "windows-permissive",
@@ -2467,6 +2675,14 @@
    "body": "5dfaf7ec07bc"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows acknowledges the published snapshot with the legacy wire fields. A publication receipt requires the POSIX lock path.",
+   "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
+   "item": "fn push_locked_with_admission -- cfg! expression",
+   "cfg": "unix",
+   "body": "3f741de7a7c7"
+  },
+  {
    "verdict": "posix-primitive",
    "note": "Fsyncing a directory to make a new name durable is a POSIX primitive with no Windows counterpart; the key file itself is still flushed with `sync_all` before it is published, and the Windows publish is a rename, which NTFS orders with the file's own data. The tests in `policy_verifier_key_provision_tests.rs` are not `cfg(unix)`-gated, so they run this arm on Windows.",
    "file": "rust/crates/guard-runtime/src/policy_verifier_key_provision.rs",
@@ -2691,12 +2907,12 @@
    "body": "4515fd3b278a"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, the planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit, and `windows_node_test` stages a direct Node test-runner run (Vitest, Jest, Mocha and the rest of the shared runner table) under `vitest-readonly-v1` and a direct `node --test` run (`prepare_node`) under `node-test-readonly-v1`, both publishing nothing back. `windows_script_ops` answers the two package-script reads (`node_tool_route_resolved`, `package_test_command`) from the nearest manifest, the same reading the Unix planner makes. `windows_workspace` reads a command list of `cd` steps and local tool runs, the same list the pre-tool hook admitted, and plans each run under `workspace-contained-v1`, which copies the run's changes back to the workspace after it ends. `read_workspace` answers a reader step of that list (`grep`, `rg`, `find`, `sed -n` and the other tools the pre-tool grammar admits) inside the runtime itself: it reads the workspace in place, inside the root, following no link, refusing a file with a second hard link and treating Git metadata and credential files as absent, and starts no program. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
    "file": "rust/crates/guard-runtime/src/restricted_pytest_op.rs",
    "item": "fn evaluate -- non-Unix block",
-   "verdict": "windows-equivalent",
-   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, three planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), and `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
    "cfg": "not(unix)",
-   "body": "d80461553dce"
+   "body": "b33c1c0f8595"
   },
   {
    "verdict": "windows-equivalent",
@@ -2785,6 +3001,14 @@
    "item": "fn unsafe_mode -- cfg! expression",
    "cfg": "unix",
    "body": "945ea068fd97"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The Windows native credential backend is supported, but interactive hidden prompting is unavailable without a platform console API. Windows setup uses the explicit stdin-value path, which keeps the value on the native process stdin and returns unavailable for an interactive prompt.",
+   "file": "rust/crates/guard-runtime/src/secret_command.rs",
+   "item": "pub(crate) fn run_prompt(_reference_text: &str) -> Value",
+   "cfg": "not(unix)",
+   "body": "6cf90207e6aa"
   },
   {
    "file": "rust/crates/guard-runtime/src/shell_request_inspection_host.rs",

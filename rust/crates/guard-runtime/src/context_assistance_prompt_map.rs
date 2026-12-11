@@ -5,14 +5,11 @@
 //! and changelog section the request touches. An agent that gets the map
 //! opens those lines directly instead of searching the project for them.
 //!
-//! The map holds little code. A harness keeps each prompt's context for the
-//! rest of the session and sends it again with every request, so a range costs
-//! a few words where code costs its length on every request after. A short
-//! function or method the prompt names is the exception: the read it saves is
-//! what costs most (in Claude Code, only the first). It is shown once per session.
+//! The map holds little code: a harness sends each prompt's context again with
+//! every request, so a range costs a few words where code costs its length. A
+//! short function the prompt names is the exception, shown once per session.
 //!
-//! Every file goes through the checks Guard's own read applies, and nothing
-//! here runs `git` or any other program in the project.
+//! Files pass Guard's own read checks; nothing here runs a project program.
 use super::sections::{opening, sections, written_name, Section};
 use super::seen::Span;
 use super::Rendered;
@@ -39,6 +36,9 @@ pub(super) mod rename;
 #[path = "context_assistance_prompt_map_render.rs"]
 mod render;
 use render::{quoted, render};
+#[path = "context_assistance_prompt_map_tested.rs"]
+mod tested;
+pub(super) use tested::changed_tests;
 #[path = "context_assistance_prompt_map_uses.rs"]
 mod uses;
 use uses::sought;
@@ -52,7 +52,7 @@ const SHOWN_NOTE: &str = "Code under a range is that whole definition as the fil
 const NAMED_TITLE: &str = "Definitions this request names:";
 const CHANGED_TESTS_TITLE: &str = "Tests that use the changed definitions:";
 /// The most of the map's text, besides the code it shows whole.
-const MAX_MAP_CHARS: usize = 3_000;
+const MAX_MAP_CHARS: usize = 1_800;
 /// A definition longer than this many lines is given by its first line and
 /// its members' lines, so it is not read whole.
 const LONG_SECTION: usize = 150;
@@ -101,13 +101,11 @@ pub(super) struct Sought {
 #[derive(Default)]
 pub(super) struct Asked {
     pub(super) docs: bool,
-    /// About a docstring or doctest, which a long function's head is enough
-    /// for.
+    /// About a docstring or doctest, which a long function's head is enough for.
     pub(super) docstring: docstring::Asks,
     pub(super) changelog: bool,
     pub(super) named: Vec<String>,
-    /// A rename: every use of a named definition is listed, not only the
-    /// definition.
+    /// A rename: every use of a named definition is listed, not only the definition.
     pub(super) everywhere: bool,
     /// The changes are already listed, so the prompt's words say how to review them.
     pub(super) changes: bool,
@@ -115,6 +113,9 @@ pub(super) struct Asked {
     pub(super) lookup: bool,
     /// Claude Code reads a file before editing it: only the first definition is shown whole.
     pub(super) reads_first: bool,
+    /// Codex edits with apply_patch, so a rename comes as a patch, not a command,
+    /// with paths from the folder it works in (this, from the root; empty at it).
+    pub(super) patches: Option<PathBuf>,
     /// What earlier prompts of the session showed, which is not shown again.
     pub(super) earlier: Vec<Span>,
     /// Names the prompt writes as code, as written (`_batched`).
@@ -202,6 +203,7 @@ pub(super) fn mapped(
     prompt: &str,
     about_changes: bool,
     earlier: &[Span],
+    cwd: &Path,
     until: Instant,
 ) -> Option<Rendered> {
     let sought = sought(walk, terms, quoted);
@@ -222,6 +224,7 @@ pub(super) fn mapped(
         everywhere: more::asks_everywhere(prompt),
         lookup: crate::context_assistance_prompt_words::asks_no_change(prompt),
         reads_first: app == "claude-code",
+        patches: rename::within(cwd, root).filter(|_| app == "codex"),
         earlier: earlier.to_vec(),
         spellings: spellings(prompt),
         renames: renames(prompt),
@@ -230,39 +233,8 @@ pub(super) fn mapped(
         exact: walk.exact.clone(),
     };
     let mapped = map(&texts, &sought, &asked, until);
-    withheld::added(mapped, &asked.kept_out, &sought, &asked, until)
-}
-
-/// The tests that use `names`, the definitions a change touched, from the
-/// test files `walk` kept, each short close one shown whole: asked to fix
-/// what a change broke, an agent reads them next.
-pub(super) fn changed_tests(
-    home: &Path,
-    root: &Path,
-    app: &str,
-    walk: &Walk,
-    names: &[String],
-    earlier: &[Span],
-    until: Instant,
-) -> Option<Rendered> {
-    // With no source file matched, the walk keeps its tests in `files`.
-    let paths: Vec<String> = (walk.tests.iter())
-        .chain(walk.files.iter().filter(|path| test_file(path)))
-        .cloned()
-        .collect();
-    let texts = screened_texts(home, root, app, &paths, paths.len(), until);
-    let mut files: Vec<File> = Vec::with_capacity(texts.len());
-    for (path, text) in &texts {
-        if Instant::now() >= until {
-            return None;
-        }
-        files.push(file(path, text));
-    }
-    if Instant::now() >= until {
-        return None;
-    }
-    let tests = more::tests(&files, names, &Asked::default(), earlier);
-    render(&[(CHANGED_TESTS_TITLE.to_owned(), tests)])
+    let mapped = withheld::added(mapped, &asked.kept_out, &sought, &asked, until);
+    mapped.map(|done| render::nested(done, root))
 }
 
 /// The rendered map of `texts` for `sought`, or `None` when nothing is
@@ -289,7 +261,7 @@ pub(super) fn map(
         .collect();
     let plain_name = |item: &Sought| !asked.changes && !item.common && defined.contains(&item.text);
     // A misspelled or new name means the definition it is near.
-    let names: Vec<(&str, bool)> = (sought.iter())
+    let mut names: Vec<(&str, bool)> = (sought.iter())
         .filter(|item| !item.phrase)
         .filter_map(|item| {
             let near = uses::meant(item, &defined).filter(|_| !asked.changes);
@@ -299,6 +271,7 @@ pub(super) fn map(
             }
         })
         .collect();
+    names.extend(pick::members(&files, sought, &names));
     let mut chosen = named_definitions(&files, &names, asked, false);
     // A name no definition holds, or a renamed one, is looked for where used.
     let placed: BTreeSet<&str> = (chosen.iter())
@@ -335,6 +308,7 @@ pub(super) fn map(
     if asked.everywhere {
         mentioned.extend(rename::callers(&files, &chosen, until));
     }
+    let sources = tested::sources(&files, &chosen, &uses);
     let mut blocks: Vec<(String, Vec<Entry>)> = Vec::new();
     let listed = more::listed(&files, &chosen, asked);
     let mut earlier: Vec<Span> = (asked.earlier.iter().cloned())
@@ -357,12 +331,12 @@ pub(super) fn map(
         blocks.push((format!("Where {title} appear in source:"), plain(uses)));
     }
     blocks.extend(renamed.into_iter().map(|(name, body)| (name, quoted(body))));
-    let tests = more::tests(&files, &mentioned, asked, &earlier);
+    let tests = more::tests(&files, &mentioned, asked, &earlier, &sources);
     let shown: Vec<Span> = (earlier.iter().cloned())
         .chain(tests.iter().flat_map(|entry| entry.shown.iter().cloned()))
         .collect();
     // First, so the agent reads it before opening any file to edit.
-    if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, &asked.root)) {
+    if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, asked)) {
         blocks.insert(0, (title, vec![Entry::plain(line)]));
     }
     let tests = rename::check::with(tests, &files, &chosen, asked);

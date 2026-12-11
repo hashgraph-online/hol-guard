@@ -21,8 +21,8 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::pyjson::PyVal;
 use admission::{
     client_key, exec_workdir, expires_at, lane, missing_workdir, payload, payload_reference,
-    reply_event, runtime_event, take_hint, Directories, Rejection, MAX_PAYLOAD_REFERENCE_BYTES,
-    MISSING_WORKDIR_CODE,
+    reply_event, runtime_event, take_hint, uses_hinted_tool_budget, Directories, Rejection,
+    LATE_ANSWER_GRACE, MAX_PAYLOAD_REFERENCE_BYTES, MISSING_WORKDIR_CODE,
 };
 
 #[path = "daemon_edge_hook_admission.rs"]
@@ -50,6 +50,23 @@ use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
 const WORKER_UNAVAILABLE_REASON: &str =
     "HOL Guard could not complete the native hook decision safely.";
 const WORKER_UNAVAILABLE_CODE: &str = "native_hook_worker_unavailable";
+/// How far the hook's clock and the worker call's own may disagree. A step
+/// that went unanswered with no more than this left of the deadline and its
+/// grace spent the deadline waiting.
+const DEADLINE_SLACK: Duration = Duration::from_millis(50);
+
+/// Why a hook step gave no answer: the hook's deadline and its grace were
+/// spent waiting for it, or the worker failed with time still left. Under
+/// host load the first is the usual case, and retrying the same action
+/// clears it, so it must not read as a worker fault.
+fn unanswered_code(time_left: Duration) -> &'static str {
+    if time_left <= DEADLINE_SLACK {
+        hook_scheduler::DEADLINE_EXHAUSTED
+    } else {
+        WORKER_UNAVAILABLE_CODE
+    }
+}
+
 /// The refusal for a payload reference Guard's writer could not have left.
 const REFERENCE_REASON: &str = "HOL Guard could not authenticate the local hook payload.";
 const REFERENCE_CODE: &str = "invalid_hook_payload_reference";
@@ -57,8 +74,6 @@ const REFERENCE_CODE: &str = "invalid_hook_payload_reference";
 /// How long a readiness step may take: it prepares a workspace's policy
 /// under its own setup budget.
 const READINESS_WAIT: Duration = Duration::from_secs(60);
-/// How long past its deadline a hook still waits for a review to finish.
-const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
 
 /// What is left of a hook's deadline, plus the grace a late answer still
 /// counts within.
@@ -73,6 +88,14 @@ fn budget_left(expires: f64) -> Duration {
     let deadline = expires + LATE_ANSWER_GRACE.as_secs_f64();
     Duration::from_secs_f64((deadline - hook_scheduler::shared().now()).max(0.0))
 }
+/// The client's time hint less what the request already spent waiting on the
+/// resident's direct lane. A cold or busy resident can hold a hook for the
+/// lane's whole second; without this the daemon's review then started a
+/// fresh deadline and answered after the client had given up.
+fn hint_after(hint: Option<f64>, spent: Duration) -> Option<f64> {
+    hint.map(|seconds| (seconds - spent.as_secs_f64()).max(0.0))
+}
+
 /// How long a refused-directory audit waits for a store another writer
 /// holds, as the Python daemon's one inline attempt did.
 const AUDIT_BUSY_MS: u64 = 250;
@@ -99,6 +122,8 @@ pub(in crate::daemon_edge) fn owns(path: &str) -> bool {
 }
 
 /// The response to the hook, or `None` for a path that is not a hook route.
+/// `spent` is how long the request already waited on the resident's direct
+/// lane; it comes off the client's time hint.
 pub(in crate::daemon_edge) fn respond(
     request: &Request<'_>,
     body: &[u8],
@@ -106,6 +131,7 @@ pub(in crate::daemon_edge) fn respond(
     config: &ReadConfig,
     reads: &NativeReads,
     proof_verified: bool,
+    spent: Duration,
 ) -> Option<Vec<u8>> {
     let (harness, readiness) = route(request.path)?;
     if request.has_header("Transfer-Encoding") {
@@ -170,7 +196,7 @@ pub(in crate::daemon_edge) fn respond(
         hook.readiness(&payload)
     } else {
         let direct_miss = request.single_header("X-Guard-Direct-Miss");
-        (200, hook.runtime(payload, direct_miss), false)
+        (200, hook.runtime(payload, direct_miss, spent), false)
     };
     Some(answer(status, &body, no_store))
 }
@@ -206,11 +232,6 @@ impl Hook<'_> {
             .clone()
             .or_else(|| std::env::var("HOME").ok())
             .unwrap_or_default()
-    }
-
-    /// Runs one library step in the resident process.
-    fn call(&self, name: &str, extra: Value) -> Option<Map<String, Value>> {
-        self.call_within(name, extra, READINESS_WAIT)
     }
 
     /// A library step bounded by the hook's own deadline, plus the grace a
@@ -293,17 +314,29 @@ impl Hook<'_> {
 
     /// `POST /v1/hooks/<harness>`: admits the hook under its deadline and the
     /// scheduler's capacity, and answers the worker's review or a fail-safe.
-    fn runtime(&self, mut payload: Map<String, Value>, direct_miss: Option<&str>) -> Value {
+    fn runtime(
+        &self,
+        mut payload: Map<String, Value>,
+        direct_miss: Option<&str>,
+        spent: Duration,
+    ) -> Value {
         let arrived = std::time::Instant::now();
         let event = runtime_event(&payload);
         let (hint, missing) = take_hint(&mut payload);
+        let hint = hint_after(hint, spent);
         // A hook with no time hint has a client that waits for its answer;
         // one with a hint keeps its own clock from the moment it arrived.
         if missing {
             hook_scheduler::wait_for_warm(WARM_WAIT);
         }
         let scheduler = hook_scheduler::shared();
-        let expires = expires_at(scheduler.now(), hint, missing, event == "UserPromptSubmit");
+        let expires = expires_at(
+            scheduler.now(),
+            hint,
+            missing,
+            event == "UserPromptSubmit",
+            uses_hinted_tool_budget(self.harness),
+        );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);
         let runtime_harness = self.param("runtime-harness");
@@ -322,6 +355,16 @@ impl Hook<'_> {
             fail_safe(&reply_harness, &reply_event, reason, code)
         };
         let unavailable = || fail(WORKER_UNAVAILABLE_REASON, WORKER_UNAVAILABLE_CODE);
+        // A step the worker left unanswered because the hook's own deadline
+        // ran out names the deadline, so the agent retries the same action
+        // instead of reading a worker fault it cannot act on.
+        let unanswered = || match unanswered_code(budget_left(expires)) {
+            WORKER_UNAVAILABLE_CODE => unavailable(),
+            code => fail(
+                &capacity_reason(code, Path::new(&self.config.guard_home), &self.home()),
+                code,
+            ),
+        };
 
         // The daemon's direct lane (`direct_hook`) already asked the resident
         // before this route ran; what reaches here is the daemon's own review.
@@ -445,7 +488,7 @@ impl Hook<'_> {
             }),
             expires,
         ) else {
-            return unavailable();
+            return unanswered();
         };
         if let Some(refused) = prepared.get("fail_safe") {
             if policy_wait_outlived_deadline(refused, remaining()) {
@@ -479,6 +522,7 @@ impl Hook<'_> {
             "hook.review",
             json!({
                 "payload": payload,
+                "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,
                 "guard_home_effective": guard_home,
@@ -490,7 +534,7 @@ impl Hook<'_> {
         // so a slow reader never holds review capacity.
         permit.release();
         let Some(review) = review else {
-            return unavailable();
+            return unanswered();
         };
         if let Some(answer) = review.get("answer").filter(|answer| answer.is_object()) {
             return answer.clone();

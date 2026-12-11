@@ -157,9 +157,11 @@ fn a_lone_unmatched_glob_in_a_folder_holding_a_secret_keeps_its_review() {
     // would open under `nullglob`, and the pattern can match it.
     let home = fixture();
     for harness in HARNESSES {
+        // A subshell's `cd` does not move the step after it, so that step
+        // runs in the repository root.
         for command in [
             "grep -rn synthetic *.ts",
-            "cd src && grep -rn synthetic *.py; grep -rn synthetic *.ts",
+            "(cd src && grep -rn synthetic *.py); grep -rn synthetic *.ts",
         ] {
             assert_ne!(
                 action(harness, command, &home),
@@ -167,6 +169,14 @@ fn a_lone_unmatched_glob_in_a_folder_holding_a_secret_keeps_its_review() {
                 "{harness}: {command}"
             );
         }
+        // A `cd` into a folder the shell can enter does not fail, so the step
+        // after the `;` runs in `src`, which holds no secret.
+        let command = "cd src && grep -rn synthetic *.py; grep -rn synthetic *.ts";
+        assert_eq!(
+            action(harness, command, &home),
+            "allow",
+            "{harness}: {command}"
+        );
     }
 }
 
@@ -223,6 +233,54 @@ fn a_glob_with_a_pattern_folder_that_could_reach_a_secret_keeps_its_review() {
         // Under `nullglob` the lone empty glob vanishes, so the command walks
         // the repository root, which holds `.env.local` and the `vault` link.
         for command in ["ls -aR s*/legacy/*.py", "grep -rn synthetic s*/legacy/*.py"] {
+            assert_ne!(
+                action(harness, command, &home),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_glob_below_a_missing_folder_reads_nothing() {
+    // An agent searches a fixed list of places, some of which this checkout
+    // does not have: there is no `tools` or `scripts` folder, so no shell
+    // option makes `tools/*io*` match. The other roots are proven.
+    let home = fixture();
+    for harness in HARNESSES {
+        for command in [
+            r#"grep -rn "FACT" src/app/*.py docs/*.md tools/*io* 2>/dev/null | head"#,
+            "grep -rn FACT README.md tools/*.py scripts/*/*.sh",
+            "grep -n FACT README.md tools/*.py",
+            "grep -rn FACT src tools/sub/*.py",
+        ] {
+            assert_eq!(
+                action(harness, command, &home),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_glob_below_a_missing_folder_that_could_reach_a_secret_keeps_its_review() {
+    let home = fixture();
+    for harness in HARNESSES {
+        for command in [
+            // Under nullglob nothing is left, and `grep -r` walks `.`, where
+            // the pattern can match `.env.local`.
+            "grep -rn synthetic tools/*.py",
+            // Below a credential store.
+            "grep -rn FACT README.md ~/.ssh/keys/*",
+            // A hidden folder the listing rule does not name.
+            "grep -rn FACT README.md .private/*.py",
+            // The chain creates the folder before the shell expands the glob.
+            "mkdir tools && ln -s ~/.ssh/id_ed25519 tools/a.py; grep -rn synthetic README.md tools/*.py",
+            // An extended-glob group can match a real folder.
+            "grep -rn synthetic README.md +(src)/app/*.py",
+        ] {
             assert_ne!(
                 action(harness, command, &home),
                 "allow",

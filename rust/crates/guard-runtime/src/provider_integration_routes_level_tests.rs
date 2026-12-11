@@ -1,0 +1,111 @@
+//! The effect level as a protected setting (BP-T175).
+//!
+//! A capability nobody has set is `tighten`. Each of `observe`, `tighten` and `enforce` is applied
+//! only through a preview and its one-use proof, and an unlocked managed floor refuses a lower local
+//! level while still allowing a higher one.
+
+use super::*;
+
+const LEVELS: [(&str, Level); 3] = [
+    ("observe", Level::Observe),
+    ("tighten", Level::Tighten),
+    ("enforce", Level::Enforce),
+];
+
+fn change(effect: &str) -> Value {
+    json!({
+        "settings": [{"capability": "browser.origin-reputation", "effect": effect,
+                      "require_fresh_check": false, "quieted_reason_codes": []}],
+        "enabled_opt_in_facts": [],
+    })
+}
+
+fn preview(fixture: &mut Fixture, change: &Value) -> RouteAnswer {
+    fixture.call("POST", &path("/settings/preview"), change.clone())
+}
+
+fn apply(fixture: &mut Fixture, change: &Value) -> RouteAnswer {
+    let previewed = preview(fixture, change);
+    assert_eq!(previewed.status, 200, "{}", previewed.body);
+    let proof = previewed.body["challenge"].as_str().unwrap().to_owned();
+    fixture.call("POST", &path("/settings"), with_proof(change, &proof))
+}
+
+fn floor(effect: &str) -> ManagedProviderSettings {
+    let mut settings = Map::new();
+    settings.insert(
+        "provider_integrations".to_owned(),
+        json!([{"provider_id": SHIELD, "capability": "browser.origin-reputation", "effect": effect}]),
+    );
+    ManagedProviderSettings::from_settings(&settings, false).unwrap()
+}
+
+#[test]
+fn an_unset_capability_is_tighten() {
+    let fixture = Fixture::connected();
+    assert_eq!(
+        stored_setting(&fixture),
+        Some(CapabilitySetting {
+            effect_level: Level::Tighten,
+            require_fresh: false,
+        })
+    );
+}
+
+#[test]
+fn each_effect_level_applies_through_the_protected_route() {
+    for (effect, level) in LEVELS {
+        let mut fixture = Fixture::connected();
+        let applied = apply(&mut fixture, &change(effect));
+        assert_eq!(applied.status, 200, "{effect}: {}", applied.body);
+        assert_eq!(
+            stored_setting(&fixture),
+            Some(CapabilitySetting {
+                effect_level: level,
+                require_fresh: false,
+            }),
+            "{effect}"
+        );
+    }
+}
+
+#[test]
+fn a_level_without_its_proof_changes_nothing() {
+    for (effect, _) in LEVELS {
+        let mut fixture = Fixture::connected();
+        let answer = fixture.call("POST", &path("/settings"), change(effect));
+        assert_ne!(answer.status, 200, "{effect}");
+        assert_eq!(stored_setting(&fixture), UNCHANGED, "{effect}");
+    }
+}
+
+#[test]
+fn an_unlocked_managed_floor_refuses_a_lower_local_level_only() {
+    let mut fixture = Fixture::connected();
+    fixture.managed = floor("tighten");
+    let lower = preview(&mut fixture, &change("observe"));
+    assert_eq!((lower.status, code(&lower)), (409, SETTING_MANAGED));
+    assert_eq!(
+        fixture.ledger.pending(),
+        0,
+        "a refused preview issues no proof"
+    );
+
+    for (effect, level) in [("tighten", Level::Tighten), ("enforce", Level::Enforce)] {
+        let applied = apply(&mut fixture, &change(effect));
+        assert_eq!(applied.status, 200, "{effect}: {}", applied.body);
+        assert_eq!(stored_setting(&fixture).unwrap().effect_level, level);
+    }
+
+    let mut fixture = Fixture::connected();
+    fixture.managed = floor("enforce");
+    for effect in ["observe", "tighten"] {
+        let answer = preview(&mut fixture, &change(effect));
+        assert_eq!(
+            (answer.status, code(&answer)),
+            (409, SETTING_MANAGED),
+            "{effect}"
+        );
+    }
+    assert_eq!(stored_setting(&fixture), UNCHANGED);
+}

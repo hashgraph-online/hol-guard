@@ -39,6 +39,16 @@
       "note": "Applies the resident's resolution plan; allow only when the plan the resident built says allow."
     },
     {
+      "file": "src/codex_plugin_scanner/guard/browser_site_deny.py",
+      "func": "record_browser_site_deny",
+      "root": "mcp",
+      "reading": "records-approval",
+      "actions": [
+        "block"
+      ],
+      "note": "Files the block for a \"Block on this site\" pick the user made at the approval gate; the resident names its selector and expiry."
+    },
+    {
       "file": "src/codex_plugin_scanner/guard/cli/commands_dispatch_desktop.py",
       "func": "_receipt_decision",
       "root": "direct-cli",
@@ -57,17 +67,6 @@
         "block"
       ],
       "note": "The protect command's reply when the resident request fails."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/cli/commands_hook_native_authority.py",
-      "func": "emit_hook_review",
-      "root": "hook",
-      "reading": "acknowledges-observation",
-      "actions": [
-        "allow",
-        "block"
-      ],
-      "note": "The outage path: a pausing event blocks, an observation does not. The allow is only ever the observation branch."
     },
     {
       "file": "src/codex_plugin_scanner/guard/cli/prompt.py",
@@ -121,16 +120,6 @@
       "note": "Blocks a continuation it cannot settle."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_fail_closed.py",
-      "func": "render_silent_review_block",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "The fixed deny render_pre_tool falls back to when the resident cannot compose the silent block."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
       "func": "_policy_binding_failed",
       "root": "hook",
@@ -166,9 +155,10 @@
       "root": "hook",
       "reading": "fails-closed",
       "actions": [
-        "block"
+        "block",
+        "review"
       ],
-      "note": "Uses the fixed deny envelope when the resident cannot render a settled retry."
+      "note": "Uses the fixed deny envelope when the resident cannot render a settled retry. A contained sink's receipt-only ask keeps the review the native verdict named on a denied answer, so the sink can re-ask the wrapped call."
     },
     {
       "file": "src/codex_plugin_scanner/guard/local_clis/local_cli_connector_group.py",

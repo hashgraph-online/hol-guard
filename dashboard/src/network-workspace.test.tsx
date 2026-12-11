@@ -1,0 +1,56 @@
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
+import { NetworkWorkspace } from "./network-workspace";
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+const stable = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible={false} enabled={false} onNavigate={() => undefined} />,
+);
+assert(stable.includes("Networks are unavailable in this build"), "stable builds show the unavailable state");
+assert(!stable.includes("Start setup"), "stable builds do not expose setup actions");
+
+const disabled = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible={true} enabled={false} onNavigate={() => undefined} />,
+);
+assert(disabled.includes("Enable Agent Networks in Settings"), "eligible builds explain the disabled toggle state");
+assert(disabled.includes("Open Experimental features"), "eligible disabled builds link to Experimental features");
+
+const enabled = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
+);
+assert(enabled.includes("Build a trusted space for agents."), "enabled alpha builds show the Network workspace");
+assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
+assert(enabled.includes('aria-label="Network sections"'), "Network tabs expose a screen-reader label");
+assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Network content");
+
+const join = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible enabled route="/networks/join" onNavigate={() => undefined} />,
+);
+assert(join.includes("Create join request"), "the join route creates the local MLS request");
+assert(join.includes("Paste the invite from the owner"), "the join route accepts a prepared invite");
+assert(!stable.includes("Create join request"), "stable never shows pairing controls");
+assert(join.includes("One-time relay pairing code"), "the enabled join route offers relay pairing");
+assert(join.includes('type="password"'), "the code input masks the credential");
+assert(!stable.includes("One-time relay pairing code"), "stable never shows relay pairing");
+assert(!disabled.includes("One-time relay pairing code"), "alpha defaults to hidden relay pairing");
+
+const ownerRecovery = renderToStaticMarkup(<NetworkMembershipUpdateHistory networkId="fixture" rekeyEpoch={7} />);
+assert(ownerRecovery.includes("Refresh Network keys"), "owners can refresh keys if another member exhausts its send window");
+assert(!ownerRecovery.includes("to keep sending context"), "only an exhausted owner gets a send-window warning");
+
+const address = "uaid:aid:member-example";
+assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",
+  "existing plain join requests remain valid");
+assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123-_", relay_uaid: address }))?.relay_uaid === address,
+  "relay join requests preserve the full address for owner confirmation");
+assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123", relay_uaid: address, token: "unexpected" })) === null,
+  "relay join requests reject extra fields");
+assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123", relay_uaid: "uaid:bad address" })) === null,
+  "relay join requests reject malformed addresses");
+assert(readNetworkJoinRequest("a".repeat(44_000)) === null, "join requests enforce the encoded key package bound");
+
+console.log("network-workspace.test.tsx: all assertions passed");

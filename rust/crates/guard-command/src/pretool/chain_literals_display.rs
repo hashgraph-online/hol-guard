@@ -237,7 +237,7 @@ fn labelled(
 /// `%n` stores a count in the variable its argument names, and a length
 /// modifier (`%ls`) is syntax this scan does not read. Each of these keeps
 /// the print out of the display slot. `%%` is a literal percent.
-fn plain_format(format: &str) -> bool {
+pub(super) fn plain_format(format: &str) -> bool {
     let mut characters = format.chars().peekable();
     while let Some(character) = characters.next() {
         if character != '%' {
@@ -469,12 +469,26 @@ fn assignment_head(word: &str) -> bool {
 /// reads with its own escape rules. The scans here walk quotes one character
 /// at a time, so a `\\'` inside `$'...'` would leave them a quote out of step
 /// with the shell and the word holding the slot would be the wrong one.
+///
+/// A closed `$'...'` with no backslash in it has no escape to read: its first
+/// `'` closes it, as the walk reads it, so it keeps the quotes in step and is
+/// not refused. Refusing it blocked `[ "$(uname)" = $'Darwin' ]` outright.
 fn dollar_quoted(chars: &[char], spans: &[ShellCommandSubstitution]) -> bool {
     chars.windows(2).enumerate().any(|(at, pair)| {
         pair[0] == '$'
-            && (pair[1] == '\'' || pair[1] == '"')
+            && (pair[1] == '"' || (pair[1] == '\'' && escaped_ansi_c(chars, at)))
             && !spans.iter().any(|span| span.start <= at && at < span.end)
     })
+}
+
+/// Whether the `$'` at `at` opens an ANSI-C word that holds a backslash or
+/// never closes.
+pub(super) fn escaped_ansi_c(chars: &[char], at: usize) -> bool {
+    let body = chars.get(at + 2..).unwrap_or_default();
+    match body.iter().position(|&character| character == '\'') {
+        Some(close) => body[..close].contains(&'\\'),
+        None => true,
+    }
 }
 
 /// Whether an unquoted loop keyword appears anywhere in the command. A word
@@ -517,3 +531,6 @@ fn looped(chars: &[char], spans: &[ShellCommandSubstitution]) -> bool {
 
 #[path = "chain_literals_compared.rs"]
 pub(super) mod compared;
+
+#[path = "chain_literals_gh_endpoint.rs"]
+pub(super) mod gh_endpoint;

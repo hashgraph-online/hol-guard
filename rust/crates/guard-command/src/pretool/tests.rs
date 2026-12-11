@@ -228,11 +228,13 @@ fn read_only_github_predecessor_counts_as_benign_for_git_context() {
                 npm_config_inert: false,
                 pip_config_inert: false,
                 python_environment_inert: false,
+                perl_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },
@@ -511,6 +513,7 @@ fn allows_bounded_exact_commands() {
         "date -R",
         "date -I",
         "date -d @0",
+        "date -d tomorrow",
         "date --rfc-2822",
         "date --rfc-3339=seconds",
         "pwd; date +%H:%M:%S",
@@ -585,7 +588,6 @@ fn reviews_date_mutations_and_unbounded_file_reads() {
         "date --set=tomorrow",
         "date +%s +%N",
         "date -f timestamps.txt",
-        "date -d tomorrow",
         "git remote add origin example",
         // Without `-n` Git opens the connection to the remote, which is a
         // different question than a read of the local configuration.
@@ -773,6 +775,37 @@ fn magic_pathspecs_are_screened_by_the_path_they_name() {
     }
     for ordinary in [":(top)src/*.ts", ":!readme.md", ":(exclude)src"] {
         assert!(!sensitive_read_path_argument(ordinary), "{ordinary}");
+    }
+}
+
+/// An exclusion pathspec after `--` only drops paths from what a git read
+/// selects, so a glob inside it selects no file and the fixed floor leaves it
+/// alone. The same text before `--`, under `--no-index`, or beside a pathspec
+/// that does select a credential keeps the floor.
+#[test]
+fn an_exclusion_pathspec_selects_nothing_for_the_secret_floor() {
+    let model = |command: &str| {
+        crate::parse_command(
+            &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+        )
+        .unwrap()
+    };
+    for command in [
+        "git grep -n needle -- src ':!*.md'",
+        "git grep -n needle -- src ':^*.json'",
+        "git grep -n needle -- src ':(exclude)*.md'",
+        "git log -p -1 -- src ':!*.lock'",
+    ] {
+        assert!(!fixed_command_floor(&model(command)), "{command}");
+    }
+    for command in [
+        "git grep -n needle -- '.en*' ':!*.md'",
+        "git grep -n needle -- src ':!*.md' .en?",
+        "git log -p -1 -- ':(top).en*' ':!*.md'",
+        "git diff --no-index ':!*.md' .en?",
+        "git diff --no-index .en? ':!*.md'",
+    ] {
+        assert!(fixed_command_floor(&model(command)), "{command}");
     }
 }
 

@@ -138,3 +138,20 @@ fn a_quieted_reason_never_goes_below_guards_own_decision() {
         }
     }
 }
+
+#[test]
+fn a_restored_quiet_reason_lowers_like_an_accepted_one_and_undo_restores() {
+    let mut ledger = OverrideLedger::new();
+    ledger.restore_quieted(PROVIDER, REASON);
+
+    assert!(ledger.is_quieted(PROVIDER, REASON));
+    assert!(!ledger.offers_quiet(PROVIDER, REASON, 0));
+    let level = ledger.effect_level(PROVIDER, &[REASON], Level::Enforce);
+    assert_eq!(level, Level::Observe);
+    let refused = ledger.accept(PROVIDER, REASON, 0);
+    assert_eq!(refused, Err(OverrideRefusal::AlreadyQuieted));
+
+    assert!(ledger.undo(PROVIDER, REASON));
+    let level = ledger.effect_level(PROVIDER, &[REASON], Level::Enforce);
+    assert_eq!(level, Level::Enforce);
+}

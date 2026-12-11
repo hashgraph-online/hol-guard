@@ -29,6 +29,7 @@ mod session {
 
     use crate::guard_config_load::approval_wait_timeout_seconds;
     use crate::mcp_relay_args::parse;
+    use crate::mcp_relay_browser_managed::manage;
     use crate::mcp_relay_core::{
         child_response_timeout, inline_approval_timeout, ChildLink, Relay, RelayExit,
     };
@@ -63,8 +64,14 @@ mod session {
                 Err(_) => return fail("mcp_relay_cwd_unavailable", 1),
             },
         };
-        let launch = match prepare(&args, &inherited_environment(), &cwd) {
+        let inherited = inherited_environment();
+        let mut launch = match prepare(&args, &inherited, &cwd) {
             Ok(launch) => launch,
+            Err(reason) => return fail(&reason, 1),
+        };
+        // Only the spawned arguments change; the identity above keeps the configured ones.
+        let managed = match manage(&args, &mut launch, &inherited, &cwd) {
+            Ok(managed) => managed,
             Err(reason) => return fail(&reason, 1),
         };
         let mut authority = ResidentRelayAuthority::new(&args, &launch, &ProcessFacts::current());
@@ -79,7 +86,10 @@ mod session {
         );
         note(&gate);
         let warming = matches!(gate, Gate::NotReady(_));
-        let authority = authority.with_kick(Box::new(kick)).warming(warming);
+        let authority = authority
+            .with_kick(Box::new(kick))
+            .warming(warming)
+            .covering(managed);
         let mut child = match spawn(&args, &launch) {
             Ok(child) => child,
             Err(reason) => return fail(&reason, 1),

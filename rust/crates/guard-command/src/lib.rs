@@ -31,17 +31,24 @@ pub mod benign_request_api;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
 pub mod browser_card;
+pub mod browser_card_provider;
+mod browser_card_site;
+pub mod browser_cdp_methods;
 pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
 pub mod browser_driver_observe;
 pub mod browser_first_party_drivers;
 pub mod browser_guard_origin;
+pub mod browser_hook_mcp;
 pub(crate) mod browser_launch_args;
 pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
 pub mod browser_omp_eval_action;
+pub mod browser_page_origin;
 pub mod browser_provider_switches;
+pub mod browser_relay_action;
+mod browser_relay_intent;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;
@@ -147,7 +154,9 @@ mod credential_store_names;
 pub mod cursor_shell_command;
 pub mod editor_task_risk;
 pub mod instruction_file_risk;
+pub mod passthrough_launcher;
 pub mod policy_document;
+pub mod python_heredoc_eval;
 pub use codex_output_env::{Ctx, GitCheck, GitProbe, InspectionHost};
 pub use codex_output_inspection::is_bounded_read_only_filter;
 pub mod codex_output_fnmatch;
@@ -287,8 +296,10 @@ pub mod package_manifest_sections;
 mod packaged_blob;
 mod parser_brace_command;
 mod parser_executables;
+mod parser_find_removal;
 mod parser_segments;
 mod parser_wrappers;
+mod parser_xargs_signal;
 mod powershell_command;
 mod powershell_effects;
 mod powershell_floors;
@@ -305,6 +316,7 @@ mod protection_health_facts_tests;
 mod protection_health_tests;
 pub mod provider_integration_compile;
 pub mod provider_origin_share;
+pub mod public_suffix;
 pub mod pytest_argv;
 #[cfg(test)]
 mod pytest_argv_tests;
@@ -314,6 +326,7 @@ pub use remote_mcp_origin::remote_mcp_origin;
 pub mod reviewed_invocation_bindings;
 pub mod rich_command_model_api;
 use parser_executables::*;
+use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;
 pub mod developer_inspection_authority;
 mod environment_name_filters;
@@ -478,10 +491,13 @@ mod sfrs_tool_request;
 mod sfrs_typescript_graphql;
 mod sfrs_upload_arguments;
 mod shell_command_wrappers;
+mod shell_conditional;
+mod shell_conditional_windows;
 pub mod shell_execution_context;
 mod shell_execution_context_support;
 pub mod shell_helpers;
 mod shell_model_limits;
+mod shell_plain_ansi_c;
 mod shell_read_literal_wrapper;
 pub mod shell_request_authority;
 #[cfg(test)]
@@ -591,6 +607,7 @@ mod contained_inline_target;
 pub fn git_read_only_invocation(argv: &[String]) -> bool {
     contained_git::read_only_invocation(argv).is_some()
 }
+pub mod agent_network_transport;
 mod contained_node_tool;
 mod contained_package_test;
 mod contained_prefix;
@@ -631,6 +648,7 @@ pub mod hook_adapter_paths;
 #[cfg(test)]
 #[path = "adapters/hook/hook_adapter_target_file_tests.rs"]
 mod hook_adapter_target_file_tests;
+pub mod keychain_interaction;
 use guard_hook_payload::{hook_adapter_cline_tables, hook_adapter_pyjson, hook_adapter_pytext};
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
@@ -708,3 +726,5 @@ mod verified_read_plan_tests;
 pub mod vite_output;
 #[cfg(test)]
 mod vite_output_tests;
+pub mod windows_path_spelling;
+pub mod windows_script_ops;

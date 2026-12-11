@@ -18,6 +18,8 @@
 
 use super::*;
 use base64ct::{Base64UrlUnpadded, Encoding};
+#[cfg(unix)]
+use guard_policy_snapshot::WorkspaceReadinessLease;
 use guard_policy_snapshot::{
     DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
     DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
@@ -25,6 +27,16 @@ use guard_policy_snapshot::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
+
+#[path = "policy_store_direct_lane_ack.rs"]
+mod ack;
+use ack::{
+    live_publisher_ack, DirectLaneAckV1, DIRECT_LANE_ACK_MAX_LEASE_MS, DIRECT_LANE_ACK_SCHEMA,
+};
+pub(crate) use ack::{
+    windows_ack_owner, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
+    DIRECT_LANE_ACK_MAX_BYTES,
+};
 
 /// What one store has settled about the publisher's ACK.
 #[derive(Default)]
@@ -40,14 +52,6 @@ pub(crate) struct DirectLaneAckWait {
     pub(crate) settle_override_ms: AtomicU64,
 }
 
-/// The ACK lives in its own directory so that writing, renewing or unlinking
-/// it never changes the state directory identity the publisher fences on.
-pub(crate) const DIRECT_LANE_ACK_DIRECTORY: &str = "direct-lane";
-pub(crate) const DIRECT_LANE_ACK_FILE_NAME: &str = "ack.json";
-const DIRECT_LANE_ACK_SCHEMA: &str = "guard-direct-lane-ack.v1";
-const DIRECT_LANE_ACK_MAX_BYTES: u64 = 1024;
-/// A lease further ahead than this is not one the publisher would write.
-const DIRECT_LANE_ACK_MAX_LEASE_MS: u64 = 120_000;
 /// How long a hook waits for the ACK of a snapshot the resident has already
 /// bound. The publisher writes the ACK as soon as the resident accepts the
 /// push, so this covers one ACK write, not a publish.
@@ -57,6 +61,8 @@ const DIRECT_LANE_ACK_SETTLE_POLL: Duration = Duration::from_millis(5);
 pub(crate) struct DirectLaneBinding {
     generation: u64,
     policy_digest: String,
+    #[cfg(unix)]
+    workspace_readiness_lease: Option<WorkspaceReadinessLease>,
     workspaces: BTreeSet<String>,
     inputs: Vec<DirectLaneInputV1>,
     pub(crate) home_dir: Option<String>,
@@ -114,6 +120,8 @@ impl DirectLaneBinding {
         Self {
             generation: 1,
             policy_digest: String::new(),
+            #[cfg(unix)]
+            workspace_readiness_lease: None,
             workspaces: BTreeSet::new(),
             inputs: Vec::new(),
             home_dir: None,
@@ -159,15 +167,6 @@ impl DirectLaneDefer {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DirectLaneAckV1 {
-    schema: String,
-    generation: u64,
-    policy_digest: String,
-    lease_expires_at_ms: u64,
-}
-
 impl PolicySnapshotStore {
     /// Replace the binding with the one pushed for the accepted snapshot.
     /// A push without a binding clears it, closing the lane.
@@ -181,6 +180,8 @@ impl PolicySnapshotStore {
             Arc::new(DirectLaneBinding {
                 generation,
                 policy_digest: policy_digest.to_owned(),
+                #[cfg(unix)]
+                workspace_readiness_lease: binding.workspace_readiness_lease,
                 workspaces: binding.workspaces.into_iter().collect(),
                 inputs: binding.inputs,
                 home_dir: binding.home_dir,
@@ -298,6 +299,17 @@ impl PolicySnapshotStore {
         file_less_covered: bool,
         deadline: Option<Instant>,
     ) -> Result<(Arc<AdmittedPolicySnapshot>, Arc<DirectLaneBinding>), DirectLaneDefer> {
+        let (snapshot, binding) = self.check_direct(workspace, file_less_covered, deadline)?;
+        self.note_direct_lane_admitted(&binding);
+        Ok((snapshot, binding))
+    }
+
+    fn check_direct(
+        &self,
+        workspace: &str,
+        file_less_covered: bool,
+        deadline: Option<Instant>,
+    ) -> Result<(Arc<AdmittedPolicySnapshot>, Arc<DirectLaneBinding>), DirectLaneDefer> {
         let binding = self
             .direct_lane
             .lock()
@@ -318,7 +330,6 @@ impl PolicySnapshotStore {
         {
             return Err(DirectLaneDefer::InputChanged);
         }
-        self.note_direct_lane_admitted(&binding);
         Ok((snapshot, binding))
     }
 
@@ -470,28 +481,6 @@ impl PolicySnapshotStore {
         }
         DIRECT_LANE_ACK_SETTLE
     }
-
-    fn read_direct_lane_ack(&self) -> Result<DirectLaneAckV1, DirectLaneDefer> {
-        let directory = self.state_base.join(DIRECT_LANE_ACK_DIRECTORY);
-        match std::fs::symlink_metadata(&directory) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Err(DirectLaneDefer::AckMissing)
-            }
-            _ => {
-                validate_private_directory(&directory).map_err(|_| DirectLaneDefer::AckMismatch)?
-            }
-        }
-        let path = directory.join(DIRECT_LANE_ACK_FILE_NAME);
-        let (value, _) = read_private_json(
-            &path,
-            DIRECT_LANE_ACK_MAX_BYTES,
-            "direct_lane_ack",
-            &self.state_base,
-        )
-        .map_err(|_| DirectLaneDefer::AckMismatch)?
-        .ok_or(DirectLaneDefer::AckMissing)?;
-        serde_json::from_value(value).map_err(|_| DirectLaneDefer::AckMismatch)
-    }
 }
 
 /// Mirror the publisher's `Path.stat()` observation: symlinks are followed
@@ -545,18 +534,12 @@ fn filetime_ns(ticks: u64) -> Option<i64> {
     seconds.checked_mul(1_000_000_000)?.checked_add(nanoseconds)
 }
 
-/// Whether `ack` is one the publisher wrote and still renews.
-fn live_publisher_ack(ack: &DirectLaneAckV1) -> bool {
-    let Ok(now) = now_ms() else {
-        return false;
-    };
-    ack.schema == DIRECT_LANE_ACK_SCHEMA
-        && ack.lease_expires_at_ms > now
-        && ack.lease_expires_at_ms <= now.saturating_add(DIRECT_LANE_ACK_MAX_LEASE_MS)
-}
-
 #[path = "policy_store_direct_lane_reopen.rs"]
 mod reopen;
+
+#[cfg(unix)]
+#[path = "policy_store_direct_lane_readiness_lease.rs"]
+mod readiness_lease;
 
 #[path = "policy_store_direct_lane_subdirectory.rs"]
 pub(crate) mod subdirectory;

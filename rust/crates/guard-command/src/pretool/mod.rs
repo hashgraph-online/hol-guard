@@ -43,6 +43,9 @@ pub struct PathContext<'a> {
     /// another interpreter option to a `python3 -c` filter. Literal contexts
     /// leave this false.
     pub python_environment_inert: bool,
+    /// No inherited `PERL5OPT`, `PERL5LIB`, `PERLLIB` or `PERL5DB` can load
+    /// code before a Perl script runs. Literal contexts leave this false.
+    pub perl_environment_inert: bool,
     /// The shell expands `~` to `home_dir`: its HOME names the same
     /// directory. Literal contexts leave this false.
     pub shell_home_matches: bool,
@@ -65,6 +68,9 @@ pub struct PathContext<'a> {
     /// configuration that loads a provider or engine library before it
     /// hashes a file. Literal contexts leave this false.
     pub openssl_config_absent: bool,
+    /// No inherited `FFREPORT` makes `ffprobe` write a report file as
+    /// `-report` does. Literal contexts leave this false.
+    pub ffreport_absent: bool,
     /// No step of this command creates a filesystem entry, so a path with
     /// nothing at it now still has nothing at it when a read runs and cannot
     /// be a link a peer step planted. Literal contexts leave this false.
@@ -82,6 +88,8 @@ pub struct PathContext<'a> {
 mod brace_group;
 mod contained_wrapper;
 mod contained_wrapper_plan;
+mod git_format_value;
+pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
     ContainedWrapperPlan, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
@@ -93,6 +101,7 @@ pub use contained_wrapper_plan::{
 pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
+mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
 mod in_process_scope;
@@ -107,6 +116,7 @@ pub fn workspace_sandbox_available() -> bool {
 #[cfg(unix)]
 mod contained_exact_shape;
 pub(crate) mod dd_reads;
+mod digest_check_list;
 mod digest_reads;
 pub(crate) mod docker_reads;
 mod docker_start;
@@ -121,6 +131,8 @@ pub(crate) use loopback_ports::{
 mod omp_tool_commands;
 pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
+mod which_on_path;
+mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
@@ -143,6 +155,7 @@ mod brace_words;
 mod brew_reads;
 mod bun_eval;
 mod chain_temporary;
+mod chain_temporary_cd;
 mod clone_siblings;
 mod compound_reason;
 mod control_flow_chain;
@@ -151,9 +164,11 @@ mod environment_names;
 mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
+mod for_loop_find_words;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
+mod git_bash_programs;
 pub(crate) mod git_branch_listing;
 pub(crate) mod git_clean_preview;
 pub(crate) mod git_clone_local;
@@ -167,6 +182,7 @@ pub(crate) mod git_hash_object;
 mod git_init_chain;
 pub(crate) mod git_init_target;
 pub(crate) mod git_merge_file_read;
+pub(crate) mod git_merge_tree_read;
 mod git_message_text;
 pub(crate) mod git_object_reads;
 mod git_read_floor;
@@ -186,7 +202,7 @@ mod root_removal;
 mod write_free_steps;
 use git_reads::safe_git_arguments;
 mod git_helper_context;
-mod git_history_reads;
+pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
@@ -194,6 +210,8 @@ mod git_ls_remote;
 mod git_output_target;
 mod git_probe;
 mod git_push;
+mod git_push_helper;
+pub(crate) use git_push_helper::inline_setting as git_push_inline_setting;
 mod git_read_after_allow;
 mod git_remote_config;
 mod git_remote_ops;
@@ -205,13 +223,16 @@ mod git_worktree;
 pub(crate) mod github_conversation;
 mod glob_words;
 mod go_toolchain;
+mod guard_catalog_names;
 mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
+mod headless_browser_peers;
 mod headless_browser_reads;
 mod helm_usage;
 pub(crate) mod help_probes;
+mod heredoc_page_dump;
 mod home_program_metadata;
 mod hook_neutering;
 mod host_facts;
@@ -222,9 +243,11 @@ mod listing_temporary;
 mod liveness_probes;
 mod lookup_reads;
 mod manager_usage;
+mod media_reads;
 mod metadata_reads;
 mod network_facts;
 mod npm_environment;
+mod npm_git_neighbors;
 mod npm_reads;
 mod npmrc_keys;
 mod path_lookup_program;
@@ -256,6 +279,7 @@ mod data_heredocs;
 mod install_script_writes;
 mod literal_secrets;
 mod literal_ssn_echo;
+mod literal_text_args;
 mod lockfile_install;
 mod omp_file_url;
 mod omp_hashline_recovery;
@@ -265,13 +289,17 @@ mod planted_instructions;
 mod pure_expression;
 mod python_filter;
 mod read_paths;
+mod source_file_words;
 mod source_reads;
 use source_reads::{plain_source_code_path, sensitive_command_input, source_file_read_segment};
 mod recursive_copy;
 mod ref_name_words;
 mod restricted_test_commands;
 pub(crate) use restricted_test_commands::{manager_local_bin_arguments, manager_script_task};
+mod removal_git_sources;
+mod removal_git_state;
 mod rust_toolchain;
+mod rustfmt_check_children;
 mod rustfmt_writes;
 mod safe_links;
 pub(crate) use safe_links::{every_removal_temporary, temporary_removal_segments};
@@ -284,15 +312,19 @@ pub(crate) use script_content::{argv_script, ArgvScript};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
+pub(crate) use name_pattern_text::pytest_keyword_expressions;
+pub(crate) mod regular_file;
 mod search;
-pub(crate) use search::search_pattern_words;
+pub(crate) use search::search_patterns;
 mod search_pattern_clearance;
 mod search_pattern_text;
 mod search_scope;
 mod search_scope_budget;
+mod search_scope_cache_tag;
 mod search_scope_filter;
 mod search_scope_glob;
 mod search_scope_ignore;
+mod search_scope_listing;
 mod search_scope_plain_skips;
 pub(crate) mod search_scope_tracked;
 
@@ -315,7 +347,12 @@ pub fn proven_tracked_dotenv_template(value: &str, cwd: Option<&str>) -> bool {
 pub fn proven_tracked_key_named_document(value: &str, cwd: Option<&str>) -> bool {
     search_scope_tracked::names::resolves_to_tracked_key_named_document(value, cwd)
 }
+#[cfg(test)]
+#[path = "credential_keyword_scan_list_tests.rs"]
+mod credential_keyword_scan_list_tests;
+mod mid_chain_cd;
 mod search_scope_walk;
+mod search_scope_walk_git;
 mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
@@ -324,6 +361,7 @@ mod shell_flow;
 pub(crate) mod shell_literal;
 mod shell_names;
 mod shell_script;
+mod shell_syntax_check;
 mod sink_peel;
 mod stderr_merge;
 mod stdin_filter_options;
@@ -354,6 +392,9 @@ mod workspace_contained_name_pattern_tests;
 #[path = "workspace_contained_package_tests.rs"]
 mod workspace_contained_package_tests;
 #[cfg(test)]
+#[path = "workspace_contained_qoder_tests.rs"]
+mod workspace_contained_qoder_tests;
+#[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
 #[cfg(test)]
@@ -376,12 +417,14 @@ mod package_scripts_disabled;
 pub use package_scripts_disabled::{held_command_installs, no_script_install_command};
 
 pub use directory_targets::inherited_session;
-pub use generic::bindable_setting;
 pub use generic::evaluate_pre_tool_envelope_with_context;
 pub use generic::evaluate_pre_tool_envelope_with_execution_context;
 pub use generic::evaluate_pre_tool_envelope_with_extensions;
 pub use generic::prompt_asks_for_local_secrets;
-pub use generic::{bounded_task_metadata_output, evaluate_pre_tool_envelope};
+pub use generic::{bindable_setting, reviewable_setting_name};
+pub use generic::{
+    bounded_task_metadata_output, claude_host_tool_output, evaluate_pre_tool_envelope,
+};
 pub use git_push::{
     install_git_push_verdict, push_environment_git, GitPushRequest, GitPushVerdict,
 };
@@ -389,13 +432,16 @@ pub(crate) use git_read_after_allow::git_reads_after_allowed_steps;
 pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
-pub use read_paths::proven_repository_hidden_document;
+pub(crate) use mid_chain_cd::entered_mid_chain;
+pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
 pub(crate) use script_content::launch_loopback_ports;
 pub(crate) use script_content::{
-    activation_script_text, backgrounded_launch, models_exactly, prefixed_launch, sequential_jobs,
-    sole_program_sources, sourced_program_sources, sourcing_bounded_sources,
+    activation_script_text, backgrounded_launch, deno_eval_takes_value,
+    interpreter_option_takes_value, models_exactly, prefixed_launch, sequential_jobs,
+    sole_launch_sources, sole_program_sources, sole_shell_script_source, sourced_program_sources,
+    sourcing_bounded_sources,
 };
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
@@ -514,6 +560,18 @@ fn names_guard_outside_message(
         endpoint.map_or_else(Vec::new, |_| guard_names::github_api_raw_fields(segment));
     raw_fields.extend(guard_names::git_search_patterns(segment));
     let by_location = guard_names::judged_by_location(segment);
+    // `gh` hands its own operands (a title, a label, a body file) to the API,
+    // never to a shell, so whitespace there is not shell text. Arguments
+    // after `--` go to Git (`gh repo clone ... -- --config ...`) and keep it.
+    let literal: Vec<&String> = if crate::command_compatibility::basename(segment) == "gh" {
+        segment
+            .arguments
+            .iter()
+            .take_while(|argument| *argument != "--")
+            .collect()
+    } else {
+        Vec::new()
+    };
     arguments_outside_message(segment).any(|argument| {
         if selectors
             .iter()
@@ -530,10 +588,36 @@ fn names_guard_outside_message(
         {
             return guard_names::names_guard_state(argument);
         }
+        if by_location && literal.iter().any(|value| std::ptr::eq(*value, argument)) {
+            return guard_names::names_guard_literal(argument, moved);
+        }
         if by_location {
             return guard_names::names_guard_location(argument, moved);
         }
         names_guard(argument)
+    })
+}
+
+/// Whether a Git, `gh` or directory-change argument relative to the
+/// directory the command started in reaches Guard there. A repository
+/// selector, an API endpoint or a request-body field names no local file, so
+/// none of them is resolved. See [`guard_names::names_guard_from_start`].
+pub(crate) fn names_guard_from_start(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    model.segments.iter().any(|segment| {
+        if !guard_names::judged_by_location(segment) {
+            return false;
+        }
+        let mut remote = github_repository_values(segment);
+        let endpoint = github_api_endpoint(segment);
+        remote.extend(endpoint);
+        if endpoint.is_some() {
+            remote.extend(guard_names::github_api_raw_fields(segment));
+        }
+        // A Git search pattern is text to match, not a path.
+        remote.extend(guard_names::git_search_patterns(segment));
+        arguments_outside_message(segment)
+            .filter(|argument| !remote.iter().any(|value| std::ptr::eq(*value, *argument)))
+            .any(|argument| guard_names::names_guard_from_start(argument, context.cwd))
     })
 }
 
@@ -669,15 +753,31 @@ fn selects_secret_outside_message(segment: &crate::CommandSegmentV1) -> bool {
     let mut positional = false;
     // For grep/rg, -e/-f (or --regexp/--file) consume their next word as
     // a pattern or pattern-file operand, even when that word is "--".
-    let pattern_options = matches!(
-        crate::command_compatibility::basename(segment).as_str(),
-        "grep" | "rg"
-    );
+    let program = crate::command_compatibility::basename(segment);
+    let git = program == "git";
+    let git_subcommand = crate::command_compatibility::git_command_index(&segment.arguments)
+        .and_then(|index| segment.arguments.get(index))
+        .filter(|_| git);
+    let pattern_options = matches!(program.as_str(), "grep" | "rg")
+        || git_subcommand.is_some_and(|command| command == "grep");
+    // `--no-index` reads its operands as plain files, not pathspecs.
+    let pathspecs = git
+        && !segment
+            .arguments
+            .iter()
+            .any(|argument| argument == "--no-index");
     let mut pattern_value = false;
     arguments_outside_message(segment).any(|argument| {
         let is_pattern_value = std::mem::take(&mut pattern_value);
         if argument == "--" && !is_pattern_value {
             positional = true;
+            return false;
+        }
+        // An exclusion pathspec after `--` only removes paths from what Git
+        // reads, so a glob in it selects nothing: `git grep x -- src
+        // ':!*.md'` searches less than `git grep x -- src`. The glob would
+        // otherwise read as one that could pick a key-named document.
+        if positional && pathspecs && git_reads::exclusion_magic(argument) {
             return false;
         }
         if pattern_options
@@ -686,6 +786,9 @@ fn selects_secret_outside_message(segment: &crate::CommandSegmentV1) -> bool {
             && matches!(argument.as_str(), "-e" | "--regexp" | "-f" | "--file")
         {
             pattern_value = true;
+        }
+        if !positional && git_format_value::pretty_format_value(git_subcommand, argument) {
+            return false;
         }
         let last_component = argument.rsplit('/').next().unwrap_or(argument);
         if !argument.contains(['*', '?', '[', '{']) || readable_pattern(last_component).1 {
@@ -879,7 +982,23 @@ pub(super) fn sensitive_command(value: &str) -> bool {
 /// except a plain source-file path.
 pub(super) fn credential_keyword_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
-    let keyword_needles = [
+    // A secret scanner's ignore list (`docs/security/secret-scan-ignore.txt`)
+    // names reviewed findings and holds no value, so its own name does not
+    // count; the directories before it and any other word still do.
+    let lowered = match lowered.rsplit_once('/') {
+        Some((parent, name)) if guard_secure_fs::secret_scan_ignore_list_name(name) => {
+            format!("{parent}/")
+        }
+        None if guard_secure_fs::secret_scan_ignore_list_name(&lowered) => String::new(),
+        _ => lowered,
+    };
+    !plain_source_code_path(value) && holds_credential_keyword(&lowered)
+}
+
+/// Whether lowered `text` holds one of the credential words, wherever it
+/// stands.
+fn holds_credential_keyword(lowered: &str) -> bool {
+    [
         "aws_secret_access_key",
         "private_key",
         "api key",
@@ -887,11 +1006,9 @@ pub(super) fn credential_keyword_text(value: &str) -> bool {
         "api-key",
         "password",
         "secret",
-    ];
-    !plain_source_code_path(value)
-        && keyword_needles
-            .iter()
-            .any(|needle| lowered.contains(needle))
+    ]
+    .iter()
+    .any(|needle| lowered.contains(needle))
 }
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,
@@ -937,7 +1054,7 @@ fn sensitive_path_argument(value: &str) -> bool {
     sensitive_path_argument_with_credentials(value, false)
 }
 
-fn sensitive_read_path_argument(value: &str) -> bool {
+pub(crate) fn sensitive_read_path_argument(value: &str) -> bool {
     sensitive_path_argument_with_credentials(value, true)
 }
 
@@ -1193,7 +1310,12 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
     // nesting, so a projection joins the submission already open instead of
     // starting one of its own, and the budget ends when the outermost
     // reading returns.
-    let _budget = search_scope_budget::begin_include_scope_budget();
+    let _budget = search_scope_budget::begin_submission_budget(deadline);
+    let _screens = script_content::screen_cache::session();
+    // The removal proof reads the user configuration directory the Git
+    // probe reads: the stamped one when the request carries a stamp.
+    let _git_sources = removal_git_sources::session_scope(execution_environment);
+    let _which_path = which_on_path::session_scope(execution_environment);
     let decision = evaluate_rewritten(
         request,
         home_dir,
@@ -1269,7 +1391,11 @@ fn evaluate_rewritten(
     // written out only when that is shown to be the declared home.
     let loop_home =
         home_dir.filter(|_| PathContext::shell_home_matches_for(home_dir, execution_environment));
-    let Some(rewritten) = rewritten_command_list_at(&request.command, loop_home) else {
+    // A loop over `$(find DIR -type f)` is first the same loop written over
+    // the plain paths `find` prints, which the unroller then reads.
+    let Some(rewritten) = for_loop_find_words::expand(&request.command, cwd)
+        .or_else(|| rewritten_command_list_at(&request.command, loop_home))
+    else {
         return Ok(ungrouped_decision(
             request,
             decision,
@@ -1278,7 +1404,19 @@ fn evaluate_rewritten(
             deadline,
             execution_environment,
             guard_home,
+            round,
         ));
+    };
+    // cmd runs the submitted line, not the rewrite, so a comparison proven
+    // inert there stays a word wherever the rewrite moves it.
+    let rewritten = if cfg!(windows) {
+        crate::shell_conditional_windows::rewrite_with_quoted_comparisons(
+            &request.command,
+            &rewritten,
+        )
+        .unwrap_or(rewritten)
+    } else {
+        rewritten
     };
     let rewritten_request = CommandModelRequestV1 {
         command: rewritten,
@@ -1350,6 +1488,11 @@ pub(crate) fn runnable_ungrouped_command_list(command: &str) -> Option<String> {
 /// the group runs, not the grouped spelling. That is the same identity
 /// an allow or a block for the list already carried, and the group runs
 /// exactly that list, so the two spellings settle together on purpose.
+///
+/// The list goes back through the rewrites, so a loop or conditional inside
+/// the group, as in `(until test -f out; do sleep 5; done)`, is read the way
+/// its bare spelling is.
+#[allow(clippy::too_many_arguments)]
 fn ungrouped_decision(
     request: &CommandModelRequestV1,
     decision: PreToolDecisionV1,
@@ -1358,6 +1501,7 @@ fn ungrouped_decision(
     deadline: Option<std::time::Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     guard_home: Option<&str>,
+    round: usize,
 ) -> PreToolDecisionV1 {
     let Some(command) = ungrouped_command_list(&request.command) else {
         return decision;
@@ -1366,14 +1510,27 @@ fn ungrouped_decision(
         command,
         ..request.clone()
     };
-    match evaluate_single_command(
-        &ungrouped,
-        home_dir,
-        cwd,
-        deadline,
-        execution_environment,
-        guard_home,
-    ) {
+    let plain = if round + 1 < MAX_REWRITE_ROUNDS {
+        evaluate_rewritten(
+            &ungrouped,
+            home_dir,
+            cwd,
+            deadline,
+            execution_environment,
+            guard_home,
+            round + 1,
+        )
+    } else {
+        evaluate_single_command(
+            &ungrouped,
+            home_dir,
+            cwd,
+            deadline,
+            execution_environment,
+            guard_home,
+        )
+    };
+    match plain {
         Ok(plain) if matches!(plain.minimum_action.as_str(), "allow" | "review" | "block") => plain,
         _ => decision,
     }
@@ -1587,6 +1744,10 @@ fn evaluate_single_command(
             })
             .or_else(|| {
                 let environment = execution_environment;
+                git_init_target::exact_safe_entered_chain(&model, context, deadline, environment)
+            })
+            .or_else(|| {
+                let environment = execution_environment;
                 git_clone_local::exact_safe_command(&model, context, deadline, environment)
             })
     {
@@ -1723,8 +1884,17 @@ mod for_loop_bracket_word_tests;
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;
 #[cfg(test)]
+#[path = "for_loop_substitution_tests.rs"]
+mod for_loop_substitution_tests;
+#[cfg(test)]
 #[path = "for_loop_tests.rs"]
 mod for_loop_tests;
+#[cfg(test)]
+#[path = "for_loop_wait_tests.rs"]
+mod for_loop_wait_tests;
+#[cfg(test)]
+#[path = "grouped_loop_tests.rs"]
+mod grouped_loop_tests;
 #[cfg(test)]
 #[path = "guard_named_repository_tests.rs"]
 mod guard_named_repository_tests;

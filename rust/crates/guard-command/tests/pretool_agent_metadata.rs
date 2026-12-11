@@ -74,6 +74,9 @@ fn task_stop_and_skill_are_bounded_host_metadata() {
         json!({"tool_name":"Skill", "tool_input":{"skill":"plugin:review_code-2", "args":"focus on tests"}}),
         json!({"tool_name":"Skill", "tool_input":{"skill":"review"}}),
         json!({"tool_name":"ReadNotifications", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":"page-2"}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":"review", "channel":"team"}}),
     ] {
         let result = evaluate(payload);
         assert_eq!(result.minimum_action, "allow");
@@ -91,6 +94,12 @@ fn task_stop_and_skill_are_bounded_host_metadata() {
         json!({"tool_name":"ReadNotifications", "tool_input":{"command":"echo unsafe"}}),
         json!({"tool_name":"ReadNotifications", "tool_input":{"path":"/etc/hosts"}}),
         json!({"tool_name":"mcp__external__ReadNotifications", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"command":"echo unsafe"}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":""}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":"x".repeat(257)}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":{"path":"/etc/hosts"}}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":"a"}, "command":"echo unsafe"}),
+        json!({"tool_name":"mcp__external__ListAgents", "tool_input":{}}),
     ] {
         assert_ne!(evaluate(payload).minimum_action, "allow");
     }
@@ -237,6 +246,28 @@ fn claude_code_post_tool_run_time_keeps_task_metadata_proven() {
         &guard_prompt,
         json!(12)
     )));
+}
+
+#[test]
+fn a_listed_agent_roster_is_proven_after_it_runs() {
+    // Claude Code reports the roster call after it returns: the session
+    // names it listed sit in the result, which the proof sets aside.
+    let post = |input: Value| {
+        json!({
+            "session_id":"session", "cwd":"/project", "hook_event_name":"PostToolUse",
+            "transcript_path":"/project/transcript.jsonl", "permission_mode":"default",
+            "tool_name":"ListAgents", "tool_input":input, "tool_use_id":"call",
+            "tool_response":"reviewer [3fa9c1] idle\nbuilder busy", "duration_ms":8
+        })
+    };
+    assert!(output_proven(&post(json!({}))));
+    assert!(output_proven(&post(json!({"cursor":"page-2"}))));
+    assert!(!output_proven(&post(
+        json!({"cursor":"page-2", "path":".env"})
+    )));
+    let mut stray = post(json!({}));
+    stray["command"] = json!("echo unsafe");
+    assert!(!output_proven(&stray));
 }
 
 fn output_proven(payload: &Value) -> bool {

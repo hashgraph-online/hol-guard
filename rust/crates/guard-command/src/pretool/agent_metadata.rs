@@ -1,24 +1,53 @@
 use serde_json::Value;
 
 /// Only host task-list data is admitted here, never commands or external tools.
-pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> bool {
-    if !matches!(
-        tool_name,
-        Some(
-            "TodoWrite"
-                | "TaskOutput"
-                | "TaskStop"
-                | "Skill"
-                | "AskUserQuestion"
-                | "ReadNotifications"
+pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harness: &str) -> bool {
+    let host_turn_tool = matches!(tool_name, Some(HOST_PLAN_TOOL | HOST_WRAP_UP_TOOL));
+    if !host_turn_tool
+        && !matches!(
+            tool_name,
+            Some(
+                "TodoWrite"
+                    | "TaskOutput"
+                    | "TaskStop"
+                    | "Skill"
+                    | "AskUserQuestion"
+                    | "ReadNotifications"
+                    | "ListAgents"
+                    | "TaskCreate"
+                    | "TaskUpdate"
+                    | "TaskList"
+                    | "TaskGet"
+            )
         )
-    ) {
+    {
+        return false;
+    }
+    // The Claude desktop app serves the turn tools to Claude Code only; under
+    // another harness the name comes from a configured server and is reviewed.
+    if (host_turn_tool && harness != "claude-code")
+        || task_tools::foreign_task_tool(tool_name, harness)
+    {
         return false;
     }
     let Some(root) = payload.as_object() else {
         return false;
     };
-    if !host_envelope_only(root) {
+    // The app names the server that runs its turn tools in `mcp_server`, as
+    // `{"name": "ccd_turn", "source": "sdk"}`. Any other record there is a
+    // server someone configured, so the call keeps its review.
+    let mut envelope = root.clone();
+    if let Some(server) = envelope.remove("mcp_server") {
+        if !host_turn_tool || !super::claude_host_tools::in_process_server(&server, "ccd_turn") {
+            return false;
+        }
+    }
+    if let Some(context) = envelope.remove("skill_context") {
+        if tool_name != Some("Skill") || !skill_context::bounded_skill_context(&context) {
+            return false;
+        }
+    }
+    if !host_envelope_only(&envelope) {
         return false;
     }
     let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
@@ -36,7 +65,7 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> boo
 
 /// The payload root carries only the tool call and host context: nothing
 /// outside `tool_input` names a command, path or target.
-fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool {
+pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool {
     !root.keys().any(|key| {
         !matches!(
             key.as_str(),
@@ -83,6 +112,8 @@ fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool {
                 | "user_email"
                 | "workspace_roots"
                 | "workspaceRoots"
+                // Qoder's list of the folders its window opened, checked below.
+                | "workspace_dirs"
                 // The model the host picked for the turn, and who provides it.
                 | "model"
                 | "model_provider"
@@ -111,6 +142,10 @@ fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool {
     }) && root
         .get("toolInputTruncated")
         .is_none_or(|truncated| truncated == &Value::Bool(false))
+        && root.get("workspace_dirs").is_none_or(|dirs| {
+            dirs.as_array()
+                .is_some_and(|dirs| dirs.iter().all(Value::is_string))
+        })
 }
 
 fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<&str>) -> bool {
@@ -146,10 +181,27 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
                 .get("timeout")
                 .is_none_or(|value| value.as_u64().is_some_and(|n| n <= 600000));
     }
+    if let Some(bounded) = task_tools::bounded_task_tool(input, tool_name) {
+        return bounded;
+    }
     if tool_name == Some("ReadNotifications") {
         // Claude Code's notification inbox for the session: it takes no
         // arguments and only returns what the host has queued for it.
         return input.is_empty();
+    }
+    if tool_name == Some(HOST_PLAN_TOOL) {
+        return bounded_turn_plan(input);
+    }
+    if tool_name == Some(HOST_WRAP_UP_TOOL) {
+        return bounded_turn_wrap_up(input);
+    }
+    if tool_name == Some("ListAgents") {
+        // Claude Code's roster of the agents and sessions this one can message.
+        // It only lists names the host already tracks; a page cursor and a
+        // filter are short text, and nothing it takes names a command or path.
+        return input.iter().all(|(key, value)| {
+            matches!(key.as_str(), "cursor" | "channel" | "q") && bounded_text(Some(value), 256)
+        });
     }
     if input.len() != 1 {
         return false;
@@ -158,16 +210,18 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
         return false;
     };
     todos.len() <= 64
+        && task_tools::inert_task_text(input)
         && todos.iter().all(|todo| {
             let Some(item) = todo.as_object() else {
                 return false;
             };
-            item.contains_key("content")
+            // Qoder names an item's text `description`, Claude Code `content`.
+            (item.contains_key("content") || item.contains_key("description"))
                 && item.contains_key("status")
                 && item.keys().all(|key| {
                     matches!(
                         key.as_str(),
-                        "content" | "status" | "priority" | "activeForm" | "id"
+                        "content" | "description" | "status" | "priority" | "activeForm" | "id"
                     )
                 })
                 && item.iter().all(|(key, value)| {
@@ -175,12 +229,95 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
                         return false;
                     };
                     match key.as_str() {
-                        "status" => matches!(text, "pending" | "in_progress" | "completed"),
+                        "status" => matches!(
+                            text,
+                            "pending" | "in_progress" | "completed" | "cancelled" | "blocked"
+                        ),
                         "priority" => matches!(text, "low" | "medium" | "high"),
                         _ => !text.is_empty() && text.len() <= 2048,
                     }
                 })
         })
+}
+
+/// The Claude desktop app's turn plan: the step list it draws beside the
+/// conversation. Each step is display text and a status; the other fields
+/// only move the marker along that list.
+const HOST_PLAN_TOOL: &str = "mcp__ccd_turn__update_plan";
+
+/// The Claude desktop app's end-of-turn card: a recap, an optional question
+/// and at most two buttons from a fixed set. A button only proposes the next
+/// step to the user, who still starts it; the card itself runs nothing.
+const HOST_WRAP_UP_TOOL: &str = "mcp__ccd_turn__wrap_up";
+
+fn bounded_turn_plan(input: &serde_json::Map<String, Value>) -> bool {
+    let small_index = |value: &Value| value.as_u64().is_some_and(|index| index < 64);
+    input.iter().all(|(key, value)| match key.as_str() {
+        "items" => value.as_array().is_some_and(|items| {
+            (1..=12).contains(&items.len()) && items.iter().all(bounded_plan_item)
+        }),
+        "advance" => value.is_boolean(),
+        "done" => value
+            .as_array()
+            .is_some_and(|done| done.len() <= 12 && done.iter().all(small_index)),
+        "start" => small_index(value),
+        "scope" => matches!(
+            value.as_str(),
+            Some("first_task" | "continuation" | "new_task")
+        ),
+        _ => false,
+    })
+}
+
+fn bounded_plan_item(item: &Value) -> bool {
+    item.as_object().is_some_and(|item| {
+        item.keys()
+            .all(|key| matches!(key.as_str(), "content" | "status" | "session"))
+            && bounded_text(item.get("content"), 2048)
+            && matches!(
+                item.get("status").and_then(Value::as_str),
+                Some("pending" | "in_progress" | "completed")
+            )
+            && item
+                .get("session")
+                .is_none_or(|session| bounded_text(Some(session), 128))
+    })
+}
+
+fn bounded_turn_wrap_up(input: &serde_json::Map<String, Value>) -> bool {
+    bounded_text(input.get("recap"), 8192)
+        && input.iter().all(|(key, value)| match key.as_str() {
+            "recap" => true,
+            "ask" => short_text(value, 2048),
+            "blocked" => value.is_boolean(),
+            "actions" => value.as_array().is_some_and(|actions| {
+                (1..=2).contains(&actions.len()) && actions.iter().all(bounded_wrap_up_action)
+            }),
+            _ => false,
+        })
+}
+
+fn bounded_wrap_up_action(action: &Value) -> bool {
+    action.as_object().is_some_and(|action| {
+        action
+            .keys()
+            .all(|key| matches!(key.as_str(), "label" | "action"))
+            && bounded_text(action.get("label"), 128)
+            && matches!(
+                action.get("action").and_then(Value::as_str),
+                Some(
+                    "commit"
+                        | "create_pr"
+                        | "merge"
+                        | "fix_ci"
+                        | "address_comments"
+                        | "resolve_conflicts"
+                        | "verify"
+                        | "archive"
+                        | "new_session"
+                )
+            )
+    })
 }
 
 /// Claude Code's `Agent` (formerly `Task`) starts a subagent with a written
@@ -351,3 +488,13 @@ fn bounded_task_id(value: Option<&Value>) -> bool {
 #[cfg(test)]
 #[path = "agent_metadata_subagent_tests.rs"]
 mod subagent_tests;
+
+#[path = "agent_metadata_skill_context.rs"]
+mod skill_context;
+
+#[cfg(test)]
+#[path = "qoder_tools_tests.rs"]
+mod qoder_tests;
+
+#[path = "agent_task_tools.rs"]
+mod task_tools;

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
+import os
 import re
+import shutil
 import socket
+import tempfile
 import time
 import urllib.parse
 from dataclasses import dataclass, replace
@@ -16,16 +20,21 @@ from .deepseek_harness_support import dsh_runtime_verify_message, validate_dsh_p
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters
 from .ecosystems.types import Ecosystem, PackageCandidate
+from .integrations.scanner_subprocess import run_bounded_scanner_process, scrubbed_scanner_env
 from .marketplace_support import (
     extract_marketplace_source,
     load_marketplace_context,
     marketplace_label,
     validate_marketplace_path_requirements,
 )
+from .mcp_oauth_metadata import probe_remote_authorization_metadata
+from .mcp_remote_verification import check_mcp_http
 from .models import ScanSkipTarget
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
-from .pinned_https import probe_pinned_https, resolve_host_addresses
+from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
+from .verification_case import RuntimeTrace as RuntimeTrace
+from .verification_case import VerificationCase
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 INTERFACE_REQUIRED_FIELDS = (
@@ -35,26 +44,9 @@ INTERFACE_REQUIRED_FIELDS = (
     "category",
 )
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
-
-
-@dataclass(frozen=True, slots=True)
-class VerificationCase:
-    component: str
-    name: str
-    passed: bool
-    message: str
-    classification: str = "pass"
-
-
-@dataclass(frozen=True, slots=True)
-class RuntimeTrace:
-    component: str
-    name: str
-    command: tuple[str, ...]
-    returncode: int | None
-    stdout: str
-    stderr: str
-    timed_out: bool = False
+MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
+MCP_BEHAVIOR_TIMEOUT_SECONDS = 5.0
+MCP_BEHAVIOR_METHODS = ("tools/list", "resources/list", "prompts/list")
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +76,25 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "classification": case.classification,
             }
             for case in result.cases
+        ],
+        "traces": [
+            {
+                "component": trace.component,
+                "name": trace.name,
+                "command": list(trace.command),
+                "returncode": trace.returncode,
+                "stdout": trace.stdout,
+                "stderr": trace.stderr,
+                "timed_out": trace.timed_out,
+                "protocolVersion": trace.protocol_version,
+                "transport": trace.transport,
+                "capabilities": list(trace.capabilities),
+                "evidenceHash": trace.evidence_hash,
+                "redacted": trace.redacted,
+                "evidenceType": trace.evidence_type,
+                **({"rateLimit": trace.remote_rate_limit.to_payload()} if trace.remote_rate_limit else {}),
+            }
+            for trace in result.traces
         ],
     }
     if result.scope == "repository":
@@ -376,17 +387,6 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
     return cases
 
 
-def _display_remote_url(parsed: urllib.parse.ParseResult) -> str:
-    hostname = parsed.hostname or "invalid-host"
-    if ":" in hostname:
-        hostname = f"[{hostname}]"
-    try:
-        port = f":{parsed.port}" if parsed.port is not None else ""
-    except ValueError:
-        port = ""
-    return urllib.parse.urlunparse((parsed.scheme, f"{hostname}{port}", parsed.path, "", "", ""))
-
-
 def _is_public_address(value: str) -> bool:
     try:
         return ipaddress.ip_address(value).is_global
@@ -442,100 +442,418 @@ def _validate_remote_url(
     return parsed, None, tuple(sorted(addresses)[:MAX_VALIDATED_HTTPS_ADDRESSES])
 
 
-def _check_mcp_http(remotes: list[object], *, online: bool) -> list[VerificationCase]:
-    cases: list[VerificationCase] = []
-    for remote in remotes:
-        if not isinstance(remote, dict):
+def _probe_remote_authorization_metadata(
+    endpoint: urllib.parse.ParseResult,
+    addresses: tuple[str, ...],
+    *,
+    deadline: float,
+    headers: tuple[tuple[str, str], ...],
+) -> tuple[list[VerificationCase], dict[str, object]]:
+    return probe_remote_authorization_metadata(
+        endpoint, addresses, probe=probe_pinned_https_response, deadline=deadline, headers=headers
+    )
+
+
+def _check_mcp_http(
+    remotes: list[object],
+    *,
+    online: bool,
+    rate_limited_origins: set[tuple[str, int]] | None = None,
+) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
+    return check_mcp_http(
+        remotes,
+        online=online,
+        validate_url=_validate_remote_url,
+        probe=probe_pinned_https_response,
+        rate_limited_origins=rate_limited_origins,
+    )
+
+
+def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[str] | None, str | None]:
+    if not isinstance(server, dict):
+        return None, "MCP stdio server entry must be an object"
+    raw_command = server.get("command")
+    if not isinstance(raw_command, str) or not raw_command.strip():
+        return None, "MCP stdio server command is missing"
+    command_parts = [raw_command.strip()]
+    raw_args = server.get("args", [])
+    if not isinstance(raw_args, list) or not all(isinstance(value, str) for value in raw_args):
+        return None, "MCP stdio server args must be a string array"
+    configured_env = server.get("env")
+    if configured_env:
+        return None, "MCP stdio behavior probes never pass configured environment variables"
+    executable = Path(command_parts[0])
+    if not executable.is_absolute():
+        resolved = shutil.which(command_parts[0])
+        if resolved is None:
+            return None, f'MCP stdio executable "{command_parts[0]}" was not found on PATH'
+        executable = Path(resolved)
+    try:
+        resolved_executable = executable.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None, "MCP stdio executable could not be resolved"
+    if not resolved_executable.is_file() or not os.access(resolved_executable, os.X_OK):
+        return None, "MCP stdio executable must be an executable file"
+    workspace = plugin_dir.resolve()
+    launcher = executable.absolute()
+    for candidate in (resolved_executable, launcher):
+        try:
+            candidate.relative_to(workspace)
+        except ValueError:
             continue
-        url = str(remote.get("url", ""))
-        if not url:
-            continue
-        deadline = time.monotonic() + 3.0 if online else None
-        parsed, validation_error, addresses = _validate_remote_url(url, resolve_dns=online, deadline=deadline)
-        display_url = _display_remote_url(parsed)
-        if validation_error is not None:
-            cases.append(VerificationCase("mcp", "remote destination", False, validation_error, "unsafe-destination"))
-            continue
-        if online:
-            try:
-                timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
-                status = probe_pinned_https(parsed, addresses, timeout_seconds=timeout_seconds)
-                if status in (401, 403):
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote auth",
-                            True,
-                            f"Auth required for {display_url}",
-                            "auth-required",
-                        )
-                    )
-                elif 200 <= status < 300:
-                    cases.append(VerificationCase("mcp", "remote reachability", True, f"Reachable: {display_url}"))
-                elif 300 <= status < 400:
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote reachability",
-                            False,
-                            f"Redirect refused for {display_url}",
-                            "unsafe-redirect",
-                        )
-                    )
-                else:
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote reachability",
-                            False,
-                            f"HTTP {status} for {display_url}",
-                            "transport",
-                        )
-                    )
-            except Exception as exc:
-                cases.append(
-                    VerificationCase(
-                        "mcp",
-                        "remote reachability",
-                        False,
-                        f"Transport failure for {display_url}: {exc}",
-                        "transport",
-                    )
-                )
+        return None, "MCP stdio executable must be outside the plugin workspace"
+    return [str(executable.absolute()), *command_parts[1:], *raw_args], None
+
+
+def _mcp_request(request_id: int, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
+    request: dict[str, object] = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        request["params"] = params
+    return request
+
+
+def _mcp_probe_input(protocol_version: str) -> str:
+    if protocol_version == MCP_PROTOCOL_VERSIONS[0]:
+        envelope = {
+            "io.modelcontextprotocol/protocolVersion": protocol_version,
+            "io.modelcontextprotocol/clientInfo": {"name": "hol-plugin-scanner", "version": "3.61.0"},
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+        requests: list[dict[str, object]] = [_mcp_request(1, "server/discover", {"_meta": envelope})]
+        requests.extend(
+            _mcp_request(index, method, {"_meta": envelope})
+            for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2)
+        )
+        return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
+    requests: list[dict[str, object]] = [
+        _mcp_request(
+            1,
+            "initialize",
+            {
+                "protocolVersion": protocol_version,
+                "capabilities": {},
+                "clientInfo": {"name": "hol-plugin-scanner", "version": "3.61.0"},
+            },
+        ),
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    ]
+    requests.extend(_mcp_request(index, method, {}) for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2))
+    return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
+
+
+def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
+    """Parse MCP stdio while honoring Content-Length in bytes, not characters."""
+
+    raw = stdout.encode("utf-8") if isinstance(stdout, str) else stdout
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("MCP stdio output is not valid UTF-8") from exc
+    messages: list[dict[str, object]] = []
+    decoder = json.JSONDecoder()
+    cursor = 0
+    frames_seen = 0
+    max_frames = (len(MCP_BEHAVIOR_METHODS) + 2) * 8
+    parse_budget = max(1, len(raw) * 2)
+    while cursor < len(raw):
+        parse_budget -= 1
+        if parse_budget < 0:
+            raise ValueError("MCP stdio output exceeded the parser work budget")
+        while cursor < len(raw) and raw[cursor] in b" \t\r\n":
+            cursor += 1
+        if cursor >= len(raw):
+            break
+        frames_seen += 1
+        if frames_seen > max_frames:
+            raise ValueError("MCP stdio output exceeded the message budget")
+        crlf_end = raw.find(b"\r\n\r\n", cursor)
+        lf_end = raw.find(b"\n\n", cursor)
+        if crlf_end < 0 or (0 <= lf_end < crlf_end):
+            header_separator = b"\n\n"
+            header_end = lf_end
         else:
-            cases.append(
+            header_separator = b"\r\n\r\n"
+            header_end = crlf_end
+        if header_end >= 0 and raw[cursor : cursor + 15].lower().startswith(b"content-length:"):
+            try:
+                header = raw[cursor:header_end].decode("ascii")
+            except UnicodeDecodeError as exc:
+                raise ValueError("MCP stdio Content-Length header is not ASCII") from exc
+            length_match = re.search(r"(?im)^content-length:\s*(\d+)\s*$", header)
+            cursor = header_end + len(header_separator)
+            if length_match is None:
+                raise ValueError("MCP stdio Content-Length header is invalid")
+            length = int(length_match.group(1))
+            candidate_bytes = raw[cursor : cursor + length]
+            if len(candidate_bytes) != length:
+                raise ValueError("MCP stdio Content-Length frame is truncated")
+            try:
+                candidate = candidate_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError("MCP stdio Content-Length frame is not valid UTF-8") from exc
+            cursor += length
+        else:
+            try:
+                suffix = raw[cursor:].decode("utf-8")
+                leading = len(suffix) - len(suffix.lstrip())
+                value, next_cursor = decoder.raw_decode(suffix.lstrip())
+            except json.JSONDecodeError:
+                raise ValueError("MCP stdio output contains a non-JSON message") from None
+            consumed_text = suffix[: leading + next_cursor]
+            cursor += len(consumed_text.encode("utf-8"))
+            if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
+                messages.append(value)
+                continue
+            raise ValueError("MCP stdio output contains an invalid JSON-RPC message")
+        try:
+            value = json.loads(candidate)
+        except json.JSONDecodeError:
+            raise ValueError("MCP stdio Content-Length frame is not valid JSON") from None
+        if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
+            messages.append(value)
+            continue
+        raise ValueError("MCP stdio Content-Length frame is not a JSON-RPC message")
+    return messages
+
+
+def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
+    allowed_result_keys = {"protocolVersion", "capabilities", "tools", "resources", "prompts", "tasks", "extensions"}
+    allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
+    summary: list[dict[str, object]] = []
+    for message in messages:
+        entry: dict[str, object] = {}
+        if isinstance(message.get("id"), int):
+            entry["id"] = message["id"]
+        error = message.get("error")
+        if isinstance(error, dict):
+            error_code = error.get("code")
+            if isinstance(error_code, int):
+                entry["errorCode"] = error_code
+        result = message.get("result")
+        if isinstance(result, dict):
+            entry["resultKeys"] = sorted(str(key) for key in result if str(key) in allowed_result_keys)
+            for field in ("tools", "resources", "prompts", "tasks", "extensions"):
+                value = result.get(field)
+                if isinstance(value, list):
+                    entry[f"{field}Count"] = len(value)
+            capabilities = result.get("capabilities")
+            if isinstance(capabilities, dict):
+                entry["capabilities"] = sorted(str(key) for key in capabilities if str(key) in allowed_capabilities)
+            protocol = result.get("protocolVersion")
+            if isinstance(protocol, str) and protocol in MCP_PROTOCOL_VERSIONS:
+                entry["protocolVersion"] = protocol
+        summary.append(entry)
+    return json.dumps(summary, sort_keys=True, separators=(",", ":"))
+
+
+def _probe_mcp_stdio_server(
+    plugin_dir: Path,
+    name: str,
+    server: object,
+) -> tuple[list[VerificationCase], RuntimeTrace | None]:
+    command, command_error = _resolve_mcp_stdio_command(plugin_dir, server)
+    if command is None:
+        return [
+            VerificationCase(
+                "mcp", f"stdio execution:{name}", False, command_error or "Unsafe MCP stdio command", "sandbox"
+            )
+        ], None
+    with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as isolated_home:
+        env = scrubbed_scanner_env(
+            explicit={
+                "HOME": isolated_home,
+                "TMPDIR": isolated_home,
+                "XDG_CONFIG_HOME": isolated_home,
+                "XDG_CACHE_HOME": isolated_home,
+                "XDG_DATA_HOME": isolated_home,
+                "XDG_STATE_HOME": isolated_home,
+            }
+        )
+
+        def run_probe(protocol_version: str):
+            return run_bounded_scanner_process(
+                command,
+                env=env,
+                timeout_seconds=MCP_BEHAVIOR_TIMEOUT_SECONDS,
+                input_text=_mcp_probe_input(protocol_version),
+                deny_network=True,
+                stdin_close_markers=tuple(f'"id":{index}' for index in range(1, len(MCP_BEHAVIOR_METHODS) + 2)),
+            )
+
+        try:
+            result = run_probe(MCP_PROTOCOL_VERSIONS[0])
+        except (OSError, RuntimeError, ValueError) as exc:
+            return [
                 VerificationCase(
                     "mcp",
-                    "remote reachability",
-                    True,
-                    f"Offline mode skipped: {display_url}",
-                    "offline-skip",
+                    f"stdio execution:{name}",
+                    False,
+                    f"Bounded behavior probe could not start safely: {exc}",
+                    "sandbox",
                 )
+            ], None
+    try:
+        messages = _parse_mcp_messages(result.stdout_bytes or result.stdout)
+    except ValueError as exc:
+        return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
+    initialize = next((message for message in messages if message.get("id") == 1), None)
+    init_result = initialize.get("result") if isinstance(initialize, dict) else None
+    protocol_version = MCP_PROTOCOL_VERSIONS[0] if isinstance(init_result, dict) else None
+    if not isinstance(init_result, dict):
+        with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as fallback_home:
+            env.update(
+                {
+                    "HOME": fallback_home,
+                    "TMPDIR": fallback_home,
+                    "XDG_CONFIG_HOME": fallback_home,
+                    "XDG_CACHE_HOME": fallback_home,
+                    "XDG_DATA_HOME": fallback_home,
+                    "XDG_STATE_HOME": fallback_home,
+                }
             )
-    return cases
+            try:
+                result = run_probe(MCP_PROTOCOL_VERSIONS[1])
+                messages = _parse_mcp_messages(result.stdout_bytes or result.stdout)
+            except (OSError, RuntimeError, ValueError) as exc:
+                return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
+        initialize = next((message for message in messages if message.get("id") == 1), None)
+        init_result = initialize.get("result") if isinstance(initialize, dict) else None
+        protocol_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None
+    protocol_version = protocol_version if isinstance(protocol_version, str) else None
+    capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
+    allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
+    capability_names = (
+        tuple(sorted(str(key) for key in capabilities if str(key) in allowed_capabilities))
+        if isinstance(capabilities, dict)
+        else ()
+    )
+    discovery_fields = {2: "tools", 3: "resources", 4: "prompts"}
+    advertised_fields = set(capability_names) & set(discovery_fields.values())
+    required_fields = advertised_fields or {"tools"}
+    successful_fields: set[str] = set()
+    for request_id, field in discovery_fields.items():
+        for message in messages:
+            result_value = message.get("result")
+            if (
+                message.get("id") == request_id
+                and isinstance(result_value, dict)
+                and isinstance(result_value.get(field), list)
+            ):
+                successful_fields.add(field)
+    summary = _mcp_trace_summary(messages)
+    stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
+    redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
+    evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}".encode()).hexdigest()
+    trace = RuntimeTrace(
+        component="mcp",
+        name="stdio",
+        # Any argument, including the executable path, can carry private data.
+        command=(),
+        returncode=result.returncode,
+        stdout=summary,
+        stderr=redacted_stderr,
+        timed_out=result.timed_out,
+        protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
+        transport="stdio",
+        capabilities=capability_names,
+        evidence_hash=evidence_hash,
+    )
+    cases = [
+        VerificationCase(
+            "mcp",
+            f"stdio launch:{name}",
+            result.returncode == 0 and not result.timed_out,
+            "Bounded stdio process exited cleanly"
+            if result.returncode == 0 and not result.timed_out
+            else "Bounded stdio process did not exit cleanly",
+            "pass" if result.returncode == 0 and not result.timed_out else "runtime",
+        ),
+        VerificationCase(
+            "mcp",
+            f"stdio initialize:{name}",
+            isinstance(init_result, dict),
+            "MCP discovery returned a result"
+            if protocol_version == MCP_PROTOCOL_VERSIONS[0] and isinstance(init_result, dict)
+            else "MCP initialize returned a result"
+            if isinstance(init_result, dict)
+            else "MCP lifecycle request did not return a valid result",
+            "pass" if isinstance(init_result, dict) else "protocol",
+        ),
+        VerificationCase(
+            "mcp",
+            f"stdio protocol:{name}",
+            protocol_version in MCP_PROTOCOL_VERSIONS,
+            f"MCP protocol {protocol_version} is supported"
+            if protocol_version in MCP_PROTOCOL_VERSIONS
+            else "MCP server did not negotiate a supported protocol version",
+            "modern-protocol"
+            if protocol_version == MCP_PROTOCOL_VERSIONS[0]
+            else "legacy-protocol"
+            if protocol_version
+            else "protocol",
+        ),
+        VerificationCase(
+            "mcp",
+            f"stdio discovery:{name}",
+            required_fields.issubset(successful_fields),
+            f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
+            if required_fields.issubset(successful_fields)
+            else "MCP discovery did not return successful responses for the advertised surfaces",
+            "read-only-probe" if required_fields.issubset(successful_fields) else "protocol",
+        ),
+        VerificationCase(
+            "mcp",
+            f"stdio side effects:{name}",
+            True,
+            "Probe used initialization and read-only discovery methods only",
+            "read-only-probe",
+        ),
+    ]
+    return cases, trace
 
 
-def _check_mcp_stdio(servers: dict[object, object]) -> list[VerificationCase]:
+def _check_mcp_stdio(
+    plugin_dir: Path,
+    servers: dict[object, object],
+    *,
+    behavior: bool,
+) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     cases: list[VerificationCase] = []
+    traces: list[RuntimeTrace] = []
     for raw_name, server in servers.items():
         if not isinstance(raw_name, str):
             continue
         cmd = server.get("command") if isinstance(server, dict) else None
         if not cmd:
             continue
-        cases.append(
-            VerificationCase(
-                "mcp",
-                f"stdio execution:{raw_name}",
-                False,
-                "Skipped stdio command execution for safety; manual review is required before trusting it.",
-                "safety-skip",
+        if not behavior:
+            cases.append(
+                VerificationCase(
+                    "mcp",
+                    f"stdio execution:{raw_name}",
+                    False,
+                    (
+                        "Skipped stdio command execution for safety; run verify with --behavior "
+                        "to request a bounded probe."
+                    ),
+                    "safety-skip",
+                )
             )
-        )
-    return cases
+            continue
+        probe_cases, trace = _probe_mcp_stdio_server(plugin_dir, raw_name, server)
+        cases.extend(probe_cases)
+        if trace is not None:
+            traces.append(trace)
+    return cases, traces
 
 
-def _check_mcp(plugin_dir: Path, *, online: bool) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
+def _check_mcp(
+    plugin_dir: Path,
+    *,
+    online: bool,
+    behavior: bool,
+    rate_limited_origins: set[tuple[str, int]],
+) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     mcp_config = plugin_dir / ".mcp.json"
     if not path_entry_exists(mcp_config):
         return [VerificationCase("mcp", ".mcp.json optional", True, ".mcp.json not present", "optional")], []
@@ -555,13 +873,13 @@ def _check_mcp(plugin_dir: Path, *, online: bool) -> tuple[list[VerificationCase
     if not isinstance(servers, dict):
         cases.append(VerificationCase("mcp", "server registry", False, "mcpServers must be an object", "schema"))
         servers = {}
-    cases.extend(_check_mcp_http(remotes, online=online))
-    stdio_cases = _check_mcp_stdio(servers)
-    traces: list[RuntimeTrace] = []
+    remote_cases, remote_traces = _check_mcp_http(remotes, online=online, rate_limited_origins=rate_limited_origins)
+    cases.extend(remote_cases)
+    stdio_cases, traces = _check_mcp_stdio(plugin_dir, servers, behavior=behavior)
     cases.extend(stdio_cases)
     if len(cases) == 1:
         cases.append(VerificationCase("mcp", "mcp config", True, "No remote or stdio MCP surfaces declared"))
-    return cases, traces
+    return cases, [*remote_traces, *traces]
 
 
 def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
@@ -710,9 +1028,13 @@ def _check_assets(plugin_dir: Path) -> list[VerificationCase]:
     ]
 
 
-def _verify_single_plugin(plugin_dir: Path, *, online: bool) -> VerificationResult:
+def _verify_single_plugin(
+    plugin_dir: Path, *, online: bool, behavior: bool, rate_limited_origins: set[tuple[str, int]]
+) -> VerificationResult:
     resolved = plugin_dir.resolve()
-    mcp_cases, traces = _check_mcp(resolved, online=online)
+    mcp_cases, traces = _check_mcp(
+        resolved, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+    )
     cases: list[VerificationCase] = [
         *_check_manifest(resolved),
         *_check_marketplace(resolved),
@@ -812,26 +1134,18 @@ def _prefixed_cases(plugin_name: str, cases: tuple[VerificationCase, ...]) -> tu
 
 
 def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...]) -> tuple[RuntimeTrace, ...]:
-    return tuple(
-        RuntimeTrace(
-            component=trace.component,
-            name=f"{plugin_name} · {trace.name}",
-            command=trace.command,
-            returncode=trace.returncode,
-            stdout=trace.stdout,
-            stderr=trace.stderr,
-            timed_out=trace.timed_out,
-        )
-        for trace in traces
-    )
+    return tuple(replace(trace, name=f"{plugin_name} · {trace.name}") for trace in traces)
 
 
-def _verify_repository(repo_root: Path, *, online: bool) -> VerificationResult:
+def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:
     discovery = discover_scan_targets(repo_root)
     marketplace_cases = tuple(_check_marketplace(repo_root))
+    rate_limited_origins: set[tuple[str, int]] = set()
     plugin_results = tuple(
         replace(
-            _verify_single_plugin(target.plugin_dir, online=online),
+            _verify_single_plugin(
+                target.plugin_dir, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+            ),
             plugin_name=target.name,
         )
         for target in discovery.local_plugins
@@ -860,15 +1174,15 @@ def _verify_repository(repo_root: Path, *, online: bool) -> VerificationResult:
     )
 
 
-def verify_plugin(plugin_dir: str | Path, *, online: bool = False) -> VerificationResult:
+def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:
     resolved = Path(plugin_dir).resolve()
     dsh_candidates = detect_packages(resolved, Ecosystem.DEEPSEEK_HARNESS)
     if dsh_candidates:
         return _verify_deepseek_harness(resolved, dsh_candidates)
     discovery = discover_scan_targets(resolved)
     if discovery.scope == "repository":
-        return _verify_repository(resolved, online=online)
-    return _verify_single_plugin(resolved, online=online)
+        return _verify_repository(resolved, online=online, behavior=behavior)
+    return _verify_single_plugin(resolved, online=online, behavior=behavior, rate_limited_origins=set())
 
 
 def build_doctor_report(plugin_dir: str | Path, component: str) -> dict[str, object]:
@@ -893,6 +1207,11 @@ def build_doctor_report(plugin_dir: str | Path, component: str) -> dict[str, obj
             "stdout": trace.stdout,
             "stderr": trace.stderr,
             "timed_out": trace.timed_out,
+            "protocolVersion": trace.protocol_version,
+            "transport": trace.transport,
+            "capabilities": list(trace.capabilities),
+            "evidenceHash": trace.evidence_hash,
+            "redacted": trace.redacted,
         }
         for trace in filtered_traces
     ]

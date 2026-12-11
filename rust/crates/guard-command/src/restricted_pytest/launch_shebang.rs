@@ -22,7 +22,7 @@ pub(super) enum Shebang {
 /// and `Err(())` for a line this does not read whole.
 fn shebang_line(script: &Path) -> Result<Option<String>, ()> {
     let mut head = [0_u8; SHEBANG_BYTES];
-    let Some(read) = std::fs::File::open(script)
+    let Some(read) = crate::pretool::regular_file::open_regular(script)
         .ok()
         .and_then(|mut file| file.read(&mut head).ok())
     else {

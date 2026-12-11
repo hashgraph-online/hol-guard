@@ -179,6 +179,8 @@ fn only_a_leading_select_reads() {
         "with x as (select 1 as n) select n from x",
         "select case when n then 1 else 2 end from t",
         "select edit from notes",
+        "select 1; select 2",
+        "select max(seen) from log; select count(*) from log;",
     ] {
         assert!(read_only_statement(statement), "{statement}");
     }
@@ -186,9 +188,13 @@ fn only_a_leading_select_reads() {
         "",
         "   ",
         ";",
+        ";;",
+        "select 1;; select 2",
+        "; select 1",
         ".schema",
         "vacuum",
-        "select 1; select 2",
+        "select 1; vacuum",
+        "select 1; select writefile('out.txt', 'x')",
         "update items set name = 'x'",
         "with x as (select 1) delete from items",
         "select edit(body) from notes",
@@ -202,6 +208,36 @@ fn only_a_leading_select_reads() {
         "select `writefile`('out.txt', 'x')",
         "with x as (select 1) replace /* marker */ into items select * from x",
         "select 1 -- and then\nreplace into items values (1)",
+    ] {
+        assert!(!read_only_statement(statement), "{statement}");
+    }
+}
+
+#[test]
+fn words_inside_a_quoted_literal_are_text() {
+    for statement in [
+        "select note from log where note not like '%commit -S%'",
+        "select id from items where action = 'delete' or action = 'update'",
+        "select id from items where name like '%;%'",
+        "select id from items where name = 'it''s an insert; drop table items'",
+        "select id from items where name like '%-- [x] \"y\" /* z */%'",
+        "select replace(note, char(10), ' ') from log where note like '%pragma%'",
+        "select 'attach'; select 'vacuum';",
+    ] {
+        assert!(read_only_statement(statement), "{statement}");
+    }
+    for statement in [
+        // A literal that never closes leaves the rest of the text unread.
+        "select id from items where name = 'open",
+        "select 'it''s; delete from items",
+        // The words after a literal closes are still read.
+        "select 'x'; delete from items",
+        "select 'a' || writefile('out.txt', 'x')",
+        "select 'x' from items; update items set name = ';'",
+        "select '' -- note\nreplace into items values (1)",
+        // A literal standing where a call's name would is refused.
+        "select 'writefile'('out.txt', 'x')",
+        "select 'readfile' ('/etc/passwd')",
     ] {
         assert!(!read_only_statement(statement), "{statement}");
     }

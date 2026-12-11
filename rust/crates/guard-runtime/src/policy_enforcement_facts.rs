@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 mod policy_enforcement_facts_schema;
+mod policy_enforcement_facts_search;
 mod policy_enforcement_facts_tools;
 
 pub(super) use policy_enforcement_facts_tools::{
@@ -595,17 +596,23 @@ pub(super) fn payload_facts(
         // other action keep the family screen, because what they put in the
         // file is not what the gate scanned.
         read_request,
-    )? || reason_code.contains("secret")
+    )? || policy_enforcement_facts_search::pattern_names_credential_file(
+        payload,
+    ) || reason_code.contains("secret")
         || reason_code.contains("credential")
         || reason_code.contains("exfiltration");
     // A harness code tool proven to run only a constant has no effect a
-    // publisher could make worse; a declared publisher still counts.
+    // publisher could make worse; a declared publisher still counts. The
+    // Claude app's own in-process tools have no publisher but the app.
     let publisher_relevant = publisher.is_some()
         || artifact.is_some()
         || unusable_identity
         || action_type == PreToolActionTypeV1::Package
         || (action_type == PreToolActionTypeV1::McpTool
-            && reason_code != "native_pure_constant_eval");
+            && !matches!(
+                reason_code,
+                "native_pure_constant_eval" | "native_claude_host_tool"
+            ));
     let mut change_maps = Vec::new();
     guard_authored_maps(payload, 0, &mut change_maps);
     Ok(PolicyFacts {

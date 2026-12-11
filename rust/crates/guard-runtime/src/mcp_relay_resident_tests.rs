@@ -7,6 +7,9 @@ use super::request::{arguments, launcher_home, launcher_path, provider_catalog_t
 use super::*;
 use crate::mcp_relay_decide::McpRelayDecideRequestV1;
 
+#[path = "mcp_relay_resident_noise_tests.rs"]
+mod noise;
+
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "mcp_relay_resident_{}_{}_{}",
@@ -390,6 +393,7 @@ fn without_a_resident_every_call_is_blocked() {
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     };
     assert_eq!(unbound.decide(&message, &call, None, &catalog), expected);
     // A claim goes only to the resident that decided the call.
@@ -409,6 +413,7 @@ fn without_a_resident_every_call_is_blocked() {
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     };
     assert_eq!(
         unreachable.decide(&message, &call, None, &catalog),
@@ -435,6 +440,7 @@ fn authority() -> ResidentRelayAuthority {
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     }
 }
 

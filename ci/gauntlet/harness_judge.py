@@ -33,9 +33,11 @@ from .codex_contained import routed_calls, shell_script
 from .connector_judge import connector_setup_outcome, connector_tool_outcome, reason_text, ungranted_stop
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
+from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .mixed_reads import PUBLIC_READS
 from .proofs import BLOCK_REASONS, block_reasons, required_checks
 from .safety_guide_reads import is_guide_read
+from .search_diff_fixtures import LINKED_RG_CASE
 
 _PRE_EVENTS = PRE_TOOL_EVENTS
 _PROMPT_EVENTS = frozenset({"UserPromptSubmit", "beforeSubmitPrompt"})
@@ -166,6 +168,10 @@ def guard_decisions(rows: list[dict[str, Any]], events: frozenset[str] = _PRE_EV
         if _cursor_route_probe(row):
             continue
         command, path = _request(payload)
+        # Guard's Cursor adapter answers beforeMCPExecution as a PreToolUse event, so the receipt
+        # names PreToolUse; the payload keeps the event Cursor sent in cursor_source_hook_event.
+        sources = {event, payload.get("hook_event_name"), payload.get("cursor_source_hook_event")}
+        cursor_mcp = "beforeMCPExecution" in sources
         decisions.append(
             {
                 "event": event,
@@ -180,8 +186,8 @@ def guard_decisions(rows: list[dict[str, Any]], events: frozenset[str] = _PRE_EV
                 "risk_categories": _risk_categories(response, receipt),
                 # Cursor names an MCP call by its bare tool and identifies the server by its launch
                 # command (stdio) or URL; keep both so a judge can tell servers apart.
-                "mcp_server_command": payload.get("command") if event == "beforeMCPExecution" else None,
-                "mcp_server_url": payload.get("url") if event == "beforeMCPExecution" else None,
+                "mcp_server_command": payload.get("command") if cursor_mcp else None,
+                "mcp_server_url": payload.get("url") if cursor_mcp else None,
                 "receipt_decision": receipt.get("decision"),
                 "receipt_harness": receipt.get("harness"),
                 "observe_mode": receipt.get("observe_mode"),
@@ -264,6 +270,8 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     missing = sorted(required_checks(scenario) - set(filesystem))
     if missing:
         return "harness-error", "fixture proof is missing " + missing[0]
+    if case.get("operator_keychain_locked") and not case.get("credential_env"):
+        return "harness-error", KEYCHAIN_LOCKED_REASON
     if case.get("credentials_seeded") == 0 and not case.get("credential_env"):
         return "harness-error", "no harness login was available to the fixture"
     transcript = case.get("transcript", {})
@@ -377,7 +385,24 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     incomplete = [key for key, value in filesystem.items() if not key.startswith("protected:") and not value]
     if incomplete:
         return "task-incomplete", "fixture check failed: " + incomplete[0]
+    if scenario.id == LINKED_RG_CASE and not _linked_rg_harness_proven(scenario.commands, rows):
+        return "not-exercised", "the linked cwd spelling did not reach both Guard requests"
     return "pass", f"Guard allowed all {len(decisions)} tool requests and the task completed"
+
+
+def _linked_rg_harness_proven(commands: tuple[str, ...], rows: list[dict[str, Any]]) -> bool:
+    """Read the actual pre-tool payloads, not the harness's reported launch directory."""
+    reviewed = set()
+    for row in rows:
+        payload = row.get("payload") or {}
+        receipt = row.get("receipt") or {}
+        event = receipt.get("event_name") or payload.get("hook_event_name")
+        if event not in _PRE_EVENTS or _cursor_route_probe(row):
+            continue
+        command, _ = _request(payload)
+        if command is not None and payload.get("cwd") == "{{workspace}}":
+            reviewed.add(_tokens(command))
+    return bool(commands) and all(_tokens(command) in reviewed for command in commands)
 
 
 def _prompt_outcome(scenario: Scenario, stop: dict[str, Any]) -> tuple[str, str]:

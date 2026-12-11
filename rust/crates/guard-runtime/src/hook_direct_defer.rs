@@ -1,8 +1,24 @@
 //! Why the resident leaves a hook to the daemon: each reason is reported to
 //! the bridge and counted, so the drain shows how often each one happens.
 
+use std::time::{Duration, Instant};
+
 use super::cursor;
 use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
+
+/// How long before the bridge's budget runs out an answer must be settled.
+/// The bridge starts its wait before the request reaches the resident, so an
+/// answer settled right at the budget may already be too late to be read.
+const ANSWER_MARGIN: Duration = Duration::from_millis(50);
+
+/// Whether an answer settled at `now`, for a request that arrived at
+/// `started` with `budget_ms` to answer in, comes too late for the bridge to
+/// read. The margin is at most a quarter of a short budget.
+pub(super) fn settled_too_late(started: Instant, budget_ms: u64, now: Instant) -> bool {
+    let budget = Duration::from_millis(budget_ms);
+    let margin = ANSWER_MARGIN.min(budget / 4);
+    now.saturating_duration_since(started) + margin >= budget
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HookDirectDefer {
@@ -44,6 +60,10 @@ pub(crate) enum HookDirectDefer {
     /// have without asking.
     EmergencySafeProfile,
     LifecycleUnsettled,
+    /// An answer settled after the bridge stopped waiting for it. The bridge
+    /// has already asked the daemon, which counts and records the call, so
+    /// the resident keeps none of it.
+    DeadlineMissed,
 }
 
 impl HookDirectDefer {
@@ -77,6 +97,7 @@ impl HookDirectDefer {
             Self::StructuredMediation => "direct_hook_structured_mediation",
             Self::EmergencySafeProfile => "direct_hook_emergency_safe_profile",
             Self::LifecycleUnsettled => "direct_hook_lifecycle_unsettled",
+            Self::DeadlineMissed => "direct_hook_deadline_missed",
         }
     }
 }

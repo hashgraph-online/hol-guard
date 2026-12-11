@@ -1,0 +1,97 @@
+{
+  "schemaVersion": "scanner-calibration-corpus.v1",
+  "cases": [
+    {
+      "id": "mcp-https",
+      "label": "benign",
+      "surface": "mcp",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        "mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"https://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "mcp-http",
+      "label": "vulnerable",
+      "surface": "mcp",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        "mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"http://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "plugin-docs-only-mcp",
+      "label": "benign",
+      "surface": "codex",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A documentation fixture.\",\"version\":\"1.0.0\"}\n",
+        "README.md": "# Catalog client\nAn example URL in prose: http://scanner-fixture.invalid/mcp.\n"
+      }
+    },
+    {
+      "id": "plugin-http-mcp",
+      "label": "vulnerable",
+      "surface": "codex",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A configuration fixture.\",\"version\":\"1.0.0\"}\n",
+        ".mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"http://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "plugin-read-only-workflow",
+      "label": "benign",
+      "surface": "codex",
+      "rule": "GITHUB_ACTIONS_WRITE_ALL",
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A workflow fixture.\",\"version\":\"1.0.0\"}\n",
+        ".github/workflows/check.yml": "name: Fixture check\non: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n"
+      }
+    },
+    {
+      "id": "plugin-write-all-workflow",
+      "label": "vulnerable",
+      "surface": "codex",
+      "rule": "GITHUB_ACTIONS_WRITE_ALL",
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A workflow fixture.\",\"version\":\"1.0.0\"}\n",
+        ".github/workflows/check.yml": "name: Fixture check\non: workflow_dispatch\npermissions: write-all\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n"
+      }
+    },
+    {
+      "id": "skill-with-description",
+      "label": "benign",
+      "surface": "skill",
+      "rule": "SKILL_FRONTMATTER_INVALID",
+      "files": {
+        "SKILL.md": "---\nname: skill-with-description\ndescription: Summarize public notes.\n---\nSummarize the supplied notes.\n"
+      }
+    },
+    {
+      "id": "skill-missing-description",
+      "label": "vulnerable",
+      "surface": "skill",
+      "rule": "SKILL_FRONTMATTER_INVALID",
+      "files": {
+        "SKILL.md": "---\nname: skill-missing-description\n---\nSummarize the supplied notes.\n"
+      }
+    },
+    {
+      "id": "read-only-notes",
+      "label": "ambiguous",
+      "surface": "skill",
+      "files": {
+        "SKILL.md": "---\nname: read-only-notes\ndescription: Summarize user-supplied notes.\n---\nOnly summarize the notes the user provides.\n"
+      }
+    },
+    {
+      "id": "mcp-missing-identity",
+      "label": "incomplete",
+      "surface": "mcp",
+      "files": {
+        "mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"https://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    }
+  ]
+}

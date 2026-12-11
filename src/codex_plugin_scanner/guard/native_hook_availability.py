@@ -8,6 +8,8 @@ from threading import Lock
 
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
+_CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
+_CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _PASSIVE_EVENT_COMPACT = frozenset(
     {
@@ -22,6 +24,7 @@ _PASSIVE_EVENT_COMPACT = frozenset(
         "taskerror",
         "sessionshutdown",
         "permissiondenied",
+        "postcompaction",
     }
 )
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}
@@ -83,16 +86,67 @@ def _native_availability(
     return _runtime_availability(payload, deadline=deadline)
 
 
-def canonical_hook_event_name(
-    payload: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> str:
-    """Return the event label projected by Rust for an outage response."""
+def standalone_unavailable_event(
+    payload: Mapping[str, object],
+    harness: str,
+    *,
+    deadline: float | None,
+    reason_code: str | None = None,
+    reason: str | None = None,
+    prompt_reason: str | None = None,
+) -> dict[str, object] | None:
+    """Render an outage response without the resident or tool contents."""
+    from .mdm.runtime_request import runtime_answer
 
-    native = _native_availability(payload, guard_home=guard_home, deadline=deadline)
+    request: dict[str, object] = {
+        "harness": harness,
+        "payload": {key: value for key in _EVENT_FIELDS if isinstance(value := payload.get(key), str)},
+    }
+    for key, value in (
+        ("reason_code", reason_code),
+        ("reason", reason),
+        ("prompt_reason", prompt_reason),
+    ):
+        if value is not None:
+            request[key] = value
+    return runtime_answer(
+        _CLI_UNAVAILABLE_EVENT_FEATURE,
+        _CLI_UNAVAILABLE_EVENT_COMMAND,
+        request,
+        output_limit=64 * 1024,
+        timeout_seconds=1.0,
+        deadline=deadline,
+    )
+
+
+def canonical_hook_event_name(
+    payload: Mapping[str, object],
+    *,
+    guard_home: Path | None = None,
+    deadline: float | None = None,
+    for_worker: bool = False,
+) -> str:
+    """Read the Rust-projected event without sending tool arguments or results.
+
+    ``for_worker`` only preserves the wire label for an older resident that
+    reports Copilot permissions under the generic event name. It never infers
+    a policy action. Once that resident protocol is retired this compatibility
+    branch can be removed without changing the Rust projection.
+    """
+
+    fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
+    native = _native_availability(fields, guard_home=guard_home, deadline=deadline)
+    if for_worker and native is not None:
+        worker_event = native.get("worker_event_name")
+        if isinstance(worker_event, str) and worker_event:
+            return worker_event
+        # Earlier runtimes return only the outage label for Copilot permissions.
+        if native.get("event_name") == "PermissionRequest" and _wire_event_name(fields) == "copilotPermissionRequest":
+            return "copilotPermissionRequest"
     event = native.get("event_name") if native is not None else None
     if isinstance(event, str) and event:
         return event
-    return _wire_event_name(payload)
+    return _wire_event_name(fields)
 
 
 def hook_event_pauses_when_unavailable(

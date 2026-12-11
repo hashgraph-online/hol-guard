@@ -164,7 +164,12 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
             "dollar" => ("$(", ")"),
             _ => ("`", "`"),
         };
-        if substitution.start < cursor || patterned_word(&patterned, substitution) {
+        // A `gh api` endpoint slot is one double-quoted word, where `?` and
+        // `&` in a query are literal and match nothing.
+        if substitution.start < cursor
+            || (patterned_word(&patterned, substitution)
+                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution))
+        {
             return None;
         }
         let (value, judged_text, heredoc) =
@@ -190,6 +195,11 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             return None;
                         }
                         let value = match stand_in(&substitution.body) {
+                            // The message of the last commit, printed by Git
+                            // into the message slot of a new one (`commit_message`).
+                            _ if message && commit_message::logged_message(&substitution.body) => {
+                                commit_message::LOGGED_VALUE
+                            }
                             // A lookup can print nothing; only a Git command reads
                             // a missing revision as the same kind of operation.
                             Some(value)
@@ -204,6 +214,12 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                                             &masked,
                                             &substitutions,
                                             substitution,
+                                        ))
+                                    && (value != gh_id::ID_VALUE
+                                        || gh_id::id_slot(
+                                            &masked,
+                                            &substitutions,
+                                            substitution,
                                         )) =>
                             {
                                 value
@@ -211,9 +227,15 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             // A value that is only printed needs no stand-in of its
                             // own shape (`display`).
                             // So does a value that is only compared as a string
-                            // (`display::compared`).
+                            // (`display::compared`), or one that fills part of
+                            // a `gh api` endpoint (`display::gh_endpoint`).
                             _ if display::display_slot(&masked, &substitutions, substitution)
                                 || display::compared::compared(
+                                    &masked,
+                                    &substitutions,
+                                    substitution,
+                                )
+                                || display::gh_endpoint::endpoint_slot(
                                     &masked,
                                     &substitutions,
                                     substitution,
@@ -240,6 +262,14 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
         if !heredoc
             && value == line_number::LINE_VALUE
             && !line_number::opens_sed_range(&masked, &substitutions, substitution)
+        {
+            return None;
+        }
+        // Only the first operand of `gh <noun> <verb>` reads every value the
+        // id lookup can print as an id (`gh_id`).
+        if !heredoc
+            && value == gh_id::ID_VALUE
+            && !gh_id::id_slot(&masked, &substitutions, substitution)
         {
             return None;
         }
@@ -340,7 +370,7 @@ fn heredoc_value(
     substitution: &ShellCommandSubstitution,
     message: bool,
 ) -> Option<String> {
-    if substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution) {
+    if substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution, message) {
         return None;
     }
     let inner: String = chars
@@ -401,7 +431,10 @@ fn printf_value(
     substitution: &ShellCommandSubstitution,
     message: bool,
 ) -> Option<String> {
-    if !message || substitution.kind != "dollar" || !double_quoted_word(quote_scan, substitution) {
+    if !message
+        || substitution.kind != "dollar"
+        || !double_quoted_word(quote_scan, substitution, message)
+    {
         return None;
     }
     let inner: String = chars
@@ -470,7 +503,11 @@ fn message_character(character: char) -> bool {
 /// A quote inside a heredoc body is data the shell never reads as syntax, so
 /// scanning the raw command would carry that quote into the state this walk
 /// tracks and could read an unquoted substitution as a quoted word.
-fn double_quoted_word(chars: &[char], substitution: &ShellCommandSubstitution) -> bool {
+fn double_quoted_word(
+    chars: &[char],
+    substitution: &ShellCommandSubstitution,
+    message: bool,
+) -> bool {
     let Some(opens) = substitution.start.checked_sub(1) else {
         return false;
     };
@@ -497,7 +534,7 @@ fn double_quoted_word(chars: &[char], substitution: &ShellCommandSubstitution) -
     if !double || opened_at != Some(opens) || chars.get(substitution.end) != Some(&'"') {
         return false;
     }
-    let before = opens
+    let before = commit_message::quoted_word_start(chars, opens, message)
         .checked_sub(1)
         .map(|at| chars[at])
         .is_none_or(|character| character.is_ascii_whitespace());
@@ -530,7 +567,11 @@ pub(super) fn substitution_spans(command: &str) -> Option<(Vec<ShellCommandSubst
         heredoc.body_end >= length
             || (!heredoc.quoted && (heredoc.body.contains("$(") || heredoc.body.contains('`')))
     });
-    if operators != heredocs.len() || unsafe_body {
+    // Text without `<<` declares no heredoc, so there is nothing to mask and
+    // no count to match. The count reads a double-quoted word that spans a
+    // line, such as a commit message with a trailer after its substitution,
+    // as unknown, which refused that message outright.
+    if (command.contains("<<") && operators != heredocs.len()) || unsafe_body {
         return None;
     }
     Some((extract_command_substitution_spans(&masked), masked))
@@ -562,7 +603,10 @@ fn patterned_word(chars: &[char], substitution: &ShellCommandSubstitution) -> bo
 /// The stand-in for a substitution body that is one simple value-producing
 /// command with literal arguments.
 fn stand_in(body: &str) -> Option<&'static str> {
-    if let Some(value) = git_value::stand_in(body).or_else(|| line_number::stand_in(body)) {
+    if let Some(value) = git_value::stand_in(body)
+        .or_else(|| line_number::stand_in(body))
+        .or_else(|| gh_id::stand_in(body))
+    {
         return Some(value);
     }
     if body.len() > MAX_BODY_CHARS
@@ -640,6 +684,7 @@ pub(crate) mod assigned;
 
 #[path = "chain_literals_commit_message.rs"]
 mod commit_message;
+pub(crate) use commit_message::logged_message;
 
 #[path = "chain_literals_display.rs"]
 mod display;
@@ -650,9 +695,20 @@ mod git_value;
 #[path = "chain_literals_line_number.rs"]
 mod line_number;
 
+#[path = "chain_literals_gh_id.rs"]
+mod gh_id;
+
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;
 
 #[cfg(test)]
 #[path = "chain_literals_inert_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "chain_literals_gh_text_tests.rs"]
+mod gh_text_tests;
+
+#[cfg(test)]
+#[path = "chain_literals_logged_message_tests.rs"]
+mod logged_message_tests;

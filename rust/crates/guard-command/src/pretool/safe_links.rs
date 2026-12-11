@@ -237,7 +237,7 @@ fn removal_model(model: &crate::CanonicalCommandV1) -> bool {
         && model.wrapper_chain.is_empty()
 }
 
-fn temporary_removal_segment(
+pub(super) fn temporary_removal_segment(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
@@ -284,6 +284,23 @@ fn temporary_removal_segment(
     operands > 0
 }
 
+/// The operands of an `rm` the temporary-removal proof accepted: every word
+/// after its `-f`, `--force` and `--` options.
+pub(super) fn removal_operands(arguments: &[String]) -> impl Iterator<Item = &String> {
+    let mut options = true;
+    arguments.iter().filter(move |argument| {
+        if options && argument.as_str() == "--" {
+            options = false;
+            return false;
+        }
+        if options && matches!(argument.as_str(), "-f" | "--force") {
+            return false;
+        }
+        options = false;
+        true
+    })
+}
+
 fn removable_regular_file(value: &str, context: super::PathContext<'_>) -> bool {
     let expanded =
         expand_home_read_path(value, context.home_dir).unwrap_or_else(|| value.to_owned());
@@ -311,11 +328,12 @@ fn removable_regular_file(value: &str, context: super::PathContext<'_>) -> bool 
 /// scratch file, or nothing. A link, a directory, a hard-linked file and
 /// another user's file keep their review.
 ///
-/// Unix only: the Windows temporary screen admits a different root, and this
-/// change leaves Windows removals as they were.
+/// On Windows the temporary root is the profile's `AppData\Local\Temp` folder,
+/// which Git Bash spells `/tmp`; the word is read as that folder, and the
+/// same screen then applies to it.
 fn removable_temporary_file(value: &str, context: super::PathContext<'_>) -> bool {
-    cfg!(unix)
-        && std::path::Path::new(value).is_absolute()
+    let value = &*super::chain_temporary::host_temporary_spelling(value, context.home_dir);
+    std::path::Path::new(value).is_absolute()
         && super::safe_writes::bounded_temporary_copy_target(value, context)
 }
 

@@ -22,7 +22,19 @@ function source(path: string): string {
   return readFileSync(new URL(path, import.meta.url), "utf8");
 }
 
-assert(SHELL_NAV_ITEMS.length === 12, "The shell exposes every top-level Guard destination");
+function stylesheetImports(path: string): string[] {
+  return [...source(path).matchAll(/@import "\.\/([^"]+)";/g)].map((match) => match[1]);
+}
+
+/* The size-limited partials are the stylesheet; read them in import order so the
+ * assertions see the same cascade the build does. */
+function stylesheet(path: string): string {
+  return stylesheetImports(path)
+    .map((name) => source(`./${name}`))
+    .join("\n");
+}
+
+assert(SHELL_NAV_ITEMS.length === 14, "The shell exposes every top-level Guard destination");
 assert(
   new Set(SHELL_NAV_ITEMS.map((item) => item.href)).size === SHELL_NAV_ITEMS.length,
   "Top-level navigation destinations are unique",
@@ -33,8 +45,8 @@ assert(
 );
 assert(
   SHELL_NAV_ITEMS.map((item) => item.view).join(",") ===
-    "home,inbox,fleet,swarm,cigar,extensions,policy,supply-chain,settings,evidence,releases,about",
-  "Swarm and Context are primary destinations beside Protect, with existing management surfaces retained",
+    "home,inbox,fleet,swarm,networks,cigar,extensions,policy,supply-chain,settings,vault,evidence,releases,about",
+  "Swarm, Networks, Context, and Vault are available beside the existing Guard destinations",
 );
 assert(
   navigationItemForView("cigar").label === "Context" &&
@@ -50,7 +62,7 @@ assert(
   "The Swarm entry carries an Alpha status chip",
 );
 assert(
-  SHELL_NAV_ITEMS.every((item) => item.badge === undefined || item.view === "cigar" || item.view === "swarm"),
+  SHELL_NAV_ITEMS.every((item) => item.badge === undefined || item.view === "cigar" || item.view === "swarm" || item.view === "networks"),
   "Only prerelease workspaces carry navigation status chips",
 );
 assert(
@@ -140,7 +152,7 @@ assert(
   "Compact navigation has explicit primary and overflow semantics",
 );
 
-const css = source("./shell-navigation.css");
+const css = stylesheet("./shell-navigation.css");
 const drawerSource = source("./shell-navigation-drawer.tsx");
 const layoutSource = source("./approval-center-layout.tsx");
 const appSource = source("./app.tsx");
@@ -207,6 +219,28 @@ assert(
   !markup.includes("Try alpha updates"),
   "Alpha enrollment stays hidden when the channel handler is not wired",
 );
+const stableNetworkMarkup = renderToStaticMarkup(
+  <ShellNavigation
+    queuedCount={0}
+    view="home"
+    collapsed={false}
+    onToggleCollapse={() => undefined}
+    onNavigate={() => undefined}
+    networkAvailable={false}
+  />,
+);
+assert(!stableNetworkMarkup.includes('data-navigation-item="networks"'), "Stable builds hide Network navigation");
+const enabledNetworkMarkup = renderToStaticMarkup(
+  <ShellNavigation
+    queuedCount={0}
+    view="networks"
+    collapsed={false}
+    onToggleCollapse={() => undefined}
+    onNavigate={() => undefined}
+    networkAvailable
+  />,
+);
+assert(enabledNetworkMarkup.includes('data-navigation-item="networks"'), "Enabled alpha builds show Network navigation");
 assert(
   mainSource.indexOf('import "./shell-navigation.css"') <
     mainSource.indexOf('import "./responsive-layout.css"'),
@@ -215,6 +249,193 @@ assert(
 assert(
   !responsiveSource.includes("min-width: 64rem) and (max-width: 79.999rem"),
   "Workspace CSS no longer swaps the desktop sidebar for a select-based header",
+);
+
+const stylesSource = stylesheet("./styles.css");
+const documentSource = source("../index.html");
+
+assert(
+  documentSource.includes("viewport-fit=cover"),
+  "The viewport opts into cover so env(safe-area-inset-*) resolves on notched phones",
+);
+assert(
+  documentSource.includes('name="color-scheme" content="light"'),
+  "The document declares its scheme up front so a dark in-app browser cannot flash a mismatched canvas",
+);
+assert(
+  documentSource.includes('name="theme-color" content="#2d75db"'),
+  "The webview chrome tint matches the mobile header instead of leaving a pale seam",
+);
+assert(
+  stylesSource.includes("-webkit-tap-highlight-color: transparent"),
+  "Taps do not paint the WKWebView default highlight over the navigation",
+);
+/* Compare without comments or whitespace so a reformatted rule cannot slip past. */
+const compactStyles = stylesSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, "");
+const touchRootOverscroll = "@media(hover:none)and(pointer:coarse){html{overscroll-behavior-y:none;}}";
+assert(
+  compactStyles.includes(touchRootOverscroll),
+  "Root overscroll is suppressed on the root element, the only value that reaches the viewport, on touch screens",
+);
+assert(
+  !/(?:^|[;{}])[^;{}]*(?::root|(?<![\w.#-])html)(?![\w-])[^;{}]*\{[^{}]*overscroll-behavior(?:-y)?:/.test(compactStyles.replace(touchRootOverscroll, "")),
+  "Root overscroll is never set for mouse pointers: WebKitGTK then drops wheel scrolling on the whole page",
+);
+assert(
+  layoutSource.includes('className="min-h-dvh bg-white text-brand-dark"'),
+  "The mounted page wrapper tracks the dynamic viewport instead of forcing 100vh under the shell",
+);
+assert(
+  stylesSource.includes("min-height: 100dvh"),
+  "Document height follows the dynamic viewport so collapsing webview chrome leaves no white band",
+);
+assert(
+  !css.includes("backdrop-filter"),
+  "Fixed shell surfaces stay opaque: a blurred backdrop re-samples every scroll frame and flashes white in WKWebView",
+);
+assert(
+  css.includes("min-height: calc(100dvh - var(--guard-shell-mobile-header-block))") &&
+    css.includes("padding: max(0.5rem, env(safe-area-inset-top))"),
+  "The sticky mobile header reserves the top safe area and the content height accounts for it",
+);
+assert(
+  css.includes("@media (hover: hover)") &&
+    css.includes(".guard-shell-navigation-link--bottom:active"),
+  "Touch navigation uses active feedback instead of a hover state that sticks after a tap",
+);
+
+assert(
+  css.includes("width: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left))") &&
+    css.includes("padding-left: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left))") &&
+    css.includes("width: calc(var(--guard-shell-sidebar-width) + env(safe-area-inset-left))") &&
+    css.includes("padding-left: calc(var(--guard-shell-sidebar-width) + env(safe-area-inset-left))"),
+  "A notched phone in landscape is wider than 48rem, so the persistent rail and its content offset both clear the left inset",
+);
+assert(
+  css.includes("padding-right: env(safe-area-inset-right)") &&
+    css.includes("padding-bottom: env(safe-area-inset-bottom)"),
+  "The desktop layout keeps workspace content clear of the right inset and home indicator",
+);
+
+const bottomSelected = '.guard-shell-navigation-link--bottom[data-active="true"] {';
+const bottomSelectedPressed = '.guard-shell-navigation-link--bottom[data-active="true"]:active {';
+const drawerSelected = '.guard-shell-navigation-link--drawer[data-active="true"] {';
+const drawerSelectedPressed = '.guard-shell-navigation-link--drawer[data-active="true"]:active {';
+const sidebarSelected = '.guard-shell-navigation-link--sidebar[data-active="true"] {';
+const sidebarSelectedPressed = '.guard-shell-navigation-link--sidebar[data-active="true"]:active {';
+
+assert(
+  css.includes(bottomSelectedPressed) &&
+    css.indexOf(bottomSelectedPressed) > css.indexOf(bottomSelected) &&
+    css.includes(drawerSelectedPressed) &&
+    css.indexOf(drawerSelectedPressed) > css.indexOf(drawerSelected) &&
+    css.includes(sidebarSelectedPressed) &&
+    css.indexOf(sidebarSelectedPressed) > css.indexOf(sidebarSelected),
+  "Pressing the current section still shows feedback: the selected rule ties :active on specificity and would otherwise win",
+);
+assert(
+  css.includes("max(1rem, env(safe-area-inset-left))"),
+  "The left-anchored drawer and compact workspace clear the landscape notch",
+);
+
+const modalLayerSource = source("./guard-modal-layer.tsx");
+const bulkDrawerSource = source("./queue-bulk-drawer-shell.tsx");
+
+function withoutHoverMedia(styles: string): string {
+  const opener = "@media (hover: hover) {";
+  let kept = "";
+  let index = 0;
+  for (;;) {
+    const start = styles.indexOf(opener, index);
+    if (start === -1) {
+      return kept + styles.slice(index);
+    }
+    kept += styles.slice(index, start);
+    let depth = 1;
+    index = start + opener.length;
+    while (index < styles.length && depth > 0) {
+      if (styles[index] === "{") depth += 1;
+      else if (styles[index] === "}") depth -= 1;
+      index += 1;
+    }
+  }
+}
+
+const landscapeSource = source("./shell-navigation-responsive.css");
+
+assert(
+  landscapeSource.includes("@media (hover: hover)") &&
+    !withoutHoverMedia(landscapeSource).includes(":hover"),
+  "A landscape phone uses the sidebar, so its hover rules need the same guard against a highlight that sticks after a tap",
+);
+assert(
+  landscapeSource.includes(".guard-shell-navigation-link--sidebar:active") &&
+    landscapeSource.includes(".guard-shell-sidebar__quick-actions > a:active"),
+  "The landscape sidebar and its quick actions answer a press without relying on hover",
+);
+
+assert(
+  modalLayerSource.includes("pb-[max(1rem,env(safe-area-inset-bottom))]") &&
+    modalLayerSource.includes("pl-[max(1rem,env(safe-area-inset-left))]"),
+  "Full-screen modal actions stay clear of the home indicator and landscape notch",
+);
+assert(
+  modalLayerSource.includes("max-h-full overflow-y-auto"),
+  "A tall modal scrolls between the insets instead of overflowing above the top one",
+);
+assert(
+  source("./swarm/swarm.css").includes("max-height: min(100%, calc(100dvh - 32px))"),
+  "The composer's own unlayered cap outranks the modal utility, so it has to respect the inset space too",
+);
+assert(
+  bulkDrawerSource.includes("pt-[env(safe-area-inset-top)]") &&
+    bulkDrawerSource.includes("pb-[env(safe-area-inset-bottom)]"),
+  "The bulk decision sheet reserves both insets, so its first line clears the status bar",
+);
+assert(
+  bulkDrawerSource.includes("max-h-full") &&
+    bulkDrawerSource.includes("sm:max-h-[min(92dvh,100%)]"),
+  "The sheet is capped to the space between the insets on touch layouts and keeps the desktop cap inside it",
+);
+assert(
+  !bulkDrawerSource.includes("sm:p-4") &&
+    bulkDrawerSource.includes("sm:pt-[max(1rem,env(safe-area-inset-top))]") &&
+    bulkDrawerSource.includes("sm:pb-[max(1rem,env(safe-area-inset-bottom))]"),
+  "The centered sheet keeps its safe-area padding: a plain sm:p-4 shorthand would replace every inset with 1rem",
+);
+
+function assertSplitStylesheet(path: string, expected: string[], prelude = ""): void {
+  const imports = stylesheetImports(path);
+  assert(
+    imports.join(",") === expected.join(","),
+    `${path} imports its partials in cascade order`,
+  );
+  const rules = source(path).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+  assert(
+    rules
+      === [prelude, ...imports.map((name) => `@import "./${name}";`)]
+        .filter((line) => line !== "")
+        .join(" "),
+    `${path} holds imports only, so no rule escapes the size-limited partials`,
+  );
+  for (const name of imports) {
+    const lines = source(`./${name}`).split("\n").filter((line) => line.trim() !== "");
+    assert(
+      lines.length <= 500,
+      `${name} stays within the 500-line source guideline (${lines.length} non-blank lines)`,
+    );
+  }
+}
+
+assertSplitStylesheet("./shell-navigation.css", [
+  "shell-navigation-mobile.css",
+  "shell-navigation-drawer.css",
+  "shell-navigation-responsive.css",
+]);
+assertSplitStylesheet(
+  "./styles.css",
+  ["styles-base.css", "styles-motion.css", "styles-evidence.css", "styles-surfaces.css"],
+  '@import "tailwindcss";',
 );
 
 console.log("shell-navigation.test.tsx: all assertions passed");

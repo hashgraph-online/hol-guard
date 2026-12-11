@@ -17,8 +17,12 @@ use tempfile::TempDir;
 use super::*;
 use crate::provider_integration_secret::{store_provider_key, ProviderKey};
 use crate::provider_integration_store::{
-    ensure_provider_integration_schema, put_connection, signals_for_subject, ProviderConnection,
+    ensure_provider_integration_schema, forget_provider, put_connection, signals_for_subject,
+    ProviderConnection,
 };
+
+#[path = "provider_integration_privacy_tests.rs"]
+mod privacy;
 
 const SHIELD: &str = "provider.exampleshield";
 const HOST: &str = "api.example.net";
@@ -87,6 +91,7 @@ fn manifest(body: Vec<(&str, Fact)>) -> CompiledProviderIntegrationV1 {
         privacy_url: "https://example.net/privacy".to_owned(),
         terms_url: "https://example.net/terms".to_owned(),
         icon: None,
+        manifest_digest: format!("{:064x}", 7),
     }
 }
 
@@ -173,6 +178,7 @@ fn lookup(
         subject: subject(),
         facts,
         jitter: 12_345,
+        cache: true,
     };
     run_lookup(
         &mut rig.worker,
@@ -216,7 +222,7 @@ fn an_answer_is_mapped_and_cached_from_only_the_declared_facts() {
     assert_eq!(signal.expires_at_ms, NOW + 120_000);
     assert_eq!(signal.inventory, ProviderInventoryV1::None);
     assert_eq!(signal.state, ProviderSignalStateV1::Fresh);
-    assert!(matches!(stored, PutSignalOutcome::Stored(_)));
+    assert!(matches!(stored, Some(PutSignalOutcome::Stored(_))));
     assert!(refresh_at_ms > NOW && refresh_at_ms < NOW + 120_000);
     assert_eq!(recorded, Recorded::default());
 
@@ -236,6 +242,43 @@ fn an_answer_is_mapped_and_cached_from_only_the_declared_facts() {
     let cached = signals_for_subject(&rig.connection, Cap::OriginReputation, &digest(9)).unwrap();
     assert_eq!(cached.len(), 1);
     assert_eq!(cached[0].signal, signal);
+}
+
+#[test]
+fn a_late_answer_never_outlives_a_disconnect_or_a_reconnect() {
+    let rig = connected_rig();
+    let signal = ProviderSignalV1 {
+        version: PROVIDER_SIGNAL_V1_VERSION,
+        provider_id: SHIELD.to_owned(),
+        capability: Cap::OriginReputation,
+        subject: subject(),
+        verdict: Verdict::Danger,
+        reason_codes: Vec::new(),
+        observed_at_ms: NOW,
+        expires_at_ms: NOW + 60_000,
+        inventory: ProviderInventoryV1::None,
+        state: ProviderSignalStateV1::Fresh,
+    };
+    let cached = || {
+        signals_for_subject(&rig.connection, Cap::OriginReputation, &digest(9))
+            .unwrap()
+            .len()
+    };
+    let outcome = cache_while_connected(&rig.connection, &digest(8), &signal).unwrap();
+    assert_eq!(
+        outcome,
+        PutSignalOutcome::NotRetained,
+        "reconnected under another manifest"
+    );
+    assert_eq!(cached(), 0);
+    forget_provider(&rig.connection, SHIELD).unwrap();
+    let outcome = cache_while_connected(&rig.connection, &digest(7), &signal).unwrap();
+    assert_eq!(
+        outcome,
+        PutSignalOutcome::NotRetained,
+        "disconnected while in flight"
+    );
+    assert_eq!(cached(), 0);
 }
 
 #[test]
@@ -394,6 +437,7 @@ fn nothing_is_sent_without_a_matching_connection_or_a_key() {
         subject: subject(),
         facts: &origin,
         jitter: 0,
+        cache: true,
     };
     let report = run_lookup(
         &mut rig.worker,
@@ -552,6 +596,7 @@ fn a_slow_down_answer_empties_the_budget() {
         },
         facts: &other,
         jitter: 0,
+        cache: true,
     };
     let report = run_lookup(
         &mut rig.worker,

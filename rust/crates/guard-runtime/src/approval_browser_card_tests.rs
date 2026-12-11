@@ -1,6 +1,14 @@
 use serde_json::{json, Value};
 
-use super::approval_browser_card;
+/// The card with no filed intent and no provider cache.
+fn approval_browser_card(envelope: &Value, harness: &str) -> Option<Value> {
+    filed_card(envelope, harness, &Value::Null)
+}
+
+/// The card for a call filed with `intent`, with no provider cache.
+fn filed_card(envelope: &Value, harness: &str, intent: &Value) -> Option<Value> {
+    super::approval_browser_card(envelope, harness, intent, &|_| Vec::new())
+}
 
 fn hook_envelope(tool: &str, input: Value) -> Value {
     json!({
@@ -131,4 +139,94 @@ fn an_unknown_harness_is_named_generically() {
         card["headline"],
         "The agent wants to take a screenshot in the browser"
     );
+}
+
+#[test]
+fn a_call_filed_after_leaving_the_granted_site_is_marked_with_its_page_site() {
+    let click = hook_envelope("browser_click", json!({"ref": "e3"}));
+    let plain = approval_browser_card(&click, "claude-code").expect("card");
+    assert!(plain["site"]["origin"].is_null());
+    assert_eq!(plain["site"]["left_granted_site"], false);
+    let intent = json!({
+        "target_origin": "https://pay.example.invalid",
+        "origin_source": "page",
+        "left_granted_site": true,
+    });
+    let card = filed_card(&click, "claude-code", &intent).expect("card");
+    assert_eq!(card["site"]["left_granted_site"], true);
+    assert_eq!(card["site"]["origin"], "https://pay.example.invalid");
+    // The headline names the page's site too, not a site-less action.
+    assert_ne!(card["headline"], plain["headline"]);
+    assert!(card["headline"]
+        .as_str()
+        .is_some_and(|headline| headline.contains("pay.example.invalid")));
+}
+
+#[test]
+fn an_unmarked_intent_leaves_the_card_alone() {
+    let navigate = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://shop.example.test/cart"}),
+    );
+    let before = approval_browser_card(&navigate, "claude-code").expect("card");
+    let intent = json!({"target_origin": "https://pay.example.invalid"});
+    assert_eq!(filed_card(&navigate, "claude-code", &intent), Some(before));
+    // A marked intent never replaces the origin the call names itself.
+    let marked = json!({
+        "target_origin": "https://pay.example.invalid",
+        "left_granted_site": true,
+    });
+    let card = filed_card(&navigate, "claude-code", &marked).expect("card");
+    assert_eq!(card["site"]["origin"], "https://shop.example.test");
+    assert_eq!(card["site"]["left_granted_site"], true);
+}
+
+fn cursor_envelope(command: &str) -> Value {
+    json!({
+        "action_type": "mcp_tool",
+        "tool_name": "browser_navigate",
+        "raw_payload_redacted": {
+            "hook_event_name": "beforeMCPExecution",
+            "command": command,
+            "tool_name": "browser_navigate",
+            "tool_input": {"url": "https://shop.example.com/"},
+        },
+    })
+}
+
+#[test]
+fn a_cursor_call_takes_its_server_from_the_launched_package() {
+    let card = approval_browser_card(&cursor_envelope("npx -y @playwright/mcp@latest"), "cursor")
+        .expect("card");
+    assert_eq!(card["headline"], "Cursor wants to open shop.example.com");
+    let unlisted = cursor_envelope("npx -y @example-org/notes-mcp");
+    assert!(approval_browser_card(&unlisted, "cursor").is_none());
+    let other_harness = cursor_envelope("npx -y @playwright/mcp@latest");
+    assert!(approval_browser_card(&other_harness, "claude-code").is_none());
+}
+
+/// Guard's relay wraps the server and the stored launch command is cut short, so it no longer
+/// names the package. The card takes the server the hook filed on the browser intent.
+#[test]
+fn a_relayed_cursor_call_takes_its_server_from_the_filed_intent() {
+    let mut envelope = cursor_envelope(
+        "/opt/guard/bin/hol-guard-runtime mcp-relay /opt/guard/bin/python3 -m \
+         codex_plugin_scanner.cli guard cursor-mcp-proxy --guard-home /opt/guard/home \
+         --server-name playwright --source-scope glob…",
+    );
+    envelope["raw_payload_redacted"]["hook_event_name"] = json!("PreToolUse");
+    envelope["raw_payload_redacted"]["cursor_source_hook_event"] = json!("beforeMCPExecution");
+    assert!(approval_browser_card(&envelope, "cursor").is_none());
+    let intent = json!({"mcp_server_name": "@playwright/mcp", "mcp_tool_name": "browser_navigate"});
+    let card = filed_card(&envelope, "cursor", &intent).expect("card");
+    assert_eq!(card["headline"], "Cursor wants to open shop.example.com");
+    // An intent filed for another tool, another harness, or a call that is not Cursor's MCP event
+    // names no server.
+    let other_tool =
+        json!({"mcp_server_name": "@playwright/mcp", "mcp_tool_name": "browser_click"});
+    assert!(filed_card(&envelope, "cursor", &other_tool).is_none());
+    assert!(filed_card(&envelope, "claude-code", &intent).is_none());
+    let mut shell = envelope.clone();
+    shell["raw_payload_redacted"]["cursor_source_hook_event"] = json!("beforeShellExecution");
+    assert!(filed_card(&shell, "cursor", &intent).is_none());
 }

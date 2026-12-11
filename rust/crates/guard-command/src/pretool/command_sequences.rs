@@ -21,11 +21,24 @@
 //!   before the command runs, so the trailing `rm` can only remove what the
 //!   same command created.
 
-use crate::pretool::segment_proof::{cwd_read_executable, exact_safe_segment_with_context};
+use crate::pretool::segment_proof::exact_safe_segment_with_context;
 use crate::pretool::{executable_basename, sensitive_command, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
-const MAX_SEGMENTS: usize = 12;
+#[path = "command_sequences_cd_walk.rs"]
+mod cd_walk;
+pub(in crate::pretool) use cd_walk::and_chained_cds;
+use cd_walk::{and_chained_cd_reads, and_chained_cd_reads_before_report, cd_then_read_sequence};
+
+// The flat proof after one leading `cd` checks each step once where it runs,
+// so only the parser bounds its length; an unrolled `for` loop easily passes
+// a dozen steps.
+const MAX_SEGMENTS: usize = crate::MAX_COMMAND_SEGMENTS;
+
+// The proofs that split a chain at a later `cd` prove each part again as a
+// whole command, in every directory it can start in. That work grows fast
+// with the length of the chain, so they keep a short bound.
+const MAX_NESTED_SEGMENTS: usize = 12;
 
 fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
     model
@@ -51,36 +64,34 @@ fn forks(separator: &str) -> bool {
     matches!(separator, ";" | "||")
 }
 
-/// A GitHub CLI read names its repository, so the directory it runs in
-/// selects nothing and no Git command runs to resolve a remote.
-fn selects_repository(segment: &CommandSegmentV1) -> bool {
-    segment
-        .arguments
-        .iter()
-        .enumerate()
-        .any(|(index, argument)| {
-            (matches!(argument.as_str(), "--repo" | "-R")
-                && segment
-                    .arguments
-                    .get(index + 1)
-                    .is_some_and(|value| !value.is_empty() && !value.starts_with('-')))
-                || argument
-                    .strip_prefix("--repo=")
-                    .is_some_and(|value| !value.is_empty())
-        })
-}
-
 fn plain_segment(segment: &CommandSegmentV1) -> bool {
     segment.environment_names.is_empty()
         && segment.wrapper_chain.is_empty()
         && !segment.path_overridden
 }
 
-fn exact_model(model: &CanonicalCommandV1) -> bool {
+fn exact_model_within(model: &CanonicalCommandV1, max: usize) -> bool {
     model.confidence == "exact"
         && !model.path_overridden
         && model.wrapper_chain.is_empty()
-        && (2..=MAX_SEGMENTS).contains(&model.segments.len())
+        && (2..=max).contains(&model.segments.len())
+}
+
+/// A chain with a later directory change is split at it and each part proved
+/// again, so it keeps the short bound; a flat chain is read once.
+fn exact_model(model: &CanonicalCommandV1) -> bool {
+    let later_cd = model
+        .segments
+        .get(1..)
+        .is_some_and(|rest| rest.iter().any(changes_directory));
+    exact_model_within(
+        model,
+        if later_cd {
+            MAX_NESTED_SEGMENTS
+        } else {
+            MAX_SEGMENTS
+        },
+    )
 }
 
 pub(in crate::pretool) fn exact_safe_sequence(
@@ -91,45 +102,9 @@ pub(in crate::pretool) fn exact_safe_sequence(
     exact_model(model)
         && (cd_then_read_sequence(model, allow_git_helper_context, context)
             || and_chained_cd_reads(model, allow_git_helper_context, context)
+            || and_chained_cd_reads_before_report(model, allow_git_helper_context, context)
+            || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
             || created_file_probe(model, context))
-}
-
-/// `cd <a> && git status && cd <b> && git log -1 && cat README.md`: every
-/// run of steps between `cd`s is a read in the one directory it runs in.
-/// The Git floor makes the same split and probes each Git read there.
-fn and_chained_cd_reads(
-    model: &CanonicalCommandV1,
-    allow_git_helper_context: bool,
-    context: PathContext<'_>,
-) -> bool {
-    and_chained_cds(model, context).is_some_and(|parts| {
-        parts.iter().all(|(part, cwd)| {
-            let there = PathContext {
-                cwd: cwd.as_deref().or(context.cwd),
-                ..context
-            };
-            part.segments
-                .iter()
-                .all(|segment| read_step(part, segment, allow_git_helper_context, there))
-        })
-    })
-}
-
-/// A plain read a cd sequence may run: no directory change, and a GitHub
-/// read names its repository.
-fn read_step(
-    model: &CanonicalCommandV1,
-    segment: &CommandSegmentV1,
-    allow_git_helper_context: bool,
-    context: PathContext<'_>,
-) -> bool {
-    let executable = segment.executable.as_deref().map(executable_basename);
-    plain_segment(segment)
-        && !changes_directory(segment)
-        && (cwd_read_executable(segment.executable.as_deref())
-            || crate::pretool::version_probes::lone_probe_segment(segment))
-        && executable.is_some_and(|name| name != "gh" || selects_repository(segment))
-        && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
 }
 
 /// The verified directory a leading plain `cd <dir>` moves to.
@@ -150,13 +125,13 @@ fn leading_cd_target(model: &CanonicalCommandV1, context: PathContext<'_>) -> Op
     // Every caller judges reads only: the read sequences below, and the Git
     // floor and helper probe, which inspect each read where it runs. A plain
     // climb such as `cd ../app; git status` is proved for them.
-    crate::pretool::safe_reads::verified_cwd_target(target, context)
-        .or_else(|| crate::pretool::directory_targets::verified_climb_target(target, context))
-        .or_else(|| {
-            crate::pretool::directory_targets::notes::verified_note_directory_target(
-                target, context,
-            )
-        })
+    crate::pretool::directory_targets::quoted_brackets::verified_segment_cwd_target(
+        first, target, context,
+    )
+    .or_else(|| crate::pretool::directory_targets::verified_climb_target(target, context))
+    .or_else(|| {
+        crate::pretool::directory_targets::notes::verified_note_directory_target(target, context)
+    })
 }
 
 fn changes_directory(segment: &CommandSegmentV1) -> bool {
@@ -350,109 +325,29 @@ pub(in crate::pretool) fn nested_cd_proof(
     false
 }
 
-/// `[<steps> &&] cd <a> && <steps> && cd <b> && <steps>`: a chain joined
-/// only by `&&` and `|` that changes directory with two or more plain `cd`s,
-/// each joined to its neighbours with `&&`. Every step runs only once every
-/// step before it succeeded, so each run of steps between `cd`s runs in the
-/// directory the `cd`s before it entered, each target resolved from the one
-/// before. Returns those runs in order, each with its directory (`None` for
-/// the one the command started in) and without the `cd`s; they keep the
-/// original text and spans.
-pub(in crate::pretool) fn and_chained_cds(
+/// `cd <dir> && <steps>` joined only by `&&` and `|` with no other directory
+/// change: every step runs in `<dir>` or not at all. Returns the directory
+/// and the steps after the `cd`, which keep the original text and spans.
+pub(in crate::pretool) fn leading_and_cd_only(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
-) -> Option<Vec<(CanonicalCommandV1, Option<String>)>> {
-    if !exact_model(model) {
+) -> Option<(String, CanonicalCommandV1)> {
+    if !exact_model(model) || model.segments.len() < 2 {
         return None;
     }
     let separators = separators(model)?;
-    if !separators
-        .iter()
-        .all(|separator| matches!(separator.as_str(), "&&" | "|"))
-    {
-        return None;
-    }
-    let changes: Vec<usize> = model
-        .segments
-        .iter()
-        .enumerate()
-        .filter(|(_, segment)| changes_directory(segment))
-        .map(|(index, _)| index)
-        .collect();
-    if changes.len() < 2 {
-        return None;
-    }
-    let part = |range: std::ops::Range<usize>| {
-        let mut part = model.clone();
-        part.segments = model.segments[range].to_vec();
-        part
-    };
-    let mut parts = Vec::new();
-    let mut cwd: Option<String> = None;
-    let mut start = 0;
-    for index in changes {
-        if separators.get(index).map(String::as_str) != Some("&&")
-            || (index > 0 && separators[index - 1] != "&&")
-        {
-            return None;
-        }
-        if index > start {
-            parts.push((part(start..index), cwd.clone()));
-        }
-        let from = PathContext {
-            cwd: cwd.as_deref().or(context.cwd),
-            ..context
-        };
-        cwd = Some(leading_cd_target(&part(index..index + 1), from)?);
-        start = index + 1;
-    }
-    parts.push((part(start..model.segments.len()), cwd));
-    Some(parts)
-}
-
-fn cd_then_read_sequence(
-    model: &CanonicalCommandV1,
-    allow_git_helper_context: bool,
-    context: PathContext<'_>,
-) -> bool {
-    let Some(separators) = separators(model) else {
-        return false;
-    };
-    let leading_semicolon = separators.first().map(String::as_str) == Some(";");
-    if !(leading_semicolon
-        || (separators.first().map(String::as_str) == Some("&&")
-            && separators.iter().any(|separator| forks(separator))))
+    if separators.first().map(String::as_str) != Some("&&")
         || !separators
             .iter()
-            .all(|separator| matches!(separator.as_str(), "&&" | "|" | ";" | "||"))
+            .all(|separator| matches!(separator.as_str(), "&&" | "|"))
+        || model.segments[1..].iter().any(changes_directory)
     {
-        return false;
+        return None;
     }
-    let Some(cwd) = leading_cd_target(model, context) else {
-        return false;
-    };
-    let moved = PathContext {
-        cwd: Some(&cwd),
-        ..context
-    };
-    // The Git floor splits both forms and inspects each Git read in every
-    // directory it can run in, and the helper-configuration probe makes the
-    // same split, so a Git read that needs helper context keeps it here.
-    let mut after_fork = false;
-    model.segments[1..]
-        .iter()
-        .zip(&separators)
-        .all(|(segment, separator)| {
-            after_fork |= forks(separator);
-            read_step(model, segment, allow_git_helper_context, moved)
-                && (!after_fork
-                    || exact_safe_segment_with_context(
-                        model,
-                        segment,
-                        allow_git_helper_context,
-                        context,
-                    ))
-        })
+    let cwd = leading_cd_target(model, context)?;
+    let mut rest = model.clone();
+    rest.segments = model.segments[1..].to_vec();
+    Some((cwd, rest))
 }
 
 /// The trailing `rm` of a write probe that the native proof accepts: it

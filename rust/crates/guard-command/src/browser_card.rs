@@ -11,9 +11,13 @@
 //! targets exist; a choice that cannot run is never shown.
 
 use guard_contracts::{
-    BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1, BrowserCardRequestV1,
-    BrowserCardSiteV1, BrowserCardV1, BrowserInputPreviewClassV1, BrowserVerbV1,
+    provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
+    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardV1,
+    BrowserInputPreviewClassV1, BrowserVerbV1, ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS,
+    PROVIDER_CARD_MAX_ROWS,
 };
+
+use crate::browser_card_site;
 
 const AGENT_MAX_CHARS: usize = 48;
 const FALLBACK_AGENT: &str = "The agent";
@@ -146,6 +150,55 @@ fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
     }
 }
 
+/// The strength a row sorts by: a stale or missing answer counts as `unknown`.
+fn row_strength(row: &BrowserCardProviderFindingV1) -> u8 {
+    if row.state.is_fresh() {
+        row.verdict.strength()
+    } else {
+        ProviderVerdictV1::Unknown.strength()
+    }
+}
+
+/// The card's provider rows and how many are folded into "N more" (PRD 6.12, BP-T178).
+///
+/// Rows sort by verdict, strongest first, then verified publishers, then provider id, the order
+/// `guard_provider_integrations::compose` defines. A stale or missing answer counts as `unknown`.
+/// Placement never orders: neither a paid listing nor the order answers arrived in moves a row.
+/// The first [`PROVIDER_CARD_MAX_ROWS`] are shown. A provider can answer more than one capability,
+/// so the count is the providers whose every row was folded, not the folded rows. A row with a
+/// malformed provider id is dropped and extra reason labels are cut.
+pub fn ordered_findings(
+    findings: &[BrowserCardProviderFindingV1],
+) -> (Vec<BrowserCardProviderFindingV1>, usize) {
+    let mut rows: Vec<BrowserCardProviderFindingV1> = findings
+        .iter()
+        .filter(|row| provider_id_is_valid(&row.provider_id))
+        .cloned()
+        .map(|mut row| {
+            row.reason_labels.truncate(BROWSER_CARD_MAX_REASON_LABELS);
+            row
+        })
+        .collect();
+    rows.sort_by(|left, right| {
+        row_strength(right)
+            .cmp(&row_strength(left))
+            .then_with(|| right.publisher_verified.cmp(&left.publisher_verified))
+            .then_with(|| left.provider_id.cmp(&right.provider_id))
+            .then_with(|| right.state.is_fresh().cmp(&left.state.is_fresh()))
+            .then_with(|| right.verdict.strength().cmp(&left.verdict.strength()))
+    });
+    let folded = rows.split_off(rows.len().min(PROVIDER_CARD_MAX_ROWS));
+    let mut hidden: Vec<&str> = folded
+        .iter()
+        .map(|row| row.provider_id.as_str())
+        .filter(|id| !rows.iter().any(|shown| shown.provider_id == *id))
+        .collect();
+    hidden.sort_unstable();
+    hidden.dedup();
+    let more = hidden.len();
+    (rows, more)
+}
+
 /// Builds the approval card for one projected action.
 pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'static str> {
     let action = &request.action;
@@ -153,12 +206,14 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     let agent = agent_name(&request.agent);
     let origin = action.target.origin.as_deref().and_then(display_origin);
     let site = origin.as_deref().and_then(site_label);
+    let host = origin.as_deref().and_then(browser_card_site::origin_host);
     let mut risk_chips = Vec::with_capacity(action.sensitive_surface_flags.len());
     for flag in &action.sensitive_surface_flags {
         if !risk_chips.contains(flag) {
             risk_chips.push(*flag);
         }
     }
+    let (provider_findings, more_provider_findings) = ordered_findings(&request.provider_findings);
     let card = BrowserCardV1 {
         headline: headline(&agent, action.verb, site.as_deref()),
         verb: action.verb,
@@ -166,11 +221,19 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             origin,
             first_visit_in_task: request.first_visit_in_task,
             left_granted_site: request.left_granted_site,
+            registrable_domain: host
+                .as_deref()
+                .and_then(browser_card_site::registrable_domain),
+            address_flags: host
+                .as_deref()
+                .map(browser_card_site::address_flags)
+                .unwrap_or_default(),
         },
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),
         risk_chips,
-        provider_findings: Vec::new(),
+        provider_findings,
+        more_provider_findings,
         choices: vec![
             BrowserCardChoiceV1::AllowOnce,
             BrowserCardChoiceV1::AlwaysAllow,

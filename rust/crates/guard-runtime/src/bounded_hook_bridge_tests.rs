@@ -12,10 +12,12 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 use super::config::{daemon_start_command, MANAGED_MARKER};
+use super::pause::emergency_safe_response;
 use super::*;
-use crate::bounded_hook_bridge_render::Rendered;
 use crate::bounded_hook_bridge_render::NATIVE_HARNESSES;
-use crate::bounded_hook_bridge_render::{failure_output, failure_output_for, failure_payload};
+use crate::bounded_hook_bridge_render::{
+    event_pauses_when_unavailable, failure_output, failure_output_for, failure_payload,
+};
 use crate::claude_hook_bridge_fixture::{
     read_request, write_private, write_response, GuardHome, Request,
 };
@@ -46,25 +48,8 @@ fn failed(event_name: &str) -> Route {
     }
 }
 
-#[test]
-fn daemon_answers_render_as_python_renders_them() {
-    for case in vectors("render") {
-        let response = parsed(&text(&case, "response"));
-        let rendered = daemon_response_to_native(
-            response.as_dict().unwrap(),
-            &text(&case, "harness"),
-            &text(&case, "event"),
-            false,
-            None,
-        );
-        let expected = Rendered {
-            stdout: text(&case, "stdout"),
-            stderr: text(&case, "stderr"),
-            exit_code: i32::try_from(case["exit_code"].as_i64().unwrap()).unwrap(),
-        };
-        assert_eq!(rendered, Some(expected), "{case}");
-    }
-}
+#[path = "bounded_hook_bridge_render_contract_tests.rs"]
+mod render_contract;
 
 #[test]
 fn event_names_match_python() {

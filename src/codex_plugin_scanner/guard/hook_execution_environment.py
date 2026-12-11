@@ -6,10 +6,10 @@ import hashlib
 import json
 import os
 import re
+import string
 from collections.abc import Mapping
 
 HOOK_EXECUTION_ENVIRONMENT_KEY = "guard_execution_environment"
-MAX_STAMPED_HOOK_INPUT_BYTES = 1_000_000
 # Present-but-empty pager variables still select Git's pager (empty disables it).
 _PAGER_NAMES = ("GIT_PAGER", "PAGER")
 _GIT_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
@@ -23,6 +23,10 @@ LIBRARY_SEARCH_PATH_NAMES = (
     "DYLD_FALLBACK_FRAMEWORK_PATH",
 )
 _MAX_STAMPED_PATH_BYTES = 32 * 1024
+# Harness bookkeeping set part way through a session, which nothing executed
+# reads. Mirrors `HARNESS_BOOKKEEPING_ENV` in the native stamp, so a contained
+# run stamps the environment exactly as the hook bridge did.
+_HARNESS_BOOKKEEPING_NAMES = frozenset({"CURSOR_TRANSCRIPT_PATH"})
 # Git pages through `less` when no pager is configured, so an explicit `less`
 # adds no execution surface beyond the default. Only flags that take no
 # argument are accepted; -o/-O/-k/-T and similar name files. Cursor's agent
@@ -86,8 +90,19 @@ def cargo_home_default(home: str | None, cargo_home: str | None) -> bool:
     """
     if not cargo_home or not home:
         return False
-    home = home.rstrip("/")
-    return bool(home) and cargo_home.rstrip("/") == f"{home}/.cargo"
+    home, cargo_home = (_spelled(home), _spelled(cargo_home))
+    return bool(home) and cargo_home == f"{home}/.cargo"
+
+
+_ASCII_LOWERCASE = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _spelled(path: str) -> str:
+    """Windows spells a directory with either separator and any letter case."""
+    if os.name == "nt":
+        # ASCII letters only, as the native receiver and the Pi sender fold them.
+        return path.replace("\\", "/").rstrip("/").translate(_ASCII_LOWERCASE)
+    return path.rstrip("/")
 
 
 _INERT_GIT_CONFIG_KEYS = frozenset({"core.quotepath"})
@@ -135,7 +150,7 @@ def collect_hook_execution_environment() -> dict[str, object]:
     Native contracts own bounds validation. Withheld environment values cannot
     be recomputed by the receiver, and Unicode names are not silently dropped.
     """
-    active = {key: value for key, value in os.environ.items() if value}
+    active = {key: value for key, value in os.environ.items() if value and key not in _HARNESS_BOOKKEEPING_NAMES}
     stamp: dict[str, object] = {
         "path": os.environ.get("PATH", ""),
         "home": os.environ.get("HOME"),
@@ -157,16 +172,3 @@ def collect_hook_execution_environment() -> dict[str, object]:
     if git_config_environment_inert(os.environ):
         stamp["git_config_environment_inert"] = True
     return stamp
-
-
-def stamp_hook_input_text(text: str) -> str:
-    try:
-        payload = json.loads(text)
-    except (ValueError, TypeError):
-        return text
-    if not isinstance(payload, dict):
-        return text
-    payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
-    stamped = json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
-    # A near-limit input stays forwardable; the edge then treats context as unavailable.
-    return text if len(stamped) > MAX_STAMPED_HOOK_INPUT_BYTES else stamped

@@ -1,5 +1,6 @@
 //! Hook payload facts normalized by the native runtime.
 
+use guard_contracts::GuardHookReviewPayloadFactsV1;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -91,7 +92,12 @@ pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
 }
 
 pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
-    let event_name = availability_event(payload);
+    let worker_event_name = runtime_event(payload);
+    let event_name = if worker_event_name == "copilotPermissionRequest" {
+        "PermissionRequest"
+    } else {
+        &worker_event_name
+    };
     let compact: String = event_name
         .to_lowercase()
         .chars()
@@ -112,6 +118,7 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
             | "taskerror"
             | "sessionshutdown"
             | "permissiondenied"
+            | "postcompaction"
     ) {
         false
     } else {
@@ -123,17 +130,10 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     );
     json!({
         "event_name": event_name,
+        "worker_event_name": worker_event_name,
         "pauses": pauses,
         "permission_request": permission_request,
     })
-}
-
-fn availability_event(payload: &Map<String, Value>) -> String {
-    let mut event = runtime_event(payload);
-    if event == "copilotPermissionRequest" {
-        event = "PermissionRequest".to_owned();
-    }
-    event
 }
 
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
@@ -244,6 +244,41 @@ fn launch_target(
     format!("tool:{tool_name}")
 }
 
+pub(crate) fn receipt_only(payload: &Map<String, Value>) -> bool {
+    payload.get("guard_containment_receipt_only") == Some(&Value::Bool(true))
+}
+
+/// Edge reviews and claimed retries use the same artifact and launch identity.
+pub(crate) fn review_facts(
+    payload: &Map<String, Value>,
+    harness: &str,
+    result: Option<&Map<String, Value>>,
+) -> GuardHookReviewPayloadFactsV1 {
+    let input = tool_input(payload);
+    let command = command(payload, input.as_ref());
+    let tool_name = tool_name(payload);
+    let launch_target = launch_target(input.as_ref(), command.as_deref(), &tool_name);
+    let reason_code = result
+        .and_then(|result| result.get("reason_code"))
+        .and_then(Value::as_str);
+    let package_review_reason = reason_code
+        .filter(|_| {
+            result.is_some_and(crate::package_review_plan_op::settles)
+                && crate::package_review_plan_op::planned_shape(payload, reason_code).is_some()
+        })
+        .map(str::to_owned);
+    GuardHookReviewPayloadFactsV1 {
+        artifact_id: format!("{harness}:native-pretool:{tool_name}"),
+        connector_candidate: command.is_some()
+            && crate::connector_setup::is_non_recognition(reason_code),
+        is_command: command.is_some(),
+        receipt_only: receipt_only(payload),
+        package_review_reason,
+        tool_name,
+        launch_target,
+    }
+}
+
 pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, String> {
     if request.schema != REQUEST_SCHEMA
         || request.request_id.is_empty()
@@ -255,6 +290,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
         .payload
         .as_object()
         .ok_or_else(|| "hook_payload_facts_payload_invalid".to_owned())?;
+    let harness = payload.get("_guard_hook_harness").and_then(Value::as_str);
     let input = tool_input(payload);
     let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);
@@ -272,6 +308,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
             "command": command,
             "tool_name": tool_name.clone(),
             "launch_target": launch_target(input.as_ref(), command.as_deref(), &tool_name),
+            "artifact_id": harness.map(|harness| format!("{harness}:native-pretool:{tool_name}")),
         },
     });
     let encoded = serde_json::to_vec(&response)

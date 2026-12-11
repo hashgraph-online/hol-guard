@@ -29,6 +29,8 @@ one that maps to `unknown`, and one each for a refused key (`401`), rate limitin
 body and a malformed body. The format is described in
 `rust/crates/guard-provider-integrations/src/conformance_fixtures.rs`, and
 `tests/fixtures/provider_integrations/exampleshield/` is a complete example.
+`hol-guard extensions generate --provider --from manifest --input <manifest> --output <recordings>`
+drafts the full set from the manifest; replace each placeholder body with a real response.
 
 Run the checks on your manifest with the released CLI from a checkout of this repository:
 
@@ -58,3 +60,8 @@ Include the new binding file in the same pull request.
 
 This directory ships in the wheel under
 `codex_plugin_scanner/guard/contracts/data/provider_integrations/contributions`.
+
+The native runtime embeds each manifest at build time. Add a line for the file to `SHIPPED` in
+`rust/crates/guard-runtime/src/provider_integration_shipped.rs` in the same pull request; a test
+fails when a manifest here is missing from that list. A `verified` claim is honoured only for ids
+in that module's `VERIFIED` list, which maintainers own.

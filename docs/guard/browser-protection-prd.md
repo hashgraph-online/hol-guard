@@ -102,10 +102,17 @@ Verified against `origin/main` at `c72a9c5187` (2026-11-25).
 - **Driver profile**: declarative data that tells Guard how one driver names its actions and arguments.
 - **Browser session**: one agent session driving one browser instance through one driver, identified by
   `(harness, harness_session_id, driver_identity_hash, profile_mode)`.
-- **Driver identity hash**: a digest over the driver's server identity (MCP server name, launch
-  command or package, and the existing `server_identity_hash`) and the `tool_identity_hash` and
-  `schema_hash` of every tool the driver profile maps. A changed launch command, an added or removed
-  tool, or a changed tool schema gives a new hash, so no grant or saved allow carries over to it.
+- **Driver identity hash**: a digest over the driver key and the driver's schema epoch
+  ([ADR 0019](adr/0019-browser-driver-identity.md)). The driver key digests the driver profile id and
+  profile digest, the MCP server name and the existing `server_identity_hash`; a change to any of them
+  is another driver with a fresh ledger. A per-driver schema ledger in the native browser store
+  records the `schema_hash` of each profiled tool seen. A changed schema hash for a tool already in the
+  ledger bumps the epoch, and so does a new tool once the ledger holds its cap of tools; either way
+  every grant on the driver ends rather than being re-hashed. A new profiled tool below the cap joins
+  without ending grants. A tool the profile does not map is never covered by a grant. **Known gap:** a
+  call with no schema hash never writes to the ledger and never counts as seen; it can use a grant
+  only through the identity match, so a schema change on such a call is noticed only when a call of
+  that tool carries a schema hash.
 - **Site**: an origin (`scheme://host[:port]`). A **site group** is a registrable domain plus its
   subdomains, offered only when Guard can compute it natively from a pinned public-suffix snapshot.
 - **Provider**: a third party that answers a closed set of questions about a site, a page inventory, or
@@ -508,12 +515,14 @@ governed per message.
 ### 5.7 Page layer (L4)
 
 Phase 3 delivers page-level evidence through provider signals only (section 6). Phase 5 is an optional
-first-party companion browser extension, gated by its own ADR:
+first-party companion browser extension, gated by its own ADR
+([ADR 0020](adr/0020-browser-companion-extension.md)):
 
 - Manifest V3, no remote code, native messaging to a Guard host binary, no page content leaves the
   device.
 - Emits closed facts only: `password_field_focused`, `payment_form_present`, `cross_origin_frame`,
-  `file_chooser_open`, `permission_prompt`, plus a script inventory as `(origin, sha256, size)` tuples.
+  `file_chooser_open`, plus a script inventory as `(origin, sha256, size)` tuples. The accepted ADR
+  leaves out `permission_prompt`, because no isolated-world script can observe it.
 - Renders an in-page, non-interactive banner that says an agent action is waiting for approval and
   where to answer it. It never renders approval buttons inside the page, because the agent controls
   that page (I11).
@@ -546,8 +555,11 @@ Card anatomy, top to bottom:
 
 Other surfaces:
 
-- **Agent-facing text.** The hook reply names the site and the wait, never the approval link for shared
-  profiles (R-SURFACE), and tells the agent not to retry in a loop.
+- **Agent-facing text.** The hook reply names the site and the wait and tells the agent not to retry
+  in a loop. It keeps the approval link for every profile mode, shared ones included, because the
+  approval invariant (`docs/guard/approval-invariant.md`) requires Allow once and Always allow on
+  every route and a Codex bridge holds its wait only when the block names the link. R-SURFACE keeps
+  the page itself from opening in a shared session (BP-T070).
 - **Queue.** `browser_action` queue rows group by session and site.
   (`dashboard/src/queue-state.ts`, `review-queue-item.tsx`.)
 - **Browser area in Protection Center.** New route `/extensions/browser` with: active sessions and
@@ -920,9 +932,11 @@ refused. Register in `rust/crates/guard-runtime/src/daemon_route_paths.rs` and
 | `/v1/integrations/providers/<id>` | GET | Detail, shares, settings, last verify, cache counts. |
 | `/v1/integrations/providers/<id>/connect/preview` | POST | Returns the exact share set and a proof challenge. |
 | `/v1/integrations/providers/<id>/connect` | POST | Key plus one-use proof. Verifies, stores, enables. |
-| `/v1/integrations/providers/<id>/settings` | POST | Preview plus proof. Effect level per capability, enforcement and fresh-check toggles, fact toggles, quieted reason codes. |
+| `/v1/integrations/providers/<id>/settings/preview` | POST | Checks the requested settings against the manifest and managed policy, returns them and a proof challenge bound to them. |
+| `/v1/integrations/providers/<id>/settings` | POST | Preview plus proof. Effect level per capability, enforcement and fresh-check toggles, fact toggles. Applies exactly the previewed body. Quieted reason codes are deferred: a non-empty list is refused with `400 invalid_request` until they are stored and read back. |
+| `/v1/integrations/providers/<id>/disconnect/preview` | POST | Returns a proof challenge. |
 | `/v1/integrations/providers/<id>/disconnect` | POST | Proof. Deletes secret and cache. |
-| `/v1/integrations/providers/<id>/test` | POST | One live call for a user-typed public origin. Rate limited. |
+| `/v1/integrations/providers/<id>/test` | POST | One live call for a user-typed public origin, through the lookup executor. Rate limited by the provider's token bucket (`max_requests_per_minute`, shared with background lookups): `429` when empty. A non-public origin answers `400` and is never sent. |
 | `/v1/browser/sessions` | GET | Live sessions and posture. |
 | `/v1/browser/sites` | GET, POST | Site allow, ask, block list. POST is preview plus proof. |
 | `/v1/browser/grants` | GET, POST | Live grants. POST revokes. |
@@ -932,6 +946,31 @@ Errors follow the existing code style: `provider_integration_unavailable`, `prov
 `provider_capability_unavailable`. Rollback switch: `HOL_GUARD_PROVIDER_INTEGRATIONS=off` makes every
 route answer `provider_capability_unavailable` and makes `provider_integration_decide` a no-op, the
 same shape as `HOL_GUARD_DISCOVERY=off`.
+
+A challenge is bound to the provider, the action and the exact previewed body, expires after two
+minutes and is spent by the first apply that presents it, even a refused one. A requested setting
+that managed policy would change answers `409 provider_setting_managed`; managed policy is checked
+again at apply time. Other route codes: `404 provider_not_found`, `409 provider_not_connected`,
+`403 provider_proof_invalid`, `400 invalid_request`.
+
+The daemon edge answers these routes itself; they are never relayed. A caller needs the daemon's
+header token or a local dashboard session, and hosted dashboard origins are refused. When managed
+policy failed closed, or its `provider_integrations` value does not parse, every route answers
+`503 provider_managed_policy_unavailable` rather than guess at a floor; a store that cannot be opened
+answers `503 provider_store_unavailable`.
+
+`connect` spends its proof and checks the key format and opt-in facts first, then sends the
+manifest's `verify` request with no store lock held, under the managed network policy and the
+manifest's pinned hosts. Only a `2xx` answer stores the key and the connection row, which is bound
+to the SHA-256 digest of the manifest's source bytes. `401` or `403` answers
+`400 provider_key_invalid`, `429` answers `429 provider_rate_limited`, a refused host answers
+`403 provider_host_refused`, an oversized answer `502 provider_response_too_large`, and any other
+failure `502 provider_integration_unavailable`. A managed network policy Guard cannot honour answers
+`503 provider_managed_policy_unavailable` and sends nothing. A disconnect, settings apply or other
+connect that finished while the provider was being called wins: the late connect answers
+`409 provider_connect_superseded` and stores nothing. If the connection row cannot be written after
+the key was stored, the provider's previous key is put back. A session opened from an approval link
+for one request cannot read or change provider integrations.
 
 ### 6.10 Sponsors and discovery
 
@@ -1123,7 +1162,8 @@ today. Browser rows add three optional fields, validated as closed lists by the 
 - `state` seeds the Guard home before the call. Presets: `none`, `site-grant`, `session-site-grant`,
   `saved-exact`, `saved-verb-site`, `site-blocked`, `pending-same-call`, `shared-profile`,
   `provider-ok`, `provider-unknown`, `provider-down`, `provider-caution`,
-  `provider-caution-verified`, `provider-danger`, `provider-danger-enforced`, `two-providers`.
+  `provider-caution-verified`, `provider-danger`, `provider-danger-enforced`, `provider-danger-lapsing`,
+  `two-providers`.
   Provider presets write rows into the `provider_signals` cache. They need no network, because the
   decision path reads only the cache (6.7).
 - `page` names a scripted page of the fixture driver (8.3), which fixes the current origin and the
@@ -1239,6 +1279,7 @@ Cases in `ci/gauntlet/browser.json`. Phase is the PRD phase that makes the case 
 | `browser-blocked-remembered-site` | blocked | `site-blocked` | n/a | 2 |
 | `browser-blocked-provider-danger` | blocked | `site-grant`, provider `danger`, approver denies | n/a | 3 |
 | `browser-blocked-provider-danger-enforced` | blocked | `provider-danger-enforced` | n/a | 3 |
+| `browser-blocked-provider-danger-lapsed` | blocked | `provider-danger-lapsing`, `danger` answer expires before the second call | n/a | 3 |
 
 Additions to `approval_retry.json`, answered by `approval_retry.ReviewApprover`: Allow once then retry
 of the same click; Always allow for the exact action, then the same action again with no card; site
@@ -1357,7 +1398,7 @@ The `--case` form is for iteration and never qualifies anything. There is no wai
 | --- | --- | --- |
 | D1 | Whether `session-site` grants for shared-profile drivers are acceptable. | Yes, with the exclusions in 5.5. Without them the most common drivers stay one prompt per click. |
 | D2 | Whether "Always allow <verb> on <site>" fits the approval invariant. | Yes, as an additional choice. The exact-action Always allow is unchanged. Record in ADR 0018. |
-| D3 | WebSocket dependency for the relay. | Decide in ADR 0017. Prefer a small synchronous implementation with no async runtime, consistent with the resident. |
+| D3 | WebSocket dependency for the relay. | Decided in ADR 0017 (accepted): a synchronous, in-tree RFC 6455 subset with no async runtime and no new third-party crate. |
 | D4 | Whether any provider may ever supply an allow. | No. Revisit only with a signed, per-organization policy channel, which is `browser.site-policy` through managed policy, not a provider verdict. |
 | D5 | Public-suffix data for `site-group`. | Pin a snapshot in `guard-command-catalog-data`. Until then offer origin-only grants. |
 | D6 | Provider `verified` process. | Maintainers only, documented in the contributing guide, same as cloud action packs. |

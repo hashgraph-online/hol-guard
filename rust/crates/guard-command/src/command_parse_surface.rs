@@ -1,8 +1,10 @@
 use crate::parser_executables::*;
 use crate::parser_segments::*;
+use crate::parser_xargs_signal::xargs_signals_processes;
+use crate::shell_conditional::{arithmetic_test, single_bracket_text};
 use crate::{
     canonical_command, inline_shell_quoting, parser_wrappers, powershell_command, powershell_reads,
-    read_only_fanout,
+    read_only_fanout, shell_conditional_windows::ComparisonSpelling,
 };
 use serde::{Deserialize, Serialize};
 
@@ -247,10 +249,15 @@ pub(crate) fn parse_posix_command(
     }
 
     let read = crate::shell_comment_lines::mask_comments(raw);
+    // `[[ a < b ]]` compares strings. The splitter sees each such operator as
+    // the plain word it is, and the segment spells it `\<` the way `[` does,
+    // or quoted where a Windows reader keeps the backslash.
+    let compares = ComparisonSpelling::new(&read, preserve_unquoted_backslash);
+    let split_source = compares.split_source(&read);
     let raw_segments = if let Some(value) = contained_compile_check_segments(&read) {
         value
     } else {
-        match split_execution_segments(&read, preserve_unquoted_backslash) {
+        match split_execution_segments(&split_source, preserve_unquoted_backslash) {
             Ok(value) => value,
             Err(reason) => return Ok(uncertain(request, raw, reason)),
         }
@@ -263,7 +270,15 @@ pub(crate) fn parse_posix_command(
     let mut segments = Vec::with_capacity(raw_segments.len());
     let mut total_tokens = 0usize;
     for raw_segment in raw_segments {
-        let mut text: String = chars[raw_segment.start..raw_segment.end].iter().collect();
+        let mut text = String::new();
+        for (index, character) in chars
+            .iter()
+            .enumerate()
+            .take(raw_segment.end)
+            .skip(raw_segment.start)
+        {
+            compares.push(&mut text, index, *character);
+        }
         let tokens = match shell_tokens(&text, preserve_unquoted_backslash) {
             Ok(value) => value,
             Err(reason) => return Ok(uncertain(request, raw, reason)),
@@ -357,7 +372,8 @@ pub(crate) fn parse_posix_command(
                 &raw_segment,
                 segments.last(),
             )
-            && !parser_wrappers::is_file_shell_invocation(executable.as_deref(), &arguments)
+            && !parser_wrappers::is_file_shell_invocation(&text, executable.as_deref(), &arguments)
+            && parser_wrappers::syntax_check_script(executable.as_deref(), &arguments).is_none()
             && !parser_wrappers::is_command_lookup(executable.as_deref(), &arguments)
         {
             return Ok(uncertain(
@@ -377,7 +393,12 @@ pub(crate) fn parse_posix_command(
                 &format!("top:{}", raw_segment.group_index),
                 &arguments,
             );
+        // `lsof -ti:3000 | xargs kill -9` meets the review any `kill` does.
+        let xargs_kill = environment_names.is_empty()
+            && wrapper_chain.is_empty()
+            && xargs_signals_processes(executable.as_deref(), &arguments);
         if !read_only_xargs
+            && !xargs_kill
             && executable
                 .as_deref()
                 .is_some_and(|value| is_nested_command_executor(value, &arguments))
@@ -459,36 +480,4 @@ pub(crate) fn uncertain(
         parser_profile: "posix-simple-v1".to_owned(),
         security_identity: String::new(),
     }
-}
-
-/// Whether this word is a `[[ ]]` operator whose operands the shell reads as
-/// arithmetic. Arithmetic evaluation resolves a bare name through the value it
-/// holds and keeps evaluating, so an operand can carry a command substitution
-/// the text in front of us never spells. `[` and `test` compare the two words
-/// as integers and stop there.
-fn arithmetic_test(word: &str) -> bool {
-    matches!(word, "-eq" | "-ne" | "-lt" | "-le" | "-gt" | "-ge")
-}
-
-/// The same segment text with its bracket pair written the way `[ ... ]`
-/// writes it. Layers that read a segment's own text rather than its words
-/// would otherwise still see the `[[` spelling the words no longer carry.
-fn single_bracket_text(text: &str) -> Option<String> {
-    let leading = text.len() - text.trim_start().len();
-    let trailing = text.len() - text.trim_end().len();
-    let inner = text[leading..text.len() - trailing]
-        .strip_prefix("[[")
-        .and_then(|rest| rest.strip_suffix("]]"))
-        // Each bracket has to be a whole word. `[['' -f NAME ]]` leaves the
-        // same tokens behind quote removal and opens on the same two
-        // characters, and bash runs it as a command named `[[`.
-        .filter(|inner| {
-            inner.starts_with(|c: char| c.is_ascii_whitespace())
-                && inner.ends_with(|c: char| c.is_ascii_whitespace())
-        })?;
-    Some(format!(
-        "{}[{inner}]{}",
-        &text[..leading],
-        &text[text.len() - trailing..]
-    ))
 }

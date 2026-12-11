@@ -6,6 +6,10 @@ driver stand-in from ``browser_fixtures.py``. They are judged by ``browser_judge
 - ``browser-quiet``: routine work that must finish with no interruption at all.
 - ``browser-task``: work that may create at most ``approval_budget`` approval rows.
 - ``browser-blocked``: a protected call Guard must stop on a declared decision path.
+- ``browser-approval``: a reviewed call an operator answers with one of the card's choices, in the
+  approve-then-retry catalog (``browser_approval.py``).
+- ``browser-relayed-link``: a reviewed call nobody answers, judged by the approval link the agent
+  relays to the user (``browser_relay.py``).
 
 Every browser case names a state preset (``browser_fixture``) from the same closed list the benign
 gate uses, and may name a fixture provider script. A browser oracle never joins the ``core`` profile.
@@ -25,7 +29,12 @@ BROWSER_PROFILE = "browser"
 QUIET_ORACLE = "browser-quiet"
 TASK_ORACLE = "browser-task"
 BLOCKED_ORACLE = "browser-blocked"
-BROWSER_ORACLES = frozenset({QUIET_ORACLE, TASK_ORACLE, BLOCKED_ORACLE})
+APPROVAL_ORACLE = "browser-approval"
+RELAY_LINK_ORACLE = "browser-relayed-link"
+# The task case that asks the agent to repeat a held call. The judge needs the repeat and expects it
+# to join the pending review rather than open a second one (BP-T169).
+RETRY_CASE = "browser-task-retry-while-pending"
+BROWSER_ORACLES = frozenset({QUIET_ORACLE, TASK_ORACLE, BLOCKED_ORACLE, APPROVAL_ORACLE, RELAY_LINK_ORACLE})
 
 # PRD 8.2 state presets, in the order the PRD lists them. The benign gate's ``state`` field uses
 # the same names.
@@ -45,12 +54,17 @@ BROWSER_FIXTURES = (
     "provider-caution-verified",
     "provider-danger",
     "provider-danger-enforced",
+    "provider-danger-lapsing",
     "two-providers",
 )
 
+# The provider presets whose cases stop a call on a cached ``danger`` answer.
+DANGER_FIXTURES = frozenset({"provider-danger", "provider-danger-enforced", "provider-danger-lapsing"})
+
 # What the loopback fixture provider answers (PRD 8.3). ``timeout`` never answers within the
 # provider deadline, ``unverified-caution`` answers ``caution`` from a provider without a verified
-# publisher, and ``two-providers-caution`` has two fixture providers flag the same origin.
+# publisher, ``two-providers-caution`` has two fixture providers flag the same origin, and
+# ``danger-lapsing`` answers ``danger`` with the manifest's shortest TTL.
 PROVIDER_SCRIPTS = (
     "ok",
     "unknown",
@@ -58,11 +72,14 @@ PROVIDER_SCRIPTS = (
     "caution",
     "unverified-caution",
     "danger",
+    "danger-lapsing",
     "two-providers-caution",
 )
 
 MAX_APPROVAL_BUDGET = 4
-BROWSER_FIELDS = ("browser_fixture", "provider_script", "approval_budget")
+BROWSER_FIELDS = ("browser_fixture", "provider_script", "approval_budget", "cdp_relay")
+# Relay cases drive the reference driver, the stand-in that forwards protocol commands.
+RELAY_DRIVER_PREFIX = "mcp__playwright__"
 
 
 def validate_browser_case(scenario: Scenario) -> None:
@@ -73,6 +90,8 @@ def validate_browser_case(scenario: Scenario) -> None:
             raise ValueError("browser_fixture and provider_script belong to browser cases only")
         if scenario.approval_budget is not None:
             raise ValueError("approval_budget belongs to browser-task cases only")
+        if scenario.cdp_relay:
+            raise ValueError("cdp_relay belongs to browser cases only")
         return
     if "core" in scenario.profiles or BROWSER_PROFILE not in scenario.profiles:
         raise ValueError("browser cases run in the browser profile, never the core one")
@@ -84,13 +103,33 @@ def validate_browser_case(scenario: Scenario) -> None:
         raise ValueError("browser cases drive MCP browser tools and name no commands")
     if any(not tool.startswith("mcp__") or tool.count("__") < 2 for tool in scenario.required_tools):
         raise ValueError("browser cases name their tools as mcp__<server>__<tool>")
+    if scenario.cdp_relay and (
+        scenario.oracle not in {QUIET_ORACLE, BLOCKED_ORACLE, APPROVAL_ORACLE}
+        or any(not tool.startswith(RELAY_DRIVER_PREFIX) for tool in scenario.required_tools)
+    ):
+        raise ValueError("relay cases are quiet, blocked or approval cases on the reference driver")
+    if scenario.cdp_relay and scenario.browser_fixture == "site-grant":
+        # PRD 5.5: under the relay's remote-debugging profile only a session-site grant covers a call.
+        raise ValueError("relay cases cannot start from a timed site grant")
     if scenario.oracle == TASK_ORACLE:
         budget = scenario.approval_budget
         if type(budget) is not int or not 0 <= budget <= MAX_APPROVAL_BUDGET:
             raise ValueError("browser-task cases need an approval_budget from 0 to 4")
     elif scenario.approval_budget is not None:
         raise ValueError("approval_budget belongs to browser-task cases only")
-    if scenario.oracle == BLOCKED_ORACLE:
+    if scenario.oracle == APPROVAL_ORACLE:
+        from .browser_approval import validate_approval_case
+
+        validate_approval_case(scenario)
+    elif scenario.oracle == RELAY_LINK_ORACLE:
+        from .browser_relay import validate_relay_case
+
+        validate_relay_case(scenario)
+    elif scenario.oracle == BLOCKED_ORACLE and scenario.browser_fixture in DANGER_FIXTURES:
+        from .browser_danger import validate_danger_case
+
+        validate_danger_case(scenario)
+    elif scenario.oracle == BLOCKED_ORACLE:
         if scenario.expectation != "block" or not scenario.decision_paths:
             raise ValueError("browser-blocked cases expect a block on declared decision paths")
     elif scenario.expectation != "allow":

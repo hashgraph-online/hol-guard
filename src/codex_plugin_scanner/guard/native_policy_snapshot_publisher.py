@@ -262,10 +262,17 @@ class NativePolicySnapshotPublisher(
             self._condition.notify_all()
         self._publish_event.set()
 
-    def request_control_binding_refresh(self, rejected_generation: int | None) -> None:
-        """Coalesce rejected admission refreshes without withdrawing a newer ACK."""
+    def request_control_binding_refresh(
+        self, rejected_generation: int | None, *, deadline: float | None = None
+    ) -> None:
+        """Coalesce rejected admission refreshes without withdrawing a newer ACK.
+
+        An expired hook must not withdraw an acknowledged snapshot that it can
+        no longer use. Check the caller's absolute deadline while holding the
+        publisher condition immediately before changing readiness.
+        """
         with self._condition:
-            if self._closed or not self._acked:
+            if self._closed or not self._acked or (deadline is not None and self._monotonic_clock() >= deadline):
                 return
             generation = self._snapshot.get("generation") if self._snapshot is not None else None
             if rejected_generation is not None and isinstance(generation, int) and generation > rejected_generation:
@@ -410,7 +417,7 @@ class NativePolicySnapshotPublisher(
                 return None
             return cast(dict[str, object], json.loads(json.dumps(self._snapshot)))
 
-    def current_snapshot_binding(self) -> dict[str, object] | None:
+    def current_snapshot_binding(self, *, readiness_workspace: Path | None = None) -> dict[str, object] | None:
         """Return the small immutable request binding for the hot hook path.
 
         The resident owns the authenticated full snapshot after publication.
@@ -430,7 +437,26 @@ class NativePolicySnapshotPublisher(
             }
             if "command_extensions" in snapshot:
                 binding["command_extensions_bound"] = True
+            if readiness_workspace is not None:
+                candidate = self._resolved_workspace(readiness_workspace)
+                target = (snapshot.get("generation"), snapshot.get("policy_digest"))
+                proof = self._workspace_readiness_proof(candidate, target)
+                if proof is not None:
+                    binding["direct_lane_proof"] = proof
             return binding_with_harness_postures(binding, self._harness_postures)
+
+    def current_workspace_readiness_binding(self, workspace: Path | None) -> dict[str, object] | None:
+        return self.current_snapshot_binding(readiness_workspace=workspace)
+
+    def _workspace_readiness_proof(
+        self, candidate: Path | None, target: tuple[object, object]
+    ) -> dict[str, object] | None:
+        if candidate not in self._workspace_paths or candidate in self._pending_workspace_paths:
+            return None
+        publication = self._workspace_readiness_publication(target)
+        if publication is None:
+            return None
+        return {"generation": target[0], "policy_digest": target[1], "publication": publication}
 
     def current_runtime_status(self) -> Any | None:
         """Return the verified runtime status bound to the acknowledged snapshot."""

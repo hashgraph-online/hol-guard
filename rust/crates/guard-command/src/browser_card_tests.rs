@@ -1,6 +1,7 @@
 use guard_contracts::{
-    BrowserCardChoiceV1, BrowserCardRequestV1, BrowserCardV1, BrowserIntentV1,
-    BrowserMcpArgumentsV1, BrowserMcpDisplayIntentV1, BrowserMcpRequestV1, BrowserMcpResultV1,
+    BrowserCardChoiceV1, BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardV1,
+    BrowserIntentV1, BrowserMcpArgumentsV1, BrowserMcpDisplayIntentV1, BrowserMcpRequestV1,
+    BrowserMcpResultV1, ProviderCapabilityV1, ProviderSignalStateV1, ProviderVerdictV1,
 };
 use serde_json::Value;
 
@@ -233,4 +234,151 @@ fn a_bad_action_inside_a_display_request_fails_the_request() {
         evaluate_browser_mcp(&display).err(),
         Some("browser_action_wrong_version")
     );
+}
+
+fn finding(
+    verdict: ProviderVerdictV1,
+    state: ProviderSignalStateV1,
+    id: &str,
+) -> BrowserCardProviderFindingV1 {
+    BrowserCardProviderFindingV1 {
+        provider_id: id.into(),
+        provider_name: "ExampleShield".into(),
+        capability: ProviderCapabilityV1::OriginReputation,
+        verdict,
+        state,
+        reason_labels: vec!["One".into(), "Two".into(), "Three".into(), "Four".into()],
+        observed_at_ms: 1_000,
+        sponsored: false,
+        publisher_verified: false,
+        quiet_offers: Vec::new(),
+    }
+}
+
+#[test]
+fn the_card_orders_provider_rows_after_its_own_facts() {
+    let mut request = first_valid_request();
+    let own = browser_card(&request).expect("card");
+    request.provider_findings = vec![
+        finding(
+            ProviderVerdictV1::Unknown,
+            ProviderSignalStateV1::Unavailable,
+            "provider.alpha",
+        ),
+        finding(
+            ProviderVerdictV1::Ok,
+            ProviderSignalStateV1::Fresh,
+            "provider.bravo",
+        ),
+        finding(
+            ProviderVerdictV1::Danger,
+            ProviderSignalStateV1::Fresh,
+            "provider.charlie",
+        ),
+        finding(
+            ProviderVerdictV1::Danger,
+            ProviderSignalStateV1::Fresh,
+            "provider.",
+        ),
+    ];
+    let card = browser_card(&request).expect("card");
+    let order: Vec<&str> = card
+        .provider_findings
+        .iter()
+        .map(|row| row.provider_id.as_str())
+        .collect();
+    assert_eq!(
+        order,
+        ["provider.charlie", "provider.bravo", "provider.alpha"]
+    );
+    assert!(card
+        .provider_findings
+        .iter()
+        .all(|row| row.reason_labels.len() == 3));
+    // Guard's own facts and choices are unchanged by provider rows.
+    assert_eq!(card.risk_chips, own.risk_chips);
+    assert_eq!(card.headline, own.headline);
+    assert_eq!(card.choices, own.choices);
+    assert!(card.keeps_approval_invariant());
+    assert_eq!(card.more_provider_findings, 0);
+}
+
+#[test]
+fn four_providers_show_three_rows_and_one_more_whatever_the_placement() {
+    let fresh = ProviderSignalStateV1::Fresh;
+    let mut rows = vec![
+        finding(ProviderVerdictV1::Caution, fresh, "provider.delta"),
+        finding(ProviderVerdictV1::Ok, fresh, "provider.alpha"),
+        finding(ProviderVerdictV1::Danger, fresh, "provider.charlie"),
+        finding(ProviderVerdictV1::Caution, fresh, "provider.bravo"),
+    ];
+    // A paid listing never moves a row; a verified publisher leads among equal verdicts.
+    rows[1].sponsored = true;
+    rows[0].publisher_verified = true;
+    let mut request = first_valid_request();
+    for rotation in 0..rows.len() {
+        let mut placed = rows.clone();
+        placed.rotate_left(rotation);
+        request.provider_findings = placed;
+        let card = browser_card(&request).expect("card");
+        let order: Vec<&str> = card
+            .provider_findings
+            .iter()
+            .map(|row| row.provider_id.as_str())
+            .collect();
+        assert_eq!(
+            order,
+            ["provider.charlie", "provider.delta", "provider.bravo"],
+            "rotation {rotation}"
+        );
+        assert_eq!(card.more_provider_findings, 1);
+        let json = serde_json::to_value(&card).unwrap();
+        assert_eq!(json["more_provider_findings"], 1);
+    }
+    let own = browser_card(&first_valid_request()).expect("card");
+    let json = serde_json::to_value(&own).unwrap();
+    assert!(
+        json.get("more_provider_findings").is_none(),
+        "a card with nothing folded carries no count"
+    );
+}
+
+#[test]
+fn more_counts_hidden_providers_not_capability_rows() {
+    let fresh = ProviderSignalStateV1::Fresh;
+    let two_capabilities = |verdict: ProviderVerdictV1, id: &str| {
+        let mut row = finding(verdict, fresh, id);
+        row.capability = ProviderCapabilityV1::SitePolicy;
+        [finding(verdict, fresh, id), row]
+    };
+    let mut request = first_valid_request();
+    // Alpha's second row is folded, but alpha already has a row on the card.
+    let [alpha, alpha_site] = two_capabilities(ProviderVerdictV1::Danger, "provider.alpha");
+    let mut alpha_site = alpha_site;
+    alpha_site.verdict = ProviderVerdictV1::Unknown;
+    request.provider_findings = vec![
+        alpha,
+        alpha_site,
+        finding(ProviderVerdictV1::Caution, fresh, "provider.bravo"),
+        finding(ProviderVerdictV1::Ok, fresh, "provider.charlie"),
+    ];
+    let card = browser_card(&request).expect("card");
+    assert_eq!(card.provider_findings.len(), 3);
+    assert_eq!(card.more_provider_findings, 0);
+    // Delta and echo are folded with two rows each: two providers, not four rows.
+    request.provider_findings.truncate(1);
+    request.provider_findings.extend([
+        finding(ProviderVerdictV1::Caution, fresh, "provider.bravo"),
+        finding(ProviderVerdictV1::Ok, fresh, "provider.charlie"),
+    ]);
+    request.provider_findings.extend(two_capabilities(
+        ProviderVerdictV1::Unknown,
+        "provider.delta",
+    ));
+    request.provider_findings.extend(two_capabilities(
+        ProviderVerdictV1::Unknown,
+        "provider.echo",
+    ));
+    let card = browser_card(&request).expect("card");
+    assert_eq!(card.more_provider_findings, 2);
 }

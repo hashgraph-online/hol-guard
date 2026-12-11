@@ -11,9 +11,9 @@ use windows_permissions::SecurityDescriptor;
 
 use super::file_identity::file_information;
 use super::private_files::{
-    create_private_file as create_path_private_file, mark_handle_for_delete, open_directory_bound,
-    open_inspect_private_file, open_raw, open_raw_directory_bound, open_rename_directory,
-    rename_into_directory, validate_handle, verify_private_file,
+    create_private_file as create_path_private_file, delete_if_content, mark_handle_for_delete,
+    open_directory_bound, open_inspect_private_file, open_raw, open_raw_directory_bound,
+    open_rename_directory, rename_into_directory, validate_handle, verify_private_file,
 };
 use super::MAX_PATH;
 
@@ -77,6 +77,15 @@ impl PrivateDirectoryBinding {
         validate_handle(&file, false)?;
         verify_private_file(&file)?;
         Ok(file)
+    }
+
+    /// Delete a private child only if its open handle contains the expected bytes.
+    pub fn delete_private_file_if_content(
+        &self,
+        name: &OsStr,
+        expected: &[u8],
+    ) -> io::Result<bool> {
+        delete_if_content(&self.child_path(name)?, expected)
     }
 
     /// Atomically replace a child with an already-written private file.

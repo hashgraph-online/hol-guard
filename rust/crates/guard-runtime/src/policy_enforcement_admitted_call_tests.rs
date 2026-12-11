@@ -123,6 +123,7 @@ fn own_approval_wait_passes_the_subprocess_floor() {
         inspection_review(),
         false,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(held.decision, "deny");
@@ -132,6 +133,7 @@ fn own_approval_wait_passes_the_subprocess_floor() {
         &json!({}),
         inspection_review(),
         true,
+        None,
         None,
     )
     .unwrap();
@@ -150,6 +152,7 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
         other,
         true,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(held.decision, "deny");
@@ -162,6 +165,7 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
         &json!({}),
         sensitive,
         true,
+        None,
         None,
     )
     .unwrap();
@@ -447,4 +451,46 @@ fn guards_own_safety_guide_output_is_not_held_by_the_subprocess_floor() {
         &request
     ));
     let _ = std::fs::remove_dir_all(home);
+}
+
+/// An MCP call the user approved (Allow once, Always allow or a site grant)
+/// ran because of that approval; the unreviewed-tool setting that sent it to
+/// review may not withhold its clean output again. A secret in the output
+/// still holds, and so does a block setting.
+#[test]
+fn an_approved_mcp_call_output_is_not_held_by_the_mcp_tool_review() {
+    let with_setting = |action: &str| {
+        let mut reviewed = policy("allow");
+        reviewed
+            .risk_actions
+            .insert("mcp_dangerous_tool".into(), action.into());
+        snapshot(reviewed)
+    };
+    let mut request = post_request(json!({
+        "tool_use_id": "call-browser",
+        "tool_name": "mcp__playwright__browser_navigate",
+        "tool_input": {"url": "https://docs.example.test/guide"},
+        "tool_response": "Navigated to the guide page."
+    }));
+    request.harness = "claude-code".into();
+    let review = with_setting("review");
+    let unapproved = post_with(&review, &request, approved(false));
+    assert_eq!(unapproved.decision, "deny");
+    assert_eq!(unapproved.reason_code, "native_policy_review_required");
+    assert_eq!(
+        post_with(&review, &request, approved(true)).decision,
+        "allow"
+    );
+    let inspection_only = PostAdmission {
+        approved: false,
+        inspection: true,
+    };
+    assert_eq!(
+        post_with(&review, &request, inspection_only).decision,
+        "deny"
+    );
+    assert_eq!(
+        post_with(&with_setting("block"), &request, approved(true)).decision,
+        "deny"
+    );
 }

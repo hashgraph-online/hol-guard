@@ -102,3 +102,26 @@ fn text_joined_to_a_shell_parameter_stays_flagged() {
         assert!(credential_assignment(&line), "{line}");
     }
 }
+
+#[test]
+fn a_reference_inside_an_inline_code_span_is_not_a_token() {
+    for text in [
+        "Release workflows write ``//registry.npmjs.org/:_authToken=${NPM_TOKEN}``\n",
+        "Add `//registry.npmjs.org/:_authToken=${NPM_TOKEN}` to `.npmrc`.\n",
+        "write ``//registry.npmjs.org/:_authToken=${NPM_TOKEN}`` into ``.npmrc`` first\n",
+    ] {
+        assert!(!npm_token_flagged(text), "{text:?}");
+    }
+}
+
+#[test]
+fn a_backtick_the_line_never_opened_still_joins_a_literal() {
+    for text in [
+        format!("//registry.npmjs.org/:_authToken=${{NPM_TOKEN}}`{SAMPLE}`\n"),
+        format!("``//registry.npmjs.org/:_authToken=${{NPM_TOKEN}}``{SAMPLE}\n"),
+        format!("`//registry.npmjs.org/:_authToken=${{NPM_TOKEN}}``{SAMPLE}`\n"),
+        format!("//registry.npmjs.org/:_authToken=${{NPM_TOKEN}}` || '{SAMPLE}'\n"),
+    ] {
+        assert!(npm_token_flagged(&text), "{text:?}");
+    }
+}

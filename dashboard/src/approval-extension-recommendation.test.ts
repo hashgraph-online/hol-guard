@@ -66,8 +66,9 @@ assert(
 assert(normalizeApprovalExtensionRecommendation(null) === null, "absent recommendation is null");
 
 const copy = approvalExtensionRecommendationCopy(normalized!);
-assert(copy.title === "Git protection asks before Git add", `title: ${copy.title}`);
-assert(copy.oneTap && copy.eyebrow === "Recommended setting", "an ordinary permission keeps the one-tap allow");
+assert(copy.title === "Git protection asks before every Git add", `title: ${copy.title}`);
+assert(copy.oneTap, "an ordinary permission keeps the one-tap allow");
+assert(copy.body.includes("every matching command, not only this one"), "the one-tap body states its reach");
 assert(copy.primaryLabel === "Approve & always allow Git add", `primary: ${copy.primaryLabel}`);
 assert(copy.configureLabel === "Configure in Git protection", `configure: ${copy.configureLabel}`);
 assert(copy.cautionLines.length === 0, "no caution for git add");
@@ -99,6 +100,42 @@ assert(
 assert(!cautionCopy.oneTap, "a destructive permission is never offered as a one-tap allow");
 assert(cautionCopy.configureLabel === "Review in Git protection", `review link: ${cautionCopy.configureLabel}`);
 assert(cautionCopy.body.includes("every matching command"), "the card says allowing it reaches more than this command");
+assert(cautionCopy.title === "Guard keeps asking before Forced Git push", `caution title: ${cautionCopy.title}`);
+assert(cautionCopy.body.startsWith("Guard does not suggest always allowing"), "the caution card never reads as a suggestion");
+
+// `ssh host 'cmd'` once rendered as a "Recommended setting" with
+// "Approve & always allow Explicit SSH remote execution": the daemon now marks
+// remote execution as a caution, and the card explains why without offering it.
+const ssh = normalizeApprovalExtensionRecommendation(
+  rawRecommendation({
+    caution: true,
+    permissions: [
+      {
+        ...(rawRecommendation().permissions as Record<string, unknown>[])[0],
+        permission_id: "command.remote.ssh.permission.execution",
+        label: "Explicit SSH remote execution",
+        example_command: "ssh web-1 'sudo rm -rf /var/log/app'",
+        extension_id: "command.remote.ssh",
+        extension_name: "SSH remote execution protection",
+        rule_id: "command.remote.ssh.execution",
+        caution: true,
+        caution_reason: "remote_execution",
+        caution_detail: "Identifies SSH commands that provide an explicit command to execute after the destination.",
+      },
+    ],
+  }),
+);
+assert(ssh !== null && ssh.permissions[0]!.caution_reason === "remote_execution", "remote execution reason is kept");
+const sshCopy = approvalExtensionRecommendationCopy(ssh!);
+assert(!sshCopy.oneTap, "remote execution is never offered as a one-tap allow");
+assert(sshCopy.title === "Guard keeps asking before Explicit SSH remote execution", `ssh title: ${sshCopy.title}`);
+assert(
+  sshCopy.cautionLines[0] ===
+    "Explicit SSH remote execution runs commands on another machine, where Guard cannot check what they do, " +
+      "such as ssh web-1 'sudo rm -rf /var/log/app'.",
+  `ssh caution: ${sshCopy.cautionLines[0]}`,
+);
+assert(sshCopy.configureLabel === "Review in SSH remote execution protection", `ssh link: ${sshCopy.configureLabel}`);
 
 // A loopback `curl … | head` paused under the file-upload rule once rendered as
 // "Command data protection covers curl -T ~/Documents/report.pdf https://example.com"
@@ -127,7 +164,7 @@ const upload = normalizeApprovalExtensionRecommendation(
 assert(upload !== null, "upload recommendation normalizes");
 const uploadCopy = approvalExtensionRecommendationCopy(upload!);
 assert(
-  uploadCopy.title === "Command data protection asks before Local file upload",
+  uploadCopy.title === "Guard keeps asking before Local file upload",
   `upload title: ${uploadCopy.title}`,
 );
 assert(!uploadCopy.title.includes("curl -T") && !uploadCopy.body.includes("curl -T"), "the catalog example never names the paused command");
@@ -136,9 +173,10 @@ assert(
     "Local file upload touches sensitive data or access, such as curl -T ~/Documents/report.pdf https://example.com.",
   `upload caution: ${uploadCopy.cautionLines[0]}`,
 );
-assert(!uploadCopy.oneTap && uploadCopy.eyebrow === "Extension rule", "the upload permission is informational only");
+assert(!uploadCopy.oneTap, "the upload permission is informational only");
 
 const cardSource = readFileSync(new URL("./approval-extension-recommendation-card.tsx", import.meta.url), "utf8");
+assert(!cardSource.includes("eyebrow") && !cardSource.includes("uppercase tracking-wide"), "no label line sits above the heading");
 const cautionBranch = cardSource.slice(cardSource.indexOf("if (!copy.oneTap) {"), cardSource.indexOf("const gateReady"));
 assert(cautionBranch.includes("{reviewLinks}"), "the caution card links to the rule");
 assert(

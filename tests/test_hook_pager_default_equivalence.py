@@ -11,10 +11,9 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_execution_environment import (
-    HOOK_EXECUTION_ENVIRONMENT_KEY,
     LIBRARY_SEARCH_PATH_NAMES,
+    collect_hook_execution_environment,
     pager_default_equivalent,
-    stamp_hook_input_text,
 )
 from tests import pi_extension_support as pi_extension_source
 
@@ -62,37 +61,26 @@ def test_python_sender_agrees_on_default_equivalent_pagers(
 ) -> None:
     _set_pagers(monkeypatch, pager)
 
-    stamped = json.loads(stamp_hook_input_text(json.dumps({"hook_event_name": "PreToolUse"})))
-    context = stamped[HOOK_EXECUTION_ENVIRONMENT_KEY]
+    context = collect_hook_execution_environment()
 
     assert pager_default_equivalent(pager) is expected
     assert context["pager_disabled"] is context["git_pager_disabled"] is expected
-
-
-def test_stamp_keeps_near_limit_input_forwardable() -> None:
-    text = json.dumps({"hook_event_name": "PreToolUse", "tool_input": {"command": "x" * 999_800}})
-
-    assert stamp_hook_input_text(text) == text
 
 
 def test_python_sender_keeps_present_but_empty_pager_names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_PAGER", "")
     monkeypatch.setenv("PAGER", "delta")
 
-    contexts = [
-        json.loads(stamp_hook_input_text("{}"))[HOOK_EXECUTION_ENVIRONMENT_KEY],
-    ]
-    for context in contexts:
-        assert "GIT_PAGER" in context["environment_names"]
-        assert "PAGER" in context["environment_names"]
-        assert context["git_pager_disabled"] is True
-        assert context["pager_disabled"] is False
-    assert len({tuple(c["environment_names"]) for c in contexts}) == 1
-    assert len({c["environment_digest"] for c in contexts}) == 1
+    context = collect_hook_execution_environment()
+    assert "GIT_PAGER" in context["environment_names"]
+    assert "PAGER" in context["environment_names"]
+    assert context["git_pager_disabled"] is True
+    assert context["pager_disabled"] is False
 
     monkeypatch.delenv("GIT_PAGER")
-    unset = json.loads(stamp_hook_input_text("{}"))[HOOK_EXECUTION_ENVIRONMENT_KEY]
+    unset = collect_hook_execution_environment()
     assert "GIT_PAGER" not in unset["environment_names"]
+    assert unset["environment_digest"] == context["environment_digest"]
 
 
 def _pi_execution_environment(tmp_path: Path, env: dict[str, str]) -> dict[str, object]:
@@ -127,7 +115,7 @@ def test_pi_sender_keeps_present_but_empty_pager_names(
     env = dict(os.environ)
 
     pi = _pi_execution_environment(tmp_path, env)
-    python = json.loads(stamp_hook_input_text("{}"))[HOOK_EXECUTION_ENVIRONMENT_KEY]
+    python = collect_hook_execution_environment()
 
     assert "GIT_PAGER" in pi["environment_names"]
     assert pi["git_pager_disabled"] is True
@@ -152,9 +140,7 @@ def test_all_senders_stamp_the_same_loader_search_paths(
     monkeypatch.setenv("LD_PRELOAD", "/synthetic/preload.so")
     expected = {"LD_LIBRARY_PATH": "/usr/local/cuda/lib64:/usr/lib"}
 
-    contexts = [
-        json.loads(stamp_hook_input_text("{}"))[HOOK_EXECUTION_ENVIRONMENT_KEY],
-    ]
+    contexts = [collect_hook_execution_environment()]
     if shutil.which("node") is not None:
         contexts.append(_pi_execution_environment(tmp_path, dict(os.environ)))
     for context in contexts:

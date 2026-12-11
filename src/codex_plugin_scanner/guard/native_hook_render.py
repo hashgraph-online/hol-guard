@@ -10,12 +10,10 @@ returns ``None``; nothing is ever rendered in Python.
 
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -23,6 +21,13 @@ from uuid import uuid4
 from . import native_hook_availability as _native_hook_availability
 from .native_context import _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
+from .native_hook_exact_command import (
+    NativeExactCommandBlockResult,
+    native_allowed_exact_command_block_response,
+    native_exact_command_block_response,
+)
+from .native_hook_render_cli import native_cli_hook_emit
+from .native_hook_render_posture import native_evaluation_has_terminal_policy_action, native_recording_only_for_binding
 from .native_store_policy import _payload
 
 if TYPE_CHECKING:
@@ -42,6 +47,7 @@ _CURSOR_ROUTE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # The bridge kinds carry the whole daemon reply they render, which may be as
 # large as a native response, so they ask for the same larger budget.
 _DAEMON_REPLY_MAX_REQUEST_BYTES = 4 * 1024 * 1024
+_EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024 - 64 * 1024
 _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS = 0.25
 _LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
@@ -111,6 +117,12 @@ def native_unavailable_event_response(
     guard_home: Path | None = None,
     deadline: float | None = None,
     record_post_tool_activity: bool = False,
+    record_pre_tool_activity: bool = False,
+    include_structured_outage: bool = False,
+    reason_code: str | None = None,
+    reason: str | None = None,
+    prompt_reason: str | None = None,
+    watch_continue: bool = False,
 ) -> dict[str, object] | None:
     """Ask Rust for the canonical event and its outage response.
 
@@ -118,13 +130,26 @@ def native_unavailable_event_response(
     evidence admission. Python only decodes this transport envelope.
     """
 
+    params: dict[str, object] = {
+        "payload": dict(payload),
+        "record_post_tool_activity": record_post_tool_activity,
+    }
+    if record_pre_tool_activity:
+        params["record_pre_tool_activity"] = True
+    if include_structured_outage:
+        params["include_structured_outage"] = True
+    if reason_code is not None:
+        params["reason_code"] = reason_code
+    if reason is not None:
+        params["reason"] = reason
+    if prompt_reason is not None:
+        params["prompt_reason"] = prompt_reason
+    if watch_continue:
+        params["watch_continue"] = True
     rendered = native_render_cli(
         "unavailable_event",
         harness,
-        {
-            "payload": dict(payload),
-            "record_post_tool_activity": record_post_tool_activity,
-        },
+        params,
         guard_home=guard_home,
         deadline=deadline,
     )
@@ -135,11 +160,16 @@ def native_unavailable_event_response(
     response = document.get("response")
     if not isinstance(event_name, str) or not event_name or not isinstance(response, Mapping):
         return None
-    return {
+    result: dict[str, object] = {
         "event_name": event_name,
         "response": {str(key): value for key, value in response.items()},
         "activity_recorded": document.get("activity_recorded") is True,
     }
+    if document.get("watch_continue") is True:
+        result["watch_continue"] = True
+    if include_structured_outage and isinstance(outage := document.get("structured_outage"), dict):
+        result["structured_outage"] = outage
+    return result
 
 
 def native_render_cli(
@@ -149,7 +179,7 @@ def native_render_cli(
     *,
     guard_home: Path | None = None,
     deadline: float | None = None,
-) -> tuple[str, dict[str, object] | None] | None:
+) -> tuple[str, dict[str, object] | None] | tuple[str, dict[str, object] | None, str] | None:
     """Render the in-process CLI hook outcome; ``None`` when the resident cannot answer.
 
     ``kind`` is ``cli_response`` or ``cli_document``. The result is the outcome
@@ -176,11 +206,21 @@ def native_render_cli(
         "hermes_bridge",
         "muse_bridge",
         "saved_approval",
+        "exact_command_block",
         "package_review_settle",
         "review_reuse",
         "unavailable_event",
     }:
-        payload = _render_payload(wire, guard_home, deadline, max_request_bytes=_DAEMON_REPLY_MAX_REQUEST_BYTES)
+        payload = _render_payload(
+            wire,
+            guard_home,
+            deadline,
+            max_request_bytes=(
+                _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES
+                if kind == "exact_command_block"
+                else _DAEMON_REPLY_MAX_REQUEST_BYTES
+            ),
+        )
     elif kind in {"availability_response", "fail_closed_verdict"}:
         payload = _render_payload(
             wire,
@@ -195,7 +235,11 @@ def native_render_cli(
     if payload is None or outcome not in {"document", "silent", "fallback"}:
         return None
     document = payload.get("response")
-    return str(outcome), dict(document) if isinstance(document, dict) else None
+    rendered = (str(outcome), dict(document) if isinstance(document, dict) else None)
+    native_policy_status = payload.get("native_policy_status")
+    if kind == "structured_outage" and isinstance(native_policy_status, str):
+        return (*rendered, native_policy_status)
+    return rendered
 
 
 def native_cursor_shell_route(
@@ -262,39 +306,20 @@ def native_saved_decision_response(
     native_result: Mapping[str, object],
     workspace: Path | None,
     deadline: float | None = None,
+    payload: Mapping[str, object] | None = None,
+    home_dir: Path | None = None,
 ) -> dict[str, object] | None:
     if token is None:
         return None
-    return _saved_approval_response(
-        store,
-        harness,
-        native_result,
-        workspace,
-        deadline,
-        {"check": "action", "artifact_id": artifact_id, "token": token},
-    )
-
-
-def native_exact_command_block_response(
-    store: object,
-    *,
-    harness: str,
-    command: str | None,
-    native_result: Mapping[str, object],
-    workspace: Path | None,
-    edge_hint: object = None,
-    deadline: float | None = None,
-) -> dict[str, object] | None:
-    if command is None or edge_hint is False:
-        return None
-    return _saved_approval_response(
-        store,
-        harness,
-        native_result,
-        workspace,
-        deadline,
-        {"check": "command", "command": command, "edge_hint": edge_hint},
-    )
+    selector: dict[str, object] = {"check": "action", "artifact_id": artifact_id, "token": token}
+    if payload is not None and native_result.get("reason_code") == "native_mcp_tool_review":
+        # The resident derives a site grant's selectors from the hook itself (BP-T065), reading
+        # the launch from the hook's home when no lane binds one.
+        selector.update(payload=dict(payload), review=dict(native_result))
+        if home_dir is not None:
+            selector["home_dir"] = str(home_dir)
+    answer = _saved_approval_response(store, harness, native_result, workspace, deadline, selector)
+    return answer if isinstance(answer, dict) else None
 
 
 def _saved_approval_response(
@@ -304,7 +329,10 @@ def _saved_approval_response(
     workspace: Path | None,
     deadline: float | None,
     selector: dict[str, object],
-) -> dict[str, object] | None:
+    *,
+    render_kind: str = "saved_approval",
+    include_exact_command_facts: bool = False,
+) -> dict[str, object] | NativeExactCommandBlockResult | None:
     from .hook_review.hook_fail_closed import fail_closed_pre_tool
 
     home = getattr(store, "guard_home", None)
@@ -322,10 +350,18 @@ def _saved_approval_response(
     }
 
     def request() -> dict[str, object] | None:
-        rendered = native_render_cli("saved_approval", harness, inputs, guard_home=home, deadline=deadline)
+        rendered = native_render_cli(render_kind, harness, inputs, guard_home=home, deadline=deadline)
         return rendered[1] if rendered is not None else None
 
     answer = request()
+    if include_exact_command_facts and answer is None:
+        return NativeExactCommandBlockResult(None, False, False)
+    preflight_facts_available = (
+        include_exact_command_facts and isinstance(answer, dict) and answer.get("facts_available") is True
+    )
+    preflight_command_available = (
+        include_exact_command_facts and isinstance(answer, dict) and answer.get("command_available") is True
+    )
     if answer is not None and answer.get("needs_lookup") is True:
         inputs["verdict"] = dict(native_result)
         try:
@@ -344,99 +380,22 @@ def _saved_approval_response(
                 "local_once_integrity_key_id": evidence.local_once_integrity_key_id,
             }
         answer = request()
+    if include_exact_command_facts:
+        if answer is None:
+            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
+            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
+        facts_available = answer.get("facts_available")
+        command_available = answer.get("command_available")
+        if not isinstance(facts_available, bool) or not isinstance(command_available, bool):
+            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
+            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
+        value = answer.get("value")
+        response = dict(value) if isinstance(value, dict) else None
+        return NativeExactCommandBlockResult(response, facts_available, command_available)
     if answer is None:
-        return fail_closed_pre_tool(harness)
+        return fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
     value = answer.get("value")
     return dict(value) if isinstance(value, dict) else None
-
-
-def native_cli_hook_emit(
-    harness: str,
-    response: Mapping[str, object],
-    *,
-    event_name: str,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-    bridge: bool = False,
-    document: bool = False,
-) -> dict[str, object] | None:
-    """Read a daemon answer the way ``hol-guard hook`` prints it.
-
-    ``harness`` is canonical. A bridge-rendered harness gets ``stdout``,
-    ``stderr`` and ``exit_code``; any other gets the ``policy_action`` its
-    exit status follows. ``bridge`` asks for the bounded bridge's output for
-    every harness, which is what that bridge prints. ``document`` also asks
-    a harness outside the bridges for the redacted document it prints, as
-    ``stdout``, and the ``exit_code`` it exits with; the resident shortens
-    this process's home directory in it. A resident that predates
-    ``document`` answers without ``stdout``. ``None`` when the resident
-    cannot answer, so the caller fails closed rather than reading the answer here. The answer
-    travels as compact JSON so the resident reads the exact text Python would
-    have printed, lone surrogates included. ``deadline`` is the hook's
-    absolute ``time.monotonic()`` budget; the render gets only what remains.
-    """
-
-    try:
-        response_json = json.dumps(dict(response), ensure_ascii=True, separators=(",", ":"))
-    except (TypeError, ValueError):
-        return None
-    params: dict[str, object] = {"event_name": event_name, "response_json": response_json}
-    if guard_home is not None:
-        # The store this command reads. An authority block's recovery line
-        # names it, so a person pasting the command repairs this install and
-        # not whichever one the bare command would find.
-        params["guard_home"] = str(guard_home)
-    if bridge:
-        params["bridge"] = True
-    if document:
-        params["document"] = True
-        with suppress(RuntimeError):
-            params["home_dir"] = str(Path.home())
-    rendered = native_render_cli("cli_hook_emit", harness, params, guard_home=guard_home, deadline=deadline)
-    return rendered[1] if rendered is not None else None
-
-
-def native_evaluation_has_terminal_policy_action(
-    harness: str,
-    evaluation: Mapping[str, object],
-    *,
-    guard_home: Path | None = None,
-) -> bool | None:
-    """Whether an approval could still change this evaluation; ``None`` when unavailable.
-
-    A ``block`` or ``sandbox-required`` policy action is terminal: no answer a
-    user gives can lift it, so the caller does not open an approval flow for
-    it. Ranking those actions is the resident's own verdict about the
-    evaluation it produced, so Python asks rather than re-reads it.
-    """
-
-    params: dict[str, object] = {"evaluation": {"artifacts": evaluation.get("artifacts")}}
-    rendered = native_render_cli("terminal_policy_action", harness, params, guard_home=guard_home)
-    if rendered is None or rendered[1] is None:
-        return None
-    value = rendered[1].get("value")
-    return value if isinstance(value, bool) else None
-
-
-def native_recording_only_for_binding(
-    binding: Mapping[str, object] | None,
-    harness: object,
-    *,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-) -> bool:
-    """Whether the resident reads this acknowledged binding as recording only.
-
-    The resident reads the snapshot mode and the per-harness posture map. A
-    resident that cannot answer reads as ``False``: the call is then treated as
-    enforcing, so an unanswered question stops a call rather than letting it
-    record.
-    """
-
-    params: dict[str, object] = {"binding": None if binding is None else dict(binding), "harness": harness}
-    rendered = native_render_cli("binding_recording_only", "codex", params, guard_home=guard_home, deadline=deadline)
-    value = rendered[1].get("value") if rendered is not None and rendered[1] is not None else None
-    return value is True
 
 
 def native_render_pre_tool(
@@ -447,12 +406,10 @@ def native_render_pre_tool(
     return _render({"kind": "pre_tool", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
 
 
-def native_render_accepted_allow(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
+def native_render_containment_review(
+    harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object] | None:
-    """Render an accepted saved-approval allow with its reuse status in Rust."""
-
-    return _render({"kind": "accepted_allow", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
+    return _render({"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
 
 
 def native_render_recording_only_pre_tool(
@@ -519,11 +476,13 @@ def native_render_fail_closed_response(
 
 __all__ = [
     "HOOK_RENDER_FEATURE",
+    "NativeExactCommandBlockResult",
+    "native_allowed_exact_command_block_response",
     "native_cli_hook_emit",
     "native_evaluation_has_terminal_policy_action",
+    "native_exact_command_block_response",
     "native_hook_availability",
     "native_recording_only_for_binding",
-    "native_render_accepted_allow",
     "native_render_cli",
     "native_render_fail_closed_response",
     "native_render_fail_closed_verdict",

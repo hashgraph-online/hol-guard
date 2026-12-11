@@ -11,9 +11,9 @@ from codex_plugin_scanner.guard.hook_execution_environment import (
     LIBRARY_SEARCH_PATH_NAMES,
     collect_hook_execution_environment,
 )
+from codex_plugin_scanner.guard.hook_review.hook_worker_native import _edge_harness_response
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_raw_hook_native
 from codex_plugin_scanner.guard.native_hook_render import canonical_hook_event_name
-from codex_plugin_scanner.guard.native_route_receipt import native_hook_route
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
@@ -93,6 +93,26 @@ def test_execution_lookup_context_is_feature_gated_and_omits_environment_values(
     arguments["payload"]["guard_execution_environment"] = None
     unavailable = json.loads(_encode_hook_envelope(**arguments, execution_context_supported=True))
     assert "execution_environment" not in unavailable["source"]
+
+
+def test_post_tool_activity_can_be_requested_without_a_receipt():
+    from codex_plugin_scanner.guard.native_hook_edge import _encode_hook_envelope
+
+    encoded = _encode_hook_envelope(
+        payload={"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}},
+        harness="codex",
+        event="PostToolUse",
+        guard_home=Path("/guard"),
+        home_dir=Path("/home/test"),
+        cwd=Path("/workspace"),
+        source_ref_external_allowed=False,
+        deadline_budget_ms=500,
+        snapshot={"generation": 1},
+        record_activity=True,
+    )
+    envelope = json.loads(encoded)
+    assert envelope["record_activity"] is True
+    assert "record_receipt" not in envelope
 
 
 def _edge_result() -> dict[str, object]:
@@ -248,6 +268,32 @@ def test_edge_decoder_reads_whether_a_saved_block_may_name_the_command(hint: obj
     assert _decode_edge(edge) == (edge if accepted else None)
 
 
+def test_edge_decoder_accepts_a_rust_transition_observation_stamp() -> None:
+    observation = {"operation_id": "op", "request_id": "request", "observation": None}
+    edge = {**_edge_result(), "transition_hook_observation": observation}
+    assert _decode_edge(edge) == edge
+
+
+@pytest.mark.parametrize("value", ("observation", []))
+def test_edge_decoder_rejects_a_malformed_transition_observation_stamp(value: object) -> None:
+    assert _decode_edge({**_edge_result(), "transition_hook_observation": value}) is None
+
+
+def test_harness_response_forwards_only_the_rust_transition_observation() -> None:
+    edge = {
+        "harness_response": {"decision": "allow"},
+        "transition_hook_observation": {
+            "operation_id": "op",
+            "request_id": "request",
+            "observation": {"schema": "hol-guard.transition-hook-observation.v1", "request_id": "request"},
+        },
+    }
+    assert _edge_harness_response(edge)["guard_transition_observation"] == {
+        "schema": "hol-guard.transition-hook-observation.v1",
+        "request_id": "request",
+    }
+
+
 _EVIDENCE = {"policy_binding_valid": True, "binding": "binding", "token": None, "once_only_reason": "reason"}
 
 
@@ -351,7 +397,6 @@ def test_raw_hook_bridge_refuses_a_resident_whose_edge_does_not_check_itself(
         policy_snapshot={"generation": 1},
     )
     assert result is None
-    assert native_hook_route() == "native_fail_safe"
     assert not calls
 
 
@@ -519,9 +564,9 @@ def test_a_custom_rule_check_gets_its_own_allowance_past_the_review_deadline(
     assert captured["deadline_monotonic"] == deadline + (5.0 if rules else 0.0)
 
 
-@pytest.mark.parametrize("advertised", (False, True))
+@pytest.mark.parametrize(("advertised", "facts"), [(False, False), (True, False), (True, True)])
 def test_a_review_evidence_request_needs_a_resident_that_proves_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, advertised: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, advertised: bool, facts: bool
 ) -> None:
     # The daemon reads a review's approval binding only from the edge, so a
     # resident without that proof cannot answer a tool call at all.
@@ -546,6 +591,7 @@ def test_a_review_evidence_request_needs_a_resident_that_proves_it(
             "edge-local-cli-rule-v1",
             "edge-local-cli-rule-stamp-v1",
             *(["edge-review-evidence-v1"] if advertised else []),
+            *(["edge-review-payload-facts-v1"] if facts else []),
         ),
     )
     monkeypatch.setattr(
@@ -579,11 +625,12 @@ def test_a_review_evidence_request_needs_a_resident_that_proves_it(
             "exact_action_control_digest": "d" * 64,
         },
     )
-    if not advertised:
+    if not (advertised and facts):
         assert captured == {}
         return
     rules = json.loads(captured["payload"])["local_cli_rules"]
     assert rules["exact_action_control_digest"] == "d" * 64
+    assert rules["review_payload_facts"] is True
 
 
 def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) -> dict[str, object]:
@@ -610,6 +657,7 @@ def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) 
             "native-resident-client-v1",
             "pre-tool-generic-authority-v1",
             "git-execution-context-v1",
+            "edge-pre-tool-activity-record-v1",
             *features,
         ),
     )
@@ -635,7 +683,12 @@ def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) 
 
 
 def _sent_envelope(
-    tmp_path: Path, captured: dict[str, object], *, observe_local_cli: bool = False, record_receipt: bool = False
+    tmp_path: Path,
+    captured: dict[str, object],
+    *,
+    observe_local_cli: bool = False,
+    record_receipt: bool = False,
+    record_pre_tool_activity: bool = False,
 ) -> dict[str, object]:
     assert (
         review_raw_hook_native(
@@ -651,6 +704,7 @@ def _sent_envelope(
             policy_snapshot={"generation": 1},
             observe_local_cli=observe_local_cli,
             record_receipt=record_receipt,
+            record_pre_tool_activity=record_pre_tool_activity,
         )
         == _edge_result()
     )
@@ -672,20 +726,25 @@ def test_the_envelope_asks_for_an_edge_option_only_when_the_caller_does(
     assert sent.get(option) is (asked or None)
 
 
-@pytest.mark.parametrize("option", ["record_activity", "record_pre_tool_activity"])
-@pytest.mark.parametrize("record_receipt", [True, False])
-def test_the_envelope_asks_the_edge_for_the_activity_only_with_its_receipt(
+@pytest.mark.parametrize(
+    ("record_receipt", "record_pre_tool_activity"),
+    [(False, False), (True, False), (False, True), (True, True)],
+)
+def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    option: str,
     record_receipt: bool,
+    record_pre_tool_activity: bool,
 ) -> None:
-    asked = record_receipt
     captured = _advertise(tmp_path, monkeypatch)
-    sent = _sent_envelope(tmp_path, captured, record_receipt=record_receipt)
-    # The activity rides behind the receipt the resident queues, so a daemon
-    # that records the receipt itself also records the activity.
-    assert sent.get(option) is (asked or None)
+    sent = _sent_envelope(
+        tmp_path,
+        captured,
+        record_receipt=record_receipt,
+        record_pre_tool_activity=record_pre_tool_activity,
+    )
+    assert sent.get("record_activity") is (record_receipt or None)
+    assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
 
 
 @pytest.mark.parametrize(

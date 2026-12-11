@@ -57,7 +57,7 @@ const MAX_LABEL_CHARS: usize = 120;
 const MAX_EXAMPLE_CHARS: usize = 160;
 
 /// Risk classes whose rules call for a caution before an Allow.
-const CAUTION_RISK_CLASSES: [&str; 8] = [
+const CAUTION_RISK_CLASSES: [&str; 9] = [
     "credential_exfiltration",
     "data_flow_exfiltration",
     "destructive",
@@ -66,6 +66,7 @@ const CAUTION_RISK_CLASSES: [&str; 8] = [
     "financial_transaction",
     "local_secret_read",
     "policy_bypass",
+    "remote_execution",
 ];
 
 /// Every authority health the control runtime reports.
@@ -414,10 +415,46 @@ fn layer_states(layers: &[ExtensionControlLayer], kind: ControlLayerKind) -> Sta
 /// the class never says the word, as `SCP overwrite command` does not.
 const DESTRUCTIVE_ACTION_WORDS: [&str; 2] = ["destructive", "overwrite"];
 
+/// Words an action class uses for running commands on another machine.
+const REMOTE_EXECUTION_ACTION_WORDS: [&str; 2] = ["remote execution", "remote shell"];
+
+/// Extensions whose execution rules always reach another machine.
+const REMOTE_EXTENSION_PREFIX: &str = "command.remote.";
+
+/// Whether allowing the permission lets agents run commands on another
+/// machine. Those commands run where no local Guard protection can see them,
+/// so the recommendation never offers a one-tap Allow for them.
+fn runs_remote_commands(permission: &CatalogPermission, rules: &[&CatalogRule]) -> bool {
+    let has_risk = |wanted: &str| {
+        rules
+            .iter()
+            .any(|rule| rule.risk_classes.iter().any(|risk| risk == wanted))
+    };
+    if has_risk("remote_execution") {
+        return true;
+    }
+    if permission.extension_id.starts_with(REMOTE_EXTENSION_PREFIX) && has_risk("execution") {
+        return true;
+    }
+    permission
+        .action_classes
+        .iter()
+        .chain(rules.iter().flat_map(|rule| rule.action_classes.iter()))
+        .map(|action_class| action_class.to_ascii_lowercase())
+        .any(|action_class| {
+            REMOTE_EXECUTION_ACTION_WORDS
+                .iter()
+                .any(|word| action_class.contains(word))
+        })
+}
+
 /// Why an Allow deserves a caution, from the permission and the rules it gates.
 fn caution_reason(permission: &CatalogPermission, rules: &[&CatalogRule]) -> Option<&'static str> {
     if permission.risk_tier == "critical" || rules.iter().any(|rule| rule.severity == "critical") {
         return Some("critical");
+    }
+    if runs_remote_commands(permission, rules) {
+        return Some("remote_execution");
     }
     if permission
         .family

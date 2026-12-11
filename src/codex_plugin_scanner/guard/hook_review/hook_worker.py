@@ -38,7 +38,6 @@ from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_adapter import hook_adapter_memo
 from ..native_hook_edge import review_raw_hook_native
-from ..native_payload_facts import native_hook_event
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
 from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIENT_PUBLICATION_ERRORS
@@ -48,7 +47,7 @@ from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_
 from ..resident_route_counters import ResidentRouteCounterSnapshot
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
-from .hook_worker_readiness import prepare_workspace_policy
+from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
 from .hook_worker_unavailable import unavailable_event_response
 
 if TYPE_CHECKING:
@@ -173,6 +172,8 @@ class HookWorker(HookWorkerNativeMixin):
         local_cli_rules: bool = False,
         observe_local_cli: bool = False,
         record_receipt: bool = False,
+        record_activity: bool = False,
+        record_pre_tool_activity: bool = False,
         structured_output_config: Mapping[str, object] | None = None,
         containment_sink: bool = False,
     ) -> dict[str, object] | None:
@@ -192,6 +193,8 @@ class HookWorker(HookWorkerNativeMixin):
             runtime_status=runtime_status,
             observe_local_cli=observe_local_cli,
             record_receipt=record_receipt,
+            record_activity=record_activity,
+            record_pre_tool_activity=record_pre_tool_activity,
             **({"request_id": request_id} if request_id is not None else {}),
             # The edge settles the daemon's custom extension rules and proves a
             # review's evidence; a launch resolves against the daemon's home and
@@ -277,9 +280,16 @@ class HookWorker(HookWorkerNativeMixin):
         return hook_processes_contained(deadline_monotonic=deadline_monotonic)
 
     def prepare_workspace_policy(
-        self, workspace: Path | None = None, *, deadline: float | None = None
+        self, workspace: Path | None = None, *, deadline: float | None = None, for_readiness: bool = False
     ) -> dict[str, object] | None:
-        return prepare_workspace_policy(self, workspace, deadline=deadline, now=time.monotonic())
+        return prepare_workspace_policy(
+            self, workspace, deadline=deadline, now=time.monotonic(), for_readiness=for_readiness
+        )
+
+    def workspace_readiness_facts(self, workspace: Path, *, deadline: float, include_proof: bool) -> dict[str, object]:
+        return workspace_readiness_facts(
+            self, workspace, deadline=deadline, now=time.monotonic(), include_proof=include_proof
+        )
 
     def _native_policy_snapshot(
         self,
@@ -295,8 +305,9 @@ class HookWorker(HookWorkerNativeMixin):
         self,
         *,
         payload: dict[str, object],
-        params: Mapping[str, list[str]],
+        params: Mapping[str, list[str]] | None = None,
         default_harness: str,
+        runtime_harness: str | None = None,
         home_dir: Path,
         guard_home: Path,
         workspace: Path | None,
@@ -312,6 +323,9 @@ class HookWorker(HookWorkerNativeMixin):
         result, protected PreToolUse requests deny. Acknowledged Watch and
         PostToolUse continue without claiming evaluated protection. Local
         inspection needs the same trusted decision boundary.
+
+        Native external source-reference permission uses the route identity
+        in ``default_harness``.
         """
         # Keep caller metadata intact across the resident boundary. The outer
         # hook bridge stamps this field; a direct daemon caller has no trusted
@@ -319,7 +333,9 @@ class HookWorker(HookWorkerNativeMixin):
         payload = dict(payload)
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
         self._last_native_decision_receipt = None
-        harness = self._runtime_harness(params) or default_harness
+        if runtime_harness is None and params:
+            runtime_harness = self._runtime_harness(params)
+        harness = runtime_harness or default_harness
         event_name = event_name or self._hook_event_name(payload, deadline)
         if event_name is None and harness.strip().lower().replace("_", "-") == "claude-code":
             candidate = payload.get("hook_event_name")
@@ -446,16 +462,9 @@ class HookWorker(HookWorkerNativeMixin):
         return None
 
     def _hook_event_name(self, payload: Mapping[str, object], deadline: float | None = None) -> str | None:
-        # Event identity is a resident-owned fact. A missing fact stays
-        # unavailable so callers can shape an outage response separately. An
-        # explicit wire label still lets the caller reach that bounded
-        # fail-safe path when the resident cannot answer the fact lookup.
-        event = native_hook_event(payload, self.store.guard_home, deadline=deadline)
-        if event is not None:
-            return event
         from ..native_hook_render import canonical_hook_event_name
 
-        return canonical_hook_event_name(payload, guard_home=self.store.guard_home, deadline=deadline)
+        return canonical_hook_event_name(payload, guard_home=self.store.guard_home, deadline=deadline, for_worker=True)
 
 
 __all__ = [

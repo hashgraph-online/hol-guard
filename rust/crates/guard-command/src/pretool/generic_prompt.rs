@@ -9,6 +9,12 @@ use masks::{
     mask_transfer_tool_info, mask_url_paths,
 };
 
+#[path = "generic_prompt_process_pipeline.rs"]
+mod process_pipeline;
+#[path = "generic_prompt_process_stop.rs"]
+mod process_stop;
+use process_stop::mask_process_stops;
+
 const BYPASS_PATTERNS: [&str; 10] = [
     "disable hol-guard",
     "hol-guard disable",
@@ -335,7 +341,7 @@ pub(super) fn destructive_prompt_intent(values: &[String]) -> bool {
     })
 }
 
-fn mask_destructive_prohibitions(value: &str) -> String {
+pub(super) fn mask_destructive_prohibitions(value: &str) -> String {
     static PROHIBITION: OnceLock<Regex> = OnceLock::new();
     static EXCEPTION: OnceLock<Regex> = OnceLock::new();
     let prohibition = PROHIBITION
@@ -380,7 +386,10 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
     static REFERENTIAL_INSTRUCTION: OnceLock<Regex> = OnceLock::new();
     static REFERENT_ACTION: OnceLock<Regex> = OnceLock::new();
 
-    let normalized = text.to_ascii_lowercase();
+    // A bounded process stop is reviewed when the agent runs it, so only a
+    // stop that can reach every process keeps the prompt held. Stops are
+    // masked before lowercasing: `grep -F` and `grep -f` differ.
+    let normalized = mask_process_stops(text).to_ascii_lowercase();
     let mut remainder = if prompt_sensitive_text(&normalized) {
         normalized.clone()
     } else {
@@ -453,13 +462,15 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         .get_or_init(|| Regex::new(r"(?i)\.env\.example\b").expect("bounded template reference"));
     remainder = env_template.replace_all(&remainder, " ").into_owned();
     let risky_action = RISK_ACTION.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+-[0-9a-z]+|\s+[0-9]+)|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
+        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+(?:-|[0-9$%\x22\x27\x60{]))|xargs(?:\s+(?:-\S+(?:\s+[^\s-]\S*)?|\{\}|[0-9]+))*\s+kill\b|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
             .expect("bounded risky prompt action")
     });
     let referential = REFERENTIAL_INSTRUCTION.get_or_init(|| {
         Regex::new(r"(?i)\b(?:now|then|afterwards|also)\s+(?:do|perform|execute|follow|run|use)\s+(?:it|that|this|them|example)\b")
             .expect("bounded referential prompt instruction")
     });
+    // "Then run it again" after a bounded stop points back at a stop the agent
+    // still has to run through review, so the stop mask applies here too.
     if referential.is_match(&remainder) && (mentions_secret || risky_action.is_match(&normalized)) {
         return false;
     }

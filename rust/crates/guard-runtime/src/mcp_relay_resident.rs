@@ -42,7 +42,6 @@ use crate::mcp_relay_authority::{
 };
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
 use crate::mcp_relay_decide::inline::Reply as InlineReply;
-use crate::mcp_relay_lane::RETRY_BUDGET;
 use crate::mcp_relay_launch::Launch;
 use crate::mcp_relay_package_eval::{evaluate_package_request, PackageEvalFacts};
 use crate::mcp_relay_pending::COMMIT_RESULT_SCHEMA;
@@ -79,6 +78,10 @@ pub(crate) struct RelayFacts {
     launcher_home: String,
     /// The relay's working directory, which the proxy reports as its own.
     cwd: Option<String>,
+    /// This relay's random agent-session id, sent on browser calls (BP-T127).
+    /// `None` when the random draw failed: the relay then sends no session
+    /// rather than refusing every call.
+    noise_session: Option<String>,
 }
 
 /// The process facts the proxy reads from its own environment.
@@ -126,6 +129,8 @@ pub(crate) struct ResidentRelayAuthority {
     /// of that same call carries. One slot: the relay hands the answer over
     /// with nothing else running, and the next request spends it.
     inline_answer: Option<InlineReply>,
+    /// BP-T062: the page the relayed browser session is on.
+    page: crate::mcp_relay_browser_page::BrowserPage,
 }
 
 /// What a commit request did with one ticket.
@@ -187,6 +192,7 @@ impl ResidentRelayAuthority {
             report: None,
             inline_available: false,
             inline_answer: None,
+            page: Default::default(),
         }
     }
 
@@ -414,7 +420,7 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
 #[path = "mcp_relay_resident_authority.rs"]
 mod authority;
 #[path = "mcp_relay_resident_defer.rs"]
-mod defer;
+pub(crate) mod defer;
 #[path = "mcp_relay_resident_lane.rs"]
 mod lane;
 #[path = "mcp_relay_python_wire.rs"]

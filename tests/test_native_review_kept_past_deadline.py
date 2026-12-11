@@ -1,0 +1,123 @@
+"""A retry past its hook deadline keeps an Allow once for the next retry.
+
+When the hook deadline has already passed, the approve-once retry only peeks,
+so the approval is not spent on an answer the harness no longer reads. A
+retry still in time spends it, but tells the store the time by which it must
+answer, so a store call that outlasts the deadline does not spend it either.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_review_evidence_support import resident_review_evidence
+from tests.test_native_review_exact_action_always import _HARNESS, _verdict, _wrangler_workspace
+
+# Far enough ahead that every step before the settle runs in time.
+_DEADLINE = time.monotonic() + 1_000_000.0
+
+
+def _pause(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    deadline: float = _DEADLINE,
+    **claimed: str,
+) -> tuple[dict[str, object], list[dict[str, object]]]:
+    workspace = _wrangler_workspace(tmp_path, monkeypatch)
+    store = GuardStore(tmp_path / "guard-home")
+    calls: list[dict[str, object]] = []
+
+    def _settle(*_args: object, **kwargs: object) -> str | None:
+        calls.append(kwargs)
+        late = isinstance(kwargs.get("spend_before_ms"), int) and kwargs["spend_before_ms"] <= 0
+        return "pending" if kwargs.get("peek") or late else None
+
+    monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
+    # The plan transport is covered separately. Keep this timing test focused
+    # on the non-spending peek and the later deadline-aware settle.
+    monkeypatch.setattr(
+        hook_native_review_approval,
+        "native_hook_review_pause",
+        lambda inputs, **_k: PausePlan("reuse", "queue") if inputs["reuse"] else PausePlan("queue"),
+    )
+    result, receipt = _verdict()
+    review = {
+        "harness": _HARNESS,
+        "payload": {"tool_name": "Bash", "tool_input": {"command": "cat package.json"}, "cwd": str(workspace)},
+        "native_result": result,
+        "native_receipt": receipt,
+        "workspace": workspace,
+        "guard_home": tmp_path / "guard-home",
+        "home_dir": workspace.parent / "home",
+    }
+    response = hook_native_review_approval.pause_native_pre_tool_for_approval(
+        store, **review, review_evidence=resident_review_evidence(**review), deadline=deadline, **claimed
+    )
+    return response, calls
+
+
+def test_a_retry_past_its_deadline_keeps_the_once_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
+) -> None:
+    # Only the settle step sees the hook deadline as passed; the steps before
+    # it run as they would on a slow host that has just run out of time.
+    monkeypatch.setattr(
+        hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: float("inf"), time=lambda: 0.0)
+    )
+    response, calls = _pause(tmp_path, monkeypatch)
+    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(False, True, None)]
+    assert "native_review_approval_kept_for_retry" in json.dumps(response)
+
+
+def test_a_retry_in_time_spends_with_its_answer_by_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
+) -> None:
+    monkeypatch.setattr(
+        hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: _DEADLINE - 2.5, time=lambda: 1000.0)
+    )
+    _response, calls = _pause(tmp_path, monkeypatch)
+    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [
+        (False, True, None),
+        (True, False, 1_002_500),
+    ]
+
+
+def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
+) -> None:
+    # The resident's claimed settle makes the check itself, so the claimed
+    # retry spends with an answer-by time that has already passed.
+    monkeypatch.setattr(
+        hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5)
+    )
+    response, calls = _pause(tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash")
+    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(False, True, None)]
+    assert "native_review_approval_kept_for_retry" in json.dumps(response)
+
+
+def test_a_claimed_retry_with_an_expired_deadline_keeps_the_once_before_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
+) -> None:
+    deadline = _DEADLINE
+    monkeypatch.setattr(
+        hook_native_review_approval,
+        "time",
+        SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5),
+    )
+    response, calls = _pause(
+        tmp_path,
+        monkeypatch,
+        deadline=deadline,
+        claimed_saved_allow_hash="once-hash",
+    )
+    assert "native_review_approval_kept_for_retry" in json.dumps(response)
+    assert [(call["spend"], call["peek"]) for call in calls] == [(False, True)]

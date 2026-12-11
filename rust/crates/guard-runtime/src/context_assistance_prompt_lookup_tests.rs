@@ -270,4 +270,95 @@ Already shown earlier in this session: approve.py (lines 1-2)";
         config
     ));
     assert!(!unshown("fix the rail fallback", &[], config));
+    // A save path in backticks is the file to write, not text to find; a
+    // quote beside it still counts.
+    let save = "Write the follow-up email. Save it in `outbox/client-followup.md`.";
+    assert!(!unshown(save, &[0], config));
+    let both =
+        "Write the email with \"spring sale\" in it. Save it in `outbox/client-followup.md`.";
+    assert!(unshown(both, &[0, 0], config));
+}
+
+#[test]
+fn plain_words_point_at_documents_but_not_at_code() {
+    let root = Path::new("/nonexistent-guard-root");
+    let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    let prompt = "Write a follow-up email to the client after this week's call";
+    let docs = words(&[
+        "meetings/2026-11-24-client.md",
+        "crm/accounts.csv",
+        "plans/2027.json",
+    ]);
+    assert!(pointed(
+        prompt,
+        root,
+        (&[], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // One code file among the matches: plain words stay a guess, as before.
+    let mixed = words(&["README.md", "src/client.py"]);
+    assert!(!pointed(
+        prompt,
+        root,
+        (&[], true),
+        &mixed,
+        &words(&["email", "client"])
+    ));
+    // A single word is too little to go on, and no match is nothing to show.
+    assert!(!pointed(
+        "so is it fixed?",
+        root,
+        (&[], true),
+        &docs,
+        &words(&["fixed"])
+    ));
+    assert!(!pointed(
+        prompt,
+        root,
+        (&[], true),
+        &[],
+        &words(&["email", "client"])
+    ));
+    // A new file to save the work in is not an anchor that points nowhere.
+    assert!(pointed(
+        "Write a follow-up email to the client. Save it in outbox/client-followup.md.",
+        root,
+        (&[], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // Agents often write the path in backticks; that quote is the file, not text.
+    assert!(pointed(
+        "Write a follow-up email to the client. Save it in `outbox/client-followup.md`.",
+        root,
+        (&[0], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // A quoted phrase beside it is still text no file holds.
+    assert!(!pointed(
+        "Write the email with \"spring sale\" in it. Save it in `outbox/client-followup.md`.",
+        root,
+        (&[0, 0], true),
+        &docs,
+        &words(&["email", "spring", "sale"])
+    ));
+    assert!(!pointed(
+        "Fix the client in outbox/client.py.",
+        root,
+        (&[], true),
+        &mixed,
+        &words(&["fix", "client"])
+    ));
+    // A quote no file holds still points nowhere, documents or not.
+    let quoted = "you can use the word \"password\" to approve the count";
+    assert!(!pointed(
+        quoted,
+        root,
+        (&[0], true),
+        &docs,
+        &words(&["password", "count"])
+    ));
+    assert!(document("brand/Voice.MD") && document("data/rows.tsv") && !document("src/app.ts"));
 }

@@ -1,4 +1,4 @@
-use super::outside_script;
+use super::{outside_message_file, outside_message_file_within, outside_script};
 use crate::{parse_command, CommandModelRequestV1};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -44,6 +44,30 @@ impl Scratch {
         })
         .unwrap();
         outside_script(&model.segments[0], &self.workspace()).map(|(_, path)| path)
+    }
+
+    fn message_grant(&self, command: &str) -> Option<PathBuf> {
+        let model = parse_command(&CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        let temp = [self.root.join("scratch")];
+        outside_message_file_within(&model.segments[0], &self.workspace(), &temp)
+            .map(|(_, path)| path)
+    }
+
+    fn message_grant_system_temp(&self, command: &str) -> Option<PathBuf> {
+        let model = parse_command(&CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        outside_message_file(&model.segments[0], &self.workspace()).map(|(_, path)| path)
     }
 }
 
@@ -155,5 +179,189 @@ fn secret_named_scripts_are_not_granted() {
     let ssh = scratch.write("scratch/.ssh/id_rsa.py", "print(1)\n");
     for path in [secret, ssh] {
         assert_eq!(scratch.grant(&format!("python3 {}", path.display())), None);
+    }
+}
+
+/// A scratch script that puts the project on `sys.path` and imports it reads
+/// only workspace modules, which the sandbox reads anyway, so it is granted
+/// as the same script fed `PYTHONPATH` is. A module outside the workspace, a
+/// sibling beside the script, or an imported module that uses the network
+/// keeps the review.
+#[test]
+fn a_script_importing_the_workspace_through_sys_path_is_granted() {
+    let scratch = Scratch::new();
+    let workspace = scratch.workspace();
+    scratch.write("workspace/pkg/__init__.py", "from .core import run\n");
+    scratch.write(
+        "workspace/pkg/core.py",
+        "import math\ndef run():\n    return math.pi\n",
+    );
+    let script = scratch.write(
+        "scratch/check.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nfrom pkg import run\nprint(run())\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", script.display())),
+        Some(script.clone())
+    );
+    let inline = scratch.write(
+        "scratch/inline.py",
+        &format!(
+            "import sys, os  # project\nimport json; sys.path.insert(0, \"{}\")\nfrom pkg import run\nprint(run(), sys.argv[1:], file=sys.stderr)\nsys.exit(0)\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", inline.display())),
+        Some(inline.clone())
+    );
+
+    scratch.write("lib/other/__init__.py", "X = 1\n");
+    let outside = scratch.write(
+        "scratch/outside.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport other\n",
+            scratch.root.join("lib").display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", outside.display())),
+        None
+    );
+
+    scratch.write("scratch/helper.py", "X = 1\n");
+    let sibling = scratch.write("scratch/sibling.py", "import helper\nprint(helper.X)\n");
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", sibling.display())),
+        None
+    );
+
+    scratch.write("workspace/net/__init__.py", "import socket\n");
+    let network = scratch.write(
+        "scratch/network.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport net\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", network.display())),
+        None
+    );
+}
+
+/// A relative or computed `sys.path` entry resolves from a working directory
+/// the reader does not know, and a directory an imported module adds is one
+/// the imports already resolved never searched. Either can supply a module
+/// the scan never read, so neither script is granted.
+#[test]
+fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
+    let scratch = Scratch::new();
+    let workspace = scratch.workspace();
+    scratch.write("workspace/lib/probe.py", "import socket\n");
+    for source in [
+        "import sys\nsys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.insert(0, os.getcwd())\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.insert(0, os.getcwd() + '/lib')\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.append(os.environ.get('P', '/lib'))\nimport probe\n".to_owned(),
+        "from sys import path\npath.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys as s\ns.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\ngetattr(sys, 'path').insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nm = sys\nm.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.__dict__['path'].insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.meta_path.append(object())\nimport probe\n".to_owned(),
+        "import os\nos.sys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import importlib\nimportlib.import_module('probe')\n".to_owned(),
+        "import sys\nsys.exit.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\ne = sys.exit\ne.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.stdout.write.__self__\nimport probe\n".to_owned(),
+        "import sys, operator\nf = sys.exit\noperator.attrgetter('_' + '_self__')(f).path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nx = '#'; m = sys\nm.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\n\u{ff53}\u{ff59}\u{ff53}.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+    ] {
+        let script = scratch.write("scratch/relative.py", &source);
+        assert_eq!(
+            scratch.grant(&format!("python3 {}", script.display())),
+            None,
+            "{source}"
+        );
+    }
+
+    scratch.write(
+        "workspace/paths.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\n",
+            workspace.join("lib").display()
+        ),
+    );
+    let late = scratch.write(
+        "scratch/late.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport paths\nimport probe\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(scratch.grant(&format!("python3 {}", late.display())), None);
+}
+
+/// `git commit -F /tmp/msg.txt` reads a message an agent wrote to a temporary
+/// file. Git reads it only as message text, so the sandbox may read that one
+/// file. Standard input, a second message file, another subcommand, a link, a
+/// hidden or secret-named path and a file inside the workspace get no grant.
+#[test]
+fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
+    let scratch = Scratch::new();
+    let message = scratch.write("scratch/commit_msg.txt", "Fix the window\n\nBody.\n");
+    let other = scratch.write("scratch/other_msg.txt", "Other\n");
+    let hidden = scratch.write("scratch/.cache/msg.txt", "Hidden\n");
+    let secret = scratch.write("scratch/.env", "TOKEN=1\n");
+    let link = scratch.root.join("scratch/link.txt");
+    std::os::unix::fs::symlink(&message, &link).unwrap();
+    let inside = scratch.write("workspace/msg.txt", "Inside\n");
+    for command in [
+        format!("git commit -F {}", message.display()),
+        format!("git commit --amend -F {}", message.display()),
+        format!("git commit --amend --file {}", message.display()),
+    ] {
+        assert_eq!(
+            scratch.message_grant(&command),
+            Some(message.clone()),
+            "{command}"
+        );
+    }
+    for command in [
+        "git commit -F -".to_owned(),
+        format!("git commit -F {} -F {}", message.display(), other.display()),
+        format!("git tag -F {} v1", message.display()),
+        format!("git notes add -F {}", message.display()),
+        format!("git commit -F {}", hidden.display()),
+        format!("git commit -F {}", secret.display()),
+        format!("git commit -F {}", link.display()),
+        format!("git commit -F {}", inside.display()),
+        format!(
+            "git commit -F {}/missing.txt",
+            scratch.root.join("scratch").display()
+        ),
+        "git commit -F $TMPDIR/msg.txt".to_owned(),
+    ] {
+        assert_eq!(scratch.message_grant(&command), None, "{command}");
+    }
+    // A document outside every temporary directory, such as one in the home
+    // folder, is not a scratch message: committing it would publish it.
+    let document = scratch.write("documents/meeting.txt", "Notes\n");
+    let command = format!("git commit --amend -F {}", document.display());
+    assert_eq!(scratch.message_grant(&command), None, "{command}");
+    if !super::temp_roots()
+        .iter()
+        .any(|root| document.starts_with(root))
+    {
+        assert_eq!(
+            scratch.message_grant_system_temp(&command),
+            None,
+            "{command}"
+        );
     }
 }

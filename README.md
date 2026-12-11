@@ -36,7 +36,7 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 <a href="https://www.firecrawl.dev/referral?rid=SLPLSKAU"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/451f3fee55db9fe86c42f545606a25af8ae8b66f/assets/firecrawl-sponsor-bronze.png" alt="Firecrawl" width="160" height="48" /></a>
 </p>
 
-<p align="center"><sub>Thank you to our sponsors for supporting HOL Guard. Some sponsor links are referral links.<br>Sponsorship does not change Guard's security decisions or coverage.</sub></p>
+<p align="center"><sub>Thank you to our sponsors for supporting HOL Guard. Some sponsor links are referral links.<br>Sponsorship never changes a Guard decision or its coverage. A sponsored listing in Guard never enables or connects anything,<br>and an integration you connect adds evidence under the same rules for every provider, sponsored or not.</sub></p>
 <p align="center">
 <a href="https://hol.org/advertise"><img src="https://img.shields.io/badge/Become_a_sponsor-hol.org%2Fadvertise-1e3970?style=flat" alt="Become a sponsor" height="22"></a>
 </p>
@@ -78,6 +78,7 @@ For manual setup, see the [installation guide](docs/guard/get-started.md). Annot
 | **Package installs** | Evaluates supported package-manager operations against supply-chain intelligence before installation. |
 | **Plugins, skills, and agent configuration** | Inventories local artifacts and reviews new or changed tools before launch. |
 | **MCP servers and tools** | Inspects server configuration and reviews tool calls through supported hooks and managed proxies. |
+| **Browser actions** | Reviews browser MCP tool calls by action, site, and browser profile. A routine task costs at most one card per site; cookies, scripts, file transfers, and password or payment fields are reviewed every time. Optional site-reputation providers can only make Guard more careful. Browser calls that reach a harness hook without the browser relay are reviewed as ordinary MCP tool calls. |
 | **Prompts and tool results** | Screens supported events for prompt injection and sensitive content. |
 | **Approvals and evidence** | Routes decisions to native prompts or the approval center, and records local receipts for review. |
 
@@ -85,7 +86,7 @@ Guard connects through native agent hooks, managed MCP proxies, and launch integ
 
 ## Supported AI Agents
 
-Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
+Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
 
 For example, to set up Codex explicitly:
 
@@ -176,7 +177,7 @@ plugin-scanner scan . --format sarif --output plugin-scanner.sarif
 plugin-scanner scan . --fail-on-severity high
 ```
 
-Quality grades use the checks applicable to each package. Trust scoring has separate provenance and weights; see the [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) scoring references.
+Quality grades use the checks applicable to each package. See [how to read the scanner's security score](docs/trust/scanner-score-methodology.md) and the separate [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) trust scores.
 
 <a id="ci-and-automation"></a>
 
@@ -197,7 +198,7 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-Add the scanner to a plugin repository:
+Add the scanner to a repository that ships an MCP server, plugin, or Agent Skill. The workflow uses read-only permissions and writes the results to the job summary. It fails on high or critical findings. Set `min_score` if your team also wants a numeric score threshold.
 
 ```yaml
 name: Plugin security
@@ -211,14 +212,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: hashgraph-online/ai-plugin-scanner-action@fdb49f9d85321a2ced2933301b395dd3c1ce9c8f # v1.2.631
+      - uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
         with:
           plugin_dir: "."
-          min_score: 80
           fail_on_severity: high
+          pr_comment: "off"
 ```
 
-See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
+See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for pull request comments, SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
 
 <a id="install-the-package-you-need"></a>
 <a id="resolver-safe-cisco-extra"></a>
@@ -308,6 +309,9 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
+`universal` object in `plugin-scanner scan --format json` output.
+
 ## Codex Spec Alignment
 
 The scanner recognizes Codex plugin manifests, interface metadata, declared assets, and marketplace packages:
@@ -315,7 +319,11 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
 - Local manifest paths use `./` prefixes; `lint --fix` preserves or adds them.
 - `.agents/plugins/marketplace.json` is the preferred marketplace location, with root `marketplace.json` supported for compatibility.
 - Interface validation checks declared links and assets without requiring an undocumented `type` field.
-- `verify --online` checks HTTP remote reachability. Stdio server execution is skipped for manual review.
+- `verify --online` checks HTTP remote reachability and advertised OAuth metadata with credential-free requests.
+  The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
+  On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
+  See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+- `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 
@@ -381,7 +389,7 @@ Yes. Local protection, CLI commands, approvals, and receipts work without signin
 
 ### Which AI agents does HOL Guard support?
 
-Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
+Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
 
 ### What is the difference between HOL Guard and Plugin Scanner?
 
@@ -404,6 +412,8 @@ For enrollment or stale native authority errors, see [extension-control recovery
 | [Get started](docs/guard/get-started.md) | Installation, manual setup, package protection, and common commands. |
 | [Agent support](docs/guard/harness-support.md) | Integration coverage and approval behavior. |
 | [Architecture](docs/guard/architecture.md) | Runtime components and decision flow. |
+| [Browser protection](docs/guard/browser-protection.md) | Browser reviews, site grants, the Browser area, and how to report a prompt. |
+| [Provider integrations](docs/guard/provider-integrations.md) | Site-reputation providers: settings, signals, effect levels, and failure modes. |
 | [Policy specification](spec/guard-policy/v1alpha1/README.md) | GuardPolicy document format. |
 | [Policy recipes](docs/guard/policy-recipes.md) | Configuration examples for common workflows. |
 | [Extensions](docs/guard/extensions/README.md) | Built-in command rules and contribution guidance. |

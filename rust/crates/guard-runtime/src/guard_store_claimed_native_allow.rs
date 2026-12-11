@@ -26,9 +26,9 @@ use guard_contracts::{
     ClaimEvidenceBindingV1, PolicyDecisionLookupRequestV1, POLICY_DECISION_LOOKUP_REQUEST_SCHEMA,
 };
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-use crate::claim_reuse::{claim_approval_reuse_decisions_with, ClaimEvidence};
+use crate::claim_reuse::{claim_approval_reuse_decisions_then, ClaimEvidence};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_exact_cloud_apply::integrity_material;
@@ -41,13 +41,27 @@ pub(crate) fn settle(
     guard_home: &str,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
+    settle_with(
+        connection,
+        guard_home,
+        args,
+        args.flag("claim_saved_approval")?,
+    )
+}
+
+/// `settle` with whether the retry claims given by the caller.
+fn settle_with(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    claim: bool,
+) -> StoreResult<Value> {
     let harness = args.str("harness")?;
     let artifact_id = args.str("artifact_id")?;
     let workspace = args.opt_str("workspace")?;
     let identity = args.opt_str("identity")?;
     let claimed_hash = args.str("claimed_saved_allow_hash")?;
     let request_id = args.opt_str("claimed_approval_request_id")?;
-    let claim = args.flag("claim_saved_approval")?;
     let now = guard_contracts::canonical_utc_timestamp(args.str("now")?)
         .ok_or(StoreError::Invalid("claimed_native_allow_time_invalid"))?;
     let Some(identity) =
@@ -136,7 +150,9 @@ pub(crate) fn settle(
     // `claim_evidence_binding(connection, bundle=False)`: a local-once member
     // needs neither the policy state nor the bundle re-read.
     let binding = ClaimEvidenceBindingV1::default();
-    let claimed = claim_approval_reuse_decisions_with(
+    // The answer-by time is checked again under the claim's write lock, just
+    // before it commits, so a claim that waited out the deadline rolls back.
+    let claimed = claim_approval_reuse_decisions_then(
         connection,
         std::slice::from_ref(decision),
         &now,
@@ -150,8 +166,13 @@ pub(crate) fn settle(
             )
         },
         true,
+        &mut |_| {
+            let late =
+                crate::guard_store_native_review_consume::past_spend_deadline(args).unwrap_or(true);
+            Ok((!late).then_some(()))
+        },
     )?;
-    Ok(json!(claimed))
+    Ok(json!(claimed.is_some()))
 }
 
 /// `settle_claimed_native_review`: a claimed retry's whole settle in one
@@ -159,34 +180,121 @@ pub(crate) fn settle(
 /// check, the claimed allow (`settle`), then, for a retry that claims, the
 /// approve-once spend under the write lock it takes itself. Answers
 /// `"blocked"`, `"allowed"` or `null`, as `settle_native_review_reuse` does.
+///
+/// A claiming retry may carry `spend_before_ms`. One that reaches the store
+/// after that time claims and spends nothing: an approval it would have used
+/// answers `"pending"` and stays for the next retry, because the harness has
+/// stopped waiting for this one.
 pub(crate) fn settle_review(
     connection: &Connection,
     guard_home: &str,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
+    let normalized = normalized_args(args)?;
+    let args = Args(&normalized);
     use crate::guard_store_native_review_consume as consume;
-    if consume::matching_block(connection, args)? == Value::Bool(true) {
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
         return Ok(json!("blocked"));
     }
-    // A claimed allow that cannot be read is no allow; the approve-once spend
-    // still runs, as it did when the daemon asked for each step on its own.
-    match settle(connection, guard_home, args) {
-        Ok(Value::Bool(true)) => return Ok(json!("allowed")),
-        Err(_) if !connection.is_autocommit() => connection.execute_batch("ROLLBACK")?,
-        Ok(_) | Err(_) => {}
+    let claim = args.flag("claim_saved_approval")?;
+    if !(claim && consume::past_spend_deadline(&args)?) {
+        // A claimed allow that cannot be read is no allow; the approve-once
+        // spend still runs, as it did when the daemon asked for each step on
+        // its own.
+        if claimed_allow(connection, guard_home, &args, claim)? {
+            return Ok(json!("allowed"));
+        }
+        if !claim {
+            return Ok(Value::Null);
+        }
+        // The block check runs again with the spend, as one transaction, and
+        // so does the answer-by time: a spend that waited out the deadline
+        // for the write lock spends nothing.
+        connection.execute_batch("BEGIN IMMEDIATE")?;
+        let settled = if consume::past_spend_deadline(&args).unwrap_or(true) {
+            Ok(None)
+        } else {
+            consume::settled(connection, &args, true).map(Some)
+        };
+        connection.execute_batch(if matches!(settled, Ok(Some(_))) {
+            "COMMIT"
+        } else {
+            "ROLLBACK"
+        })?;
+        if let Some(settled) = settled? {
+            return Ok(settled);
+        }
     }
-    if !args.flag("claim_saved_approval")? {
-        return Ok(Value::Null);
+    // Late: only read. Either approval stays for the next retry, unless a
+    // Keep blocked was resolved while this retry was being answered.
+    let waiting = claimed_allow(connection, guard_home, &args, false)?
+        || consume::unspent_allow(connection, &args)? == Value::Bool(true);
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
+        return Ok(json!("blocked"));
     }
-    // The block check runs again with the spend, as one transaction.
-    connection.execute_batch("BEGIN IMMEDIATE")?;
-    let settled = consume::settled(connection, args, true);
-    connection.execute_batch(if settled.is_ok() {
-        "COMMIT"
+    Ok(if waiting {
+        json!("pending")
     } else {
-        "ROLLBACK"
-    })?;
-    settled
+        Value::Null
+    })
+}
+
+/// A reviewed response only needs a final spend if the caller can claim and
+/// the resident actually granted an approval. A distinct method prevents an
+/// older store from treating missing review evidence as an authorized spend.
+pub(crate) fn finish_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let status = args
+        .raw("final_review")
+        .and_then(|review| review.get("approval_reuse_status"));
+    if !args.flag("claim_saved_approval")? || !crate::native_admitted_call::accepted(status) {
+        return Ok(json!("unchanged"));
+    }
+    settle_review(connection, guard_home, args)
+}
+
+/// Normalize the raw hook payload used by the daemon retry adapter into the
+/// same identity fields the established claimed-review owner consumes.
+fn normalized_args(args: &Args<'_>) -> StoreResult<Map<String, Value>> {
+    let mut normalized = args.0.clone();
+    let Some(payload) = args.raw("payload") else {
+        return Ok(normalized);
+    };
+    let harness = args.str("harness")?;
+    let facts = crate::hook_payload_facts_op::review_facts(
+        payload
+            .as_object()
+            .ok_or(StoreError::Invalid("native_hook_payload_facts_invalid"))?,
+        harness,
+        None,
+    );
+    let identity = args.str("identity")?;
+    normalized.insert("artifact_id".to_owned(), json!(facts.artifact_id));
+    normalized.insert("artifact_name".to_owned(), json!(facts.tool_name));
+    normalized.insert("launch_target".to_owned(), json!(facts.launch_target));
+    normalized.insert("artifact_hash".to_owned(), json!(identity));
+    Ok(normalized)
+}
+
+/// `settle_with`, with a failure read as no claimed allow and any transaction
+/// it left open rolled back.
+fn claimed_allow(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    claim: bool,
+) -> StoreResult<bool> {
+    match settle_with(connection, guard_home, args, claim) {
+        Ok(Value::Bool(true)) => Ok(true),
+        Err(_) if !connection.is_autocommit() => {
+            connection.execute_batch("ROLLBACK")?;
+            Ok(false)
+        }
+        Ok(_) | Err(_) => Ok(false),
+    }
 }
 
 fn allows_request(decision: &Value, request_id: Option<&str>) -> bool {

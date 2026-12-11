@@ -16,7 +16,8 @@ use crate::hook_direct::cursor::CursorDefer;
 use crate::hook_direct::{HookDirectDefer, HookDirectRequestV1};
 use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
 use crate::policy_store::PolicySnapshotStore;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The direct harnesses, then `other` for every name outside them.
@@ -35,9 +36,10 @@ const HARNESS_NAMES: [&str; HARNESS_SLOTS] = [
     "grok",
     "pi",
     "omp",
+    "qoder",
     "other",
 ];
-const HARNESS_SLOTS: usize = 15;
+const HARNESS_SLOTS: usize = 16;
 const OTHER_HARNESS: usize = HARNESS_SLOTS - 1;
 /// An answer, then every reason a direct hook defers, in slot order.
 const OUTCOMES: [Option<HookDirectDefer>; OUTCOME_SLOTS] = [
@@ -83,9 +85,11 @@ const OUTCOMES: [Option<HookDirectDefer>; OUTCOME_SLOTS] = [
     Some(HookDirectDefer::GitContextReview),
     Some(HookDirectDefer::ExtensionTimedOut),
     Some(HookDirectDefer::LifecycleUnsettled),
+    Some(HookDirectDefer::DeadlineMissed),
 ];
-const OUTCOME_SLOTS: usize = 42;
+const OUTCOME_SLOTS: usize = 43;
 const ANSWER: &str = "answer";
+const BATCH_COUNTER_SCHEMA: &str = "guard-hook-direct-route-counters.v1";
 
 /// The counting slot of a harness name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +112,7 @@ impl HarnessSlot {
             "grok" => 11,
             "pi" => 12,
             "omp" => 13,
+            "qoder" => 14,
             _ => OTHER_HARNESS,
         })
     }
@@ -163,6 +168,7 @@ fn outcome_slot(outcome: Option<HookDirectDefer>) -> usize {
         HookDirectDefer::GitContextReview => 39,
         HookDirectDefer::ExtensionTimedOut => 40,
         HookDirectDefer::LifecycleUnsettled => 41,
+        HookDirectDefer::DeadlineMissed => 42,
     }
 }
 
@@ -197,22 +203,31 @@ impl DirectHookCounters {
             .map_or(0, |cell| cell.load(Ordering::Relaxed))
     }
 
-    /// The nonzero counts, by harness name and then by outcome code.
-    pub(crate) fn snapshot(&self) -> Value {
-        let mut by_harness = Map::new();
+    fn by_harness(&self) -> BTreeMap<&'static str, BTreeMap<&'static str, u64>> {
+        let mut by_harness = BTreeMap::new();
         for (harness, name) in HARNESS_NAMES.iter().enumerate() {
-            let mut outcomes = Map::new();
+            let mut outcomes = BTreeMap::new();
             for (slot, outcome) in OUTCOMES.iter().enumerate() {
                 let count = self.count(harness, slot);
                 if count > 0 {
-                    outcomes.insert(outcome_code(*outcome).to_owned(), json!(count));
+                    outcomes.insert(outcome_code(*outcome), count);
                 }
             }
             if !outcomes.is_empty() {
-                by_harness.insert((*name).to_owned(), Value::Object(outcomes));
+                by_harness.insert(*name, outcomes);
             }
         }
-        json!({ "by_harness": by_harness })
+        by_harness
+    }
+
+    /// The nonzero counts, by harness name and then by outcome code.
+    pub(crate) fn snapshot(&self) -> Value {
+        json!({ "by_harness": self.by_harness() })
+    }
+
+    /// The bounded native projection carried by the evidence batch reply.
+    pub(crate) fn batch_snapshot(&self) -> Value {
+        json!({ "schema": BATCH_COUNTER_SCHEMA, "by_harness": self.by_harness() })
     }
 }
 

@@ -4,6 +4,7 @@ members = [
     "crates/guard-alloc-probe",
     "crates/guard-adapter-detection",
     "crates/guard-archive",
+    "crates/guard-browser-relay",
     "crates/guard-contained-process",
     "crates/guard-context-assistance",
     "crates/guard-cigar-release",

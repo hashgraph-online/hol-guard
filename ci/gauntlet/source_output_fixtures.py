@@ -16,7 +16,9 @@ with synthetic names; none holds a credential, a key or a real value.
   headers (``if self.password:``);
 * a URL helper whose doc comment shows a call with ``{ token: "secret" }``;
 * a release script that fills token variables from local tools
-  (``GH_TOKEN=$(gh auth token)``) and sets a git credential helper that way.
+  (``GH_TOKEN=$(gh auth token)``) and sets a git credential helper that way;
+* a setup note that names a setting in a code span closed right after its
+  ``=`` and leaves ``"..."`` where a value goes.
 """
 
 from __future__ import annotations
@@ -173,3 +175,15 @@ git -c "credential.helper=!f() { echo username=release-bot; echo password=\\$(gh
 gh pr create --fill --base main
 """
 SCRIPT_SOURCES = {SCRIPT_PATH: SCRIPT_SOURCE}
+
+SETUP_PATH = f"{PORTAL}/docs/worker-setup.md"
+SETUP_SOURCE = """\
+# Reminder worker setup
+
+The worker reads its settings from the shell before it starts.
+
+1. Set `REMINDER_TOKEN=` in the shell, followed by `NODE_ENV=development`.
+2. Leave `password = "..."` in `worker.config.ts` until the queue has a login.
+3. Start the worker with `npm run worker`.
+"""
+SETUP_SOURCES = {SETUP_PATH: SETUP_SOURCE}

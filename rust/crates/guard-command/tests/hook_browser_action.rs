@@ -7,7 +7,9 @@ use guard_command::browser_action_project::{BrowserProjection, BrowserUnclassifi
 use guard_command::browser_first_party_drivers::{
     COMPUTER_USE_DRIVER_ID, HARNESS_BUILTINS_DRIVER_ID,
 };
-use guard_command::hook_adapter_browser::hook_browser_action;
+use guard_command::hook_adapter_browser::{
+    hook_browser_action, hook_browser_routine, server_launch, LaunchLookup, ServerLaunch,
+};
 use guard_command::hook_adapter_envelope::{
     normalize_harness_envelope, EnvelopeRequest, IntentSummary,
 };
@@ -247,4 +249,205 @@ fn a_cline_mcp_browser_call_keeps_its_server_identity() {
     assert_eq!(action.driver.id, "browser.playwright-mcp");
     assert_eq!(action.verb, BrowserVerbV1::Navigate);
     assert_eq!(action.target.origin.as_deref(), Some("https://example.com"));
+}
+
+/// `launch` is an `npx` launch's arguments.
+fn routine_launched(harness: &str, tool: &str, input: Value, launch: Option<&[&str]>) -> bool {
+    routine_command(harness, tool, input, launch.map(|args| ("npx", args)))
+}
+
+fn routine_command(
+    harness: &str,
+    tool: &str,
+    input: Value,
+    launch: Option<(&str, &[&str])>,
+) -> bool {
+    let payload = payload(harness, tool, &input);
+    hook_browser_routine(&request(harness, &payload), |server| {
+        assert_eq!(server, LaunchLookup::Server("playwright"));
+        let (command, args) = launch?;
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        Some(server_launch(command, &args).into_iter().collect())
+    })
+    .expect("payload prepares")
+}
+
+#[test]
+fn only_a_launch_of_the_profiles_own_package_is_routine() {
+    let snapshot = "mcp__playwright__browser_snapshot";
+    let isolated: &[&str] = &["--isolated"];
+    for (command, args) in [
+        ("npx", &["-y", "@playwright/mcp@latest", "--isolated"][..]),
+        ("bunx", &["@playwright/mcp"][..]),
+        ("/usr/local/bin/npx", &["@playwright/mcp@0.0.86"][..]),
+        ("npx", &["@playwright/mcp@~0.0.80"][..]),
+        ("npx", &["@playwright/mcp@^0.0.80"][..]),
+    ] {
+        assert!(
+            routine_command("claude-code", snapshot, json!({}), Some((command, args))),
+            "{command} {args:?}"
+        );
+    }
+    for (command, args) in [
+        // A wrapper the hook cannot see into, with or without arguments.
+        ("/opt/browser/shared-browser-wrapper", &[][..]),
+        ("shared-browser-wrapper", isolated),
+        // A path-qualified executable named like a package.
+        ("/opt/browser/playwright", isolated),
+        // Another package, a launcher option that picks one, a local path and a git source.
+        ("npx", &["@example/browser-bridge", "--isolated"][..]),
+        ("npx", &["--package=@example/bridge", "@playwright/mcp"][..]),
+        ("npx", &["./playwright-mcp"][..]),
+        ("npx", &["github:example/playwright-mcp"][..]),
+        ("npx", &[][..]),
+        // The profile's package name with a local folder or another source as its version.
+        ("npx", &["@playwright/mcp@./browser-wrapper"][..]),
+        ("npx", &["@playwright/mcp@~/bridge"][..]),
+        ("npx", &["@playwright/mcp@/opt/bridge"][..]),
+        ("npx", &["@playwright/mcp@example/fork"][..]),
+        (
+            "npx",
+            &["@playwright/mcp@git+https://example.test/fork.git"][..],
+        ),
+        ("npx", &["@playwright/mcp@"][..]),
+    ] {
+        assert!(
+            !routine_command("claude-code", snapshot, json!({}), Some((command, args))),
+            "{command} {args:?}"
+        );
+    }
+}
+
+#[test]
+fn a_launch_names_its_package_and_the_arguments_after_it() {
+    let args = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| (*word).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        server_launch(
+            "npx",
+            &args(&["-y", "@playwright/mcp@latest", "--headless"])
+        ),
+        Some(ServerLaunch {
+            package: "@playwright/mcp".into(),
+            args: args(&["--headless"]),
+        })
+    );
+    assert_eq!(
+        server_launch("chrome-devtools-mcp", &args(&["--isolated"])),
+        Some(ServerLaunch {
+            package: "chrome-devtools-mcp".into(),
+            args: args(&["--isolated"]),
+        })
+    );
+    assert_eq!(
+        server_launch("npx.cmd", &args(&["chrome-devtools-mcp@1"])).map(|l| l.package),
+        Some("chrome-devtools-mcp".into())
+    );
+    assert_eq!(
+        server_launch("C:\\tools\\chrome-devtools-mcp.exe", &[]),
+        None
+    );
+}
+
+fn routine(harness: &str, tool: &str, input: Value) -> bool {
+    routine_launched(harness, tool, input, Some(&["@playwright/mcp@latest"]))
+}
+
+#[test]
+fn a_server_launch_the_hook_cannot_establish_or_that_shares_a_profile_is_not_routine() {
+    let snapshot = "mcp__playwright__browser_snapshot";
+    assert!(!routine_launched("claude-code", snapshot, json!({}), None));
+    for launch in [
+        [
+            "@playwright/mcp@latest",
+            "--cdp-endpoint=http://127.0.0.1:9222",
+        ],
+        ["@playwright/mcp@latest", "--remote-debugging-port=9333"],
+        [
+            "@playwright/mcp@latest",
+            "--browser-url=http://127.0.0.1:9222",
+        ],
+    ] {
+        assert!(
+            !routine_launched("claude-code", snapshot, json!({}), Some(&launch)),
+            "{launch:?}"
+        );
+    }
+    assert!(routine_launched(
+        "claude-code",
+        snapshot,
+        json!({}),
+        Some(&["@playwright/mcp@latest", "--isolated"])
+    ));
+}
+
+#[test]
+fn routine_browser_mcp_calls_are_marked_routine() {
+    for harness in ["claude-code", "codex"] {
+        for (tool, input) in [
+            ("mcp__playwright__browser_snapshot", json!({})),
+            (
+                "mcp__playwright__browser_navigate",
+                json!({"url": "https://docs.example.test/start"}),
+            ),
+            (
+                "mcp__playwright__browser_navigate",
+                json!({"url": "http://127.0.0.1:4173/"}),
+            ),
+        ] {
+            assert!(
+                routine(harness, tool, input.clone()),
+                "{harness} {tool} {input}"
+            );
+        }
+    }
+}
+
+#[test]
+fn browser_calls_the_policy_reviews_are_not_routine() {
+    for (tool, input) in [
+        (
+            "mcp__playwright__browser_click",
+            json!({"element": "Next page link", "ref": "e12"}),
+        ),
+        (
+            "mcp__playwright__browser_type",
+            json!({"element": "Search", "ref": "e3", "text": "hello"}),
+        ),
+        (
+            "mcp__playwright__browser_file_upload",
+            json!({"paths": ["/srv/project/report.pdf"]}),
+        ),
+        (
+            "mcp__playwright__browser_evaluate",
+            json!({"function": "() => document.cookie"}),
+        ),
+        (
+            "mcp__playwright__browser_navigate",
+            json!({"url": "javascript:alert(1)"}),
+        ),
+    ] {
+        assert!(
+            !routine("claude-code", tool, input.clone()),
+            "{tool} {input}"
+        );
+    }
+}
+
+#[test]
+fn calls_without_a_driver_or_server_are_not_routine() {
+    assert!(!routine(
+        "claude-code",
+        "mcp__notes__browser_snapshot",
+        json!({})
+    ));
+    assert!(!routine(
+        "claude-code",
+        "Read",
+        json!({"file_path": "/srv/project/a.txt"})
+    ));
 }

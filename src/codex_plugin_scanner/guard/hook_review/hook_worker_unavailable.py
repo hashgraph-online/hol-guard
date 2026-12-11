@@ -7,25 +7,22 @@ direct-lane binding.
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, cast
 
+from ..native_hook_availability import standalone_unavailable_event
 from ..native_hook_render import (
     availability_harness_response,
     canonical_hook_event_name,
     native_render_cli,
     native_unavailable_event_response,
 )
-from ..native_policy_snapshot_direct_lane_structured import structured_output_view
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
 
 _PERMISSION_PASSTHROUGH_HARNESSES = frozenset({"codex", "copilot", "devin", "zcode", "muse"})
-_LOG = logging.getLogger(__name__)
 MEDIATION_FIELD = "structured_content_mediation"
 _MEDIATION_SCHEMA = "guard-structured-content-mediation.v1"
 _PI_ALIASES = {"pi-agent": "pi", "pi-coding-agent": "pi", "oh-my-pi": "omp"}
@@ -52,48 +49,62 @@ def withhold_structured_destination(response: dict[str, object]) -> dict[str, ob
     return {**response, MEDIATION_FIELD: _withheld()}
 
 
-def read_structured_view(load_config: Callable[[], object]) -> dict[str, object]:
-    """Read the managed view used only by the outage-only overlay."""
-
-    try:
-        config = load_config()
-        view = None if config is None else structured_output_view(config)
-    except Exception as exc:
-        _LOG.warning("structured managed policy read failed: %s", type(exc).__name__)
-        view = None
-    return view if view is not None else {}
-
-
 def structured_outage_overlay(
     *,
     harness: str,
     event_name: str,
     guard_home: Path,
     deadline: float | None,
-    load_config: Callable[[], object],
+    load_config: object | None = None,
+    projection: object = None,
 ) -> dict[str, object]:
-    if not withholds_structured_destination(harness=harness, event_name=event_name):
-        return {}
+    # Let the resident choose the harness alias and event disposition. The
+    # Python alias table remains only as the compatibility fallback when the
+    # resident cannot answer at all.
     withhold = withhold_structured_destination({})
     if deadline is not None and monotonic() >= deadline:
-        return withhold
-    try:
-        rendered = native_render_cli(
-            "structured_outage",
-            harness,
-            {"event_name": event_name, "view": read_structured_view(load_config)},
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return withhold
+        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
+    if isinstance(projection, dict):
+        rendered = ("document", projection)
+    else:
+        try:
+            rendered = native_render_cli(
+                "structured_outage",
+                harness,
+                {"event_name": event_name},
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            rendered = None
     if deadline is not None and monotonic() >= deadline:
-        return withhold
+        native_overlay = rendered[1] if rendered is not None and rendered[0] == "document" else None
+        if native_overlay:
+            return withhold
+        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
     if rendered is not None and rendered[0] == "document":
         overlay = rendered[1]
-        if overlay is not None and (not overlay or overlay == withhold):
-            return overlay
-    return withhold
+        if overlay is not None and not overlay:
+            native_status = rendered[2] if len(rendered) > 2 else None
+            # Preserve the local GuardConfig floor for an explicitly absent
+            # machine policy. Rust owns native authority status, while this
+            # compatibility check keeps a configured local managed policy
+            # fail-closed when the native loader cannot see it yet.
+            if native_status == "absent" and callable(load_config):
+                try:
+                    configured = load_config()
+                    if getattr(configured, "managed_policy", None) is not None:
+                        return withhold
+                except Exception:
+                    return withhold
+            return {}
+        if overlay is not None and overlay != withhold:
+            return withhold
+        if overlay == withhold:
+            return withhold
+    if withholds_structured_destination(harness=harness, event_name=event_name):
+        return withhold
+    return {}
 
 
 def unavailable_event_response(
@@ -114,9 +125,15 @@ def unavailable_event_response(
             guard_home=guard_home,
             deadline=deadline,
             record_post_tool_activity=True,
+            include_structured_outage=True,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
+    if native is None:
+        try:
+            native = standalone_unavailable_event(payload, harness, deadline=deadline)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            native = None
     if native is not None:
         native_event = native.get("event_name")
         native_response = native.get("response")
@@ -134,6 +151,7 @@ def unavailable_event_response(
                 guard_home=guard_home,
                 workspace=workspace,
                 deadline=deadline,
+                projection=native.get("structured_outage"),
             )
 
     # A missing renderer leaves only the bounded compatibility response. This
@@ -161,7 +179,7 @@ def unavailable_event_response(
             "PreToolUse": "native_pre_tool_unavailable",
             "PostToolUse": "native_post_tool_unavailable",
         }.get(fallback_event, "native_hook_event_unavailable"),
-        reason="HOL Guard could not identify this hook event safely.",
+        reason="HOL Guard could not check this action right now. Retry the same action once.",
         guard_home=guard_home,
         deadline=deadline,
     )

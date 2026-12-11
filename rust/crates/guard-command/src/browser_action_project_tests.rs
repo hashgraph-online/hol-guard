@@ -35,7 +35,7 @@ fn pilot() -> CompiledBrowserDriverV1 {
                 "left_click": {"verb": "Click"},
                 "key": {"verb": "Key", "text": ["text"]}
             }},
-            {"name": "send_protocol", "cdpPassthrough": {"method": ["method"]}}
+            {"name": "send_protocol", "cdpPassthrough": {"method": ["method"], "params": ["params"]}}
         ],
         "volatileFields": ["tabId", "timeout"]
     });
@@ -374,26 +374,6 @@ fn unlisted_tools_are_unclassified() {
 }
 
 #[test]
-fn cdp_passthrough_is_privileged_other_until_classified() {
-    let action = action_of(
-        "mcp__example-pilot__send_protocol",
-        json!({"method": "Network.getCookies"}),
-    );
-    assert_eq!(action.verb, BrowserVerbV1::Other);
-    assert_eq!(action.intent, BrowserIntentV1::Privileged);
-    let cdp = action.cdp.expect("cdp detail");
-    assert_eq!(
-        (cdp.domain.as_str(), cdp.method.as_str()),
-        ("Network", "getCookies")
-    );
-    assert!(!cdp.classified);
-    assert_eq!(
-        action.sensitive_surface_flags,
-        vec![BrowserSensitiveSurfaceV1::Cdp]
-    );
-}
-
-#[test]
 fn the_observed_profile_mode_overrides_the_default() {
     let context = BrowserProjectionContext {
         harness: "claude-code",
@@ -494,3 +474,6 @@ fn screens_do_not_classify_an_unlisted_tool() {
         }
     ));
 }
+
+#[path = "browser_action_project_cdp_tests.rs"]
+mod cdp;

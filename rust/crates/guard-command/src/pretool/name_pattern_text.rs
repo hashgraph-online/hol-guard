@@ -20,6 +20,9 @@
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
+#[path = "test_filter_text.rs"]
+mod test_filter;
+
 /// `find` tests whose value is a pattern compared against each visited name.
 const FIND_NAME_TESTS: &[&str] = &[
     "-name",
@@ -57,7 +60,8 @@ pub(super) fn segment_without_patterns(model: &CanonicalCommandV1, index: usize)
     let masked = match executable {
         "find" => find_patterns(&segment.arguments)?,
         _ => pytest_keyword_values(executable, &segment.arguments)
-            .or_else(|| runner_test_name_values(segment))?,
+            .or_else(|| runner_test_name_values(segment))
+            .or_else(|| test_filter::name_values(executable, &segment.arguments))?,
     };
     if masked.is_empty()
         || masked
@@ -93,6 +97,15 @@ fn find_patterns(arguments: &[String]) -> Option<Vec<usize>> {
             .filter(|position| *position < arguments.len())
             .collect(),
     )
+}
+
+/// The `-k` expressions of a `pytest` or `python -m pytest` run.
+pub(crate) fn pytest_keyword_expressions(executable: &str, arguments: &[String]) -> Vec<String> {
+    pytest_keyword_values(executable, arguments)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|position| arguments[position].clone())
+        .collect()
 }
 
 /// The argument positions holding a `-k` expression of `pytest` or

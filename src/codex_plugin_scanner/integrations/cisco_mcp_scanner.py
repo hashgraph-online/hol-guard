@@ -74,6 +74,7 @@ class CiscoMcpScanSummary:
     total_findings: int
     findings_by_severity: dict[str, int]
     scan_mode: str = "static"
+    analyzer_gaps: tuple[str, ...] = ()
 
 
 def cisco_runtime_unavailable_message() -> str | None:
@@ -98,6 +99,7 @@ def _build_summary(
     findings: tuple[Finding, ...] = (),
     targets_scanned: int = 0,
     analyzers_used: tuple[str, ...] = (),
+    analyzer_gaps: tuple[str, ...] = (),
 ) -> CiscoMcpScanSummary:
     counts = _empty_counts()
     for finding in findings:
@@ -110,6 +112,7 @@ def _build_summary(
         analyzers_used=analyzers_used,
         total_findings=len(findings),
         findings_by_severity=counts,
+        analyzer_gaps=analyzer_gaps,
     )
 
 
@@ -119,6 +122,7 @@ def _summary_payload(summary: CiscoMcpScanSummary) -> dict[str, object]:
         "message": summary.message,
         "targets_scanned": summary.targets_scanned,
         "analyzers_used": list(summary.analyzers_used),
+        "analyzer_gaps": list(summary.analyzer_gaps),
         "findings": [
             {
                 "rule_id": finding.rule_id,
@@ -162,12 +166,14 @@ def _summary_from_payload(payload: object) -> CiscoMcpScanSummary:
         )
     status = CiscoIntegrationStatus(str(payload.get("status") or CiscoIntegrationStatus.FAILED.value))
     analyzers = payload.get("analyzers_used")
+    analyzer_gaps = payload.get("analyzer_gaps")
     return _build_summary(
         status=status,
         message=str(payload.get("message") or "Cisco MCP scanner completed without a message."),
         findings=tuple(findings),
         targets_scanned=int(payload.get("targets_scanned") or 0),
         analyzers_used=tuple(str(item) for item in analyzers) if isinstance(analyzers, list) else (),
+        analyzer_gaps=tuple(str(item) for item in analyzer_gaps) if isinstance(analyzer_gaps, list) else (),
     )
 
 
@@ -641,11 +647,12 @@ async def _scan_targets_multi(
     plugin_dir: Path,
     targets: tuple[_StaticScanTarget, ...],
     analyzers: tuple[tuple[str, _CiscoAnalyzer], ...],
-) -> tuple[tuple[Finding, ...], int, tuple[str, ...], dict[str, str]]:
+) -> tuple[tuple[Finding, ...], int, tuple[str, ...], dict[str, str], tuple[str, ...]]:
     findings: list[Finding] = []
     targets_scanned = 0
     successful_analyzers: set[str] = set()
     analyzer_errors: dict[str, str] = {}
+    analyzer_failures: set[str] = set()
     for target in targets:
         try:
             content = target.read_path.read_text(encoding="utf-8", errors="ignore")
@@ -663,6 +670,7 @@ async def _scan_targets_multi(
                     },
                 )
             except Exception as exc:
+                analyzer_failures.add(analyzer_name)
                 if analyzer_name not in analyzer_errors:
                     analyzer_errors[analyzer_name] = str(exc)
                 continue
@@ -674,7 +682,7 @@ async def _scan_targets_multi(
     ordered_successful = tuple(name for name, _ in analyzers if name in successful_analyzers)
     # Only report errors for analyzers that never succeeded
     failed_only = {n: e for n, e in analyzer_errors.items() if n not in successful_analyzers}
-    return tuple(findings), targets_scanned, ordered_successful, failed_only
+    return tuple(findings), targets_scanned, ordered_successful, failed_only, tuple(sorted(analyzer_failures))
 
 
 def _not_installed_summary(mode: str) -> CiscoMcpScanSummary:
@@ -760,7 +768,7 @@ def _run_cisco_mcp_scan_in_process(
         scan_awaitable = _scan_targets_multi(plugin_dir, targets, tuple(analyzers))
         if timeout_seconds is not None:
             scan_awaitable = asyncio.wait_for(scan_awaitable, timeout=timeout_seconds)
-        findings, targets_scanned, successful_analyzers, analyzer_errors = _run_awaitable(
+        findings, targets_scanned, successful_analyzers, analyzer_errors, analyzer_failures = _run_awaitable(
             scan_awaitable,
             timeout_seconds=timeout_seconds,
         )
@@ -781,6 +789,7 @@ def _run_cisco_mcp_scan_in_process(
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
             message=f"All configured analyzers failed: {error_details}",
+            analyzer_gaps=analyzer_failures,
         )
     # When no targets were scanned, no analyzer actually ran
     if targets_scanned == 0:
@@ -790,9 +799,7 @@ def _run_cisco_mcp_scan_in_process(
         )
     # Only report analyzers that actually ran successfully
     analyzer_names = successful_analyzers if successful_analyzers else tuple(name for name, _ in analyzers)
-    error_suffix = (
-        f" (skipped: {', '.join(f'{n} ({e})' for n, e in analyzer_errors.items())})" if analyzer_errors else ""
-    )
+    error_suffix = f" (analyzer gaps: {', '.join(analyzer_failures)})" if analyzer_failures else ""
     if findings:
         message = (
             f"Cisco MCP scanner completed static analysis for {targets_scanned} target(s) "
@@ -810,6 +817,7 @@ def _run_cisco_mcp_scan_in_process(
         findings=findings,
         targets_scanned=targets_scanned,
         analyzers_used=analyzer_names,
+        analyzer_gaps=analyzer_failures,
     )
 
 

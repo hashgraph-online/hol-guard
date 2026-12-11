@@ -2,9 +2,9 @@
 //!
 //! The shipped shape is `sqlite3 [OUTPUT OPTIONS] FILE "select ..."`: the CLI
 //! opens the named database, runs one statement and exits. Only that shape is
-//! proven. The statement must be a single `SELECT` (or a `WITH` whose body is
+//! proven. Every statement must be a `SELECT` (or a `WITH` whose body is
 //! one), because SQLite accepts a data-modifying statement wherever a query
-//! fits, and a `;` would start a second statement the screen never read.
+//! fits, so each statement after a `;` is read the same way as the first.
 //!
 //! Dot-commands stay reviewed in full. `.output`, `.once`, `.import`, `.save`,
 //! `.backup`, `.read`, `.load`, `.shell` and `.system` write files, load code
@@ -169,12 +169,60 @@ fn database_argument(value: &str, context: super::PathContext<'_>) -> bool {
 /// presence refuses the proof rather than being parsed.
 const OBSCURING: &[&str] = &["--", "/*", "*/", "\"", "`", "[", "]"];
 
-/// One `SELECT`, with nothing after it and no word that writes or reaches
-/// outside the database.
+/// One or more `SELECT` statements and no word that writes or reaches outside
+/// the database. The words inside a single-quoted literal are text the query
+/// compares against, so `like '%delete%'` is not a `DELETE`, and a `;` inside
+/// one does not start a statement.
 fn read_only_statement(statement: &str) -> bool {
-    let text = statement.trim();
-    let text = text.strip_suffix(';').unwrap_or(text).trim_end();
-    if text.is_empty() || text.contains(';') || text.contains('\0') {
+    if statement.contains('\0') {
+        return false;
+    }
+    let Some(mut statements) = masked_statements(statement) else {
+        return false;
+    };
+    // One `;` may close the last statement; any other empty statement is
+    // refused rather than read.
+    if statements.len() > 1 && statements.last().is_some_and(|last| last.trim().is_empty()) {
+        statements.pop();
+    }
+    statements.iter().all(|text| read_only_select(text.trim()))
+}
+
+/// The statement text with the inside of every single-quoted literal blanked,
+/// split at each `;` outside a literal. A doubled `''` closes and reopens the
+/// literal, which leaves the same text blanked. `None` when a literal never
+/// closes, or when one stands where a call's name would: SQLite does not call
+/// a quoted name, so that shape is refused rather than reasoned about.
+fn masked_statements(text: &str) -> Option<Vec<String>> {
+    let mut statements = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut letters = text.chars();
+    while let Some(letter) = letters.next() {
+        if letter == '\'' {
+            quoted = !quoted;
+            current.push('\'');
+            if !quoted && letters.clone().find(|next| !next.is_whitespace()) == Some('(') {
+                return None;
+            }
+        } else if quoted {
+            current.push(' ');
+        } else if letter == ';' {
+            statements.push(std::mem::take(&mut current));
+        } else {
+            current.push(letter);
+        }
+    }
+    if quoted {
+        return None;
+    }
+    statements.push(current);
+    Some(statements)
+}
+
+/// One `SELECT` whose literals are already blanked.
+fn read_only_select(text: &str) -> bool {
+    if text.is_empty() {
         return false;
     }
     if OBSCURING.iter().any(|marker| text.contains(marker)) {

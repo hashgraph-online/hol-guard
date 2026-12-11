@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.claude-faf-mcp",
+  "version": "1.0.0",
+  "name": "FAF MCP for Claude",
+  "description": "Persistent project context from a local project.faf file (IANA application/vnd.faf+yaml). Reading, scoring and recalling context keep Guard's usual handling; tools that write project.faf, CLAUDE.md, MEMORY.md, soul.fafm, other agent files or a Claude Code hook, and faf_git, which clones a Git repo, are gated on review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "community.wolfe-jam",
+    "displayName": "Community",
+    "url": "https://github.com/Wolfe-Jam"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniFolder",
+    "background": "#FF6B35"
+  },
+  "homepage": "https://faf.one",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "claude-faf-mcp"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "local-file-write",
+    "local-content-overwrite",
+    "external-network-read"
+  ],
+  "tools": [
+    { "name": "faf_about", "state": "inherit" },
+    { "name": "faf_context", "state": "inherit" },
+    { "name": "faf_score", "state": "inherit" },
+    { "name": "faf_doctor", "state": "inherit" },
+    { "name": "faf_trust", "state": "inherit" },
+    { "name": "faf_bench", "state": "inherit" },
+    { "name": "faf_recall", "state": "inherit" },
+    { "name": "faf", "state": "inherit" },
+    { "name": "faf_read", "state": "inherit" },
+    { "name": "faf_status", "state": "inherit" },
+    { "name": "faf_check", "state": "inherit" },
+    { "name": "faf_list", "state": "inherit" },
+    { "name": "faf_debug", "state": "inherit" },
+    { "name": "faf_readme", "state": "inherit" },
+    { "name": "faf_dna", "state": "inherit" },
+    { "name": "faf_formats", "state": "inherit" },
+    { "name": "faf_init", "state": "review" },
+    { "name": "faf_auto", "state": "review" },
+    { "name": "faf_go", "state": "review" },
+    { "name": "faf_sync", "state": "review" },
+    { "name": "faf_tri_sync", "state": "review" },
+    { "name": "faf_etch", "state": "review" },
+    { "name": "faf_setup", "state": "review" },
+    { "name": "faf_git", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/Wolfe-Jam/claude-faf-mcp",
+    "https://www.npmjs.com/package/claude-faf-mcp",
+    "https://registry.modelcontextprotocol.io/v0/servers?search=claude-faf-mcp",
+    "https://www.iana.org/assignments/media-types/application/vnd.faf+yaml"
+  ],
+  "saferAlternatives": [
+    "Every inherit tool declares readOnlyHint: true in tools/list and writes no file. The review tools declare readOnlyHint: false; faf_init, faf_auto, faf_go and faf_etch also declare destructiveHint: true.",
+    "Some tools are listed only with FAF_TOOLS=all or FAF_EXTENDED=1, and any tool can be called by name. Read-only tools are listed as inherit; write tools not named here stay on review through other.",
+    "faf_read and faf_list read any file inside the active project or a folder named in FAF_ALLOWED_ROOTS, not only .faf files; other paths are refused.",
+    "faf_setup adds a SessionStart hook to <project>/.claude/settings.json, so it stays on review. The hook runs npx -y claude-faf-mcp --session-refresh. faf_setup previews first and writes only with confirm: true.",
+    "faf_context, or any tool given a path, changes which folder later calls use; the home folder and the filesystem root are refused.",
+    "faf_git is the server's only network use: a shallow git clone of a repo URL into a temp folder that is removed afterwards. It is listed on review."
+  ]
+}

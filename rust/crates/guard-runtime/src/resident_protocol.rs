@@ -18,26 +18,26 @@ use guard_contracts::{
     GuardStoreRequestV1, HookAdapterRequestV1, HookArtifactComposeRequestV1,
     HookAuthorityStateRequestV1, HookDecisionRequestV1, HookLocalCliRuleRequestV1,
     LocalCliGrantRequestV1, LocalCliHelpParseRequestV1, LocalCliHookRequestV1,
-    LocalMcpGrantRequestV1, LocalToolEligibilityRequestV1, LocalToolGrantRequestV1,
-    McpClassificationRequestV1, McpProxyDecisionRequestV1, McpRuntimeEvidenceRequestV1,
-    McpStdioProbeRequestV1, McpStdioSessionCloseRequestV1, McpStdioSessionOpenRequestV1,
-    McpStdioSessionRecvRequestV1, McpStdioSessionSendRequestV1, McpToolCallIdentityRequestV1,
-    McpToolEvidenceRequestV1, McpToolPolicyDecideRequestV1, NativeExactActionRequestV1,
-    NativeHookRequestV1, PackageAdvisoryIdsRequestV1, PackageApprovalHashRequestV1,
-    PackageAuditProjectionRequestV1, PackageAuthorityDecideRequestV1, PackageContextBuildRequestV1,
-    PackageEvaluationComposeRequestV1, PackageEvaluationViewRequestV1, PackageIntentParseRequestV1,
-    PackagePolicyResolveRequestV1, PackagePostureRequestV1, PackageProtectFinalizeRequestV1,
-    PackageRequestArtifactRequestV1, PolicyBundleAuthorityRequestV1, PolicyDecisionLookupRequestV1,
-    PolicyIntegrityRowsRequestV1, PromptAnalyzeRequestV1, ProtectRequestRequestV1,
-    RequestContextRequestV1, RunnerAuthorityRequestV1, RuntimeCapabilitiesV1,
-    RuntimeDetectorRunRequestV1, ShimAdminRequestV2, SkillDirectoryIdentityRequestV1,
-    SupplyChainBundleVerifyRequestV1, SupplyChainEvalRequestV1, TrustAttestationVerifyRequestV1,
-    WorkspaceInventoryRequestV1, MAX_NATIVE_RESPONSE_BYTES, NATIVE_APPROVAL_ERROR_CODES,
-    NATIVE_PROTOCOL_VERSION, NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES,
+    LocalCliReallowRequestV1, LocalMcpGrantRequestV1, LocalToolEligibilityRequestV1,
+    LocalToolGrantRequestV1, McpClassificationRequestV1, McpProxyDecisionRequestV1,
+    McpRuntimeEvidenceRequestV1, McpStdioProbeRequestV1, McpStdioSessionCloseRequestV1,
+    McpStdioSessionOpenRequestV1, McpStdioSessionRecvRequestV1, McpStdioSessionSendRequestV1,
+    McpToolCallIdentityRequestV1, McpToolEvidenceRequestV1, McpToolPolicyDecideRequestV1,
+    NativeExactActionRequestV1, NativeHookRequestV1, PackageAdvisoryIdsRequestV1,
+    PackageApprovalHashRequestV1, PackageAuditProjectionRequestV1, PackageAuthorityDecideRequestV1,
+    PackageContextBuildRequestV1, PackageEvaluationComposeRequestV1,
+    PackageEvaluationViewRequestV1, PackageIntentParseRequestV1, PackagePolicyResolveRequestV1,
+    PackagePostureRequestV1, PackageProtectFinalizeRequestV1, PackageRequestArtifactRequestV1,
+    PolicyBundleAuthorityRequestV1, PolicyDecisionLookupRequestV1, PolicyIntegrityRowsRequestV1,
+    PromptAnalyzeRequestV1, ProtectRequestRequestV1, RequestContextRequestV1,
+    RunnerAuthorityRequestV1, RuntimeCapabilitiesV1, RuntimeDetectorRunRequestV1,
+    ShimAdminRequestV2, SkillDirectoryIdentityRequestV1, SupplyChainBundleVerifyRequestV1,
+    SupplyChainEvalRequestV1, TrustAttestationVerifyRequestV1, WorkspaceInventoryRequestV1,
+    MAX_NATIVE_RESPONSE_BYTES, NATIVE_APPROVAL_ERROR_CODES, NATIVE_PROTOCOL_VERSION,
+    NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES,
 };
 use serde::Deserialize;
 use serde_json::Value;
-
 // Evaluation lives in `resident_ops.rs`; re-exported so `crate::resident_protocol::`
 // call sites and the approval-contract token surface stay stable.
 pub(crate) use crate::resident_ops::evaluate_resident_bytes;
@@ -67,6 +67,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "policy-snapshot-resident-generation-v1".into(),
         "policy-snapshot-direct-lane-v1".into(),
         crate::hook_direct::HOOK_DIRECT_FEATURE.into(),
+        crate::hook_direct::HOOK_DIRECT_DEADLINE_AT_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_CONTAINED_ROUTE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_PERMISSION_NOTICE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_SAVED_DECISION_FEATURE.into(),
@@ -165,9 +166,9 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     #[cfg(target_os = "macos")]
     features.push("native-desktop-core-onedir-v1".into());
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE.into());
+    features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
+    #[cfg(unix)]
+    features.push(crate::hook_direct_readiness::FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
@@ -193,7 +194,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         trust_digest,
     }
 }
-
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", content = "request", rename_all = "snake_case")]
 pub(crate) enum ResidentOperationV1 {
@@ -206,6 +206,8 @@ pub(crate) enum ResidentOperationV1 {
     PreToolUse(crate::oneshot::PreToolRequestV1),
     PolicySnapshotPush(Value),
     HookDirect(crate::hook_direct::HookDirectRequestV1),
+    #[cfg(unix)]
+    HookDirectReadiness(crate::hook_direct_readiness::Request),
     HookDirectEvidenceDrain(crate::hook_direct_evidence::HookDirectEvidenceDrainRequestV1),
     HookDirectEvidenceCommit(crate::hook_direct_evidence::HookDirectEvidenceCommitRequestV1),
     McpRelayDecide(crate::mcp_relay_decide::McpRelayDecideRequestV1),
@@ -225,6 +227,9 @@ pub(crate) enum ResidentOperationV1 {
     WorkspaceReviewLocalQueue(WorkspaceReviewLocalQueueRequestV1),
     WorkspaceReviewDecision(WorkspaceReviewDecisionRequestV1),
     ContextDigest(ContextDigestRequestV1),
+    SecretBroker(crate::secret_broker::Request),
+    SecretExecute(Box<crate::secret_execute::Request>),
+    SecretHook(crate::secret_hook::Request),
     DirectoryTrust(crate::directory_trust::DirectoryTrustRequestV1),
     CommandEffectDecide(CommandEffectRequestV1),
     CommandEffectDecideBatch(CommandEffectBatchRequestV1),
@@ -266,9 +271,12 @@ pub(crate) enum ResidentOperationV1 {
     HookRender(guard_contracts::HookRenderRequestV1),
     HookPayloadFacts(crate::hook_payload_facts_op::HookPayloadFactsRequestV1),
     HookReviewBinding(crate::hook_review_binding_op::HookReviewBindingRequestV1),
+    HookReviewPauseEffect(crate::hook_review_pause_effect_op::Request),
     HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
+    HookReviewPause(crate::hook_review_pause_op::Request),
     HookConnectorFacts(crate::hook_connector_facts_op::HookConnectorFactsRequestV1),
     HookPolicyFenceWindow(crate::hook_policy_fence_window_op::HookPolicyFenceWindowRequestV1),
+    AgentNetworkHook(guard_contracts::AgentNetworkHookEffectV1),
     HookWorkspaceOverlayReadiness(
         crate::policy_store::policy_store_direct_lane::subdirectory::WorkspaceOverlayReadinessRequest,
     ),
@@ -324,6 +332,7 @@ pub(crate) enum ResidentOperationV1 {
     RuntimeDetectorRun(RuntimeDetectorRunRequestV1),
     RunnerAuthority(RunnerAuthorityRequestV1),
     LocalCliGrantDecide(LocalCliGrantRequestV1),
+    LocalCliReallow(LocalCliReallowRequestV1),
     LocalCliHelpParse(LocalCliHelpParseRequestV1),
     LocalCliHook(LocalCliHookRequestV1),
     HookLocalCliRule(HookLocalCliRuleRequestV1),
@@ -400,7 +409,6 @@ pub(crate) enum ResidentOperationV1 {
     Health(Value),
     Shutdown(Value),
 }
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct McpStdioCancelRequest {
@@ -455,6 +463,20 @@ pub(crate) fn error_response(code: &'static str, retryable: bool) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({"error": code, "retryable": retryable})).unwrap_or_else(
         |_| b"{\"error\":\"native_response_encode_failed\",\"retryable\":false}".to_vec(),
     )
+}
+
+/// How long a recovery caller waits between attempts after the resident
+/// refused a request as retryable, such as `native_overloaded`.
+pub(crate) const REFUSAL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Whether a reply is an [`error_response`] the resident marked retryable.
+/// A recovery caller retries such a refusal instead of treating it as no
+/// answer, since a burst can briefly fill the queue a small frame lands in.
+pub(crate) fn is_retryable_refusal(reply: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(reply).is_ok_and(|value| {
+        value.get("error").is_some_and(serde_json::Value::is_string)
+            && value.get("retryable").and_then(serde_json::Value::as_bool) == Some(true)
+    })
 }
 
 pub(crate) fn safe_error_response(code: &str, retryable: bool) -> Vec<u8> {

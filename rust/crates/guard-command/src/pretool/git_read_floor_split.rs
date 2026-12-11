@@ -102,7 +102,8 @@ pub(super) fn split(
     // `cd`s runs only in the directory the `cd`s before it entered. A run
     // that is not the last must be proven reads there, which change nothing
     // the reads after the next `cd` pick up; the last is judged in full.
-    let parts = super::super::safe_reads::and_chained_cds(model, context)?;
+    let parts = super::super::safe_reads::and_chained_cds(model, context)
+        .or_else(|| and_chained_cds_before_report(model, context))?;
     let (_, earlier) = parts.split_last()?;
     earlier
         .iter()
@@ -114,4 +115,30 @@ pub(super) fn split(
             proven_reads(part, part_context, deadline, execution_environment)
         })
         .then(|| Split::whole(parts))
+}
+
+/// `cd <a> && git status && cd <b> && git log; echo "exit=$?"`: the same
+/// `cd` chain with a trailing report. The report runs no Git and writes
+/// nothing a read depends on, and it runs after every read, so the reads are
+/// judged as the chain without it. Only the report forms
+/// [`trailing_report_steps`](super::super::contained_wrapper::trailing_report_steps)
+/// recognises are dropped; any other trailing step keeps the review.
+fn and_chained_cds_before_report(
+    model: &CanonicalCommandV1,
+    context: super::super::PathContext<'_>,
+) -> Option<Vec<(CanonicalCommandV1, Option<String>)>> {
+    let reported =
+        super::super::contained_wrapper::trailing_report_steps(model, &model.segments, 1);
+    if reported == 0 || reported >= model.segments.len() {
+        return None;
+    }
+    if model.segments[model.segments.len() - reported..]
+        .iter()
+        .any(super::super::git_read_after_allow::git_segment)
+    {
+        return None;
+    }
+    let mut head = model.clone();
+    head.segments.truncate(model.segments.len() - reported);
+    super::super::safe_reads::and_chained_cds(&head, context)
 }

@@ -395,6 +395,20 @@ fn a_wait_flattens_to_the_question_it_asks() {
             "until grep -q \"listening on\" server.log >/dev/null 2>&1; do sleep 5; done",
             "grep -q \"listening on\" server.log >/dev/null 2>&1; sleep 5",
         ),
+        // A test that is a pipeline is read one stage at a time: each stage
+        // copying stderr into the pipe or silencing it opens nothing.
+        (
+            "while gh pr checks 12 2>&1 | grep -q pending; do sleep 30; done; echo settled",
+            "gh pr checks 12 2>&1 | grep -q pending; sleep 30; echo settled",
+        ),
+        (
+            "until cat status.txt 2>/dev/null | grep -q ready; do sleep 1; done",
+            "cat status.txt 2>/dev/null | grep -q ready; sleep 1",
+        ),
+        (
+            "until grep -h 'a|b' server.log 2>&1 | grep -q ready >/dev/null 2>&1; do sleep 1; done",
+            "grep -h 'a|b' server.log 2>&1 | grep -q ready >/dev/null 2>&1; sleep 1",
+        ),
         // A list written after `done` runs once, when the wait is over.
         (
             "while kill -0 4821 2>/dev/null; do sleep 15; done; echo \"build finished\"; date -u +%H:%M:%SZ",
@@ -422,6 +436,20 @@ fn a_wait_flattens_to_the_question_it_asks() {
         (
             "until nc -z localhost 5432; do sleep 1; done\nwhile kill -0 4821 2>/dev/null; do sleep 5; done; echo done",
             "nc -z localhost 5432; sleep 1; kill -0 4821 2>/dev/null; sleep 5; echo done",
+        ),
+        // A step between two waits runs once, after the first wait and before
+        // the second, which is the list a `for` loop of waits writes out.
+        (
+            "until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done; echo b",
+            "test -e a; sleep 5; echo a; test -e b; sleep 5; echo b",
+        ),
+        (
+            "until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done",
+            "test -e a; sleep 5; echo a; test -e b; sleep 5",
+        ),
+        (
+            "while test -e a; do sleep 1; done\necho a\nwhile test -e b; do sleep 1; done; echo b",
+            "test -e a; sleep 1; echo a\ntest -e b; sleep 1; echo b",
         ),
     ] {
         assert_eq!(flatten(command).as_deref(), Some(expected), "{command}");
@@ -475,6 +503,16 @@ fn a_wait_that_builds_up_across_passes_keeps_its_review() {
         "until grep -q \"ready\" < server.log 2>/dev/null; do sleep 1; done",
         "until grep -q 'ready' server\\ log 2>/dev/null; do sleep 1; done",
         "until grep -q \"ready' server.log 2>/dev/null; do sleep 1; done",
+        // Every stage of a piped test opens nothing of its own: a stage
+        // that writes or reads a file, a `|&`, or a stage left empty keeps
+        // the review.
+        "until gh pr checks 12 2>wait.log | grep -q pending; do sleep 1; done",
+        "until gh pr checks 12 2>&1 | grep -q pending > wait.log; do sleep 1; done",
+        "until gh pr checks 12 2>&1 | tee wait.log >/dev/null 2>&1 | grep -q x 2> b.log; do sleep 1; done",
+        "until grep -q ready < server.log 2>&1 | cat; do sleep 1; done",
+        "until gh pr checks 12 |& grep -q pending; do sleep 1; done",
+        "until gh pr checks 12 2>&1 |; do sleep 1; done",
+        "until gh pr checks 12 2>&1 | 'grep -q x; do sleep 1; done",
         // A redirection after `done` is opened once and written through on
         // every pass, and an input device need never end.
         "until nc -z localhost 5432; do sleep 1; done > wait.log",
@@ -493,6 +531,13 @@ fn a_wait_that_builds_up_across_passes_keeps_its_review() {
         "until nc -z localhost 5432; do sleep 1; done && until nc -z localhost 6379; do sleep 1; done",
         "until nc -z localhost 5432; do sleep 1; done; until nc -z localhost 6379; do sleep 1; done > wait.log",
         "until nc -z localhost 5432; do sleep 1; done; for f in a b; do sleep 1; done",
+        // A later wait after a step is held to the same reading as the first.
+        "until test -e a; do sleep 5; done; echo a; until test -e b; do rm -rf build; done",
+        "until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done > wait.log",
+        "until test -e a; do sleep 5; done; echo a | until test -e b; do sleep 5; done",
+        "until test -e a; do sleep 5; done; echo a; until test -e $B; do sleep 5; done",
+        "until test -e a; do sleep 5; done; echo a; until cd build; ls; do sleep 5; done",
+        "until test -e a; do sleep 5; done; echo a & until test -e b; do sleep 5; done",
         // An expansion need not name the same text on the next pass.
         "until nc -z localhost $PORT; do sleep 1; done",
         "until nc -z localhost `cat port`; do sleep 1; done",

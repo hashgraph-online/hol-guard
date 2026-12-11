@@ -487,8 +487,10 @@ fn grep_scope(
         && !input.contains_key("type");
     let (home, cwd) = (context.path.home_dir, context.path.cwd);
     // A plain pattern that no reachable sensitive file contains cannot print
-    // a line from one, so those files need not hold the search.
-    let clearance = super::super::search_pattern_clearance::PatternClearance::new(pattern);
+    // a line from one, so those files need not hold the search. The native
+    // grep skips a file holding a NUL byte in every mode.
+    let clearance = super::super::search_pattern_clearance::PatternClearance::new(pattern)
+        .map(super::super::search_pattern_clearance::PatternClearance::stopping_at_binary);
     let globs = grep_glob::EntryProofs::default();
     let proven = |target: &str| {
         super::super::search_scope::omp_grep_scope_proven(
@@ -625,7 +627,8 @@ pub(super) fn grep_review_note(
     let clearance = strict_tool_input(payload)?
         .get("pattern")
         .and_then(Value::as_str)
-        .and_then(super::super::search_pattern_clearance::PatternClearance::new);
+        .and_then(super::super::search_pattern_clearance::PatternClearance::new)
+        .map(super::super::search_pattern_clearance::PatternClearance::stopping_at_binary);
     targets.iter().find_map(|target| {
         let blocker = super::super::search_scope::content_search_blocker(
             target,

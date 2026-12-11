@@ -581,7 +581,7 @@ fn whole_request(read: &[u8]) -> Option<usize> {
 /// Answers the request `bytes` holds, whose head is `head_len` bytes long.
 fn answer_request(
     client: &TcpStream,
-    bytes: Vec<u8>,
+    mut bytes: Vec<u8>,
     head_len: usize,
     config: &ReadConfig,
     reads: &NativeReads,
@@ -630,10 +630,13 @@ fn answer_request(
     if let Some(request) = request.as_ref().filter(|request| {
         reads.is_standalone() && request.method == "POST" && direct_hook::owns(request.path)
     }) {
+        let asked = std::time::Instant::now();
         if let Some(response) = direct_hook::respond(request, body, config) {
             return write_answer(client, &response, reads, stalled_write);
         }
-        if let Some(response) = hook_review_response(client, request, body, config, reads) {
+        // The client's clock kept running while the resident was asked.
+        let spent = asked.elapsed();
+        if let Some(response) = hook_review_response(client, request, body, config, reads, spent) {
             return write_answer(client, &response, reads, stalled_write);
         }
         return Outcome::Relay(bytes);
@@ -643,7 +646,9 @@ fn answer_request(
     }) {
         // A Codex or Claude Code hook without a redeemed proof, and every
         // hook readiness check.
-        let Some(response) = hook_review_response(client, request, body, config, reads) else {
+        let spent = std::time::Duration::ZERO;
+        let Some(response) = hook_review_response(client, request, body, config, reads, spent)
+        else {
             return Outcome::Relay(bytes);
         };
         return write_answer(client, &response, reads, stalled_write);
@@ -673,6 +678,28 @@ fn answer_request(
         .filter(|request| matches!(request.method, "GET" | "POST") && discovery::owns(request.path))
     {
         let response = discovery_response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| integrations::owns(request.method, request.path))
+    {
+        let response = integrations::response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| browser::owns(request.method, request.path))
+    {
+        let response = browser::response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| vault::owns(request.method, request.path))
+    {
+        let response = vault::response(request, body, config, reads);
+        zeroize::Zeroize::zeroize(&mut bytes);
         return write_answer(client, &response, reads, stalled_write);
     }
     if let Some(request) = request
@@ -994,9 +1021,10 @@ fn hook_review_response(
     body: &[u8],
     config: &ReadConfig,
     reads: &NativeReads,
+    spent: std::time::Duration,
 ) -> Option<Vec<u8>> {
     let port = client.local_addr().ok()?.port();
-    hook_review::respond(request, body, port, config, reads, false)
+    hook_review::respond(request, body, port, config, reads, false, spent)
 }
 
 pub(super) fn json_response(
@@ -1133,8 +1161,19 @@ mod dashboard;
 pub(super) fn dashboard_build_id(static_dir: &Path) -> Option<String> {
     dashboard::build_id(static_dir)
 }
+#[path = "daemon_edge_browser.rs"]
+mod browser;
 #[path = "daemon_edge_discovery.rs"]
 mod discovery;
+#[path = "daemon_edge_integrations.rs"]
+mod integrations;
+#[path = "daemon_edge_vault.rs"]
+mod vault;
+
+/// Starts the daemon's provider lookup pass (BP-T122), off the decision path.
+pub(super) fn start_provider_lookup_pass(reads: &Arc<NativeReads>) {
+    integrations::start_lookup_pass(Arc::clone(reads));
+}
 #[path = "daemon_edge_network.rs"]
 mod network;
 #[path = "daemon_edge_plugin_updates.rs"]

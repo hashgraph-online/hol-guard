@@ -7,8 +7,10 @@
 //! exactly as `wc` operands are, and a digest tells less about a file than the
 //! bytes `od` already prints.
 //!
-//! The check forms stay reviewed: `-c` makes the operand a list of other files
-//! to open, which is a different reach from the paths the proof screened.
+//! The check form, `-c`, makes each operand a list of other files to open.
+//! Each list and every name it holds pass the same screen as an operand
+//! (see `digest_check_list`), and a list piped in on standard input, which
+//! the proof cannot read, keeps the review.
 
 use super::safe_reads::{command_read_target, verified_path_context};
 
@@ -146,6 +148,13 @@ fn safe_digest_with_targets(
     let mut separator = false;
     let mut algorithm = false;
     let mut saw_target = false;
+    let check = arguments
+        .iter()
+        .take_while(|argument| argument.as_str() != "--")
+        .any(|argument| matches!(argument.as_str(), "-c" | "--check"));
+    if check && !allow_targets {
+        return false;
+    }
     for argument in arguments {
         if algorithm {
             algorithm = false;
@@ -160,25 +169,39 @@ fn safe_digest_with_targets(
             continue;
         }
         if !operands && argument.starts_with('-') && argument != "-" {
-            if !printing_option(argument, &mut algorithm) {
+            if !(printing_option(argument, &mut algorithm) || (check && check_option(argument))) {
                 return false;
             }
             continue;
         }
         operands = true;
         if argument == "-" {
-            if !piped_input {
+            if !piped_input || check {
                 return false;
             }
         } else if !allow_targets
             || (argument.starts_with('-') && !separator)
             || !digest_target(argument, context)
+            || (check && !listed_targets(argument, context))
         {
             return false;
         }
         saw_target = true;
     }
-    !algorithm && (saw_target || piped_input)
+    !algorithm && (saw_target || (piped_input && !check))
+}
+
+/// `-c` and the options that only change how a check reports.
+fn check_option(argument: &str) -> bool {
+    matches!(
+        argument,
+        "-c" | "--check" | "-s" | "--status" | "-w" | "--warn" | "--strict" | "--ignore-missing"
+    )
+}
+
+fn listed_targets(list: &str, context: super::PathContext<'_>) -> bool {
+    super::digest_check_list::listed_files(list, context)
+        .is_some_and(|names| names.iter().all(|name| digest_target(name, context)))
 }
 
 /// Options that only choose how the digest is printed. `-c`, and the options

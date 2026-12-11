@@ -16,7 +16,9 @@
 //!   wins and the subject raises at most one provider-caused review.
 //! - A fresh `danger` under `tighten` or `enforce` suspends grants for the subject.
 //! - Each provider's effect level and "Require a fresh check" are the stored setting composed with
-//!   managed policy ([`ManagedProviderSettings::effective`]).
+//!   managed policy ([`ManagedProviderSettings::effective`]). A signal whose every reason code the
+//!   person quieted (BP-T177) runs at `observe` before managed policy composes, so a managed floor
+//!   still holds and quieting one reason never silences another.
 //! - A provider with no fresh answer is listed as unavailable. With "Require a fresh check" on for
 //!   the capability, that also reviews the action.
 //!
@@ -35,6 +37,7 @@ use guard_provider_integrations::noise::{
 use rusqlite::Connection;
 
 use crate::provider_integration_managed::ManagedProviderSettings;
+use crate::provider_integration_quiet::quieted_effect_level;
 use crate::provider_integration_store::{
     capability_settings, provider_connection, signals_for_subject, CapabilitySetting,
     ProviderStoreResult, StoredSignal,
@@ -115,6 +118,7 @@ struct Candidate<'a> {
     setting: CapabilitySetting,
     signal: Option<StoredSignal>,
     fresh: bool,
+    connected: bool,
 }
 
 fn is_fresh(state: Option<ProviderConnectionStateV1>, signal: &StoredSignal, now_ms: u64) -> bool {
@@ -122,6 +126,21 @@ fn is_fresh(state: Option<ProviderConnectionStateV1>, signal: &StoredSignal, now
         && signal.signal.state.is_fresh()
         && now_ms >= signal.signal.observed_at_ms
         && now_ms < signal.signal.expires_at_ms
+}
+
+/// A connected provider whose last answer was `danger` and has since expired. Only a fresh answer
+/// can block, but a site the provider last called dangerous must not become an ordinary allow just
+/// because the answer aged out while the agent was slow: the action waits for a fresh check, the
+/// same review "Require a fresh check" raises. An observe-only provider never reviews. Only an
+/// answer past its expiry counts: a clock that reads before the answer was observed is not expiry.
+fn lapsed_danger(candidate: &Candidate<'_>, now_ms: u64) -> bool {
+    candidate.setting.effect_level != ProviderEffectLevelV1::Observe
+        && candidate.signal.as_ref().is_some_and(|signal| {
+            signal.signal.verdict == ProviderVerdictV1::Danger
+                && signal.signal.state.is_fresh()
+                && candidate.connected
+                && now_ms >= signal.signal.expires_at_ms
+        })
 }
 
 fn candidates<'a>(
@@ -142,14 +161,22 @@ fn candidates<'a>(
         seen.push(provider.provider_id);
         let state =
             provider_connection(connection, provider.provider_id)?.map(|stored| stored.state);
-        let stored = capability_settings(connection, provider.provider_id)?
+        let mut stored = capability_settings(connection, provider.provider_id)?
             .get(&request.capability)
             .copied()
             .unwrap_or_default();
+        let signal = cached.remove(provider.provider_id);
+        if let Some(signal) = signal.as_ref() {
+            stored.effect_level = quieted_effect_level(
+                connection,
+                provider.provider_id,
+                &signal.signal.reason_codes,
+                stored.effect_level,
+            )?;
+        }
         let setting = request
             .managed
             .effective(provider.provider_id, request.capability, stored);
-        let signal = cached.remove(provider.provider_id);
         let fresh = signal
             .as_ref()
             .is_some_and(|signal| is_fresh(state, signal, request.now_ms));
@@ -158,6 +185,7 @@ fn candidates<'a>(
             setting,
             signal,
             fresh,
+            connected: state == Some(ProviderConnectionStateV1::Connected),
         });
     }
     Ok(candidates)
@@ -193,7 +221,10 @@ pub fn decide(
         .collect();
     let fresh_check_required: Vec<String> = candidates
         .iter()
-        .filter(|candidate| !candidate.fresh && candidate.setting.require_fresh)
+        .filter(|candidate| {
+            !candidate.fresh
+                && (candidate.setting.require_fresh || lapsed_danger(candidate, request.now_ms))
+        })
         .map(|candidate| candidate.provider.provider_id.to_owned())
         .collect();
     // A missing fresh check reviews the action whatever the answers say, so a provider row that
@@ -256,6 +287,12 @@ pub fn decide(
     })
 }
 
+#[cfg(test)]
+#[path = "provider_integration_no_added_prompt_tests.rs"]
+mod no_added_prompt_tests;
+#[cfg(test)]
+#[path = "provider_integration_decide_quiet_tests.rs"]
+mod quiet_tests;
 #[cfg(test)]
 #[path = "provider_integration_decide_tests.rs"]
 mod tests;

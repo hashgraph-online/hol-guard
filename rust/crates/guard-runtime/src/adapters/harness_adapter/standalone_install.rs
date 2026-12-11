@@ -1,25 +1,30 @@
 //! The installs that stand alone, each under its own native installation
 //! transaction: one harness's launcher shim, the shell profile's PATH block
-//! and Cursor's native hooks.
+//! and Cursor's and Claude's native hooks.
 //!
 //! The request carries what `managed_install` does (`client_pid`, `thread`,
 //! `transition`, `interpreter` and `shell_profile`, plus `actor`,
 //! `process_identity` and `deadline_ms`, or the `owner` token of a transaction
-//! the caller already holds). Each op answers `{ok: true, manifest}` after
-//! journaling every write under the owner, or `{ok: false, failure}`.
+//! the caller already holds). Each install answers `{ok: true, manifest}` after
+//! journaling every write under the owner. An owned failure answers `{ok: false, failure}`.
 //!
 //! - `shim_install` takes `harness`, `launcher_name` and `display_name`.
 //! - `profile_install` takes nothing more. It answers the profile's manifest
 //!   without taking any lock when the profile needs no change.
 //! - `cursor_hooks_install` publishes Cursor's hooks-only plan, then requires
 //!   the hooks Cursor now reads to be Guard's.
+//! - `cursor_hooks_rebind` repeats the stale check as the installation owner
+//!   before publishing the same hooks-only plan.
+//! - `claude_refresh_owned` asks for daemon facts if needed and answers with
+//!   the refreshed settings like `refresh`.
 
 use serde_json::{json, Map, Value};
 
 use super::managed_install::{finish, within};
 use super::managed_install_target::{published, stopped, Owned, INVALID};
-use super::{answer, describe, route, shim_profile, shims_apply, Ctx};
+use super::{answer, describe, route, shim_profile, shims_apply, Ctx, Failure, Spec};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
+use crate::transition_files::Owner;
 
 const SHIM_KEYS: [&str; 3] = ["harness", "launcher_name", "display_name"];
 
@@ -86,23 +91,71 @@ pub(super) fn profile(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
 pub(super) fn cursor_hooks(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
     let spec = describe::spec("cursor").ok_or(ERR_INVALID)?;
     let target = ctx.guard_home.join("managed");
-    let done: Owned<Value> = within(ctx, fields, &target, |owner| {
-        let mut plan = Map::new();
-        plan.insert("plan_op".into(), json!("hooks_install"));
-        plan.insert("removals".into(), json!(true));
-        plan.insert(
-            "transition".into(),
-            fields.get("transition").cloned().unwrap_or(Value::Null),
-        );
-        let applied = shims_apply::apply_plan(spec, ctx, &plan).map_err(stopped)?;
-        // The plan also retires the project-local hooks an older install wrote.
-        published(owner, applied.get("publish"))?;
-        route(spec, "verify", ctx, &Map::new()).map_err(stopped)?;
-        let manifest = applied
-            .get("manifest")
-            .and_then(Value::as_str)
-            .ok_or(INVALID)?;
-        Ok(json!({ "ok": true, "manifest": manifest }))
-    });
-    finish(done)
+    finish(within(ctx, fields, &target, |owner| {
+        let manifest = apply_cursor_hooks(spec, ctx, fields, owner, false)?;
+        Ok(json!({"ok": true, "manifest": manifest}))
+    }))
+}
+
+fn apply_cursor_hooks(
+    spec: &Spec,
+    ctx: &Ctx,
+    fields: &Map<String, Value>,
+    owner: &mut Owner,
+    require_managed_scripts: bool,
+) -> Owned<String> {
+    let mut plan = Map::new();
+    plan.insert("plan_op".into(), json!("hooks_install"));
+    plan.insert("removals".into(), json!(true));
+    if require_managed_scripts {
+        plan.insert("require_managed_scripts".into(), json!(true));
+    }
+    plan.insert(
+        "transition".into(),
+        fields.get("transition").cloned().unwrap_or(Value::Null),
+    );
+    let applied = shims_apply::apply_plan(spec, ctx, &plan).map_err(stopped)?;
+    // The plan also retires the project-local hooks an older install wrote.
+    published(owner, applied.get("publish"))?;
+    route(spec, "verify", ctx, &Map::new()).map_err(stopped)?;
+    applied
+        .get("manifest")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or(INVALID)
+}
+
+/// Refresh only a still-stale managed script. The caller's earlier probe may
+/// have raced another installer or a user replacing the script.
+pub(super) fn cursor_rebind(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
+    let spec = describe::spec("cursor").ok_or(ERR_INVALID)?;
+    let target = ctx.guard_home.join("managed");
+    finish(within(ctx, fields, &target, |owner| {
+        let current = route(spec, "rebind", ctx, &Map::new()).map_err(stopped)?;
+        if current["install"] != true {
+            return Ok(current);
+        }
+        apply_cursor_hooks(spec, ctx, fields, owner, true)?;
+        Ok(json!({"rebound": true, "reason": "cursor_hook_script_rebound"}))
+    }))
+}
+
+/// Refresh Claude's settings under the same owner that admits the write.
+pub(super) fn claude_refresh(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
+    if fields.contains_key("owner")
+        || fields
+            .get("held_dirs")
+            .is_some_and(|held| !matches!(held, Value::Array(leases) if leases.is_empty()))
+    {
+        return finish(Err(INVALID));
+    }
+    let spec = describe::spec("claude-code").ok_or(ERR_INVALID)?;
+    finish(within(ctx, fields, &ctx.guard_home.join("managed"), |_| {
+        match route(spec, "refresh", ctx, fields) {
+            // The writer asks for daemon facts before touching the settings.
+            // A second request with those facts must pass ownership again.
+            Err(Failure::Reply(needed)) => Ok(json!({"reply": needed})),
+            result => result.map_err(stopped),
+        }
+    }))
 }

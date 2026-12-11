@@ -199,3 +199,142 @@ fn only_a_loopback_http_origin_stands_in_for_the_service() {
         assert!(!fixture_origin(value), "{value}");
     }
 }
+
+#[test]
+fn each_path_family_has_its_own_routes_and_schema() {
+    assert_eq!(
+        Family::of_placements("/v1/discovery/extensions/placements"),
+        Some(Family::V1)
+    );
+    assert_eq!(
+        Family::of_placements("/v1/discovery/extensions/v2/placements"),
+        Some(Family::V2)
+    );
+    assert_eq!(
+        Family::of_placements("/v1/discovery/extensions/v3/placements"),
+        None
+    );
+    assert_eq!(
+        Family::relay_upstream("/v1/discovery/extensions/v2/events"),
+        Some("/api/guard/extensions/discovery/v2/events")
+    );
+    assert_eq!(
+        Family::relay_upstream("/v1/discovery/extensions/renders"),
+        Some("/api/guard/extensions/discovery/v1/renders")
+    );
+    assert_eq!(
+        Family::V2.placements_upstream(),
+        "/api/guard/extensions/discovery/v2/placements"
+    );
+    assert_eq!(
+        Family::V1.request_schema(),
+        "guard-discovery-project-request.v1"
+    );
+    assert_eq!(
+        Family::V2.request_schema(),
+        "guard-discovery-project-request.v2"
+    );
+    assert!(owns("/v1/discovery/extensions/v2/placements"));
+}
+
+fn snapshot_body(schema: &str, extension_ids: &[&str]) -> Vec<u8> {
+    let placements: Vec<Value> = extension_ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            json!({
+                "publicPlacementId": format!("11111111-1111-4111-8111-{index:012}"),
+                "extensionId": id,
+                "product": "sponsored",
+                "slotIndex": index % 4,
+                "windowIndex": Value::Null,
+                "startsAt": "2026-10-13T12:00:00.000Z",
+                "endsAt": "2026-10-13T12:00:25.000Z",
+                "creativeVersion": "cv-1",
+                "creative": {"headline": "H", "body": "B", "brandName": "P"}
+            })
+        })
+        .collect();
+    let offer = |product: &str| {
+        json!({"product": product, "availability": "open", "indicativeAmountCents": 100,
+            "currency": "usd", "checkedAt": "2026-10-13T12:00:00.000Z", "quoteRequired": true})
+    };
+    serde_json::to_vec(&json!({
+        "schemaVersion": schema,
+        "snapshotId": "22222222-2222-4222-8222-222222222222",
+        "state": "ready",
+        "enabled": true,
+        "reasonCode": Value::Null,
+        "generatedAt": "2026-10-13T12:00:00.000Z",
+        "leaseExpiresAt": "2026-10-13T12:00:25.000Z",
+        "placements": placements,
+        "offers": [offer("always"), offer("time_slot"), offer("sponsored")]
+    }))
+    .unwrap()
+}
+
+fn rendered(answer: &Answer) -> Vec<String> {
+    let Answer::Raw(200, body) = answer else {
+        panic!("expected a projection, got {answer:?}");
+    };
+    let projection: Value = serde_json::from_slice(body).unwrap();
+    projection["snapshot"]["placements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|placement| placement["extensionId"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn v2_placements_use_their_own_cache_and_contract() {
+    let _turn = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    reset_cache_for_tests();
+    const NOW: i64 = 1_791_892_800_500;
+    let ids = [
+        "browser.example-driver",
+        "wallet.example-tool",
+        "mcp.example-server",
+    ];
+    let v2 = placements_in(
+        Family::V2,
+        true,
+        |_| {
+            Ok((
+                200,
+                None,
+                None,
+                snapshot_body("guard.extensions.discovery.v2", &ids),
+            ))
+        },
+        || NOW,
+    );
+    assert_eq!(
+        rendered(&v2),
+        ["browser.example-driver", "mcp.example-server"]
+    );
+
+    // The v1 read fetches its own snapshot rather than projecting the cached
+    // v2 one, and leaves the v2 cache in place.
+    let fetched = Cell::new(false);
+    let v1 = placements(
+        true,
+        |_| {
+            fetched.set(true);
+            Ok((
+                200,
+                None,
+                None,
+                snapshot_body("guard.extensions.discovery.v1", &ids[2..]),
+            ))
+        },
+        || NOW,
+    );
+    assert!(fetched.get());
+    assert_eq!(rendered(&v1), ["mcp.example-server"]);
+    let cached = placements_in(Family::V2, true, |_| panic!("v2 is still fresh"), || NOW);
+    assert_eq!(cached, v2);
+    reset_cache_for_tests();
+}

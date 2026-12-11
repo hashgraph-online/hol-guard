@@ -6,6 +6,7 @@ mod temporary;
 pub(crate) use discovery::{git_route_without_repository, reads_without_repository};
 
 use temporary::owned_below;
+pub(in crate::pretool) use temporary::owned_file_in_shared_root;
 pub(in crate::pretool) use temporary::owned_temporary_directory;
 pub(in crate::pretool) use temporary::owned_temporary_roots;
 #[cfg(unix)]
@@ -275,7 +276,7 @@ fn git_entry_within_workspace(
     }
     use std::io::Read;
     let mut contents = String::new();
-    if std::fs::File::open(entry)
+    if crate::pretool::regular_file::open_regular(entry)
         .and_then(|file| file.take(4097).read_to_string(&mut contents))
         .is_err()
         || contents.len() > 4096
@@ -344,7 +345,7 @@ fn linked_worktree_git_entry_within_workspace(
 pub(super) fn bounded_git_metadata(path: &std::path::Path) -> Option<String> {
     use std::io::Read;
     let mut contents = String::new();
-    std::fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(4097)
         .read_to_string(&mut contents)
@@ -357,7 +358,10 @@ pub(super) fn bounded_git_metadata(path: &std::path::Path) -> Option<String> {
 // Authenticity comes from the working directory's own repository metadata: its
 // `worktrees/<name>/gitdir` must point at the target's `.git` file, and that
 // file must point back at the same administrative directory.
-fn registered_worktree_of_workspace(target: &std::path::Path, workspace: &std::path::Path) -> bool {
+pub(in crate::pretool) fn registered_worktree_of_workspace(
+    target: &std::path::Path,
+    workspace: &std::path::Path,
+) -> bool {
     let entry = target.join(".git");
     let Ok(metadata) = std::fs::symlink_metadata(&entry) else {
         return false;

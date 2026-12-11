@@ -48,6 +48,7 @@ fn fresh(action: GuardAction, artifact_hash: &str) -> Resolved {
         connector_setup: None,
         mode: "enforce".to_owned(),
         redaction_level: None,
+        noise: None,
     }
 }
 

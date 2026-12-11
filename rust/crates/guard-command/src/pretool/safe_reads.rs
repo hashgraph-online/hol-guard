@@ -1,5 +1,9 @@
 #[path = "command_sequences.rs"]
 mod command_sequences;
+#[path = "date_arguments.rs"]
+mod date_arguments;
+#[path = "entered_directory.rs"]
+mod entered_directory;
 #[path = "safe_reads_head_tail.rs"]
 mod head_tail;
 #[path = "safe_reads_jq.rs"]
@@ -12,13 +16,12 @@ mod read_globs;
 mod sed_reads;
 #[path = "test_predicates.rs"]
 mod test_predicates;
-pub(super) use super::directory_targets::verified_cwd_target;
 pub(super) use super::read_paths::{
     bounded_file_read_target, bounded_omp_directory_read_target, bounded_omp_file_read_target,
     bounded_omp_selector_requires_review, bounded_read_target, bounded_structured_file_read_target,
     missing_read_target, safe_read_target, verified_path_context,
 };
-pub(super) use super::safe_scalar::{safe_date_arguments, safe_sleep_arguments};
+pub(super) use super::safe_scalar::safe_sleep_arguments;
 pub(crate) use super::safe_writes::plan_note_write_sources;
 pub(super) use super::safe_writes::{
     bounded_native_file_write_target, bounded_structured_file_write_target,
@@ -27,8 +30,9 @@ pub(super) use super::safe_writes::{
 pub(crate) use command_sequences::proven_created_file_removal;
 pub(super) use command_sequences::{
     and_chained_cds, exact_safe_sequence, leading_and_cd, leading_and_cd_nested,
-    leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
+    leading_and_cd_only, leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
 };
+pub(super) use date_arguments::{date_reads_file, safe_date_arguments};
 pub(super) use head_tail::{safe_head_tail_arguments, safe_head_tail_stdin_arguments};
 pub(super) use jq_arguments::{
     jq_filter_position, safe_jq_file_arguments, safe_jq_piped_arguments, safe_jq_stdin_arguments,
@@ -116,6 +120,7 @@ pub(super) fn safe_listing_arguments(
                 && !super::search::skill_link_resolves_over_home(argument, context))
             || super::listing_reads::absent_listing_operand(argument, context)
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
+            || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)
             || super::tool_bin_listing::credential_file_metadata_operand(argument, context)
             || super::tool_bin_listing::special_file_metadata_operand(argument, context)

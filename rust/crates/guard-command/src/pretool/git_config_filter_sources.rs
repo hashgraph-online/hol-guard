@@ -185,7 +185,7 @@ fn quiet(path: &Path, follow: bool) -> Option<bool> {
     }
     // Bound the actual read too: a file can be replaced or enlarged after
     // metadata, and a hook must not read an unbounded replacement.
-    let file = std::fs::File::open(path).ok()?;
+    let file = crate::pretool::regular_file::open_regular(path).ok()?;
     let mut bytes = Vec::new();
     file.take(MAX_ATTRIBUTES_BYTES + 1)
         .read_to_end(&mut bytes)

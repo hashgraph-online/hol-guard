@@ -1,0 +1,266 @@
+# Browser protection
+
+Coding agents drive browsers through MCP tools such as Playwright MCP and Chrome DevTools MCP. HOL Guard
+reviews those tool calls the same way it reviews shell commands: it reads what the call does, which site
+it acts on and which browser profile it runs in, then lets it run, asks you, or blocks it.
+
+This page explains what you see and how to change it. The design is in
+[browser-protection-prd.md](browser-protection-prd.md), and the remaining work is tracked in
+[browser-protection-todo.md](browser-protection-todo.md).
+
+## What Guard looks at
+
+For each browser call Guard works out:
+
+- **The action.** Guard sorts each call into an intent: navigating, reading the page, interacting
+  (click, type, select, scroll), transferring a file (upload or download), or a privileged action
+  (running a script, reading cookies or storage, attaching over the debugging protocol).
+- **The site.** The origin the call acts on, such as `https://shop.example.test`. A navigation is
+  decided on where it goes, before it runs. A call with no URL of its own is decided on the page the
+  driver last reported. When that page is unknown, the call is reviewed.
+- **The browser profile.** Guard calls this the posture. It decides how much a call can reach:
+
+  | Posture | What it means |
+  | --- | --- |
+  | `isolated` | A throwaway browser with no saved sign-ins |
+  | `dedicated` | A separate automation profile |
+  | `shared` | Your own browser profile, signed in to your accounts |
+  | `remote-debugging` | A browser attached over its remote debugging port |
+  | `unknown` | Guard could not tell, and treats it like `shared` |
+
+- **Sensitive surfaces.** These are cookies, storage, auth headers, script evaluation, uploads,
+  downloads, the clipboard, network interception, and password or payment fields.
+
+## Three kinds of answer
+
+Every browser action falls into one of three classes:
+
+| Class | What happens | Typical actions |
+| --- | --- | --- |
+| Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. |
+| One card | Asks once and offers a choice that covers the rest of the task | The first routine action on a new site. The first action after the agent moves to another site. The first routine action in a shared profile. A tool Guard does not recognise. |
+| Protect | Reviewed or blocked every time | Sensitive surfaces, file transfer, privileged actions, Guard's own pages and debugging ports, and a site you blocked. |
+
+A routine browser task should cost at most one card per site. If Guard asks more often than that, or
+asks about something that should have been quiet, please report it (see
+[Report a prompt that should not have asked](#report-a-prompt-that-should-not-have-asked)).
+
+## The approval card
+
+A browser card says who wants to do what, and where. For example: "Claude Code wants to type into a
+form on shop.example.test". It also names the browser posture and shows what exactly will happen, such
+as the field name, a masked preview of the text, or the first lines of a script.
+
+The choices are:
+
+- **Allow once** runs this exact call one time.
+- **Always allow** keeps allowing this exact call until you remove the choice.
+
+  These two are always the main choices. See [approval-invariant.md](approval-invariant.md).
+- **More choices** lets you allow more than this one call. Only the choices that fit this call
+  appear:
+
+  | Choice | Covers | Durations |
+  | --- | --- | --- |
+  | This kind of action on this site | One routine action type (for example typing) by this driver on this origin | 15 minutes, 1 hour, 5 hours |
+  | All routine actions on this site | Every routine action by this driver on this origin | 15 minutes, 1 hour, 5 hours |
+  | All routine actions on this site group | Every routine action on the registrable domain, for example every `*.example.test` origin | 15 minutes, 1 hour, 5 hours |
+  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. | Session (at most 5 hours) |
+  | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles. | Until you remove it |
+
+- **Block on this site** stops every browser call on this origin until you forget the block.
+- **Deny** refuses this call. Deny is never hidden.
+
+A site grant covers routine actions only, and only by the same driver. It never covers a sensitive
+surface, a file transfer, a privileged action, or a password or payment field. A grant also never
+follows the agent to another site: the first action on the new site asks again. If the driver's
+tools change, for example after an update that changes a tool's schema, every grant made for the old
+version ends.
+
+When the agent sends several calls on the same site in quick succession, the queue folds them into one
+card with a step list. A grant you pick there also settles the other steps it covers.
+
+### Shared and remote-debugging profiles
+
+A browser that holds your sign-ins can reach your accounts. For `shared`, `remote-debugging` and
+`unknown` sessions Guard never opens the approval page on its own, because the agent could interact
+with it in that same browser. The request waits in the Guard app and approval queue, and the agent's
+reply carries the link for you to open yourself. If you have not set up an approval password, authenticator or Pulse, the card asks
+you to do so.
+
+## The Browser area
+
+Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. The Extensions header
+holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
+one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
+
+- **Sessions.** Active agent browser sessions and their posture.
+- **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
+  block a site that asks, or forget an allowed or blocked site.
+- **Grants.** Live grants with their remaining time. You can revoke any of them.
+
+Setup lives in **Settings → Browser**, which the **Browser settings** link in the page header opens:
+the browser driver profiles Guard has installed and the connected site-reputation providers.
+
+The header also carries the two ways to add to the catalog, the same ones the Extensions page offers:
+**Contribute a driver profile** opens the
+[browser driver contribution guide](extensions/browser-driver-contributing.md), and **Sponsor an
+extension** opens the same sponsor flow as the Extensions page. Sponsoring buys placement and a
+disclosure label only; it never changes a Guard decision.
+
+The **Simple**, **Advanced** and **Developer** densities show the same data at different depths:
+Advanced adds selectors and expiry details, and Developer adds identities and digests. Changing
+density never changes a setting.
+
+Every change shows a preview first and asks you to confirm, and the confirmation is valid once.
+Forgetting a site removes its block and every grant on it. A site that is already blocked or already
+forgotten is left as it is.
+
+## Connect a browser driver
+
+When an agent needs browser tools that are not connected yet, Guard connects them for you from a
+link. You do not edit MCP settings by hand.
+
+1. In Claude Code or Codex, ask the agent for browser work, or ask it to set up browser tools. If
+   no browser driver is connected to that AI tool, Guard hands the agent a link to the connect page,
+   and the agent passes it on to you. Cursor's prompt hook cannot hand the agent a note, so in
+   Cursor run `hol-guard browser connect <driver> --harness cursor` for the link. You can also open
+   the page yourself from **Connect a driver** under **Browser sessions** in the Browser area.
+2. The page (`/extensions/browser/connect/<driver>/<ai-tool>`) shows the exact change: the settings
+   file, the server name and the entry Guard adds. When you open the page from the Browser area,
+   you can switch between **Claude Code**, **Codex** and **Cursor** at the top of the page. A page
+   opened from an agent's link stays on the AI tool the link names; for another AI tool, ask for a
+   new link or open the page from the Browser area.
+3. Press **Connect**. Guard writes that one entry and keeps the other settings. Codex's TOML file
+   keeps its comments and layout. Claude Code and Cursor JSON files are written out again with
+   their key order, indentation and line endings, but inline objects and arrays become multiline
+   and blank lines between entries are dropped. A copy of the previous file is kept in Guard's
+   backups.
+4. Restart the AI tool or start a new agent session. A session that is already running does not load
+   new MCP servers.
+
+| Driver              | Entry Guard adds                                  |
+| ------------------- | ------------------------------------------------- |
+| Playwright MCP      | `npx -y @playwright/mcp@latest --isolated`        |
+| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@latest --isolated`    |
+
+| AI tool     | Settings file                                                  |
+| ----------- | -------------------------------------------------------------- |
+| Claude Code | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`)        |
+| Codex       | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`)          |
+| Cursor      | `~/.cursor/mcp.json`                                           |
+
+Both drivers start with `--isolated`, so each session gets a fresh browser profile and the agent
+never reaches the browser you are signed in to.
+
+Guard writes nothing when:
+
+- the driver is already connected and turned on, under any server name. The page says so. An entry
+  that runs the driver but is turned off (`enabled = false` in Codex) is reported, and Guard leaves
+  turning it back on to you.
+- the file would grow past the size Guard changes safely.
+- the file already has a different entry with the same server name, or Guard cannot read the file.
+  The page shows the problem and the entry it would have added.
+- the file changed after you opened the preview, or changed while Guard was writing it. Press
+  **Review again** to see the new preview. If the file changed in the moment Guard wrote it and
+  Guard could not put the other version back, it keeps that version beside the file and names it.
+
+Each confirmation is valid once. The connect routes refuse requests from agent shells, so an agent
+cannot connect a driver for itself. A link opens only the connect page, connects only the driver and
+AI tool it names, and expires like any other Guard dashboard link. To connect a different pair, ask
+the agent for a new link or open the page from the Browser area.
+
+## From the terminal
+
+```bash
+hol-guard browser status
+```
+
+```bash
+hol-guard browser sites list
+```
+
+```bash
+hol-guard browser sites block https://shop.example.test
+```
+
+```bash
+hol-guard browser sites forget example.test
+```
+
+There is no command that allows a site. `hol-guard browser sites allow SITE` only says where to do
+it: on the site's approval card, the next time Guard asks. A command the agent could run for itself
+must never be able to allow what Guard asks you about.
+
+```bash
+hol-guard browser grants list
+```
+
+```bash
+hol-guard browser grants revoke <decision-id>
+```
+
+A site is an origin (`https://shop.example.test`) or a registrable domain (`example.test`). Commands
+that change something show the preview and ask before applying; `--yes` skips the question and
+`--json` prints machine-readable output.
+
+To get a connect link from the terminal:
+
+```bash
+hol-guard browser connect playwright --harness claude-code
+```
+
+It prints the change and a link to confirm it in the dashboard. Nothing is written from the terminal.
+`--json` prints the same preview as JSON with the link in `confirm_url`. The driver is `playwright`,
+`chrome-devtools` or a profile id such as `browser.playwright-mcp`, and `--harness` is
+`claude-code`, `codex` or `cursor`.
+
+To see what Guard would decide for a call without running it:
+
+```bash
+hol-guard browser explain --driver browser.playwright-mcp --tool browser_click --args '{"element":"Submit"}'
+```
+
+## Report a prompt that should not have asked
+
+If a card appeared for a routine task that should have been quiet, or asked more than once for the same
+site in one task:
+
+1. Run `hol-guard browser report-prompt <request-id>` with the request id from the approval card.
+   It prints an anonymized case for a public issue: every argument value is a placeholder and every
+   site is synthetic. Nothing is written or sent.
+2. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.
+3. Open an issue with that case and the explain output. Check that no real site name, account or
+   path is left; use synthetic ones such as `example.test`.
+
+Do not quiet it with a broad allow rule. A site grant or "Always allow this action on this site"
+covers the task without opening sensitive surfaces.
+
+## Providers
+
+Site-reputation providers can add findings to a browser card, for example that a site is new or known
+to be risky. Connect and manage them from **Settings → Browser**; the retired
+`/extensions/integrations` address opens it. Each provider has its own page under `/extensions/provider.<slug>`,
+which shows how often it caused a review and the reasons you stopped being asked about.
+
+A provider can only make Guard more careful. A `caution` from an unverified publisher is a finding
+only, and noise caps limit how many reviews a provider can add. To quiet a provider that asks too
+often, set its effect to `observe` on its page or from a terminal, or disconnect it:
+
+```bash
+hol-guard integrations disconnect provider.<slug>
+```
+
+See [provider-integrations.md](provider-integrations.md) for every setting.
+
+## Related
+
+- [Automatic approval pages](approval-browser-policy.md): stop Guard from opening a browser tab for
+  an approval.
+- [Approval invariant](approval-invariant.md): how Allow once and Always allow are honored. Site
+  grants are offered only for actions a site grant can cover; sensitive actions are asked every time.
+- Design records: [CDP relay](adr/0017-browser-cdp-relay.md),
+  [provider integration authority](adr/0018-provider-integration-authority.md) and
+  [browser driver identity](adr/0019-browser-driver-identity.md).
+- Contributing: [browser driver profiles](extensions/browser-driver-contributing.md) and
+  [provider integrations](extensions/provider-integration-contributing.md).

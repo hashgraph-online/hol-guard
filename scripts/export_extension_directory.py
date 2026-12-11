@@ -215,6 +215,7 @@ def _export_directory(
                 "category": listing.get("category", category_for_extension(extension_id)),
                 "tags": listing.get("tags", []),
                 "limitations": listing.get("limitations", list(DEFAULT_LIMITATIONS)),
+                **({"icon": listing["icon"]} if "icon" in listing else {}),
                 "documentationUrl": listing.get(
                     "documentationUrl",
                     "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/extensions/README.md",

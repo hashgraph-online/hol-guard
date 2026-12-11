@@ -126,14 +126,19 @@ fn user_programs(output: &[u8]) -> Option<Vec<String>> {
 /// The search path a bare program name is looked up on. A relative entry is
 /// read from the directory Git runs in, which a `-C` route moves, so such a
 /// path proves nothing about what a bare name starts, and so does an entry
-/// such as `/proc/self/cwd` that the kernel resolves per process.
+/// such as `/proc/self/cwd` that the kernel resolves per process. A Windows
+/// search path often carries a blank entry from a doubled or trailing `;`,
+/// which names no directory, so it is skipped there rather than refusing the
+/// whole path.
 fn search_path(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Option<Vec<std::path::PathBuf>> {
     let path = execution_environment
         .map(|context| std::ffi::OsString::from(&context.path))
         .or_else(|| std::env::var_os("PATH"))?;
-    let entries = std::env::split_paths(&path).collect::<Vec<_>>();
+    let entries = std::env::split_paths(&path)
+        .filter(|entry| !(cfg!(windows) && entry.as_os_str().is_empty()))
+        .collect::<Vec<_>>();
     entries
         .iter()
         .all(|entry| entry.is_absolute() && !super::git_config_trust::process_relative(entry))

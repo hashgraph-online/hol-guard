@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.runtime import contained_run_directory as directory
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 
@@ -43,6 +44,25 @@ def session(tmp_path: Path) -> tuple[Path, Path, Path]:
     worktree.mkdir()
     (worktree / ".git").write_text("gitdir: /nonexistent\n")
     return home.resolve(), workspace.resolve(), worktree.resolve()
+
+
+def test_the_directory_reader_uses_the_advertised_native_resolution(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home, workspace, worktree = session(tmp_path)
+    monkeypatch.setattr(directory, "runtime_offers", lambda _: True)
+
+    def resolve(operation: str, fields: dict[str, object], expected: type) -> list[str]:
+        assert operation == "contained_run_directory"
+        assert fields == {"cwd": "native-directory", "workspace": str(workspace), "home": str(home)}
+        assert expected is list
+        return [str(worktree)]
+
+    monkeypatch.setattr(directory, "restricted_native", resolve)
+    assert directory.requested_directory("native-directory", workspace=workspace, home=home) == worktree
+    monkeypatch.setattr(directory, "restricted_native", lambda *_: ["relative"])
+    with pytest.raises(RestrictedPytestError, match="could not resolve"):
+        directory.requested_directory("native-directory", workspace=workspace, home=home)
 
 
 def run(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], workspace: Path, home: Path, response=None):
@@ -249,3 +269,28 @@ def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatc
     [(payload, root, cwd)] = launched
     assert (root, cwd) == (workspace, workspace)
     assert payload["tool_input"]["command"] == projected
+
+
+@pytest.mark.parametrize("cwd_argument", [True, False], ids=["session-cwd", "no-cwd"])
+def test_a_sibling_cd_sequence_runs_from_the_sibling_root(monkeypatch, tmp_path, cwd_argument: bool) -> None:
+    home, workspace, _worktree = session(tmp_path)
+    sibling = home / "other-project"
+    (sibling / ".git").mkdir(parents=True)
+    command = (
+        f"cd {sibling} && node node_modules/jest/bin/jest.js 2>&1 | head -20; "
+        "node node_modules/jest/bin/jest.js --ci 2>&1 | tail -5"
+    )
+    tool_input: dict[str, object] = {"command": command, "timeout": 3600}
+    if cwd_argument:
+        tool_input["cwd"] = str(workspace)
+    original = {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": tool_input}
+    exit_code, _authorized, launched = run_rooted(
+        monkeypatch, original, workspace, home, lambda _payload: workspace_profile()
+    )
+    assert exit_code == 0
+    # The workspace planner refuses a `cd` out of the session folder, so the
+    # call must reach it peeled and rooted at the sibling repository, with or
+    # without a `cwd` argument naming the session folder.
+    [(payload, root, cwd)] = launched
+    assert (root, cwd) == (sibling, sibling)
+    assert not payload["tool_input"]["command"].startswith("cd ")

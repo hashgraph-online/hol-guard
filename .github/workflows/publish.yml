@@ -1152,9 +1152,20 @@ jobs:
           uv run --no-sync python -m build
           mv pyproject.toml.bak pyproject.toml
       - name: Build scanner package (plugin-scanner)
+        # plugin-scanner carries metadata and console scripts only and pins the exact
+        # hol-guard release, so the two projects never install the same files twice.
+        # A stable repair can check out a release tag older than the staging script;
+        # those sources keep the full scanner build they shipped with.
         env:
           HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
         run: |
+          if [[ -f scripts/build_plugin_scanner_dist.py ]]; then
+            stage_dir="$RUNNER_TEMP/plugin-scanner"
+            rm -rf "$stage_dir"
+            python3 scripts/build_plugin_scanner_dist.py --output-dir "$stage_dir"
+            uv run --no-sync python -m build --outdir dist "$stage_dir"
+            exit 0
+          fi
           cp pyproject.toml pyproject.toml.bak
           python3 - <<'PY'
           import re
@@ -1193,7 +1204,8 @@ jobs:
           # canary versions never equal the release a record is promoted for.
           release_args=()
           if [[ "$CHANNEL" == "stable" ]]; then release_args+=(--release); fi
-          for wheel in dist/*.whl; do
+          # Only hol-guard wheels carry the coverage manifest; plugin-scanner ships metadata only.
+          for wheel in dist/hol_guard-*.whl; do
             uv run --no-sync python scripts/ci/validate_harness_version_coverage.py \
               "${release_args[@]}" --wheel "$wheel"
           done
@@ -2451,7 +2463,7 @@ jobs:
           if [[ "$scanner_blocked" != "true" ]]; then
             scanner_wheel=$(jq -r '.install_paths[] | select(endswith(".whl"))' <<< "$scanner_result")
             [[ -n "$scanner_wheel" ]]
-            [[ "$(uv tool run --from "$scanner_wheel" plugin-scanner --version)" == "plugin-scanner $VERSION" ]]
+            [[ "$(uv tool run --from "$scanner_wheel" --with "$guard_wheel" plugin-scanner --version)" == "plugin-scanner $VERSION" ]]
           fi
 
   release-unpublished-alpha-reservation:
@@ -2910,8 +2922,20 @@ jobs:
       - name: Skip plugin-scanner when its PyPI project is over quota
         id: scanner_quota
         if: steps.pypi.outputs.plugin_scanner_upload == 'true'
+        env:
+          GUARD_QUOTA_BLOCKED: ${{ steps.pypi_quota.outputs.blocked }}
         run: |
           set -euo pipefail
+          if [[ "$GUARD_QUOTA_BLOCKED" == "true" ]]; then
+            # plugin-scanner pins this exact hol-guard release, so it cannot be installed until Guard is on PyPI.
+            echo "blocked=true" >> "$GITHUB_OUTPUT"
+            echo "::warning title=plugin-scanner publication skipped::plugin-scanner was not uploaded because the hol-guard release it requires was deferred."
+            {
+              echo "### plugin-scanner publication"
+              echo "plugin-scanner was not uploaded because the hol-guard release it requires was deferred."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           quota_output=$(uv run --with packaging==25.0 python scripts/pypi_project_storage.py \
             --project plugin-scanner --pending-dir pypi-plugin-scanner)
           printf '%s\n' "$quota_output"
@@ -2986,14 +3010,6 @@ jobs:
             fi
             sleep 5
           done
-          if [[ "$scanner_blocked" != "true" ]]; then
-            mapfile -t scanner_wheels < <(
-              jq -r '.install_paths[] | select(endswith(".whl"))' <<< "$scanner_result"
-            )
-            [[ "${#scanner_wheels[@]}" == "1" ]]
-            scanner_wheel="${scanner_wheels[0]}"
-            [[ "$(uv tool run --from "$scanner_wheel" plugin-scanner --version)" == "plugin-scanner $VERSION" ]]
-          fi
           if [[ "$GUARD_QUOTA_BLOCKED" != "true" ]]; then
             mapfile -t guard_wheels < <(
               jq -r '.install_paths[] | select(endswith("-py3-none-any.whl"))' <<< "$guard_result"
@@ -3001,6 +3017,14 @@ jobs:
             [[ "${#guard_wheels[@]}" == "1" ]]
             guard_wheel="${guard_wheels[0]}"
             [[ "$(uv tool run --from "$guard_wheel" hol-guard --version)" == "hol-guard $VERSION" ]]
+          fi
+          if [[ "$scanner_blocked" != "true" ]]; then
+            mapfile -t scanner_wheels < <(
+              jq -r '.install_paths[] | select(endswith(".whl"))' <<< "$scanner_result"
+            )
+            [[ "${#scanner_wheels[@]}" == "1" ]]
+            scanner_wheel="${scanner_wheels[0]}"
+            [[ "$(uv tool run --from "$scanner_wheel" ${guard_wheel:+--with "$guard_wheel"} plugin-scanner --version)" == "plugin-scanner $VERSION" ]]
           fi
 
   publish-main-assets:
@@ -3627,7 +3651,7 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

@@ -34,6 +34,20 @@ fn chained_uses_take_the_literal_assigned_earlier() {
             "export LD_PRELOAD=./x.so && export F=a && cat $F $LD_PRELOAD",
             "export LD_PRELOAD=./x.so && export F=a && cat a $LD_PRELOAD",
         ),
+        // A loop or a branch that assigns nothing sees the same literal on
+        // every pass and in every branch.
+        (
+            "F=a && if true; then rm $F; fi",
+            "F=a && if true; then rm a; fi",
+        ),
+        (
+            "f=out.log; until grep -q ok \"$f\"; do sleep 5; done; tail -5 \"$f\"",
+            "f=out.log; until grep -q ok \"out.log\"; do sleep 5; done; tail -5 \"out.log\"",
+        ),
+        (
+            "f=out.log; while ! grep -q ok $f; do if true; then sleep 1; else sleep 2; fi; done",
+            "f=out.log; while ! grep -q ok out.log; do if true; then sleep 1; else sleep 2; fi; done",
+        ),
     ] {
         assert_eq!(substituted(command).as_deref(), Some(expected), "{command}");
     }
@@ -71,10 +85,14 @@ fn assignments_that_might_not_run_first_stay_unresolved() {
         "F=a && (rm $F)",
         "F=a & rm $F",
         "F=a && rm $F &",
-        "F=a && for x in 1; do rm $F; done",
-        "F=a && if true; then rm $F; fi",
+        // Something inside the construct assigns, or the text leaves it open.
+        "F=a; while true; do F=b; done; rm $F",
+        "F=a; if true; then F=b rm $F; fi",
+        "F=a; if G=b; then rm $F; fi",
+        "F=a; until true; do rm $F",
+        "F=a; rm $F; done",
+        "F=a; while true; do sleep 1; done | rm $F",
         "f() { F=a; } && rm $F",
-        "F=a\nrm $F",
         "F=a && cat <<EOF $F",
     ] {
         assert_eq!(substituted(command), None, "{command}");
@@ -514,5 +532,39 @@ fn an_assignment_a_word_still_mentions_stays() {
         ("f=a", &[(0, "f")]),
     ] {
         assert_eq!(without_unused(command, candidates), command, "{command}");
+    }
+}
+
+#[test]
+fn a_git_step_may_spell_the_variable_name_and_strict_mode_set_leads() {
+    for (command, expected) in [
+        (
+            r#"worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
+        (
+            r#"set -e; worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"set -e; worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
+        (
+            r#"set -e -u; worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"set -e -u; worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
+        (
+            r#"set -e -o pipefail; worktree="../lane"; git worktree add -b lane "$worktree""#,
+            r#"set -e -o pipefail; worktree="../lane"; git worktree add -b lane "../lane""#,
+        ),
+    ] {
+        assert_eq!(substituted(command).as_deref(), Some(expected), "{command}");
+    }
+    for command in [
+        r#"set -a; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -e -a; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -e -o; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -oe pipefail; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"set -e --; worktree="../lane"; git worktree add -b lane "$worktree""#,
+        r#"worktree="../lane"; echo worktree; git worktree add -b lane "$worktree""#,
+    ] {
+        assert_eq!(substituted(command), None, "{command}");
     }
 }

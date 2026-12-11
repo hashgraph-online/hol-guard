@@ -1,0 +1,128 @@
+# Plugin Scanner Rule Guidance
+
+Each heading below is a stable public anchor used by the scanner's JSON, Markdown, and SARIF reports.
+The scanner reports the evidence location and confidence alongside the rule. A score does not grant permission
+to run an integration. Review the evidence and apply the remediation before shipping a release.
+
+## Manifest
+
+### readme-missing
+The project has no README describing the integration. Add setup, permissions, and safe-use instructions for
+maintainers and users.
+
+### plugin-json-missing
+The portable plugin manifest is missing. Add a valid root manifest that names the integration and its supported
+surfaces.
+
+### plugin-json-invalid
+The portable plugin manifest cannot be parsed or does not satisfy the expected shape. Correct the manifest and rerun
+the scanner.
+
+### skills-dir-missing
+The declared skills directory is missing. Remove the stale declaration or add the directory with valid skill files.
+
+### skill-frontmatter-invalid
+A skill document has invalid or incomplete frontmatter. Correct the field named in the finding.
+For standalone skills, review the optional field constraints in the [Agent Skills specification](https://agentskills.io/specification#frontmatter).
+
+## Security
+
+### env-file-committed
+An environment file is present in the shipped source. Remove secrets, add the file to ignore rules, and rotate any
+exposed credential.
+
+### security-md-missing
+The project does not explain its security reporting path. Add a SECURITY.md with an actionable contact and scope.
+
+### license-missing
+The project has no discoverable license. Add the intended license before distributing the integration.
+
+### hardcoded-secret
+Secret-like material was found in source. Remove it, rotate it, and load credentials through an approved runtime
+secret mechanism.
+
+### runtime-credential-access
+The integration reads a runtime credential. Confirm the access is required, scoped, and documented.
+
+### gcloud-service-account-impersonation
+The integration can impersonate a cloud service account. Restrict the target, require explicit authorization, and
+document the permission boundary.
+
+### dangerous-mcp-command
+An MCP command can execute a risky operation. Make the command read-only or require an explicit, bounded approval.
+
+### mcp-credential-path-access
+An MCP server's arguments, working directory or environment name a credential file or directory, such as
+`~/.aws/credentials` or `~/.ssh`. Grant a narrower directory, or pass a scoped token through a secret manager.
+
+### mcp-config-invalid-json
+The MCP configuration is not valid JSON. Correct it and rerun protocol discovery.
+
+### mcp-remote-url-insecure
+An MCP endpoint uses an insecure URL. Use HTTPS and verify the endpoint identity before connecting.
+
+### risky-approval-default
+The default approval behavior permits a risky action. Default to review and require an explicit opt-in for writes.
+
+## Marketplace
+
+### marketplace-json-invalid
+The marketplace metadata is malformed. Correct the metadata and validate it against the marketplace contract.
+
+### marketplace-name-missing
+The marketplace entry has no stable name. Add the name used by maintainers and consumers.
+
+### marketplace-plugins-missing
+The marketplace entry does not identify its plugins. List each packaged integration explicitly.
+
+### marketplace-source-missing
+The marketplace entry has no source identity. Add the public repository and exact release or revision.
+
+### marketplace-policy-missing
+The marketplace entry has no policy declaration. State how security review and updates are handled.
+
+### marketplace-policy-fields-missing
+The marketplace policy is incomplete. Fill every required policy field before publishing.
+
+### marketplace-unsafe-source
+The marketplace source is not safely pinned or reachable. Use an immutable, verified source reference.
+
+## Code quality
+
+### dangerous-dynamic-execution
+The package uses dynamic execution in a risky context. Replace it with constrained parsing or an allowlisted operation.
+
+### shell-injection-pattern
+Untrusted data reaches a shell command. Use argument arrays and validate values before execution.
+
+## Operational security
+
+### github-action-unpinned
+An action is referenced by a mutable tag. Pin it to a reviewed commit SHA.
+
+### github-actions-write-all
+The workflow grants broad write permissions. Grant only the permissions required by each job.
+
+### github-actions-untrusted-checkout
+Untrusted pull-request code runs with a privileged checkout. Separate untrusted validation from privileged jobs.
+
+### dependabot-missing
+Dependency update automation is absent. Add a documented update workflow or explain the maintenance process.
+
+### dependabot-github-actions-missing
+GitHub Action dependency updates are absent. Enable update coverage for workflow dependencies.
+
+### dependency-lockfile-missing
+The package has no lockfile. Commit the ecosystem lockfile so releases are reproducible.
+
+## Skills and external analyzers
+
+### external-rule
+This finding came from an analyzer that does not yet have a dedicated scanner rule page. Use the finding's evidence
+location and remediation, then report missing guidance to the scanner maintainers.
+
+### codexignore-missing
+The project has no ignore policy for local scanner artifacts. Add one when local files must stay out of reports.
+
+### cisco-scanner-unavailable
+The optional external analyzer did not run. Treat the result as lower coverage and review the remaining evidence.

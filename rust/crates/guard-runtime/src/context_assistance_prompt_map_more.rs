@@ -6,9 +6,8 @@ use super::super::sections::{
     written_name, Section,
 };
 use super::super::seen::Span;
-use super::{
-    docstring, Asked, Entry, File, Kind, Pick, LONG_SECTION, MAX_LINE_CHARS, MAX_MEMBERS_CHARS,
-};
+use super::{docstring, pick, Asked, Entry, File, Kind, Pick};
+use super::{LONG_SECTION, MAX_LINE_CHARS, MAX_MEMBERS_CHARS};
 use crate::context_assistance_engine::prose;
 use crate::context_assistance_prompt_words::term_form;
 use std::collections::BTreeSet;
@@ -126,6 +125,7 @@ pub(super) fn tests(
     mentioned: &[String],
     asked: &Asked,
     earlier: &[Span],
+    sources: &[String],
 ) -> Vec<Entry> {
     if mentioned.is_empty() {
         return Vec::new();
@@ -206,7 +206,7 @@ pub(super) fn tests(
             _ => test_name(file.opening(*at)).unwrap_or_default(),
         };
         found.push((
-            best,
+            super::tested::boosted(file.path, sources, best),
             close,
             format!(
                 "{}: {close} related tests, last {name} {}-{}",
@@ -221,7 +221,7 @@ pub(super) fn tests(
     } else {
         MAX_SHOWN_CHARS
     };
-    let top = found.first().map_or(0.0, |(best, ..)| *best);
+    let top = (scored.iter()).fold(0.0, |top, (.., score)| f64::max(top, *score));
     let mut listed = Vec::new();
     for (_, _, line, near) in found.into_iter().take(MAX_TEST_FILES) {
         let mut entry = Entry::plain(line);
@@ -456,8 +456,9 @@ pub(super) fn listed(files: &[File], chosen: &[Pick], asked: &Asked) -> Vec<Entr
     };
     let mut said = docstring::Said::default();
     let mut shown_any = false;
-    for pick in chosen {
-        let mut item = Entry::plain(entry(files, pick));
+    for (at, pick) in chosen.iter().enumerate() {
+        let note = pick::overriding(files, &chosen[..at], pick).unwrap_or_default();
+        let mut item = Entry::plain(entry(files, pick) + &note);
         let code = (pick.whole).then(|| docstring::shown(&files[pick.file], pick.at, asked, said));
         if let Some((span, code, note)) = code.flatten() {
             let first = docstring::whole_here(asked, shown_any, &code);

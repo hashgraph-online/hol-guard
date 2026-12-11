@@ -158,7 +158,8 @@ fn state_port(guard_home: &Path) -> Option<u16> {
     if std::fs::metadata(&path).ok()?.len() > 64 * 1024 {
         return None;
     }
-    let state: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let state: serde_json::Value =
+        serde_json::from_slice(&crate::pretool::regular_file::read_regular(path).ok()?).ok()?;
     u16::try_from(state.get("port")?.as_u64()?).ok()
 }
 

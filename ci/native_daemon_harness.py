@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import IO
 
+from ci.gauntlet.host_process import windows_profile_folders
 from codex_plugin_scanner.guard.store import GuardStore
 
 _START_TIMEOUT_SECONDS = 30.0
@@ -126,6 +127,10 @@ class NativeGuardDaemon:
             home = str(Path(self.home_dir).expanduser().resolve(strict=False))
             environment["HOME"] = home
             environment["USERPROFILE"] = home
+            if os.name == "nt":
+                # A Windows user's daemon gets its temp and app-data folders
+                # from that user's profile, not from whoever launched the lane.
+                environment.update(windows_profile_folders(Path(home)))
         # Nothing reads the daemon's diagnostics while it runs, so they go to a
         # file: a full pipe would stall every request that logs.
         self._log = tempfile.TemporaryFile()  # noqa: SIM115 -- closed in stop()

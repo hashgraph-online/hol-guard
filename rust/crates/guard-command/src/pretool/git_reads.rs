@@ -37,7 +37,7 @@ const REFUSED_LONG_OPTIONS: &[&str] = &["--ext-diff", "--output", "--textconv"];
 /// of the containment route. It is kept separate because it answers per verb
 /// from that route's own table, and the verbs admitted here -- `status`,
 /// `ls-files`, `remote`, `rev-parse` -- are not in it.
-fn names_refused_option(word: &str) -> bool {
+pub(in crate::pretool) fn names_refused_option(word: &str) -> bool {
     let name = word.split('=').next().unwrap_or(word);
     if name == "-o" {
         return true;
@@ -72,13 +72,47 @@ fn tracked_target(value: &str, leading: &[String], context: super::PathContext<'
 /// and a value before `--`, where Git may read it as an index object name,
 /// keep the review.
 fn exclusion_pathspec(arguments: &[String], index: usize) -> bool {
-    let value = arguments[index].as_str();
+    arguments[..index].iter().any(|argument| argument == "--") && exclusion_magic(&arguments[index])
+}
+
+/// A plain glob pathspec after `--`, such as `'scripts/*deploy*'` or
+/// `'src/*.ts'`, whose only concern is that it might match a credential
+/// file name. A `git grep` pathspec only narrows the files the search reads:
+/// the same search with no pathspec reads every one of them, and the screens
+/// already let it run. A glob that spells a credential name once its
+/// wildcards are filled in (`.env*` names `.envx`) or that some filling turns
+/// into one (`id_r?a` matches `id_rsa`, `.ss?/*` a file below `.ssh`), one that asks for key
+/// files by extension (`keys/*.pem`) or leaves the extension open
+/// (`config/*.*`), a character class, a magic pathspec, an absolute path, a
+/// `..` step and a word before `--` keep the review.
+fn glob_pathspec(arguments: &[String], index: usize) -> bool {
+    let value = &arguments[index];
+    arguments[..index].iter().any(|argument| argument == "--")
+        && value.contains(['*', '?'])
+        && !value.contains(['[', ']', '\\'])
+        && log_names::listed_pathspec(value)
+        && !super::sensitive_read_path_argument(&value.replace(['*', '?'], "x"))
+        && !super::search::literal_glob_names_sensitive_path(value)
+        && !glob_names_key_files(value)
+}
+
+/// The last component of a glob pathspec names key files by extension
+/// (`*.pem`) or leaves the extension to a wildcard (`*.*`, `x.p*`).
+fn glob_names_key_files(value: &str) -> bool {
+    let name = value.rsplit('/').next().unwrap_or(value);
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.contains(['*', '?']) || super::search::key_file_name(name)
+    })
+}
+
+/// The spelling of a plain exclusion pathspec, wherever it stands. Only a
+/// word after `--` is certain to be read as one.
+pub(super) fn exclusion_magic(value: &str) -> bool {
     let path = value
         .strip_prefix(":!")
         .or_else(|| value.strip_prefix(":^"))
         .or_else(|| value.strip_prefix(":(exclude)"));
-    arguments[..index].iter().any(|argument| argument == "--")
-        && path.is_some_and(|path| !path.is_empty() && !path.starts_with([':', '/', '!', '^', '(']))
+    path.is_some_and(|path| !path.is_empty() && !path.starts_with([':', '/', '!', '^', '(']))
 }
 
 /// A pathspec after `--` that names a sign-in or token feature directory
@@ -94,19 +128,7 @@ fn feature_pathspec(arguments: &[String], index: usize, context: super::PathCont
     else {
         return false;
     };
-    // Git switches to its filesystem comparison mode when any pathspec names
-    // an object outside the worktree, even without an explicit `--no-index`.
-    // The feature-directory exemption only covers tracked repository reads.
-    let filesystem_comparison = arguments[separator + 1..].iter().any(|argument| {
-        let path = std::path::Path::new(argument);
-        argument.starts_with('~')
-            || path.is_absolute()
-            || path
-                .components()
-                .any(|component| component == std::path::Component::ParentDir)
-    });
-    !filesystem_comparison
-        && !arguments.iter().any(|argument| argument == "--no-index")
+    filtered_repository_read(arguments, separator)
         && crate::command_compatibility::git_operand_directory(arguments, context).is_some_and(
             |directory| {
                 super::read_paths::feature_directories::feature_pathspec(
@@ -116,6 +138,32 @@ fn feature_pathspec(arguments: &[String], index: usize, context: super::PathCont
                 )
             },
         )
+}
+
+/// Git switches to its filesystem comparison mode when any pathspec names
+/// an object outside the worktree, even without an explicit `--no-index`. A
+/// pathspec exemption only covers a tracked repository read, which an
+/// unfiltered read of the same revision already covers.
+fn filtered_repository_read(arguments: &[String], separator: usize) -> bool {
+    !arguments.iter().any(|argument| argument == "--no-index")
+        && !arguments[separator + 1..].iter().any(|argument| {
+            let path = std::path::Path::new(argument);
+            argument.starts_with('~')
+                || path.is_absolute()
+                || path
+                    .components()
+                    .any(|component| component == std::path::Component::ParentDir)
+        })
+}
+
+/// A glob pathspec on a tracked read (`git show HEAD -- 'src/*.ts'`) only
+/// narrows what the same read without one prints, as it does for `git grep`.
+fn tree_glob_pathspec(arguments: &[String], index: usize) -> bool {
+    let separator = arguments[..index]
+        .iter()
+        .rposition(|argument| argument == "--");
+    separator.is_some_and(|separator| filtered_repository_read(arguments, separator))
+        && glob_pathspec(arguments, index)
 }
 
 pub(super) fn safe_git_arguments(
@@ -164,7 +212,8 @@ pub(super) fn safe_git_arguments(
             }
             // The pattern is search text, not a path: only the revisions and
             // pathspecs pass the path screen. Grep pages by default, so the
-            // configuration probe has to clear the pager first.
+            // configuration probe has to clear the pager first. A plain
+            // exclusion pathspec after `--` only narrows the search.
             Some((subcommand, rest)) if subcommand == "grep" => {
                 return leading_safe
                     && allow_helper_context
@@ -175,10 +224,13 @@ pub(super) fn safe_git_arguments(
                         // `--cached`, which searches the index instead.
                         let working_tree = targets.first().is_some_and(|first| first == "--")
                             && !rest.iter().any(|argument| argument == "--cached");
-                        !targets.iter().any(|value| {
-                            value.starts_with(':')
-                                || (super::sensitive_read_path_argument(value)
-                                    && !(working_tree && tracked_target(value, leading, context)))
+                        !targets.iter().enumerate().any(|(index, value)| {
+                            !exclusion_pathspec(targets, index)
+                                && !glob_pathspec(targets, index)
+                                && (value.starts_with(':')
+                                    || (super::sensitive_read_path_argument(value)
+                                        && !(working_tree
+                                            && tracked_target(value, leading, context))))
                         })
                     });
             }
@@ -201,12 +253,16 @@ pub(super) fn safe_git_arguments(
     let index_objects = super::git_listing_reads::index_stage_object_positions(arguments, context);
     if arguments.iter().enumerate().any(|(index, value)| {
         !search_text.contains(&index)
+            && !super::git_format_value::format_value_at(arguments, index)
             && replacement != Some(index)
             && !exclusion_pathspec(arguments, index)
+            && !tree_glob_pathspec(arguments, index)
             && ((value.starts_with(':') && !index_objects.contains(&index))
                 || (super::sensitive_read_path_argument(value)
                     && listed.is_none_or(|start| index < start)
-                    && !feature_pathspec(arguments, index, context)))
+                    && !feature_pathspec(arguments, index, context)
+                    // `git log -1 feat/token-refresh` reads a branch.
+                    && !super::ref_name_words::git_argument_ref(arguments, index, context)))
     }) {
         return false;
     }
@@ -323,6 +379,11 @@ pub(super) fn safe_git_arguments(
                 })
             });
     }
+    if subcommand == "merge-tree" {
+        // The conflict check prints a tree, its conflicts and messages. The
+        // configuration probe clears the merge drivers and pager first.
+        return allow_helper_context && super::git_merge_tree_read::read_form(&arguments[1..]);
+    }
     if subcommand == "merge-file" {
         // `-p` prints the three-way merge of three files and writes none of
         // them, but `pager.merge-file` can still name a program, so the
@@ -348,11 +409,13 @@ pub(super) fn safe_git_arguments(
                 })
             });
     }
-    if matches!(subcommand, "name-rev" | "show-branch" | "check-ref-format") {
-        // None of the three starts a pager of its own, runs a configured
-        // driver or opens a working-tree file, but an explicit `pager.<verb>`
-        // key can still name a program, so the configuration probe clears
-        // that first.
+    if matches!(
+        subcommand,
+        "name-rev" | "show-branch" | "check-ref-format" | "verify-commit" | "verify-tag"
+    ) {
+        // None starts a pager of its own or opens a working-tree file; the
+        // configuration probe clears explicit `pager.<verb>` and verification
+        // program settings first.
         return allow_helper_context;
     }
     if matches!(subcommand, "var" | "patch-id" | "stripspace") {
@@ -561,6 +624,10 @@ mod config_pattern_tests;
 mod option_name_tests;
 
 #[cfg(test)]
+#[path = "git_reads_glob_pathspec_tests.rs"]
+mod glob_pathspec_tests;
+
+#[cfg(test)]
 mod feature_pathspec_tests {
     use super::feature_pathspec;
     use crate::pretool::PathContext;
@@ -570,9 +637,13 @@ mod feature_pathspec_tests {
 
     impl Fixture {
         fn new() -> Self {
+            // Each test owns its tree: the tests run in parallel and each
+            // removes its fixture when it ends.
+            static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let root = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../target/git-feature-pathspec-tests")
-                .join(std::process::id().to_string());
+                .join(format!("{}-{serial}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join(".git")).unwrap();
             std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();

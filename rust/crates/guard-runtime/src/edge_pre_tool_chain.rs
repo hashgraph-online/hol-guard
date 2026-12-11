@@ -36,6 +36,11 @@ pub(super) fn evaluate_pre_tool_chain(
     event_name: &str,
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
 ) -> Result<PreToolResultV1, String> {
+    // Every layer reads Guard's own approval center against the envelope's Guard home, not the
+    // home the runtime process started with.
+    let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(Some(
+        envelope.source.guard_home.as_str(),
+    ));
     let unavailable_environment = guard_contracts::GuardExecutionEnvironmentV1::unavailable();
     crate::edge_git_push::install();
     let native = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
@@ -74,6 +79,8 @@ pub(super) fn evaluate_pre_tool_chain(
         crate::native_exact_action_op::require_bash_owner(envelope, policy_snapshot, evaluated);
     let evaluated = crate::network_protection::apply_to_envelope(envelope, evaluated);
     let evaluated = crate::browser_debug_ports::apply_to_envelope(envelope, harness, evaluated);
+    let evaluated =
+        crate::mcp_tool_policy_provider::hook::apply_to_envelope(envelope, harness, evaluated);
     let evaluated = rule_reviews_then_runtime(
         envelope,
         policy_snapshot,

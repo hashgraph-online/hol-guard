@@ -1,0 +1,187 @@
+"""Measure scanner behavior against a checked-in, offline calibration corpus."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from collections import Counter, defaultdict
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.scanner import scan_plugin
+from codex_plugin_scanner.version import __version__
+
+CORPUS = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "scanner-calibration" / "corpus.json"
+CORPUS_VERSION = "scanner-calibration-corpus.v1"
+REPORT_VERSION = "scanner-calibration-report.v1"
+OBSERVED_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
+STATIC_ONLY = ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off")
+INCOMPLETE_SCAN_RULES = {"SCAN_INPUT_UNREADABLE", "SCAN_RESOURCE_BUDGET_EXCEEDED"}
+LABELED_OUTCOMES = {"true_positive", "true_negative", "false_positive", "false_negative"}
+LABELED_CASES = {"benign", "vulnerable"}
+
+
+def _json_digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _scan(case: dict[str, Any], root: Path, revision: str) -> dict[str, Any]:
+    result = scan_plugin(root, STATIC_ONLY)
+    payload = build_json_payload(
+        replace(result, timestamp=OBSERVED_AT.isoformat()),
+        source_revision=None if case["label"] == "incomplete" else revision,
+        now=OBSERVED_AT,
+    )
+    decision = payload["universal"]["decision"]
+    rule_ids = {finding.rule_id for finding in result.findings}
+    if rule_ids & INCOMPLETE_SCAN_RULES or case["surface"] not in result.ecosystems:
+        outcome = "unavailable"
+    elif case["label"] == "vulnerable":
+        outcome = "true_positive" if case["rule"] in rule_ids else "false_negative"
+    elif case["label"] == "benign":
+        outcome = "false_positive" if case["rule"] in rule_ids else "true_negative"
+    else:
+        outcome = case["label"]
+    return {
+        "outcome": outcome,
+        "surfaces": sorted(result.ecosystems),
+        "findingRules": sorted(rule_ids),
+        "scoreVersion": decision["scoreVersion"],
+        "weightedScore": decision["weightedScore"],
+        "confidence": decision["confidence"],
+        "freshness": decision["freshness"],
+        "safetyGate": decision["safetyGate"],
+        "tier": decision["tier"],
+        "coveragePercent": payload["universal"]["coverage"]["coveragePercent"],
+    }
+
+
+def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    outcomes = Counter(case["outcome"] for case in cases)
+    by_confidence = {}
+    for confidence in ("low", "medium", "high"):
+        labeled = [case for case in cases if case["confidence"] == confidence and case["outcome"] in LABELED_OUTCOMES]
+        by_confidence[confidence] = {
+            "correct": sum(case["outcome"] in {"true_positive", "true_negative"} for case in labeled),
+            "labeled": len(labeled),
+        }
+    benign = outcomes["true_negative"] + outcomes["false_positive"]
+    vulnerable = outcomes["true_positive"] + outcomes["false_negative"]
+    return {
+        "outcomes": dict(sorted(outcomes.items())),
+        "falsePositiveRate": outcomes["false_positive"] / benign if benign else None,
+        "falseNegativeRate": outcomes["false_negative"] / vulnerable if vulnerable else None,
+        "unavailableLabeledCases": sum(
+            case["outcome"] == "unavailable" and case["label"] in LABELED_CASES for case in cases
+        ),
+        "correctnessByConfidence": by_confidence,
+        "reproducibleCases": sum(case["reproducible"] for case in cases),
+    }
+
+
+def _materialize(files: dict[str, str], root: Path) -> None:
+    for relative, body in files.items():
+        path = PurePosixPath(relative)
+        if path.is_absolute() or not path.parts or ".." in path.parts or "\\" in relative or ":" in relative:
+            raise ValueError("calibration fixtures must use safe relative paths")
+        destination = root.joinpath(*path.parts)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(body, encoding="utf-8")
+
+
+def run_calibration() -> dict[str, Any]:
+    corpus = json.loads(CORPUS.read_text(encoding="utf-8"))
+    if corpus["schemaVersion"] != CORPUS_VERSION:
+        raise ValueError("unsupported calibration corpus")
+    ids: set[str] = set()
+    results = []
+    for case in corpus["cases"]:
+        case_id = case["id"]
+        if case_id in ids or not case_id or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in case_id):
+            raise ValueError("invalid or duplicate calibration case")
+        ids.add(case_id)
+        if case["label"] not in LABELED_CASES | {"ambiguous", "incomplete"}:
+            raise ValueError(f"invalid calibration label for {case_id}")
+        if case["label"] in LABELED_CASES and not case.get("rule"):
+            raise ValueError(f"missing expected rule for {case_id}")
+        revision = _json_digest(case["files"])
+        runs = []
+        for _ in range(2):
+            with TemporaryDirectory(prefix="scanner-calibration-") as directory:
+                root = Path(directory) / case_id
+                _materialize(case["files"], root)
+                runs.append(_scan(case, root, revision))
+        results.append(
+            {
+                "id": case_id,
+                "label": case["label"],
+                "expectedRule": case.get("rule"),
+                "expectedSurface": case["surface"],
+                **runs[0],
+                "reproducible": runs[0] == runs[1],
+            }
+        )
+    by_target: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for result in results:
+        if result["label"] in LABELED_CASES:
+            by_target[(result["expectedRule"], result["expectedSurface"])].append(result)
+    return {
+        "schemaVersion": REPORT_VERSION,
+        "scannerVersion": __version__,
+        "corpusDigest": _json_digest(corpus),
+        "cases": results,
+        "metrics": {
+            **summarize(results),
+            "byRuleAndSurface": [
+                {"rule": rule, "surface": surface, **summarize(cases)}
+                for (rule, surface), cases in sorted(by_target.items())
+            ],
+        },
+    }
+
+
+def compare_reports(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+    if (
+        baseline.get("schemaVersion") != REPORT_VERSION
+        or baseline.get("corpusDigest") != current["corpusDigest"]
+        or not isinstance(baseline.get("cases"), list)
+    ):
+        raise ValueError("baseline must use the same calibration report schema and corpus")
+    rows = baseline["cases"]
+    if any(not isinstance(case, dict) or not isinstance(case.get("id"), str) for case in rows):
+        raise ValueError("baseline has invalid calibration cases")
+    prior = {case["id"]: case for case in rows}
+    if len(prior) != len(rows) or prior.keys() != {case["id"] for case in current["cases"]}:
+        raise ValueError("baseline must contain each calibration case once")
+    changes = []
+    for case in current["cases"]:
+        fields = sorted(key for key, value in case.items() if prior[case["id"]].get(key) != value)
+        if fields:
+            changes.append({"id": case["id"], "changedFields": fields})
+    return {"cases": changes}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", type=Path, help="Compare a prior JSON report from the same corpus")
+    args = parser.parse_args()
+    report = run_calibration()
+    if args.baseline:
+        try:
+            baseline = json.loads(args.baseline.read_text(encoding="utf-8"))
+            if not isinstance(baseline, dict):
+                raise ValueError("baseline must be a JSON report object")
+            report["baselineComparison"] = compare_reports(report, baseline)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

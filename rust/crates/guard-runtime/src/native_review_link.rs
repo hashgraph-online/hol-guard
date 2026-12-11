@@ -21,7 +21,9 @@ use crate::policy_bundle_time::micros_to_utc_isoformat;
 
 pub(crate) const APPROVAL_CENTER_SURFACE: &str = "approval-center";
 /// `PROTECTION_REPAIR_DASHBOARD_SURFACE` (`local_dashboard_session.py`).
-const PROTECTION_REPAIR_SURFACE: &str = "protection-repair";
+pub(crate) const PROTECTION_REPAIR_SURFACE: &str = "protection-repair";
+/// The session a browser driver connect link opens: the connect page and its routes only.
+pub(crate) const BROWSER_CONNECT_SURFACE: &str = "browser-connect";
 const SESSION_PREFIX: &str = "gld1";
 const SESSION_AUDIENCE: &str = "guard-local-daemon";
 const SESSION_VERSION: &str = "guard-local-daemon-session.v1";
@@ -67,27 +69,6 @@ pub(crate) fn now_micros() -> Option<i64> {
         .ok()?
         .as_micros();
     i64::try_from(micros).ok()
-}
-
-/// `build_local_dashboard_session_token(auth_token=..., surface=...)` at
-/// `now_micros` (UTC microseconds since the epoch).
-pub(crate) fn session_token(auth_token: &str, surface: &str, now_micros: i64) -> Option<String> {
-    if !surface
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-    {
-        return None;
-    }
-    let started = micros_to_utc_isoformat(now_micros, "+00:00")?;
-    let expires = micros_to_utc_isoformat(now_micros.checked_add(SESSION_TTL_MICROS)?, "+00:00")?;
-    let payload = format!(
-        "{{\"aud\":\"{SESSION_AUDIENCE}\",\"version\":\"{SESSION_VERSION}\",\"surface\":\"{surface}\",\"expires_at\":\"{expires}\",\"session_started_at\":\"{started}\"}}"
-    );
-    let encoded = Base64UrlUnpadded::encode_string(payload.as_bytes());
-    let mut mac = <Hmac<Sha256>>::new_from_slice(auth_token.as_bytes()).ok()?;
-    mac.update(encoded.as_bytes());
-    let signature = Base64UrlUnpadded::encode_string(&mac.finalize().into_bytes());
-    Some(format!("{SESSION_PREFIX}.{encoded}.{signature}"))
 }
 
 /// An approval link this module reproduces: `http(s)://host[:port]/path`
@@ -404,12 +385,25 @@ pub(crate) enum RepairPage {
     Unreproducible,
 }
 
-/// `command_policy_repair_page_url` from the page the locator's daemon URL
-/// names, with `auth_token` what `load_guard_daemon_auth_token` would read.
-/// Both of Python's `is_loopback_approval_url` checks fall out of the link
-/// shape: signing leaves the host alone, so a loopback page stays loopback.
-pub(crate) fn repair_page_url(
+/// A loopback page signed for one scoped `surface`: `command_policy_repair_page_url`
+/// for the repair surface, with `auth_token` what `load_guard_daemon_auth_token`
+/// would read. Both of Python's `is_loopback_approval_url` checks fall out of the
+/// link shape: signing leaves the host alone, so a loopback page stays loopback.
+pub(crate) fn signed_page_url(
     page: &str,
+    surface: &str,
+    auth_token: impl FnOnce() -> Option<String>,
+    now_micros: i64,
+) -> RepairPage {
+    signed_bound_page_url(page, surface, &[], auth_token, now_micros)
+}
+
+/// `signed_page_url` for a session that carries `bindings` (see
+/// `bound_session_token`).
+pub(crate) fn signed_bound_page_url(
+    page: &str,
+    surface: &str,
+    bindings: &[(&str, &str)],
     auth_token: impl FnOnce() -> Option<String>,
     now_micros: i64,
 ) -> RepairPage {
@@ -426,7 +420,13 @@ pub(crate) fn repair_page_url(
     let Some(token) = auth_token() else {
         return RepairPage::Absent;
     };
-    match browser_url(&link, &token, PROTECTION_REPAIR_SURFACE, now_micros) {
+    let signed = if bindings.is_empty() {
+        browser_url(&link, &token, surface, now_micros)
+    } else {
+        bound_session_token(&token, surface, bindings, now_micros)
+            .map(|session| format!("{}#guard-token={session}", link.url))
+    };
+    match signed {
         Some(url) => RepairPage::Signed(url),
         None => RepairPage::Unreproducible,
     }
@@ -478,6 +478,10 @@ fn linked_review_reason(
     }
     Some(format!("{stripped} {OPEN_GUARD} {signed_url}."))
 }
+
+#[path = "native_review_link_session.rs"]
+mod session;
+pub(crate) use session::{bound_session_token, session_token};
 
 #[path = "native_review_link_repair.rs"]
 mod repair;

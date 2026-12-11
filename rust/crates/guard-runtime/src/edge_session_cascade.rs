@@ -72,14 +72,31 @@ pub(crate) enum Stop {
     Fanout,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Call {
     digest: [u8; 32],
     at: Instant,
     allowed: bool,
+    /// Names this one call, so a deferred direct answer can take back its
+    /// own call and never another worker's run of the same command. Zero for
+    /// a call saved before calls carried one.
+    id: u64,
 }
 
-#[derive(Debug)]
+/// A call id no other call in any runtime process is likely to share.
+fn next_call_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos() as u64);
+    let mixed = (u64::from(std::process::id()) << 40)
+        ^ (COUNTER.fetch_add(1, Ordering::Relaxed) << 20)
+        ^ nanos;
+    mixed.max(1)
+}
+
+#[derive(Debug, Clone)]
 struct Session {
     calls: VecDeque<Call>,
     spawns: VecDeque<Instant>,
@@ -196,6 +213,7 @@ impl Tracker {
             at: now,
             // A stopped call ends the streak, so the next try runs.
             allowed: call.allowed && stop.is_none(),
+            id: next_call_id(),
         });
         stop
     }
@@ -275,9 +293,20 @@ fn session_key(harness: &str, envelope: &GuardHookEnvelopeV2) -> Option<String> 
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|session| !session.is_empty())?;
-    let folder = envelope.source.cwd.as_deref().unwrap_or("");
+    let folder = session_folder(envelope.source.cwd.as_deref().unwrap_or(""));
     let digest = Sha256::digest(format!("{harness}\0{folder}\0{session}").as_bytes());
     Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// The folder a session is keyed under. The resident settles the folder
+/// through symbolic links before it asks the edge, and the daemon passes it as
+/// the hook spelled it, so a session in `/tmp` would otherwise be counted as
+/// two sessions, each seeing only part of a loop.
+fn session_folder(folder: &str) -> String {
+    std::fs::canonicalize(folder)
+        .ok()
+        .and_then(|path| path.to_str().map(str::to_owned))
+        .unwrap_or_else(|| folder.to_owned())
 }
 
 /// The call's identity: the tool and its exact input. For a shell command,
@@ -366,7 +395,28 @@ pub(crate) fn apply(
         kind,
         allowed: let_through(&result),
     };
-    match tracker.observe_saved(store.as_ref(), &call, Instant::now()) {
+    let now = Instant::now();
+    let stop = tracker.observe_saved(store.as_ref(), &call, now);
+    // A request seen before adds nothing, so there is nothing to take back.
+    // Memory still holds this call's exact instant here.
+    if let Some(counts) = tracker.sessions.get(&session) {
+        if let Some(counted) = counts
+            .calls
+            .iter()
+            .rev()
+            .find(|counted| counted.at == now && counted.digest == digest)
+        {
+            let spawned = counts.spawns.iter().filter(|at| **at == now).count();
+            direct::counted(
+                (&session, &envelope.source.guard_home),
+                counted.id,
+                now,
+                spawned,
+                call.request,
+            );
+        }
+    }
+    match stop {
         Some(stop) => stopped(result, &stop),
         None => result,
     }
@@ -400,6 +450,10 @@ pub(crate) fn stopped(mut result: PreToolResultV1, stop: &Stop) -> PreToolResult
 
 #[path = "edge_session_cascade_store.rs"]
 mod store;
+
+#[path = "edge_session_cascade_direct.rs"]
+mod direct;
+pub(crate) use direct::DirectAttempt;
 
 #[cfg(test)]
 #[path = "edge_session_cascade_tests.rs"]

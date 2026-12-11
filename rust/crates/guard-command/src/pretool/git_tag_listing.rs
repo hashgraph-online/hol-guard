@@ -1,15 +1,18 @@
 //! Closed grammar for a `git tag` invocation that only lists tags.
 //!
-//! Creating, deleting, signing or formatting a tag is outside this grammar and
-//! stays reviewed. A bare `git tag` lists too, but the same spelling creates a
-//! tag as soon as it carries an operand, so a listing has to say so with
-//! `--list` or `-l`.
+//! Creating, deleting or signing a tag is outside this grammar and stays
+//! reviewed. A bare `git tag` lists too, but the same spelling creates a tag
+//! as soon as it carries an operand, so a listing has to say so with `--list`
+//! or `-l`. A `--format` that expands only ref and object fields also lists
+//! when no operand follows: an operand still needs `--list` or `-l` first, so
+//! the form can never name a tag to create.
 
 use super::git_branch_listing::{bounded_pattern, bounded_revision, bounded_sort_key};
 
 /// `arguments` are the tokens after the `tag` subcommand.
 pub(crate) fn is_listing(arguments: &[String]) -> bool {
     let mut listing = false;
+    let mut formatted = false;
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
         index += 1;
@@ -26,9 +29,24 @@ pub(crate) fn is_listing(arguments: &[String]) -> bool {
                 }
                 index += 1;
             }
+            "--format" => {
+                if !arguments
+                    .get(index)
+                    .is_some_and(|value| super::git_format_value::ref_format(value))
+                {
+                    return false;
+                }
+                formatted = true;
+                index += 1;
+            }
             value => {
                 if let Some(flags) = bundled_listing_flags(value) {
                     listing |= flags.contains('l');
+                } else if let Some(format) = value.strip_prefix("--format=") {
+                    if !super::git_format_value::ref_format(format) {
+                        return false;
+                    }
+                    formatted = true;
                 } else if let Some(key) = value.strip_prefix("--sort=") {
                     if !bounded_sort_key(key) {
                         return false;
@@ -54,7 +72,7 @@ pub(crate) fn is_listing(arguments: &[String]) -> bool {
             }
         }
     }
-    listing
+    listing || formatted
 }
 
 /// Bundled short listing flags such as `-li`, which Git reads as the separate
@@ -89,6 +107,10 @@ mod tests {
             "--list --points-at=HEAD",
             "--list --ignore-case v1.*",
             "--list --no-color --no-column",
+            "--format=%(refname:short)",
+            "--list --format %(refname)",
+            "-l --format=%(refname:short) v1.*",
+            "--format %(refname:short) --sort=-creatordate",
         ] {
             assert!(listing(command), "{command}");
         }
@@ -109,8 +131,13 @@ mod tests {
             "-m release v1.0.0",
             "-F notes v1.0.0",
             "--create-reflog v1.0.0",
-            "--format=%(refname)",
-            "--list --format %(refname)",
+            "--format=%(signature)",
+            "--list --format %(describe)",
+            "--format",
+            "--format=",
+            "--format=%(refname) v1.0.0",
+            "v1.0.0 --format=%(refname)",
+            "-a v1.0.0 --format=%(refname)",
             "--list --sort=$(id)",
             "--list $(id)",
             "--list ;id",

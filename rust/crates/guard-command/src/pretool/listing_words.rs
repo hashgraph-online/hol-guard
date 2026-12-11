@@ -17,7 +17,8 @@ pub(in crate::pretool) struct Word {
 /// quotes it is an ordinary character. Inside double quotes it escapes only
 /// `$`, a backtick, `"`, `\` and a newline; before anything else it stays in
 /// the word, so `"a\|b"` hands the program `a\|b`, the alternation `grep`
-/// reads. A backslash outside quotes still yields `None`.
+/// reads. Outside quotes a backslash may escape a bracket or parenthesis;
+/// before anything else it still yields `None`.
 pub(in crate::pretool) fn quoted_words(text: &str) -> Option<Vec<Word>> {
     let mut words = Vec::new();
     let mut current: Option<Word> = None;
@@ -63,7 +64,20 @@ pub(in crate::pretool) fn quoted_words(text: &str) -> Option<Vec<Word>> {
                     unquoted_expansion: false,
                 });
             }
-            None if character == '\\' => return None,
+            // An escaped bracket or parenthesis is the character itself, as if
+            // quoted: `app/items/\[slug\]` and `"app/items/[slug]"` are one
+            // word. A route folder is the only reason to spell one this way.
+            None if character == '\\' => {
+                let escaped = characters.next_if(|next| matches!(next, '[' | ']' | '(' | ')'))?;
+                let word = current.get_or_insert_with(|| Word {
+                    value: String::new(),
+                    unquoted_glob: false,
+                    quoted_glob: false,
+                    unquoted_expansion: false,
+                });
+                word.quoted_glob |= escaped == '[';
+                word.value.push(escaped);
+            }
             None if character.is_whitespace() => words.extend(current.take()),
             None => {
                 let started = current.is_some();

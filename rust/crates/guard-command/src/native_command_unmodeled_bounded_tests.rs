@@ -89,6 +89,27 @@ fn a_subshell_chain_that_only_joins_errors_is_reviewable() {
     assert_ne!(action, "block", "{command}: {code}");
 }
 
+/// A conditional's comparison is read on the text the shell sees. A quoted
+/// `[[` runs as a command, so the `>` after it still writes a file once the
+/// quotes are removed.
+#[test]
+fn a_quoted_bracket_keeps_its_redirect_after_quote_removal() {
+    for command in [
+        r#"true & [['' a > "$target" ]]"#,
+        r#"[[ $(printf x > "$target") == x ]]"#,
+        r#"(true); ''[[ a > "$target" ]]"#,
+        "true # ; [[ a\necho b > \"$target\" ]]",
+    ] {
+        assert!(
+            super::moves_data(&super::unquoted_literal(command)),
+            "{command}"
+        );
+    }
+    assert!(!super::moves_data(&super::unquoted_literal(
+        "[[ 'a' > 'b' ]]"
+    )));
+}
+
 /// What each step of the xargs floor answered, for a failure message.
 fn diagnose(command: &str) -> String {
     let request = crate::CommandModelRequestV1 {
@@ -140,21 +161,28 @@ fn diagnose(command: &str) -> String {
     )
 }
 
-/// Reading the program out of an `xargs` leaves the operands standard input
-/// supplies unread. An extension that owns that program judges arguments this
-/// text does not hold, so the read-through does not stand in for its rules.
+/// Reading the program out of an `xargs` leaves the operands its named input
+/// supplies unread, as a `while read` loop over the same file does. The
+/// extension that owns that program reviews it at its strongest floor, and an
+/// `xargs` that reads the caller's own standard input stays unreadable.
 #[test]
-fn an_xargs_into_a_programs_own_extension_stays_unreadable() {
+fn an_xargs_into_a_programs_own_extension_takes_its_floor() {
     // Every permission enabled is the softest the extension gets; a disabled
     // or default permission only holds the command higher.
     let controls = controls(github("enabled", None), false);
     for command in [
         "xargs gh pr merge 17 --squash < list.txt",
         "cat list.txt | xargs gh pr close",
-        "xargs -n 1 gh pr close",
-        // A prefix option or a leading redirect is not the command, so the
-        // `xargs` after it still names `gh`.
+        // A prefix option is not the command, so the `xargs` after it still
+        // names `gh`, and the file it reads names its input.
         "cat list.txt | xargs rm; time -p xargs gh pr merge < list.txt",
+    ] {
+        assert_eq!(decision(&controls, command).0, "review", "{command}");
+    }
+    // An `xargs` that reads the caller's own standard input hands `gh`
+    // operands no text names, however it is prefixed.
+    for command in [
+        "xargs -n 1 gh pr close",
         "xargs rm < list.txt; 2>/dev/null xargs gh pr merge",
         "cat list.txt | xargs rm; command -p xargs gh pr close",
     ] {

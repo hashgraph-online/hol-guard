@@ -194,6 +194,8 @@ fn rg_arguments_pass(
     let mut pattern_option_seen = false;
     let mut options_enabled = true;
     let mut paths_only = false;
+    // A content search rooted only at a parent outside the repository.
+    let mut parent_content_root = false;
     let mut config_disabled = false;
     let mut roots: Vec<&str> = Vec::new();
     let mut unproven_roots: Vec<&str> = Vec::new();
@@ -359,14 +361,16 @@ fn rg_arguments_pass(
             // A broad search of only parent directories traverses unrelated
             // sibling projects. Named sibling paths still use canonical
             // provenance checks; `rg pattern ../` reviews above the repo root.
+            // A `--files` listing reads no contents, so `..` there owes only
+            // the names-only proof an absolute parent path owes. `--files`
+            // may follow the operand, so the refusal waits for the end.
             let directories: Vec<_> = argument
                 .split('/')
                 .filter(|part| !part.is_empty() && *part != ".")
                 .collect();
             let only_parents = !directories.is_empty() && directories.iter().all(|p| *p == "..");
-            if only_parents && !tree::parent_root_inside_repository(argument, context) {
-                return false;
-            }
+            parent_content_root |=
+                only_parents && !tree::parent_root_inside_repository(argument, context);
             roots.push(argument);
             // A shell glob that lexically could reach a hidden or credential
             // path is still proven when every expansion is an ordinary file,
@@ -396,6 +400,9 @@ fn rg_arguments_pass(
             pattern_supplied = true;
         }
     }
+    if parent_content_root && !paths_only {
+        return false;
+    }
     // `rg` takes the first positional as the pattern only when no `-e` or
     // `-f` supplies one, wherever that option appears: in `rg .env -e KEY`,
     // `.env` is a path. `--files` takes no pattern at all, so under it every
@@ -419,6 +426,7 @@ fn rg_arguments_pass(
     } else {
         super::rg_exclusions::excluded_names(&globs)
     };
+    let mut unmatched_globs: Vec<&str> = Vec::new();
     for &argument in &roots {
         if unsafe_search_value(SearchValueRole::Path, argument, context)
             && !tree::rg_root_inside_cwd(argument, context)
@@ -428,16 +436,54 @@ fn rg_arguments_pass(
             && !tree::safe_recursive_search_target(argument, context)
             && !tree::safe_literal_bracket_search_target(argument, context)
             && (!argument.contains(['*', '?', '['])
+                || tree::glob_may_name_an_option(argument, context)
                 || !tree::safe_glob_search_operand(argument, context))
         {
-            unproven_roots.push(argument);
+            // A glob that could name a credential file keeps its review:
+            // `auth.*provider` matches nothing now, but which files it
+            // selects is the question the screen above refused to answer.
+            if allow_absent
+                && !guard_secure_fs::credential_named_path(std::path::Path::new(argument))
+                && super::grep::unmatched_glob(argument, context)
+            {
+                unmatched_globs.push(argument);
+            } else {
+                unproven_roots.push(argument);
+            }
         }
     }
+    // A glob that matches nothing reaches `rg` as the literal word under
+    // bash, which names no file, and fails the command under zsh's
+    // `nomatch`: `rg -ln KEY handlers_*.rs` after a `cd` that may not have
+    // happened reads nothing, and no ignore file can re-include anything
+    // below it. The roots `rg` walks are the rest. Under `nullglob` the
+    // word disappears instead, and once every root is gone `rg` walks the
+    // working directory, which an empty list of walked roots proves.
+    let walked_roots: Vec<&str> = roots
+        .iter()
+        .copied()
+        .filter(|root| !unmatched_globs.contains(root))
+        .collect();
     // An inherited RIPGREP_CONFIG_PATH prepends its lines to these
     // arguments, so `--pre`, `--hidden` or `--no-ignore` there would undo
     // every check above. A stdin filter walks no files, so the config's
     // file options have nothing to act on.
-    let scope: &[&str] = if roots.is_empty() { &["."] } else { &roots };
+    // A root that only climbs is read as the directory it climbs to, the way
+    // the names-only proof reads it.
+    let folded_roots: Vec<String> = walked_roots
+        .iter()
+        .map(|root| {
+            names_only::folded_climb(root, context)
+                .and_then(|path| path.to_str().map(str::to_owned))
+                .unwrap_or_else(|| (*root).to_owned())
+        })
+        .collect();
+    let folded_roots: Vec<&str> = folded_roots.iter().map(String::as_str).collect();
+    let scope: &[&str] = if walked_roots.is_empty() {
+        &["."]
+    } else {
+        &folded_roots
+    };
     // An option that takes a value and gets none (`rg PATTERN src -r`) is a
     // usage error: rg exits before it opens anything. That holds only for the
     // options whose value never names a pattern, path or glob.
@@ -453,7 +499,7 @@ fn rg_arguments_pass(
         && (stdin_only
             || paths_only
             || !prove_roots
-            || rg_whitelist::roots_proven(&roots, &narrowing_globs(arguments), context))
+            || rg_whitelist::roots_proven(&walked_roots, &narrowing_globs(arguments), context))
         && (unscreened_globs.is_empty()
             || super::super::search_scope::rg_glob_scope_proven(
                 scope,
@@ -482,7 +528,9 @@ fn names_only_globs_proven(arguments: &[String], roots: &[&str], context: ReadCo
     let Some(expanded) = roots
         .iter()
         .map(|root| {
-            tree::expanded_operand(root, context).and_then(|path| path.to_str().map(str::to_owned))
+            names_only::folded_climb(root, context)
+                .or_else(|| tree::expanded_operand(root, context))
+                .and_then(|path| path.to_str().map(str::to_owned))
         })
         .collect::<Option<Vec<String>>>()
     else {
@@ -617,6 +665,7 @@ mod tests {
             gem_config_absent: true,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             ..Default::default()
         };
         let r = repo.display();
@@ -698,6 +747,7 @@ mod tests {
                 gem_config_absent: true,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 shell_home_matches,
                 ..Default::default()
             };
@@ -745,6 +795,7 @@ mod tests {
             gem_config_absent: true,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             shell_home_matches: true,
             ..Default::default()
         };

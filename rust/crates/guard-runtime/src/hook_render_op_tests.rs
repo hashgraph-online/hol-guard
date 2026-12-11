@@ -7,6 +7,9 @@ mod availability;
 #[path = "hook_render_review_reuse_tests.rs"]
 mod review_reuse;
 
+#[path = "hook_render_exact_command_tests.rs"]
+mod exact_command;
+
 fn request(kind: &str) -> HookRenderRequestV1 {
     HookRenderRequestV1 {
         schema: guard_contracts::HOOK_RENDER_REQUEST_SCHEMA.to_owned(),
@@ -24,6 +27,22 @@ fn request(kind: &str) -> HookRenderRequestV1 {
 
 fn decode(bytes: Vec<u8>) -> HookRenderResultV1 {
     serde_json::from_slice(&bytes).expect("result decodes")
+}
+
+#[test]
+fn containment_review_keeps_the_review_marker_without_adding_an_approval() {
+    let mut req = request("containment_review");
+    req.harness = "omp".to_owned();
+    req.verdict = Some(json!({
+        "decision": "deny", "minimum_action": "review", "policy_action": "review",
+        "reason_code": "native_test_review", "reason": "needs review"
+    }));
+    let result = decode(evaluate_hook_render_request(&req).unwrap());
+    let response = &result.payload.unwrap()["response"];
+    assert_eq!(response["decision"], "deny");
+    assert_eq!(response["policy_action"], "review");
+    assert_eq!(response["reason_code"], "native_test_review");
+    assert!(response.get("approval").is_none());
 }
 
 #[test]
@@ -55,6 +74,41 @@ fn recording_only_response_continues() {
     assert_eq!(
         result.payload.expect("payload")["response"]["policy_action"],
         "warn"
+    );
+}
+
+#[test]
+fn unavailable_event_uses_reason_overrides_from_the_daemon() {
+    let mut req = request("unavailable_event");
+    req.cli = Some(json!({
+        "payload": {"hook_event_name": "PreToolUse"},
+        "record_post_tool_activity": false,
+        "reason_code": "native_policy_update_pending",
+        "reason": "Policy update is still being applied.",
+    }));
+    let result = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    let response = &result.payload.expect("payload")["response"]["response"];
+    assert_eq!(response["reason_code"], "native_policy_update_pending");
+    assert_eq!(
+        response["hookSpecificOutput"]["permissionDecisionReason"],
+        "Policy update is still being applied."
+    );
+}
+
+#[test]
+fn structured_outage_without_python_view_stays_fail_closed() {
+    let mut req = request("structured_outage");
+    req.harness = "pi".to_owned();
+    req.cli = Some(json!({"event_name": "PostToolUse"}));
+    let result = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    let response = &result.payload.expect("payload")["response"];
+    assert_eq!(
+        response["structured_content_mediation"]["action"],
+        "withhold"
+    );
+    assert_eq!(
+        response["structured_content_mediation"]["reason_code"],
+        "structured_native_edge_unavailable"
     );
 }
 

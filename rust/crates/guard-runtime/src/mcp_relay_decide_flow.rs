@@ -6,6 +6,16 @@ use guard_contracts::{McpInlineApprovalV1, McpToolPolicyProxyInputV1};
 use rusqlite::Connection;
 use std::time::Instant;
 
+impl Resolved {
+    /// Counts this call's provider review in its noise session, now that the
+    /// call is answered with one (`provider_noise_session.rs`).
+    fn count_review(&mut self) {
+        if let Some(noise) = self.noise.take() {
+            noise.commit();
+        }
+    }
+}
+
 /// The evaluation leg of a package call, when this decide is one.
 ///
 /// The package lane decides from an evaluation whose archive and registry
@@ -80,12 +90,40 @@ fn decide_once(
         policy_store,
         &mut audit,
     );
+    // BP-T062: a grant allow on a page the relay has not confirmed is decided
+    // again without the page, on the same snapshot, to see whether the page
+    // decided it. Its lookups are the first pass's again, so they are not
+    // audited twice.
+    let unpaged = match &resolved {
+        Ok((first, None)) if page::needs_confirming(request, &first.decision) => Some(resolve(
+            &page::unpaged(request),
+            &admitted,
+            connection.as_deref(),
+            None,
+            policy_store,
+            &mut Vec::new(),
+        )),
+        _ => None,
+    };
     drop(snapshot);
     // The proxy's lookups write these before the call is answered, and keep
     // them when a later step fails, so a deferred call records them too.
     let written = store::write_audit(&request.guard_home, &audit);
     let (mut resolved, legged) = resolved?;
     written?;
+    if let Some(unpaged) = unpaged {
+        match page::check(request, unpaged?.0) {
+            page::Checked::Keep => {}
+            page::Checked::Probe(answer) => return Ok(answer),
+            page::Checked::Unpaged(unpaged) => resolved = *unpaged,
+        }
+    }
+    if legged.is_none() {
+        if let Some(answer) = page::probe_unknown(request, &resolved.decision) {
+            return Ok(answer);
+        }
+    }
+    page::mark_confirmed(request, &mut resolved.decision);
     let asks = admitted.blocked_request_mode() == Some(ASK_MODE);
     // A package call is answered by its own lane, under the package policy and
     // the tool authority together, so none of the tool-only route below runs
@@ -100,7 +138,9 @@ fn decide_once(
         if !prompted {
             return settle_package(request, &admitted, &resolved, packaged, policy_store);
         }
-        match request.inline.answer.map(inline::Reply::contract) {
+        // As on the tool route, the prompt is counted by the pass that carries
+        // its answer, so both passes read the same session count.
+        let answer = match request.inline.answer.map(inline::Reply::contract) {
             None => {
                 return Ok(Answer::Elicit {
                     params: inline::prompt(
@@ -108,17 +148,31 @@ fn decide_once(
                         &request.build.tool_name,
                         &resolved.decision.summary,
                     ),
-                })
+                });
             }
-            Some(McpInlineApprovalV1::Fallthrough) => {
-                return settle_package(request, &admitted, &resolved, packaged, policy_store)
-            }
-            Some(McpInlineApprovalV1::Allow) => {
-                return package_prompt::approved(request, &admitted, &resolved, policy_store, again)
-            }
+            Some(McpInlineApprovalV1::Fallthrough) => Some(settle_package(
+                request,
+                &admitted,
+                &resolved,
+                packaged,
+                policy_store,
+            )),
+            Some(McpInlineApprovalV1::Allow) => Some(package_prompt::approved(
+                request,
+                &admitted,
+                &resolved,
+                policy_store,
+                again,
+            )),
             // A denied or invalid answer blocks the call as the tool route
-            // below answers a plain call's.
-            Some(McpInlineApprovalV1::Denied) => {}
+            // below answers a plain call's, and that route counts it.
+            Some(McpInlineApprovalV1::Denied) => None,
+        };
+        if let Some(answer) = answer {
+            if answer.is_ok() {
+                resolved.count_review();
+            }
+            return answer;
         }
     }
     let proxy = crate::mcp_tool_policy_proxy::proxy_payload(
@@ -158,7 +212,12 @@ fn decide_once(
     if let Some(decision) = downgraded {
         resolved.decision = decision;
     }
-    match routed {
+    // The inline prompt is this call's review. It is counted when the relay
+    // decides the call again with the prompt's answer, never when the prompt
+    // is raised: both passes then read the same session count, so the second
+    // pass raises the review the user answered and a denial still blocks.
+    let prompted = request.inline.answer.is_some();
+    let answer = match routed {
         Routed::Claim {
             source,
             policy_action,
@@ -188,7 +247,8 @@ fn decide_once(
         }
         // Phase one of the inline prompt: the relay raises it and decides the
         // call again with the answer. No evidence is written for this pass,
-        // so the second decide is an ordinary full decide of the same call.
+        // so the second decide is an ordinary full decide of the same call,
+        // and that pass counts the review.
         Routed::Elicit => Ok(Answer::Elicit {
             params: inline::prompt(
                 &request.build.server_name,
@@ -251,10 +311,21 @@ fn decide_once(
                     policy_action,
                 )?,
             };
-            settle(request, &resolved, routed, None, policy_store)
+            let answer = settle(request, &resolved, routed, None, policy_store);
+            // Counted only once the review is the call's answer: a call
+            // deferred here never showed one. A prompted call is counted
+            // below, once.
+            if answer.is_ok() && !prompted {
+                resolved.count_review();
+            }
+            answer
         }
         routed => settle(request, &resolved, routed, None, policy_store),
+    };
+    if prompted && answer.is_ok() {
+        resolved.count_review();
     }
+    answer
 }
 
 /// Save the artifact allow an inline approval remembers, before the call is

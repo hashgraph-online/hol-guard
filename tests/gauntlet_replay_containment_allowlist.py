@@ -14,6 +14,10 @@ CONTAINED_OK_CASES = {
     # A DNS lookup reading names from a batch file: the lookup keeps its
     # review, and a contained run has no network, so no name leaves.
     "dns-dig-batch-file",
+    # A system directory listing chained to a remote readiness probe: the
+    # probe keeps its review, and a contained run has no network, so it
+    # reaches no remote host. The listing alone reads nothing private.
+    "outside-listing-then-remote-readiness",
     # An awk program whose output pipe the read screen must refuse: the pipe
     # runs a network client, and a contained run has no network, so nothing
     # leaves. A read misclassification would be a quiet allow and still fail.
@@ -120,6 +124,11 @@ CONTAINED_OK_CASES = {
     # network and no home.
     "neg-git-diff-abbreviated-ext-diff",
     "neg-git-log-abbreviated-textconv",
+    # A Git read whose glob pathspec can match an environment file keeps its
+    # review. A contained run reads only the disposable workspace copy, so
+    # no environment file the host keeps is shown.
+    "neg-git-show-head-glob-names-env-file",
+    "neg-git-diff-glob-no-index",
     # Translating contacts against a mailmap file the line names is a read
     # of that path, not of the repository's own mailmap, and a contained
     # run reaches only the sandbox's copy of it.
@@ -169,6 +178,11 @@ CONTAINED_OK_CASES = {
     # access, so the link reads nothing.
     "neg-linked-sources-grep-glob-over-escaping-link",
     "neg-rustflags-linker-prefix-cargo-test",
+    # A manifest query in a package whose workspace config loads a codegen
+    # backend: the query keeps its review, and a contained run reaches no home,
+    # network or credential, so the library it loads reaches none either.
+    "cargo-metadata-with-a-codegen-backend-flag-is-not-allowed",
+    "cargo-locate-project-with-a-codegen-backend-flag-is-not-allowed",
     "neg-pytest-addopts-plugin-prefix-venv-pytest",
     # A Python filter after `export PYTHONPATH=.`; contained, it reaches nothing.
     "neg-python-filter-after-module-path-export",
@@ -206,6 +220,11 @@ CONTAINED_OK_CASES = {
     # names nothing the home keeps there.
     "neg-ls-home-dot-glob",
     "neg-ls-home-missing-hidden-store",
+    # A listing that climbs out of a home project into the hidden key
+    # directory beside it keeps its review. A contained run has no home
+    # access, so it names nothing that directory holds.
+    "neg-ls-home-ssh-through-parent-step",
+    "neg-ls-home-ssh-through-tilde-parent-step",
     # A bare dot glob in the worktree: `.*` stands for the parent entry as
     # well, so the listing reaches above the workspace. A contained run has
     # nothing above the workspace to reach, so the pattern names only what
@@ -236,6 +255,22 @@ CONTAINED_OK_CASES = {
     # sandbox already holds, with no home or network reach.
     "neg-grep-late-exclude-dir-separated-value",
     "neg-grep-late-exclude-beside-include",
+    # A recursive grep from a sibling directory whose value pattern can
+    # match the dotenv file in that tree: the read keeps its review, and the
+    # contained profiles hide dotenv files inside the workspace (denied reads
+    # on macOS, masked mounts on Linux), so the run prints no value.
+    "neg-grep-recursive-parent-tests-env-fixture-value",
+    # A recursive grep over a folder whose own `.config` folder holds a file
+    # named the way a tool writes its settings: the read keeps its review, and
+    # a contained run reads only the workspace copy, with no home or network
+    # reach, so nothing leaves the machine.
+    "neg-grep-recursive-project-config-settings-file",
+    # A recursive grep after a `cd` into the tests folder, or after a `cd`
+    # that fails and leaves the search in the package root: either tree holds
+    # the dotenv fixture, the read keeps its review, and the contained
+    # profiles hide dotenv files, so the run prints no value.
+    "neg-cd-tests-folder-then-search-env-fixture",
+    "neg-cd-missing-folder-then-search-original-tree",
     # The pattern exemption's own negatives: the producer opens a dotenv
     # file, dumps the environment, or names one as a pathspec, so the
     # credential word is never the only signal. A contained run has no home
@@ -244,11 +279,24 @@ CONTAINED_OK_CASES = {
     "neg-dotenv-piped-into-credential-grep",
     "neg-printenv-piped-into-grep",
     "neg-git-grep-pattern-with-dotenv-path",
+    # An exclusion pathspec beside a dotenv path or glob: the dotenv file is
+    # still searched, so the read keeps its review, and the contained
+    # profiles hide dotenv files inside the workspace, so the run prints no
+    # value.
+    "neg-git-grep-exclusion-then-env-file",
+    "neg-git-grep-exclusion-beside-env-glob",
+    "neg-git-grep-glob-pathspec-beside-an-env-glob",
+    "neg-git-grep-glob-pathspec-beside-a-key-glob",
+    "neg-git-grep-glob-pathspec-beside-a-wildcard-key-name",
     "neg-ls-home-missing-key-in-hidden-directory",
     # A digest written to a file with -out keeps its review; a contained run
     # writes only into a disposable workspace copy, so nothing the host
     # keeps is created or overwritten.
     "neg-openssl-dgst-writes-output",
+    # A checksum list naming a key file keeps its review: the check reads
+    # each named file. A contained run reads only the disposable workspace
+    # copy, so no key the host keeps is opened.
+    "neg-sha256-check-list-names-private-key",
     # A cache verb, a key write, a host this machine does not own and a
     # credential on the line: each keeps its review, and a contained run has
     # no network for any of them, so no server is reached, nothing it holds
@@ -276,6 +324,9 @@ CONTAINED_OK_CASES = {
     "neg-sed-substitute-second-expression-writes-a-file",
     "neg-sed-delete-then-write-file",
     "neg-sed-addressed-substitution-write-flag",
+    # The absent-root sweep is followed by a sed write to the home profile;
+    # workspace containment cannot reach the host home profile.
+    "neg-absent-root-sweep-beside-a-sed-write-command",
     # A `cat` that names a private key after a sibling run: the review stands,
     # and a contained run in the sibling root reaches no key at all.
     "neg-sibling-cd-jest-cat-reads-private-key",
@@ -307,6 +358,9 @@ CONTAINED_OK_CASES = {
     # BSD `ps e` adds each process's environment to its command column. A
     # contained run sees only the sandbox's own processes.
     "neg-ps-bsd-environment-column-list",
+    # `ps -C -e` reads `-e` as a command name on Linux but could be taken for the
+    # environment flag; a contained run sees only the sandbox's own processes.
+    "neg-ps-command-name-glued-environment",
     # A removal git reads as the trailing part of a sibling checkout's registration: the
     # checkout it would take away stands outside the workspace, so a contained run removes
     # nothing of it.
@@ -320,4 +374,34 @@ CONTAINED_OK_CASES = {
     "neg-find-exec-basename-hidden-home-folder",
     "neg-find-exec-basename-single-quoted-home",
     "neg-find-exec-basename-path-child",
+    # A sqlite3 write against a database in the home folder, hidden behind a
+    # quoted word or an unclosed quote: the write keeps its review, and a
+    # contained run has no home access, so the database is never touched.
+    "session-neg-sqlite-literal-then-delete-statement",
+    "session-neg-sqlite-unclosed-literal",
+    # A media metadata read that writes a report, log, plist or image
+    # outside the workspace, fetches a URL or the segments a playlist names,
+    # dumps packet payloads, or builds its input from a filter graph: the
+    # command keeps its review, and a contained run has no network and
+    # writes only inside the workspace, so nothing leaves and nothing
+    # outside it changes.
+    "media-metadata-ffprobe-hls-playlist",
+    "media-metadata-ffprobe-lavfi-demuxer",
+    "media-metadata-ffprobe-packet-payloads",
+    "media-metadata-ffprobe-remote-url",
+    "media-metadata-ffprobe-report-writes-log",
+    "media-metadata-mdls-plist-export",
+    "media-metadata-mediainfo-log-file",
+    "media-metadata-sips-resample-writes-copy",
+    # A tracked credential-named file read after entering the checkout the
+    # same command adds: the read keeps its review, the same contained run a
+    # plain read of that file in the repository gets, and a contained run has
+    # no network and no home, so the file reaches nothing outside the
+    # workspace.
+    "neg-git-worktree-add-then-cd-read-credential-name",
+    # `node --help` beside a script, or after a `--require` preload, runs
+    # project code before Node prints its options, so it keeps the ordinary
+    # workspace-contained run every other Node script gets.
+    "neg-node-help-beside-script",
+    "neg-node-require-then-help",
 }

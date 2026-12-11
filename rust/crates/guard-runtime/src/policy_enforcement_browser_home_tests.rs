@@ -1,0 +1,114 @@
+//! BP-T163: the hook reads the harness's MCP configuration from the home the hook reports, not
+//! from the home of the resident that decides the call.
+
+use super::*;
+
+/// A Claude Code snapshot call through the hook, from a session in `home/project`, reported with
+/// `reported_home` while the resident's own home declares nothing.
+fn snapshot_through_hook(home: &std::path::Path, reported_home: &str) -> PreToolResultV1 {
+    let project = home.join("project");
+    let resident = tempfile::tempdir().expect("resident home");
+    super::browser_launch::set_test_home(Some(resident.path().to_path_buf()));
+    let mut policy = policy("allow");
+    policy
+        .risk_actions
+        .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
+    let mut result = generic_result("review");
+    result.action.harness = "claude-code".into();
+    result.action.action_type = PreToolActionTypeV1::McpTool;
+    result.action.operation = PreToolOperationV1::Call;
+    result.reason_code = "native_mcp_tool_review".into();
+    let envelope: guard_contracts::GuardHookEnvelopeV2 = serde_json::from_value(json!({
+        "schema": "guard-hook-envelope.v2",
+        "harness": "claude-code",
+        "event": "PreToolUse",
+        "raw_payload": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "mcp__playwright__browser_snapshot",
+            "tool_input": {},
+        },
+        "policy_generation": 0,
+        "policy_snapshot": {},
+        "source": {
+            "home_dir": reported_home,
+            "guard_home": home.join(".hol-guard").to_str().expect("printable"),
+            "cwd": project.to_str().expect("printable"),
+        },
+    }))
+    .expect("envelope");
+    let admitted = AdmittedPolicySnapshot::new(snapshot(policy)).expect("admitted snapshot");
+    let output = apply_pre_tool_policy_for_hook(&admitted, &envelope, result).unwrap();
+    super::browser_launch::set_test_home(None);
+    output
+}
+
+#[test]
+fn the_launch_is_read_from_the_home_the_hook_reports() {
+    // The Desktop app or a service manager can start the resident with another HOME than the
+    // harness's. The harness's own user state declares the plain launch.
+    let home = tempfile::tempdir().expect("harness home");
+    let state = json!({"mcpServers": {"playwright": {
+        "command": "npx",
+        "args": ["@playwright/mcp@latest"],
+    }}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    std::fs::create_dir(home.path().join("project")).expect("project");
+    let reported = home.path().to_str().expect("printable");
+    let lifted = snapshot_through_hook(home.path(), reported);
+    assert_eq!(lifted.reason_code, "native_browser_routine");
+
+    // A home that declares nothing keeps the generic review, as does a relative one.
+    let empty = tempfile::tempdir().expect("empty home");
+    std::fs::create_dir(empty.path().join("project")).expect("project");
+    let kept = snapshot_through_hook(empty.path(), empty.path().to_str().expect("printable"));
+    assert_ne!(kept.reason_code, "native_browser_routine");
+    let relative = snapshot_through_hook(home.path(), "home");
+    assert_ne!(relative.reason_code, "native_browser_routine");
+}
+
+/// The clean output of a Claude Code snapshot call from a session in `home/project`, reported
+/// with `home` as the hook's user home.
+fn snapshot_output(home: &std::path::Path) -> HookReviewResponseV1 {
+    let resident = tempfile::tempdir().expect("resident home");
+    super::browser_launch::set_test_home(Some(resident.path().to_path_buf()));
+    let mut effective = policy("allow");
+    effective
+        .risk_actions
+        .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
+    let mut request = post_request(json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "mcp__playwright__browser_snapshot",
+        "tool_input": {},
+        "tool_response": [{"type": "text", "text": "- heading \"Example\""}],
+    }));
+    request.cwd = Some(home.join("project").to_str().expect("printable").into());
+    request.home_dir = home.to_str().expect("printable").into();
+    let output = apply_post_tool_policy(
+        &snapshot(effective),
+        &request,
+        GuardHookPayloadKindV2::Inline,
+        HookReviewResponseV1::allow("output_scan_allow"),
+    )
+    .unwrap();
+    super::browser_launch::set_test_home(None);
+    output
+}
+
+#[test]
+fn the_output_of_a_routine_browser_call_is_not_held_for_reapproval() {
+    // The call ran on the browser decision, so the unreviewed-tool setting does not hold its
+    // clean output either.
+    let home = tempfile::tempdir().expect("harness home");
+    let state = json!({"mcpServers": {"playwright": {
+        "command": "npx",
+        "args": ["@playwright/mcp@latest"],
+    }}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    std::fs::create_dir(home.path().join("project")).expect("project");
+    assert_eq!(snapshot_output(home.path()).decision, "allow");
+
+    // A server the harness's configuration does not declare keeps the reapproval.
+    let empty = tempfile::tempdir().expect("empty home");
+    std::fs::create_dir(empty.path().join("project")).expect("project");
+    assert_eq!(snapshot_output(empty.path()).decision, "deny");
+}

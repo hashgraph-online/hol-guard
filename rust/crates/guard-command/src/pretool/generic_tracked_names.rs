@@ -73,16 +73,13 @@ impl GenericSignals {
                 None,
             );
             let listing = crate::pretool::search_scope_tracked::listing::listing_only(model);
-            without_tracked_words(
-                command,
-                command_words(model),
-                cwd,
-                moves,
-                &refs,
-                templates,
-                listing,
-            )
-            .is_some_and(|rest| !sensitive_command_input(&rest))
+            let words: Vec<&String> = command_words(model).collect();
+            let command = crate::pretool::source_file_words::without_source_file_names(
+                command.to_owned(),
+                &words,
+            );
+            without_tracked_words(&command, words, cwd, moves, &refs, templates, listing)
+                .is_some_and(|rest| !sensitive_command_input(&rest))
         }
     }
 }
@@ -129,11 +126,21 @@ fn edit_names_secret(map: &serde_json::Map<String, Value>) -> bool {
 }
 
 /// Whether a whole-file body would fail the proof the file on disk is held
-/// to once written: a `Secret` kind, or an escape outside decoded JSON.
+/// to once written: a `Secret` kind, plainly or through an escape, or a
+/// credential that only its decoded YAML or TOML escapes spell, read under
+/// the destination's name as the written file would be.
 fn writes_unproven_body(map: &serde_json::Map<String, Value>) -> bool {
+    let name = WRITE_PATH_KEYS
+        .iter()
+        .find_map(|key| map.get(*key).and_then(Value::as_str))
+        .unwrap_or_default();
     ["content", "contents"].iter().any(|key| {
-        map.get(*key)
-            .and_then(Value::as_str)
-            .is_some_and(names::secret_object)
+        map.get(*key).and_then(Value::as_str).is_some_and(|text| {
+            names::secret_object(text)
+                || crate::pretool::search_scope_tracked::verdicts::escaped_credential(text, name)
+        })
     })
 }
+
+/// The destination keys of the whole-file writes hosts send.
+const WRITE_PATH_KEYS: [&str; 4] = ["file_path", "filePath", "path", "target_file"];

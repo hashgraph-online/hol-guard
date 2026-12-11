@@ -634,7 +634,7 @@ fn a_slot_this_scan_cannot_place_stays_opaque() {
         // `$'...'` and `$"..."` carry the shell's own escape rules, so the
         // quoting ahead of the slot is not what a character walk reads.
         "rm $'\\'; echo \"' $(cat x) \"\"",
-        "cat $'a' && echo \"name: $(cat y)\"",
+        "cat $'\\x61' && echo \"name: $(cat y)\"",
         "cat $\"a\" && echo \"name: $(cat y)\"",
         // `}` can end a word and `{a,b}` is one word, so neither starts the
         // command that holds the slot.

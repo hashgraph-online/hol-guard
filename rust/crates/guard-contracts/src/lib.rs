@@ -3,6 +3,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod agent_network_capability;
+pub use agent_network_capability::*;
+mod agent_network_envelope;
+pub use agent_network_envelope::*;
+mod agent_network_hooks;
+pub use agent_network_hooks::*;
+mod agent_network_context;
+pub use agent_network_context::*;
+mod agent_network_work;
+pub use agent_network_work::*;
 mod adapter_state_integrity;
 pub use adapter_state_integrity::*;
 mod aibom_report_summaries;
@@ -142,6 +152,8 @@ mod connector_setup;
 pub use connector_setup::*;
 mod local_cli_grant;
 pub use local_cli_grant::*;
+mod local_cli_reallow;
+pub use local_cli_reallow::*;
 mod artifact_risk;
 pub use artifact_risk::*;
 mod local_tool_eligibility;
@@ -168,10 +180,20 @@ mod browser_mcp_intent;
 pub use browser_mcp_intent::*;
 mod browser_action;
 pub use browser_action::*;
+mod browser_secret_input;
+pub use browser_secret_input::*;
 mod provider_signal;
 pub use provider_signal::*;
 mod provider_integration;
 pub use provider_integration::*;
+mod secret_delivery;
+pub use secret_delivery::*;
+mod secret_lease;
+pub use secret_lease::*;
+mod secret_provider;
+pub use secret_provider::*;
+mod secret_request;
+pub use secret_request::*;
 mod risk_action_config;
 pub use risk_action_config::*;
 mod harness_posture_config;
@@ -405,10 +427,11 @@ pub struct GuardHookEnvelopeV2 {
     /// request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_activity: bool,
-    /// With `record_receipt`, the daemon asks the edge to queue a
-    /// `PreToolUse` answer's command activity behind its receipt when the
-    /// daemon returns that answer as the edge rendered it. It never changes
-    /// the verdict, receipt, or request identity.
+    /// The daemon asks the edge to queue a `PreToolUse` answer's command
+    /// activity when the daemon returns that answer as the edge rendered it.
+    /// The edge may queue it behind a receipt when `record_receipt` is also
+    /// set, or independently when only this flag is set. It never changes the
+    /// verdict, receipt, or request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_pre_tool_activity: bool,
     /// The managed-policy view the daemon holds for a Pi or Oh My Pi
@@ -457,6 +480,9 @@ pub struct GuardHookLocalCliRulesV1 {
     /// (`GuardHookEdgeResultV2::review_evidence`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exact_action_control_digest: Option<String>,
+    /// Include normalized review identity for daemons that consume it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_payload_facts: bool,
 }
 
 /// The custom extension rule for a reviewed `PreToolUse`: a block the
@@ -543,6 +569,10 @@ pub struct GuardHookEdgeResultV2 {
     /// not record it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub activity_recorded: bool,
+    /// The Rust-owned transition probe observation, when this answer carries
+    /// a valid diagnostic probe and receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_hook_observation: Option<Value>,
     /// The retry binding and exact-action token of a reviewed `PreToolUse`,
     /// answered as a `HookReview` query would, when the daemon sent its
     /// extension-control digest.

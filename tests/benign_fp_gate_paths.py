@@ -175,6 +175,9 @@ PROBES_FOR_ABSENCE = frozenset(
         # A build folder probed before the first build.
         "ls-missing-build-folder-by-full-path",
         "ls-missing-build-folder-in-sibling-checkout",
+        "ls-missing-hidden-file-by-full-path",
+        "ls-missing-hidden-file-in-home-sibling-checkout",
+        "ls-missing-hidden-file-in-sibling-checkout",
         # Probes for an unfinished operation in a linked worktree: the lock
         # and merge files are absent, and that absence is the whole answer.
         "ls-linked-worktree-git-operation-state",

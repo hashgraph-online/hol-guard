@@ -78,6 +78,45 @@ fn verified_caution_asks_once_per_subject_and_signal_version() {
 }
 
 #[test]
+fn a_review_allowed_through_covers_its_subject_and_version_only() {
+    let mut ledger = NoiseLedger::new();
+    ledger.restore_allowed_through(PROVIDER, "a", 1);
+    assert_eq!(
+        effect(&mut ledger, signal("a", V::Caution)),
+        ProviderEffect::Finding
+    );
+    // Another subject, a new answer or another provider still asks.
+    assert_eq!(
+        effect(&mut ledger, signal("b", V::Caution)),
+        ProviderEffect::Review
+    );
+    let mut changed = signal("a", V::Caution);
+    changed.signal_version = 2;
+    assert_eq!(effect(&mut ledger, changed), ProviderEffect::Review);
+    let mut other = signal("a", V::Caution);
+    other.provider_id = "provider.othershield";
+    assert_eq!(effect(&mut ledger, other), ProviderEffect::Review);
+    // The cover is not a review raised this session, so it leaves the session cap alone.
+    assert_eq!(ledger.caution_reviews(PROVIDER), 2);
+    // `danger` is never covered.
+    assert_eq!(
+        effect(&mut ledger, signal("a", V::Danger)),
+        ProviderEffect::Review
+    );
+}
+
+#[test]
+fn a_covered_subject_does_not_ask_again_for_another_providers_caution() {
+    let mut ledger = NoiseLedger::new();
+    ledger.restore_allowed_through(PROVIDER, "a", 1);
+    let mut other = signal("a", V::Caution);
+    other.provider_id = "provider.othershield";
+    let outcome = ledger.admit_subject(&[signal("a", V::Caution), other]);
+    assert_eq!(outcome.effect, ProviderEffect::Finding);
+    assert_eq!(ledger.caution_reviews("provider.othershield"), 0);
+}
+
+#[test]
 fn the_session_cap_turns_further_cautions_into_findings_with_one_notice() {
     let mut ledger = NoiseLedger::new();
     for subject in ["a", "b", "c"] {
@@ -316,4 +355,41 @@ fn subject_admission_keeps_the_session_cap_notice() {
             quiet_cap_notice: false
         }
     );
+}
+
+#[test]
+fn earlier_session_reviews_count_toward_the_cap_and_cover_no_subject() {
+    let mut ledger = NoiseLedger::new();
+    ledger.restore_session(PROVIDER, PROVIDER_CAUTION_REVIEWS_PER_SESSION - 1, false);
+    assert_eq!(
+        ledger.caution_reviews(PROVIDER),
+        PROVIDER_CAUTION_REVIEWS_PER_SESSION - 1
+    );
+    // The earlier reviews cover no subject: the first `caution` still asks.
+    assert_eq!(
+        effect(&mut ledger, signal("a", V::Caution)),
+        ProviderEffect::Review
+    );
+    let capped = ledger.admit(&signal("b", V::Caution));
+    assert_eq!(capped.effect, ProviderEffect::Finding);
+    assert!(capped.quiet_cap_notice, "the first capped signal notices");
+    assert!(ledger.cap_noticed(PROVIDER));
+    // `danger` is never capped.
+    assert_eq!(
+        effect(&mut ledger, signal("c", V::Danger)),
+        ProviderEffect::Review
+    );
+}
+
+#[test]
+fn a_restored_notice_does_not_show_again() {
+    let mut ledger = NoiseLedger::new();
+    ledger.restore_session(PROVIDER, PROVIDER_CAUTION_REVIEWS_PER_SESSION, true);
+    let capped = ledger.admit(&signal("a", V::Caution));
+    assert_eq!(capped.effect, ProviderEffect::Finding);
+    assert!(!capped.quiet_cap_notice);
+    // Another provider keeps its own count.
+    let mut other = signal("a", V::Caution);
+    other.provider_id = "provider.otherwatch";
+    assert_eq!(effect(&mut ledger, other), ProviderEffect::Review);
 }

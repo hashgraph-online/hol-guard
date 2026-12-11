@@ -14,7 +14,8 @@
 //!
 //! The host table is explicit: macOS runs every contained profile, Linux the
 //! workspace sandbox and every read-only profile, Windows installed Python and
-//! Node scripts, a project's own pytest, Vite builds and local tool checks, and
+//! Node scripts, a project's own pytest and Node test runners, Vite builds and
+//! local tool checks, and
 //! only for Claude Code and Codex. Any other host has no sink and says so;
 //! nothing here allows a call.
 //!
@@ -43,7 +44,7 @@ const SHELL_TOOLS: [&str; 5] = [
 /// only by its bridge, which first confirms the running Codex applies it,
 /// and Cursor only by its silent `preToolUse` probe for `Shell`, whose
 /// `updated_input` Cursor applies before `beforeShellExecution` runs.
-const ROUTED_HARNESSES: [&str; 3] = ["zcode", "claude-code", "grok"];
+const ROUTED_HARNESSES: [&str; 4] = ["zcode", "claude-code", "grok", "qoder"];
 const BRIDGE_HARNESSES: [&str; 2] = ["codex", "cursor"];
 /// The sink command is quoted for Git Bash, or PowerShell for Codex; any
 /// other harness on Windows keeps its single review.
@@ -64,12 +65,15 @@ pub(crate) const LINUX_PROFILES: [&str; 10] = [
     "pytest-readonly-v2",
     "package-test-readonly-v1",
 ];
-const WINDOWS_PROFILES: [&str; 5] = [
+const WINDOWS_PROFILES: [&str; 8] = [
     "python-eval-readonly-v1",
     "node-eval-readonly-v1",
     "node-build-output-v1",
     "node-tool-readonly-v1",
+    "node-test-readonly-v1",
+    "vitest-readonly-v1",
     "pytest-readonly-v2",
+    "package-test-readonly-v1",
 ];
 
 /// The host a hook runs on.

@@ -31,8 +31,14 @@ use serde_json::{json, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
 
+#[path = "hook_render_structured_outage.rs"]
+mod structured_outage;
+
 #[path = "hook_render_saved_approval.rs"]
 mod saved_approval;
+
+#[path = "hook_render_unavailable_event.rs"]
+pub(crate) mod unavailable_event;
 
 #[cfg(test)]
 fn evaluate_hook_render_request(request: &HookRenderRequestV1) -> Result<Vec<u8>, String> {
@@ -56,6 +62,10 @@ pub(crate) fn evaluate_with_store(
         }
         Some(params) if request.kind == "saved_approval" => {
             saved_approval::answer(&request.harness, params, store)
+                .map(|document| cli_payload(CliOutcome::Document(document)))
+        }
+        Some(params) if request.kind == "exact_command_block" => {
+            saved_approval::exact_command_block_answer(&request.harness, params, store)
                 .map(|document| cli_payload(CliOutcome::Document(document)))
         }
         _ => render(request, store),
@@ -127,9 +137,12 @@ fn render(
             .get("event_name")
             .and_then(Value::as_str)
             .ok_or("native_hook_render_invalid")?;
-        return Ok(cli_payload(CliOutcome::Document(
-            crate::hook_direct::pi::outage_overlay(harness, event, params.get("view")),
-        )));
+        return Ok(structured_outage::render(
+            harness,
+            event,
+            params.get("view").cloned(),
+            store,
+        ));
     }
     if request.kind == "availability" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
@@ -166,72 +179,15 @@ fn render(
     if request.kind == "unavailable_event" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
-        let availability = crate::hook_payload_facts_op::availability_response(payload);
-        let event = availability
-            .get("event_name")
-            .and_then(Value::as_str)
-            .ok_or("native_hook_render_invalid")?;
-        let reason = "HOL Guard could not identify this hook event safely.";
-        let permission = availability
-            .get("permission_request")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let normalized_harness = harness.to_lowercase().replace('_', "-");
-        let response = if permission && normalized_harness == "claude-code" {
-            json!({
-                "guard_permission_passthrough": true,
-                "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
-            })
-        } else if permission
-            && matches!(
-                normalized_harness.as_str(),
-                "codex" | "copilot" | "devin" | "zcode" | "muse"
-            )
-        {
-            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}})
-        } else {
-            let reason_code = match event {
-                "PreToolUse" => "native_pre_tool_unavailable",
-                "PostToolUse" => "native_post_tool_unavailable",
-                _ => "native_hook_event_unavailable",
-            };
-            guard_command::hook_responses::fail_closed::response(
-                harness,
-                event,
-                reason,
-                reason_code,
-                None,
-            )
-            .map(Value::Object)
-            .map_err(|_| "native_hook_render_invalid")?
-        };
-        let activity_recorded = if params.get("record_post_tool_activity")
-            == Some(&Value::Bool(true))
-            && matches!(event, "PostToolUse" | "PostToolUseFailure")
-        {
-            if let Some(store) = store {
-                if let Ok(home) =
-                    crate::resident_state::private_root_for_state_base(store.state_base())
-                {
-                    crate::hook_evidence_writer_op::record_direct(&home, |writer| {
-                        crate::edge_receipt::queue_post_tool_activity(
-                            writer, harness, event, payload,
-                        )
-                    })
-                    .unwrap_or(false)
-                } else {
-                    false
-                }
-            } else {
-                false
+        let mut document = unavailable_event::render(harness, payload, params, store)?;
+        if params.get("include_structured_outage") == Some(&Value::Bool(true)) {
+            let event = document["event_name"]
+                .as_str()
+                .ok_or("native_hook_render_invalid")?;
+            if let Some(outage) = structured_outage::bound(harness, event, store) {
+                document.insert("structured_outage".to_owned(), Value::Object(outage));
             }
-        } else {
-            false
-        };
-        let mut document = Object::new();
-        document.insert("event_name".into(), Value::String(event.to_owned()));
-        document.insert("response".into(), response);
-        document.insert("activity_recorded".into(), Value::Bool(activity_recorded));
+        }
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
     if request.kind == "fail_closed_verdict" {
@@ -498,6 +454,13 @@ fn render_edge(request: &HookRenderRequestV1) -> Result<Object, &'static str> {
             let mut response = pre_tool(harness, verdict);
             response.insert("approval_reuse_status".into(), json!("accepted"));
             Ok(response)
+        }
+        "containment_review" => {
+            let verdict =
+                object_of(request.verdict.as_ref()).ok_or("native_hook_render_invalid")?;
+            Ok(crate::hook_review_pause_op::containment_response(
+                harness, verdict,
+            ))
         }
         "pre_tool" => {
             let verdict =

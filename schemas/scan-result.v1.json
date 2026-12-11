@@ -19,7 +19,8 @@
     "categories",
     "findings",
     "timestamp",
-    "pluginDir"
+    "pluginDir",
+    "universal"
   ],
   "properties": {
     "schema_version": {
@@ -143,6 +144,15 @@
       "items": {
         "$ref": "#/$defs/skippedTarget"
       }
+    },
+    "universal": {
+      "$ref": "#/$defs/universalResult"
+    },
+    "releaseDiff": {
+      "$ref": "#/$defs/releaseDiff"
+    },
+    "verification": {
+      "type": "object"
     },
     "guardCoverage": {
       "$ref": "#/$defs/guardCoverage"
@@ -309,7 +319,8 @@
         "remediation": {"type": ["string", "null"]},
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
-        "source": {"type": "string", "minLength": 1}
+        "source": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },
     "finding": {
@@ -325,7 +336,41 @@
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
-        "category": {"type": "string", "minLength": 1}
+        "category": {"type": "string", "minLength": 1},
+        "explanation": {"$ref": "#/$defs/findingExplanation"}
+      }
+    },
+    "findingExplanation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stableId",
+        "confidence",
+        "surface",
+        "evidenceLocation",
+        "summary",
+        "safeExample",
+        "dangerousExample",
+        "docsUrl",
+        "fixable"
+      ],
+      "properties": {
+        "stableId": {"type": "string", "minLength": 1},
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "surface": {"type": "string", "minLength": 1},
+        "evidenceLocation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "filePath": {"type": "string", "minLength": 1},
+            "lineNumber": {"type": "integer", "minimum": 1}
+          }
+        },
+        "summary": {"type": "string", "minLength": 1},
+        "safeExample": {"type": "string", "minLength": 1},
+        "dangerousExample": {"type": "string", "minLength": 1},
+        "docsUrl": {"type": "string", "format": "uri", "pattern": "^https://"},
+        "fixable": {"type": "boolean"}
       }
     },
     "check": {
@@ -507,6 +552,304 @@
         "name": {"type": "string", "minLength": 1},
         "reason": {"type": "string", "minLength": 1},
         "sourcePath": {"type": ["string", "null"]}
+      }
+    },
+    "universalResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "artifact", "evidence", "decision", "drift", "coverage", "resultHash"],
+      "properties": {
+        "schemaVersion": {"const": "universal-scan-result.v1"},
+        "artifact": {"$ref": "#/$defs/universalArtifact"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/universalEvidence"}},
+        "decision": {"$ref": "#/$defs/universalDecision"},
+        "drift": {"$ref": "#/$defs/universalDrift"},
+        "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
+        "artifactGraph": {"$ref": "#/$defs/artifactGraph"},
+        "coverage": {"$ref": "#/$defs/universalCoverage"},
+        "resultHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "releaseDiff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "status", "comparable", "current", "baseline", "scoreChange", "findings", "capabilities"],
+      "properties": {
+        "schemaVersion": {"const": "release-diff.v1"},
+        "status": {"enum": ["changed", "unchanged", "unknown"]},
+        "reason": {"type": "string"},
+        "comparable": {"type": "boolean"},
+        "current": {"$ref": "#/$defs/releaseDiffArtifact"},
+        "baseline": {"$ref": "#/$defs/releaseDiffArtifact"},
+        "scoreChange": {"type": ["integer", "null"], "minimum": -100, "maximum": 100},
+        "findings": {"$ref": "#/$defs/releaseDiffFindings"},
+        "capabilities": {"$ref": "#/$defs/releaseDiffCapabilities"}
+      }
+    },
+    "releaseDiffArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceRevision", "releaseVersion", "packageDigest", "artifactKind", "securityScore"],
+      "properties": {
+        "sourceRevision": {"type": ["string", "null"]},
+        "releaseVersion": {"type": ["string", "null"]},
+        "packageDigest": {"type": ["string", "null"]},
+        "artifactKind": {"type": ["string", "null"]},
+        "securityScore": {"type": ["integer", "null"], "minimum": 0, "maximum": 100}
+      }
+    },
+    "releaseDiffFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ruleId", "severity", "filePath", "lineNumber", "count"],
+      "properties": {
+        "ruleId": {"type": "string", "minLength": 1},
+        "severity": {"$ref": "#/$defs/severity"},
+        "filePath": {"type": ["string", "null"]},
+        "lineNumber": {"type": ["integer", "null"], "minimum": 1},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    },
+    "releaseDiffFindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["new", "resolved", "severityChanged"],
+      "properties": {
+        "new": {"type": "array", "items": {"$ref": "#/$defs/releaseDiffFinding"}},
+        "resolved": {"type": "array", "items": {"$ref": "#/$defs/releaseDiffFinding"}},
+        "severityChanged": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ruleId", "filePath", "lineNumber", "from", "to"],
+            "properties": {
+              "ruleId": {"type": "string", "minLength": 1},
+              "filePath": {"type": ["string", "null"]},
+              "lineNumber": {"type": ["integer", "null"], "minimum": 1},
+              "from": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+              "to": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+            }
+          }
+        }
+      }
+    },
+    "releaseDiffCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "added", "removed"],
+      "properties": {
+        "status": {"enum": ["compared", "unknown"]},
+        "added": {"type": "array", "items": {"type": "string"}},
+        "removed": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "universalArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifactKind", "sourceRevision", "releaseVersion", "packageDigest", "surfaces"],
+      "properties": {
+        "artifactKind": {"type": "string", "enum": ["plugin", "repository"]},
+        "sourceRevision": {"type": ["string", "null"]},
+        "releaseVersion": {"type": ["string", "null"]},
+        "packageDigest": {"type": ["string", "null"]},
+        "surfaces": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "universalEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest", "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"],
+      "properties": {
+        "type": {"enum": ["static", "behavior", "remote"]},
+        "producer": {"type": "string", "minLength": 1},
+        "scannerVersion": {"type": "string", "minLength": 1},
+        "rulesetVersion": {"type": "string", "minLength": 1},
+        "sourceRevision": {"type": ["string", "null"]},
+        "packageDigest": {"type": ["string", "null"]},
+        "collectedAt": {"type": "string", "minLength": 1},
+        "expiresAt": {"type": ["string", "null"]},
+        "redactionState": {"const": "redacted"},
+        "coverage": {"$ref": "#/$defs/universalCoverage"},
+        "evidenceHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "verificationPass": {"type": "boolean"},
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
+            "properties": {
+              "name": {"type": ["string", "null"]},
+              "transport": {"type": ["string", "null"]},
+              "protocolVersion": {"type": ["string", "null"]},
+              "capabilities": {"type": "array", "items": {"type": "string"}},
+              "evidenceHash": {"type": ["string", "null"]},
+              "redacted": {"type": "boolean"},
+              "timedOut": {"type": "boolean"},
+              "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
+              "rateLimit": {
+                "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
+                "type": "object",
+                "required": ["stage"],
+                "additionalProperties": false,
+                "properties": {
+                  "stage": {"enum": ["endpoint", "resource-metadata", "issuer-metadata"]},
+                  "retryAfterSeconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+                }
+              }
+            },
+            "if": {"required": ["rateLimit"]},
+            "then": {
+              "required": ["statusCode"],
+              "properties": {"transport": {"const": "streamable-http"}},
+              "if": {"properties": {"rateLimit": {"properties": {"stage": {"const": "endpoint"}}}}},
+              "then": {"properties": {"statusCode": {"const": 429}}},
+              "else": {"properties": {"statusCode": {"enum": [401, 403]}}}
+            }
+          }
+        }
+      }
+    },
+    "universalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eligibility", "safetyGate", "securityScore", "weightedScore", "rawSecurityScore", "scoreVersion", "scoreDimensions", "confidence", "tier", "reasonCodes", "profile"],
+      "properties": {
+        "eligibility": {"type": "string", "enum": ["eligible", "unassessed"]},
+        "safetyGate": {"type": "string", "enum": ["pass", "review", "blocked"]},
+        "securityScore": {"type": "integer", "minimum": 0, "maximum": 100},
+        "weightedScore": {"type": "integer", "minimum": 0, "maximum": 100},
+        "rawSecurityScore": {"type": "integer", "minimum": 0, "maximum": 100},
+        "scoreVersion": {"type": "string", "minLength": 1},
+        "scoreDimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["securityBehavior", "packageProtocolConformance", "sourceDependencyProvenance", "runtimeBehavior", "maintenanceReliability", "transparency"],
+          "properties": {
+            "securityBehavior": {"$ref": "#/$defs/scoreDimension"},
+            "packageProtocolConformance": {"$ref": "#/$defs/scoreDimension"},
+            "sourceDependencyProvenance": {"$ref": "#/$defs/scoreDimension"},
+            "runtimeBehavior": {"$ref": "#/$defs/scoreDimension"},
+            "maintenanceReliability": {"$ref": "#/$defs/scoreDimension"},
+            "transparency": {"$ref": "#/$defs/scoreDimension"}
+          }
+        },
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "freshness": {"type": "string", "enum": ["fresh", "stale", "unknown"]},
+        "tier": {"type": "string", "enum": ["unassessed", "reviewed", "verified", "monitored", "guarded", "blocked"]},
+        "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "profile": {"type": "string", "minLength": 1}
+      }
+    },
+    "universalDrift": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "changedCapabilities"],
+      "properties": {
+        "status": {"enum": ["unknown", "observed", "unchanged", "changed"]},
+        "changedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "baselineCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "capabilitySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared", "observed", "digest"],
+      "properties": {
+        "declared": {"type": "array", "items": {"type": "string"}},
+        "observed": {"type": "array", "items": {"type": "string"}},
+        "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "artifactGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "nodes", "edges"],
+      "properties": {
+        "schemaVersion": {"const": "artifact-graph.v1"},
+        "truncated": {"type": "boolean"},
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["artifact", "package", "surface", "capability"]},
+              "artifactKind": {"enum": ["plugin", "repository"]},
+              "ecosystem": {"type": "string", "minLength": 1},
+              "packageKind": {"type": "string", "minLength": 1},
+              "components": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "surfaceType": {"type": "string", "minLength": 1},
+              "value": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "version": {"type": "string", "minLength": 1},
+              "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to", "type"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1},
+              "type": {"enum": ["contains", "exposes", "declares"]}
+            }
+          }
+        }
+      }
+    },
+    "universalCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applicableCheckCount", "completedCheckCount", "integrationCount", "incompleteIntegrationCount", "pointsCovered", "pointsAvailable", "coveragePercent"],
+      "properties": {
+        "applicableCheckCount": {"type": "integer", "minimum": 0},
+        "completedCheckCount": {"type": "integer", "minimum": 0},
+        "integrationCount": {"type": "integer", "minimum": 0},
+        "incompleteIntegrationCount": {"type": "integer", "minimum": 0},
+        "pointsCovered": {"type": "integer", "minimum": 0},
+        "pointsAvailable": {"type": "integer", "minimum": 0},
+        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "analyzerGapCount": {"type": "integer", "minimum": 0},
+        "analyzerGaps": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/analyzerGap"}
+        }
+      }
+    },
+    "analyzerGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "status"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "enum": ["analyzer_unavailable", "analyzer_timeout", "analyzer_failed", "analyzer_skipped", "analyzer_incomplete"]},
+        "name": {"type": "string", "minLength": 1},
+        "status": {"type": "string", "minLength": 1},
+        "analyzer": {"type": "string", "minLength": 1},
+        "analyzers": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "scoreDimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "weight", "evidence"],
+      "properties": {
+        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "weight": {"type": "integer", "minimum": 0, "maximum": 100},
+        "evidence": {"type": "string", "minLength": 1}
       }
     },
     "guardCoverage": {

@@ -35,6 +35,20 @@ def test_async_wait_lane_retains_background_tasks(tmp_path: Path) -> None:
     assert config["async"] == {"enabled": True}
 
 
+def test_a_slow_shell_call_is_waited_for_in_place(tmp_path: Path) -> None:
+    # Print mode exits when the model's reply ends, so a shell call moved to a
+    # background job after 60 s would never report its output to the case.
+    for wait_for_tasks in (False, True):
+        agent = tmp_path / f"agent-{wait_for_tasks}"
+        write_agent_configuration(
+            agent,
+            SimpleNamespace(base_url="http://127.0.0.1:1234", reasoning_effort=None),
+            wait_for_tasks=wait_for_tasks,
+        )
+        config = json.loads((agent / "config.yml").read_text())
+        assert config["bash"] == {"autoBackground": {"enabled": False}}
+
+
 def test_github_lane_enables_the_tool_the_scenario_asks_for(tmp_path: Path) -> None:
     write_agent_configuration(
         tmp_path / "agent",

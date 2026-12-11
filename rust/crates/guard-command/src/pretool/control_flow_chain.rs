@@ -49,7 +49,7 @@ pub(super) fn spliced(command: &str, home_dir: Option<&str>) -> Option<String> {
 /// The loop may expand nothing. A `while read line` loop binds `line` from a
 /// file, and its flat list reads `$line`, so a list in front that assigns
 /// `line` would give the flat list a value the loop never reads.
-fn spliced_wait(command: &str) -> Option<String> {
+pub(super) fn spliced_wait(command: &str) -> Option<String> {
     if command
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))

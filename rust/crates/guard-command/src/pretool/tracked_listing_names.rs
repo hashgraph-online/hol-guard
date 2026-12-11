@@ -11,7 +11,8 @@
 //! root, a checkout outside the session's repository, or a recursive listing
 //! keeps the review.
 
-use super::{read_index, TrackedFiles, MAX_ANCESTORS, STORE_DIRECTORIES};
+use super::stores::store_part;
+use super::{read_index, TrackedFiles, MAX_ANCESTORS};
 use crate::CanonicalCommandV1;
 use std::collections::HashSet;
 use std::path::{Component, Path};
@@ -149,13 +150,6 @@ fn committed_directory(directory: &Path, entries: Entries) -> bool {
     };
     let Ok(relative) = directory.strip_prefix(repository) else {
         return false;
-    };
-    let store_part = |path: &Path| {
-        path.components().any(|part| {
-            part.as_os_str()
-                .to_str()
-                .is_none_or(|part| STORE_DIRECTORIES.contains(&part.to_ascii_lowercase().as_str()))
-        })
     };
     // A hidden name below the repository root keeps its review, whether the
     // operand spells it or reaches it through a link, as a missing hidden

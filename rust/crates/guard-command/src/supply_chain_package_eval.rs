@@ -164,6 +164,11 @@ mod evidence;
 use evidence::persist_evidence;
 #[path = "supply_chain_package_eval/targets.rs"]
 mod targets;
+#[path = "supply_chain_package_eval/uv_sync_install_set.rs"]
+mod uv_sync_install_set;
+#[cfg(test)]
+#[path = "supply_chain_package_eval/uv_sync_install_set_tests.rs"]
+mod uv_sync_install_set_tests;
 use targets::{cloud_evaluation_targets, evaluation_targets, sha256_hex};
 #[path = "supply_chain_package_eval/target_integrity.rs"]
 mod target_integrity;
@@ -279,10 +284,13 @@ use package_outcomes::{
 };
 #[path = "supply_chain_package_eval/cloud_packages.rs"]
 mod cloud_packages;
+#[path = "supply_chain_package_eval/cloud_rule_ids.rs"]
+mod cloud_rule_ids;
 use cloud_packages::{
     bun_lockfile_binary_fallback_packages, command_uses_alternate_package_index,
-    package_from_cloud_result,
+    deciding_packages_first, package_from_cloud_result,
 };
+use cloud_rule_ids::set_cloud_matched_rule_id;
 #[path = "supply_chain_package_eval/local_manifests.rs"]
 mod local_manifests;
 use local_manifests::{local_package_manifest_result, local_python_build_result};
@@ -301,6 +309,12 @@ use registry_install_identity::{
 #[path = "supply_chain_package_eval/registry_install_tree.rs"]
 mod registry_install_tree;
 use registry_install_tree::git_free_install_tree;
+#[path = "supply_chain_package_eval/registry_popularity.rs"]
+mod registry_popularity;
+use registry_popularity::POPULAR_REGISTRY_PACKAGE_FIELD;
+pub use registry_popularity::{
+    popular_watched_npm_package, NPM_WEEKLY_DOWNLOADS_BASE_URL, POPULAR_WEEKLY_DOWNLOADS,
+};
 #[path = "supply_chain_package_eval/fallback_packages.rs"]
 mod fallback_packages;
 use fallback_packages::{

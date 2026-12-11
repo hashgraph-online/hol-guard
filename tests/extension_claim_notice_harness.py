@@ -16,6 +16,7 @@ SCRIPT = ROOT / "scripts/notify_merged_extension_claimants.py"
 WORKFLOW = ROOT / ".github/workflows/extension-claim-notice.yml"
 SCHEMA_V1 = ROOT / "contracts/extensions/listing.v1.schema.json"
 SCHEMA_V2 = ROOT / "contracts/extensions/listing.v2.schema.json"
+SCHEMA_V3 = ROOT / "contracts/extensions/listing.v3.schema.json"
 SPEC = importlib.util.spec_from_file_location("guard_extension_claim_notice", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -48,6 +49,17 @@ def listing_v2(extension_id: str, ids: list[str]) -> dict[str, Any]:
                 {"kind": "pull-request", "url": "https://github.com/hashgraph-online/hol-guard/pull/3020"}
             ],
             "upstream": {"name": "Example upstream", "url": "https://github.com/example/project"},
+        }
+    )
+    return result
+
+
+def listing_v3(extension_id: str, ids: list[str]) -> dict[str, Any]:
+    result = listing_v2(extension_id, ids)
+    result.update(
+        {
+            "schemaVersion": "guard.extension-listing.v3",
+            "icon": {"url": "https://example.com/icon.svg", "alt": "Example extension icon"},
         }
     )
     return result

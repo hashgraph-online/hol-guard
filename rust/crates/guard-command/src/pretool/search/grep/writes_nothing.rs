@@ -16,7 +16,10 @@ pub(in crate::pretool) fn creates_nothing(segment: &CommandSegmentV1) -> bool {
     let text = ["2>&1", "2>/dev/null", ">/dev/null"]
         .iter()
         .fold(segment.text.clone(), |text, quiet| text.replace(quiet, ""));
-    if text.contains('>') || !segment.wrapper_chain.is_empty() || segment.path_overridden {
+    if without_single_quoted(&text).contains('>')
+        || !segment.wrapper_chain.is_empty()
+        || segment.path_overridden
+    {
         return false;
     }
     match segment.executable.as_deref() {
@@ -24,11 +27,52 @@ pub(in crate::pretool) fn creates_nothing(segment: &CommandSegmentV1) -> bool {
         Some(executable) => {
             reads_only(executable)
                 || pathless_builtin(executable)
+                // A `sed` or `find` whose script or expression is screened
+                // to write nothing, with every word reaching it as written.
+                // No home is trusted here, so a `~` or `$HOME` word refuses.
+                || crate::pretool::write_free_steps::writes_nothing(
+                    segment,
+                    crate::pretool::PathContext::default(),
+                )
                 || (segment.pipeline_index > 0
                     && crate::pretool::segment_proof::stdin_filter_segment(segment))
         }
         None => false,
     }
+}
+
+/// The text with every single-quoted span removed. Nothing inside single
+/// quotes is a redirect, so `grep -o '<title>.*</title>'` names no output
+/// file. A quote inside double quotes is an ordinary character, and a
+/// backslash outside single quotes escapes the next one, so neither opens a
+/// span. An unclosed span keeps the rest of the text.
+fn without_single_quoted(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut span = String::new();
+    let (mut double, mut single, mut escaped) = (false, false, false);
+    for c in text.chars() {
+        if single {
+            span.push(c);
+            if c == '\'' {
+                single = false;
+                span.clear();
+            }
+            continue;
+        }
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            double = !double;
+        } else if c == '\'' && !double {
+            single = true;
+            span.push(c);
+            continue;
+        }
+        kept.push(c);
+    }
+    kept + &span
 }
 
 /// A program that opens the paths it is given only to read them, and writes
@@ -80,4 +124,23 @@ fn pathless_builtin(executable: &str) -> bool {
         crate::pretool::executable_basename(executable),
         "echo" | "printf" | "pwd" | "true" | "false" | ":"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_single_quoted;
+
+    #[test]
+    fn only_single_quoted_spans_drop() {
+        assert_eq!(without_single_quoted("grep -o '<t>.*</t>' a"), "grep -o  a");
+        assert_eq!(
+            without_single_quoted("echo \"it's\" > out"),
+            "echo \"it's\" > out"
+        );
+        assert_eq!(without_single_quoted("echo \\' > out"), "echo \\' > out");
+        assert_eq!(
+            without_single_quoted("echo 'open > out"),
+            "echo 'open > out"
+        );
+    }
 }

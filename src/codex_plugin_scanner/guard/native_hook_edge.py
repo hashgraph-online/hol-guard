@@ -15,7 +15,7 @@ from .native_resident_client import (
     native_resident_client_request,
     record_native_resident_client_failure_code,
 )
-from .native_route_receipt import record_native_hook_result
+from .native_review_payload_facts import review_payload_facts
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
     native_record_resident_failure,
@@ -45,6 +45,7 @@ _LOCAL_CLI_RULE_SECONDS = 5.0
 # extension-control digest.
 _REVIEW_EVIDENCE_FEATURE = "edge-review-evidence-v1"
 _REVIEW_EVIDENCE_KEYS = frozenset({"policy_binding_valid", "binding", "token", "once_only_reason"})
+_REVIEW_PAYLOAD_FACTS_FEATURE = "edge-review-payload-facts-v1"
 # The edge rewrites a call it routes to the contained sink itself when the
 # envelope carries the argv that starts Guard's CLI: `routed` means the
 # response runs the call in the sink, `kept` that the receipt stands.
@@ -52,6 +53,31 @@ _CONTAINMENT_REWRITES = frozenset({"routed", "kept"})
 # The resident echoes the envelope's request id verbatim and stamps the same
 # id on the receipt, so an id minted here names one request and no other.
 _REQUEST_BINDING_FEATURE = "edge-request-binding-v1"
+_RUST_REQUEST_ID_PROBE_SCHEMA = "hol-guard.transition-hook-probe.v1"
+
+
+def _rust_owns_request_identity(payload: Mapping[str, object]) -> bool:
+    """Leave transition-probe identity derivation to the Rust edge.
+
+    The probe is diagnostic input. The Python adapter must not parse or mint a
+    competing request identity when the Rust edge can validate the probe and
+    stamp the receipt from it.
+    """
+
+    probe = payload.get("guard_transition_probe")
+    return isinstance(probe, Mapping) and probe.get("schema") == _RUST_REQUEST_ID_PROBE_SCHEMA
+
+
+def _rust_probe_request_id(payload: Mapping[str, object]) -> str | None:
+    """Return the safe response identity named by a Rust-owned probe."""
+
+    probe = payload.get("guard_transition_probe")
+    if not isinstance(probe, Mapping) or probe.get("schema") != _RUST_REQUEST_ID_PROBE_SCHEMA:
+        return None
+    request_id = probe.get("request_id")
+    return (
+        request_id if isinstance(request_id, str) and re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,255}", request_id) else ""
+    )
 
 
 def _capture_deadline(deadline: float | None) -> tuple[float, int]:
@@ -71,7 +97,9 @@ def review_evidence_parts(
 ) -> tuple[bool, str | None, str | None, str | None] | None:
     """Decode the policy binding, retry binding and identity checked by the edge."""
 
-    if evidence is None or set(evidence) != _REVIEW_EVIDENCE_KEYS:
+    if evidence is None or evidence.keys() - {"payload_facts"} != _REVIEW_EVIDENCE_KEYS:
+        return None
+    if "payload_facts" in evidence and review_payload_facts(evidence) is None:
         return None
     valid = evidence["policy_binding_valid"]
     binding, token, reason = evidence["binding"], evidence["token"], evidence["once_only_reason"]
@@ -108,6 +136,7 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         "review_evidence",
         "receipt_recorded",
         "activity_recorded",
+        "transition_hook_observation",
         "exact_command_block",
     }
     if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - allowed:
@@ -168,6 +197,9 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
     evidence = payload.get("review_evidence")
     if evidence is not None and (not isinstance(evidence, dict) or review_evidence_parts(evidence) is None):
         return None
+    observation = payload.get("transition_hook_observation")
+    if observation is not None and not isinstance(observation, dict):
+        return None
     return payload
 
 
@@ -188,6 +220,8 @@ def _encode_hook_envelope(
     local_cli_rules: Mapping[str, object] | None = None,
     observe_local_cli: bool = False,
     record_receipt: bool = False,
+    record_pre_tool_activity: bool = False,
+    record_activity: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: Sequence[str] | None = None,
     native_sink: bool = False,
@@ -231,7 +265,10 @@ def _encode_hook_envelope(
         # edge says it queued.
         envelope["record_receipt"] = True
         envelope["record_activity"] = True
+    if record_receipt or record_pre_tool_activity:
         envelope["record_pre_tool_activity"] = True
+    if record_activity:
+        envelope["record_activity"] = True
     if structured_output_config is not None:
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
@@ -276,6 +313,8 @@ def review_raw_hook_native(
     local_cli_rules: Mapping[str, object] | None = None,
     observe_local_cli: bool = False,
     record_receipt: bool = False,
+    record_activity: bool = False,
+    record_pre_tool_activity: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: bool = False,
 ) -> dict[str, Any] | None:
@@ -284,7 +323,7 @@ def review_raw_hook_native(
     if request_id is not None and (
         not isinstance(request_id, str) or re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,255}", request_id) is None
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     status = runtime_status if runtime_status is not None else native_runtime_status()
     event_key = event.strip().lower().replace("_", "").replace("-", "")
     required_features = {_EDGE_FEATURE, _CLIENT_FEATURE, _RESPONSE_FEATURE, _SELF_CHECK_FEATURE}
@@ -325,6 +364,7 @@ def review_raw_hook_native(
                 required_features.add(_LOCAL_CLI_RULE_STAMP_FEATURE)
                 if local_cli_rules.get("exact_action_control_digest") is not None:
                     required_features.add(_REVIEW_EVIDENCE_FEATURE)
+                    required_features.add(_REVIEW_PAYLOAD_FACTS_FEATURE)
     tool_call = "git-execution-context-v1" in required_features
     if _LOCAL_CLI_RULE_FEATURE not in required_features:
         # Only a tool call has a custom extension rule to settle.
@@ -336,22 +376,38 @@ def review_raw_hook_native(
         or status.capabilities is None
         or not required_features <= set(status.capabilities.features)
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
+    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features:
+        local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
+    rust_probe_request_id = _rust_probe_request_id(payload)
+    if rust_probe_request_id == "":
+        return None
+    # Older residents have the envelope field but cannot queue daemon activity
+    # from the edge. Leave the request unasked so Python keeps its compatibility
+    # fallback instead of sending an unsupported capability.
+    record_activity = record_activity and "edge-activity-record-v1" in status.capabilities.features
+    record_pre_tool_activity = (
+        record_pre_tool_activity and "edge-pre-tool-activity-record-v1" in status.capabilities.features
+    )
     # Bind this call's answer to this call. Without an id of its own a review
     # can only trust the stream it borrowed to have carried one request at a
     # time; with one, an answer naming a different request -- or naming none --
     # is a desynchronised stream rather than this review's verdict. The id is
     # transport identity: nothing here reads or recomputes the verdict.
     bound_request_id = request_id
-    if bound_request_id is None and _REQUEST_BINDING_FEATURE in status.capabilities.features:
+    if (
+        bound_request_id is None
+        and _REQUEST_BINDING_FEATURE in status.capabilities.features
+        and not _rust_owns_request_identity(payload)
+    ):
         bound_request_id = uuid.uuid4().hex
     deadline_monotonic, deadline_budget_ms = _capture_deadline(deadline)
     if policy_snapshot is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     snapshot = dict(policy_snapshot)
     generation = snapshot.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int) or generation <= 0:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     sink_command: tuple[str, ...] | None = None
     if containment_sink and tool_call and cwd is not None:
         # Without a workspace there is no snapshot to write, and the receipt stands.
@@ -374,6 +430,8 @@ def review_raw_hook_native(
         local_cli_rules=local_cli_rules,
         observe_local_cli=observe_local_cli,
         record_receipt=record_receipt,
+        record_activity=record_activity,
+        record_pre_tool_activity=record_pre_tool_activity,
         structured_output_config=structured_output_config,
         containment_sink=sink_command,
         # Cursor's route probe may name the runtime's own sink, which this
@@ -381,7 +439,7 @@ def review_raw_hook_native(
         native_sink=harness == "cursor",
     )
     if encoded is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     output = native_resident_client_request(
         executable=status.identity.path,
         guard_home=guard_home,
@@ -396,7 +454,7 @@ def review_raw_hook_native(
             guard_home,
             reason="native_hook_edge_unavailable",
         )
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     error_code: str | None = None
     try:
         response_payload = json.loads(output)
@@ -404,24 +462,27 @@ def review_raw_hook_native(
         if error_code == _UNSUPPORTED_EVENT_CODE:
             # A lifecycle event the edge does not review. The resident
             # answered, so this neither counts against its health nor proves it.
-            return record_native_hook_result("native_fail_safe", None)
+            return None
         if error_code is not None:
             record_native_resident_client_failure_code(error_code)
         decoded = _decode_edge(response_payload)
     except (UnicodeDecodeError, json.JSONDecodeError):
         decoded = None
+    expected_request_id = bound_request_id if bound_request_id is not None else rust_probe_request_id
     if decoded is None or (
-        bound_request_id is not None
-        and (decoded.get("request_id") != bound_request_id or decoded["receipt"]["request_id"] != bound_request_id)
+        expected_request_id is not None
+        and (
+            decoded.get("request_id") != expected_request_id or decoded["receipt"]["request_id"] != expected_request_id
+        )
     ):
         native_record_resident_failure(
             status.identity.sha256,
             guard_home,
             reason="native_hook_edge_invalid_response",
         )
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     native_record_resident_success(status.identity.sha256, guard_home)
-    return record_native_hook_result("native_resident", decoded)
+    return decoded
 
 
 __all__ = ["review_raw_hook_native"]

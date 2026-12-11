@@ -20,13 +20,11 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
-from ..blocked_request_mode import BLOCKED_REASON, safe_alternative_reason
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
-    native_render_accepted_allow,
+    native_render_fail_closed_response,
     native_render_fail_closed_verdict,
     native_render_pre_tool,
-    native_render_recording_only_pre_tool,
 )
 
 ENVELOPES_CONTRACT_PATH: Final = (
@@ -60,6 +58,7 @@ _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
 _ENVELOPES: Final = _CONTRACT["envelopes"]
+CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
 
 RENDER_UNAVAILABLE_REASON_CODE: Final = str(_DEFAULTS["reason_code"])
 RENDER_UNAVAILABLE_REASON: Final = str(_DEFAULTS["reason"])
@@ -95,8 +94,22 @@ def fail_closed_pre_tool(
     *,
     reason: str = RENDER_UNAVAILABLE_REASON,
     reason_code: str = RENDER_UNAVAILABLE_REASON_CODE,
+    guard_home: Path | None = None,
+    deadline: float | None = None,
 ) -> dict[str, object]:
-    """A fixed PreToolUse deny in the harness envelope."""
+    """A fixed PreToolUse deny with the Rust renderer as the first path."""
+
+    if guard_home is not None:
+        rendered = native_render_fail_closed_response(
+            harness,
+            "PreToolUse",
+            reason=reason,
+            reason_code=reason_code,
+            guard_home=guard_home,
+            deadline=deadline,
+        )
+        if rendered is not None:
+            return rendered
 
     return _envelope("pre_tool", harness, reason=reason, reason_code=reason_code)
 
@@ -137,11 +150,18 @@ def _verdict_deny(
     if rendered is not None:
         return rendered
     if verdict.get("decision") == "allow" and verdict.get("minimum_action") in _ALLOW_FLOORS:
-        return fail_closed_pre_tool(harness, reason=RENDER_UNAVAILABLE_REASON)
+        return fail_closed_pre_tool(
+            harness,
+            reason=RENDER_UNAVAILABLE_REASON,
+            guard_home=guard_home,
+            deadline=deadline,
+        )
     return fail_closed_pre_tool(
         harness,
         reason=_verdict_text(verdict, "reason") or RENDER_UNAVAILABLE_REASON,
         reason_code=_verdict_text(verdict, "reason_code") or RENDER_UNAVAILABLE_REASON_CODE,
+        guard_home=guard_home,
+        deadline=deadline,
     )
 
 
@@ -186,22 +206,6 @@ def render_pre_tool(
     return rendered or _verdict_deny(harness, verdict, guard_home=guard_home, deadline=deadline)
 
 
-def render_accepted_allow(
-    harness: str, allowed: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object]:
-    """Render an allow that rests on a saved or local approval.
-
-    Only a reply the resident actually rendered is marked as an accepted reuse.
-    When the resident cannot render, the fixed deny carries no reuse status, so
-    the activity record never says an approval was accepted for a blocked action.
-    """
-
-    rendered = native_render_accepted_allow(harness, allowed, guard_home=guard_home, **_deadline_kwargs(deadline))
-    if rendered is None:
-        return fail_closed_pre_tool(harness)
-    return rendered
-
-
 def render_pre_tool_review(
     harness: str,
     verdict: Mapping[str, object],
@@ -221,11 +225,17 @@ def render_pre_tool_review(
         # The resident reads only the link and the request id; the stored row can be large.
         "approval": None
         if approval is None
-        else {key: approval[key] for key in ("approval_url", "request_id") if isinstance(approval.get(key), str)},
+        else {
+            key: approval[key]
+            for key in ("approval_url", "request_id", "approval_center_url")
+            if isinstance(approval.get(key), str)
+        },
         "guard_home": str(guard_home),
     }
     with suppress(NativeHookDecisionError):
-        return native_review_response("paused_review", inputs, guard_home=guard_home, deadline=deadline)
+        rendered = native_review_response("paused_review", inputs, guard_home=guard_home, deadline=deadline)
+        if rendered is not None:
+            return rendered
     approval_url = None if approval is None else approval.get("approval_url")
     return _verdict_deny(
         harness,
@@ -235,86 +245,7 @@ def render_pre_tool_review(
     )
 
 
-def _silent_block_reason(inputs: Mapping[str, Any]) -> str:
-    """The agent text for a silent block the resident could not compose.
-
-    The native reason alone says what Guard stopped, not what the agent should do
-    instead, and it still offers an inbox approval that may not be able to release
-    this row. So the fallback builds the text from the same shared formatter the
-    resident reads, ``hook_decision_review_response::respond``: the connector setup
-    copy once the review reached the inbox, otherwise the safe-alternative reason
-    whose wait note matches what approving this row can actually do. The resident's
-    read-only wait hint is left out, because the resident is what is unavailable here.
-    """
-
-    result = inputs["result"]
-    queued = bool(inputs.get("queued"))
-    setup_reason = inputs.get("setup_reason")
-    if queued and isinstance(setup_reason, str) and setup_reason:
-        return setup_reason
-    reason = result.get("reason")
-    reason_code = result.get("reason_code")
-    return safe_alternative_reason(
-        reason if isinstance(reason, str) and reason else BLOCKED_REASON,
-        reason_code=reason_code if isinstance(reason_code, str) and reason_code else "unknown",
-        approval_queued=queued,
-        retry_reuses_approval=bool(inputs.get("retry_reuses_approval")),
-        exact_action_allowable=bool(inputs.get("exact_action_allowable")),
-    )
-
-
-def render_silent_review_block(
-    harness: str, inputs: Mapping[str, Any], *, guard_home: Path, deadline: float | None = None
-) -> dict[str, object]:
-    """Resident-composed silent review block, or the fixed deny ``render_pre_tool`` gives it.
-
-    The fixed deny keeps the never-prompted mode and the resume handle a bound retry watches.
-    """
-
-    with suppress(NativeHookDecisionError):
-        return native_review_response("silent_review_block", inputs, guard_home=guard_home, deadline=deadline)
-    blocked = {
-        **inputs["result"],
-        "decision": "deny",
-        "minimum_action": "block",
-        "policy_action": "block",
-        "reason": _silent_block_reason(inputs),
-    }
-    response = _verdict_deny(
-        harness,
-        _without_approval_url(blocked, inputs.get("approval_url")),
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-    response.update(prompted=False, blocked_request_mode="safe-alternative")
-    request_id = inputs.get("request_id")
-    if inputs.get("retry_reuses_approval") and isinstance(request_id, str) and request_id:
-        response["approval_resume"] = {"request_id": request_id, "poll_path": f"/v1/requests/{request_id}"}
-    return response
-
-
-def render_recording_only_pre_tool(
-    harness: str,
-    *,
-    reason_code: str,
-    reason: str,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-    fallback: dict[str, object] | None = None,
-) -> dict[str, object]:
-    """Resident-rendered Watch continue, or a fixed deny when it cannot render."""
-
-    rendered = native_render_recording_only_pre_tool(
-        harness,
-        reason_code=reason_code,
-        reason=reason,
-        guard_home=guard_home,
-        **_deadline_kwargs(deadline),
-    )
-    return rendered or fallback or fail_closed_pre_tool(harness)
-
-
-def _event_kind(event_name: str) -> str:
+def fail_closed_event_kind(event_name: str) -> str:
     compact = event_name.strip().lower().replace("_", "").replace("-", "")
     kind = _EVENT_KINDS.get(compact)
     if kind is not None:
@@ -349,13 +280,13 @@ def fail_closed_response(
         decoded = native_hook_failure_document(
             canonical_harness(harness),
             event_name,
-            (prompt_reason or PROMPT_UNAVAILABLE_REASON if _event_kind(event_name) == "prompt" else reason),
+            (prompt_reason or PROMPT_UNAVAILABLE_REASON if fail_closed_event_kind(event_name) == "prompt" else reason),
             reason_code=reason_code,
             deadline=deadline,
         )
         if decoded is not None:
             return decoded
-    kind = _event_kind(event_name)
+    kind = fail_closed_event_kind(event_name)
     if kind == "prompt":
         reason = prompt_reason or PROMPT_UNAVAILABLE_REASON
     return _envelope(kind, harness, reason=reason, reason_code=reason_code, event_name=event_name)

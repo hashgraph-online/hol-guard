@@ -15,10 +15,14 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+#[path = "daemon_client_call.rs"]
+mod call;
 #[path = "daemon_client_catalog.rs"]
 mod catalog;
 
 use crate::native_review_link::{now_micros, session_token};
+
+pub(crate) use call::exchange_json;
 
 const SCHEMA: &str = "daemon-client.v1";
 const MAX_REQUEST_BYTES: u64 = 16 * 1024 * 1024;

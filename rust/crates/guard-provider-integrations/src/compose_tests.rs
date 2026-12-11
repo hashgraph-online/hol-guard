@@ -1,4 +1,8 @@
-use guard_contracts::{ProviderEffectLevelV1, ProviderVerdictV1 as V};
+use guard_command::browser_card::ordered_findings;
+use guard_contracts::{
+    BrowserCardProviderFindingV1, ProviderCapabilityV1, ProviderEffectLevelV1,
+    ProviderSignalStateV1, ProviderVerdictV1 as V,
+};
 
 use super::*;
 use crate::noise::{NoiseLedger, NoiseSignal, ProviderEffect};
@@ -229,4 +233,65 @@ fn a_hidden_row_still_has_its_effect() {
         NoiseLedger::new().admit_subject(&signals).effect,
         ProviderEffect::Block
     );
+}
+
+/// The browser card's row for `row`, as the runtime would list it.
+fn card_row(row: &ProviderRow<'_>, sponsored: bool) -> BrowserCardProviderFindingV1 {
+    BrowserCardProviderFindingV1 {
+        provider_id: row.provider_id.to_owned(),
+        provider_name: "Example".to_owned(),
+        capability: ProviderCapabilityV1::OriginReputation,
+        verdict: row.verdict,
+        state: if row.fresh {
+            ProviderSignalStateV1::Fresh
+        } else {
+            ProviderSignalStateV1::Stale
+        },
+        reason_labels: Vec::new(),
+        observed_at_ms: 1_000,
+        sponsored,
+        publisher_verified: row.verified,
+        quiet_offers: Vec::new(),
+    }
+}
+
+#[test]
+fn the_browser_card_lists_the_composed_order_and_n_more() {
+    let mut stale = row("provider.alpha", V::Danger);
+    stale.fresh = false;
+    let mut unverified = row("provider.echo", V::Caution);
+    unverified.verified = false;
+    let sets = [
+        four(),
+        vec![stale, row("provider.bravo", V::Caution)],
+        vec![
+            unverified,
+            row("provider.delta", V::Caution),
+            stale,
+            row("provider.charlie", V::Ok),
+            row("provider.bravo", V::Unknown),
+        ],
+    ];
+    for rows in sets {
+        let composition = compose(&rows);
+        let expected: Vec<&str> = composition
+            .shown
+            .iter()
+            .map(|row| row.provider_id)
+            .collect();
+        for rotation in 0..rows.len() {
+            let mut rotated = rows.clone();
+            rotated.rotate_left(rotation);
+            // A paid listing never moves a row: mark every other row sponsored.
+            let findings: Vec<_> = rotated
+                .iter()
+                .enumerate()
+                .map(|(index, row)| card_row(row, index % 2 == 0))
+                .collect();
+            let (shown, more) = ordered_findings(&findings);
+            let ids: Vec<&str> = shown.iter().map(|row| row.provider_id.as_str()).collect();
+            assert_eq!(ids, expected, "rotation {rotation}");
+            assert_eq!(more, composition.more, "rotation {rotation}");
+        }
+    }
 }

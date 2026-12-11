@@ -58,7 +58,80 @@ pub(super) fn project(
         }),
     })
     .map_err(|_| ASK_PROJECTION)?;
-    projection(&projected).ok_or(ASK_PROJECTION)
+    let mut found = projection(&projected).ok_or(ASK_PROJECTION)?;
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
+    scope_intent(
+        &mut found,
+        &request.guard_home,
+        &arguments,
+        &request.build.harness,
+        (
+            request.browser_page.as_ref().map(|page| page.url.as_str()),
+            request.noise_session.as_deref(),
+        ),
+    );
+    if request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| page.left_granted_site)
+    {
+        mark_left_granted_site(&mut found);
+    }
+    Ok(found)
+}
+
+/// BP-T062: the call acts on a page on a site other than the one a grant
+/// last covered in this session, so its card says "Outside the site you
+/// allowed". Only an intent whose site came from that page is marked.
+fn mark_left_granted_site(projection: &mut Projection) {
+    let Some(intent) = projection
+        .browser_intent
+        .as_mut()
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    if intent.get("origin_source").and_then(Value::as_str)
+        == Some(crate::browser_page_scope::PAGE_ORIGIN_SOURCE)
+    {
+        intent.insert("left_granted_site".to_owned(), Value::Bool(true));
+    }
+}
+
+/// BP-T065: file the intent with the facts its site grants key on, the
+/// driver's identity and the element and input of the action. Every row that
+/// files a browser intent goes through here, prompted or silent. `page_url`
+/// is the page the driver last reported (BP-T062), which gives a call
+/// without a URL of its own the site of its page; None files no page origin.
+/// `session` is the relay's agent session, which session-site grants name.
+pub(crate) fn scope_intent(
+    projection: &mut Projection,
+    guard_home: &str,
+    arguments: &Map<String, Value>,
+    harness: &str,
+    (page_url, session): (Option<&str>, Option<&str>),
+) {
+    projection.browser_intent = projection.browser_intent.take().map(|intent| {
+        let home = std::path::Path::new(guard_home);
+        let hash = crate::browser_grant_scope::driver_identity_hash(home, &intent);
+        let mut scoped = crate::browser_grant_scope::scoped_intent(
+            &intent,
+            hash.as_deref(),
+            arguments,
+            harness,
+            page_url,
+        );
+        crate::browser_grant_scope::with_session(&mut scoped, session);
+        scoped
+    });
+}
+
+/// The grant offers and the sweep read the call's risk from the filed
+/// intent; the normalized intent carries none of its own.
+pub(crate) fn file_risk(item: &mut Map<String, Value>, risk_categories: &[String]) {
+    if let Some(Value::Object(intent)) = item.get_mut("browser_intent") {
+        intent.insert("risk_categories".to_owned(), json!(risk_categories));
+    }
 }
 
 /// The `McpCallProjection` fields the queued item reads, from a call
@@ -100,14 +173,36 @@ pub(super) fn review_item(
     policy_action: &str,
     decision: &Decision,
 ) -> Map<String, Value> {
-    item(
+    let mut item = item(
         &Named::tool(artifact),
         artifact_hash,
         signals,
         projection,
         policy_action,
         scanner_evidence(decision),
-    )
+    );
+    file_risk(&mut item, &decision.risk_categories);
+    bind_exact_tool_target(&mut item, artifact_hash);
+    item
+}
+
+/// The approval invariant: a queued tool call offers Always allow as well as
+/// Allow once. A relayed call has no command text, so the exact version it
+/// remembers is the call's own context token, which already binds the server,
+/// the tool and its arguments. The envelope names that token as the call's
+/// exact identity, as a hook-held tool call's does. A hash that is not a
+/// context token binds nothing, so the row stays once-only.
+fn bind_exact_tool_target(item: &mut Map<String, Value>, artifact_hash: &str) {
+    if crate::context_digest::parse_context_token(&json!(artifact_hash)).is_none() {
+        return;
+    }
+    item.insert(
+        "action_envelope_json".to_owned(),
+        json!({
+            "exact_context_token": artifact_hash,
+            "exact_identity_kind": "tool-target",
+        }),
+    );
 }
 
 /// The artifact fields `review_artifact_payload` names an item with.
@@ -251,7 +346,8 @@ pub(super) fn queue_args(
 
 /// The silent inbox row `record_unprompted_review` writes for a
 /// safe-alternative block: `review_artifact_payload` with no connector setup,
-/// queued with no prompt shown.
+/// queued with no prompt shown. The caller files the call's risk on its
+/// intent (`file_risk`), as a prompted row's carries.
 pub(crate) fn silent_review_args(
     queue: &Queue<'_>,
     artifact: &McpToolCallArtifactV1,
@@ -261,7 +357,7 @@ pub(crate) fn silent_review_args(
     policy_action: &str,
     evidence: Vec<Value>,
 ) -> Map<String, Value> {
-    let item = item(
+    let mut item = item(
         &Named::tool(artifact),
         artifact_hash,
         signals,
@@ -269,6 +365,7 @@ pub(crate) fn silent_review_args(
         policy_action,
         evidence,
     );
+    bind_exact_tool_target(&mut item, artifact_hash);
     queue.args(item, &artifact.artifact_id, queue_artifact(artifact))
 }
 

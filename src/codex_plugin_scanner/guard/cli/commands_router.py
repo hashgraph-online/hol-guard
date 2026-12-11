@@ -221,15 +221,19 @@ def _dispatch_guard_command(
 
         return run_extension_builder_command(args, output_stream=output_stream)
     if args.guard_command == "browser":
-        # Side-effect free: the native runtime explains one call against the shipped profiles.
-        from .browser_explain_command import run_browser_command
+        # Every browser subcommand is the native runtime's `browser` command.
+        from .browser_command import run_browser_command
 
         return run_browser_command(args, output_stream=output_stream, error_stream=error_stream)
     if args.guard_command == "integrations":
-        # Side-effect free: the native runtime checks one manifest against its recorded responses.
+        # conformance runs the native kit on one manifest; the other subcommands call the daemon routes.
         from .integrations_command import run_integrations_command
 
         return run_integrations_command(args, output_stream=output_stream, error_stream=error_stream)
+    if args.guard_command == "secrets":
+        from .secrets_command import run_secrets_command
+
+        return run_secrets_command(args, output_stream=output_stream, error_stream=error_stream)
     if args.guard_command == "policy":
         from .commands_dispatch_policy_dx import FILE_COMMANDS, run_policy_file_command
 
@@ -292,6 +296,14 @@ def _dispatch_guard_command(
         from .doctor_incident import run_codex_incident_export
 
         return run_codex_incident_export(args, context, output_stream=output_stream)
+    if args.guard_command == "install":
+        # Desktop's post-update rebind of already active installs is the repair the
+        # daemon runs ungated on every tick; answer it before the gate asks.
+        from .install_rebind import rebind_active_installs
+
+        rebound = rebind_active_installs(args, context=context, output_stream=output_stream or sys.stdout)
+        if rebound is not None:
+            return rebound
     try:
         try:
             lifecycle_gate_context = enforce_lifecycle_gate(

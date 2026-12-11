@@ -488,6 +488,10 @@ fn compose(guard_home: &str, record: &Value, stamp: &Stamp) -> Option<Args> {
         projected.as_ref().unwrap_or(&Value::Null),
         &call_evidence,
         stamp,
+        &row::Filed {
+            guard_home,
+            risk_categories: &risk_categories,
+        },
     );
     let mut scanner_evidence = vec![firewall_evidence];
     scanner_evidence.extend(call_evidence);

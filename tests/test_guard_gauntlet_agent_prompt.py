@@ -14,7 +14,7 @@ from ci.gauntlet.agent_prompt import (
     plain_line,
     scenario_prompt,
 )
-from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.catalog import Scenario, load_catalog
 from ci.gauntlet.fixtures import create_fixture, scratch_checkout, stage_directory
 from ci.gauntlet.session_folder import CASES as SESSION_FOLDER_CASES
 from ci.gauntlet.session_folder import session_cwd
@@ -139,3 +139,14 @@ def test_a_lane_that_cannot_choose_a_working_directory_keeps_the_project_wording
     fixture = _first_contact_fixture(tmp_path, scenario.id)
     text = fixture_authorization(fixture, "http://127.0.0.1:12345/", scenario)
     assert str(fixture.workspace) in text and "Every tool already starts in the project" in text
+
+
+def test_a_go_template_is_command_text_and_a_missing_name_is_still_refused():
+    """Double braces around a field path are a template the command runs, not a fixture value."""
+    template = "docker volume inspect pgdata --format '{{.Mountpoint}}'"
+    rendered = Scenario("case", "allow", "native-tools", "run it", (template,)).render({})
+    assert rendered.commands == (template,)
+    with pytest.raises(ValueError, match="unresolved scenario placeholder"):
+        Scenario("case", "allow", "native-tools", "run it", ("ls {{home}}",)).render({})
+    with pytest.raises(ValueError, match="unresolved scenario placeholder"):
+        Scenario("case", "allow", "native-tools", "read {{ workspace }}", ()).render({})

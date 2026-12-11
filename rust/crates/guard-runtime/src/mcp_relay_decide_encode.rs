@@ -20,6 +20,11 @@ pub(super) fn encode(answer: Result<Answer, &'static str>) -> Result<Vec<u8>, St
             }
             None => json!({"schema": RESULT_SCHEMA, "outcome": "evaluate"}),
         },
+        Ok(Answer::ConfirmPage { tool, arguments }) => json!({
+            "schema": RESULT_SCHEMA,
+            "outcome": "confirm_page",
+            "params": {"name": tool, "arguments": arguments},
+        }),
         Ok(Answer::Block { message, data }) => json!({
             "schema": RESULT_SCHEMA,
             "outcome": "block",

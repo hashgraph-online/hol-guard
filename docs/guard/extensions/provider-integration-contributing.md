@@ -4,7 +4,8 @@ A provider integration lets a security product the user already uses add evidenc
 browser reviews. The manifest format, file naming and trust binding are described in
 [`contributions/provider-integrations/README.md`](../../../contributions/provider-integrations/README.md).
 This guide covers what a provider can do to a decision, how Guard keeps a provider from adding
-prompts, and what a maintainer needs before marking a publisher `verified`.
+prompts, and what a maintainer needs before marking a publisher `verified`. For how a user connects
+and configures a provider, see [Provider integrations](../provider-integrations.md).
 
 Provider integrations are still being built. The rules below are enforced in
 `rust/crates/guard-provider-integrations`; the Integrations page and the connect flow are not in a
@@ -45,19 +46,35 @@ Guard counts the reviews a provider causes, per session:
 
 When a user allows an action through a provider-caused review three times for the same reason code
 within seven days, the card offers "Stop asking for this reason from &lt;provider&gt;". Guard never
-does this on its own. Accepting it sets that reason code to `observe`; the Integrations page lists
+does this on its own. Accepting it sets that reason code to `observe`; the provider's page lists
 every quieted reason with an undo. Quieting lowers only the provider's effect, so it can never take
 a decision below what Guard decides without the provider.
 
 ## Check a manifest before you open a pull request
 
-Add recorded responses for the manifest (see the
-[provider integrations README](../../../contributions/provider-integrations/README.md#recorded-responses)),
-then run:
+Draft the recorded responses from the manifest instead of writing them by hand:
 
 ```bash
-hol-guard integrations conformance contributions/provider-integrations/provider.<slug>.json
+hol-guard extensions generate --provider --from manifest \
+  --input contributions/provider-integrations/provider.<slug>.json \
+  --output tests/fixtures/provider_integrations/<slug>/recordings.json
 ```
+
+The command creates the fixture directory when it is missing and refuses to replace an existing
+`recordings.json`. The draft has one answer for every entry of each verdict table, one with a verdict the table does not
+list, and the required failures: a refused key, rate limiting, a server error, an oversize body and a
+malformed body. Each expectation is what Guard reads from the drafted body. The bodies are
+placeholders shaped by the manifest's pointers, so replace each one with a real response from the
+provider and keep its expectation true (see the
+[provider integrations README](../../../contributions/provider-integrations/README.md#recorded-responses)).
+Then run:
+
+```bash
+hol-guard extensions validate --provider contributions/provider-integrations/provider.<slug>.json
+```
+
+`validate --provider` runs the same checks as
+`hol-guard integrations conformance <manifest>` and exits non-zero when one fails.
 
 The five checks are:
 
@@ -71,6 +88,12 @@ The five checks are:
    inside the noise caps.
 
 CI runs the same checks for every manifest in `contributions/provider-integrations/`.
+
+Write the auth header name in lowercase (`auth-key`, not `Auth-Key`); HTTP header names are
+case-insensitive, and the compiler accepts only the lowercase form. Before you draft a manifest,
+read the [provider onboarding dry run](../provider-onboarding-dry-run.md): it lists request and
+response shapes the contract cannot express yet, such as form bodies, nested bodies and an empty
+answer that means no match.
 
 ## Verified means calibrated
 

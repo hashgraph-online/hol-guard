@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -59,6 +60,135 @@ def test_bridge_follows_the_native_plan_and_reports_completion(monkeypatch, tmp_
         "admitted": True,
         "persist_events": True,
     }
+
+
+def test_bridge_consumes_a_resident_retry_plan_without_requesting_wait_again(monkeypatch, tmp_path: Path) -> None:
+    clock = Clock()
+    monkeypatch.setattr(fence, "time", clock)
+    calls = []
+
+    def request(**kwargs):
+        calls.append(kwargs["request"])
+        payload = kwargs["request"]
+        return {"result": {"request_id": payload["request_id"]}}
+
+    monkeypatch.setattr(fence, "_resident_request", request)
+    wait = fence.PolicySourceFenceWait(12.0, guard_home=tmp_path)
+    wait.start()
+    assert wait.pause(poll={"sleep_ms": 100, "retry_by_ms": 1500, "attempt_budget_ms": 1750}) is True
+    wait.finish()
+    assert [call["action"] for call in calls] == ["enter", "leave"]
+    assert clock.sleeps == [0.1]
+
+
+def test_review_fence_routes_enter_and_leave_through_the_resident_owner(monkeypatch, tmp_path: Path) -> None:
+    calls = []
+
+    def request(**kwargs):
+        calls.append(kwargs)
+        action = kwargs["request"]["action"]
+        if action == "review_enter":
+            return {"result": {"request_id": kwargs["request"]["request_id"], "fenced": True}}
+        return {"result": {"request_id": kwargs["request"]["request_id"], "released": True}}
+
+    monkeypatch.setattr(fence, "_resident_request", request)
+    with fence.native_review_fence(
+        policy_snapshot={"command_extensions_bound": True},
+        event_name="PreToolUse",
+        recording_only=False,
+        guard_home=tmp_path,
+        deadline=None,
+    ) as fenced:
+        assert fenced is True
+
+    assert [call["request"]["action"] for call in calls] == ["review_enter", "review_leave"]
+    assert all(call["required_feature"] == "hook-review-fence-v1" for call in calls)
+
+
+def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_path: Path) -> None:
+    calls = []
+
+    def request(**kwargs):
+        calls.append(kwargs)
+        payload = kwargs["request"]
+        return {
+            "result": {
+                "request_id": payload["request_id"],
+                "decision": {"decision": "refresh", "generation": 7},
+            }
+        }
+
+    monkeypatch.setattr(fence, "_resident_request", request)
+    decision = fence.native_review_retry_decision(
+        guard_home=tmp_path,
+        request_id="review-retry",
+        failure_code="native_policy_snapshot_not_current",
+        event_name="UserPromptSubmit",
+        elapsed_ms=0,
+        remaining_ms=900,
+        refreshed_once=False,
+        publisher_enabled=True,
+        snapshot_present=True,
+        snapshot_enforcing=False,
+        generation=7,
+        deadline=None,
+    )
+    assert decision == {"decision": "refresh", "generation": 7}
+    assert calls[0]["required_feature"] == "hook-review-fence-v1"
+    assert calls[0]["request"] == {
+        "schema": "guard-hook-policy-fence-window-request.v1",
+        "request_id": "review-retry",
+        "guard_home": str(tmp_path.resolve()),
+        "action": "review_decide",
+        "persist_events": True,
+        "failure_code": "native_policy_snapshot_not_current",
+        "event_name": "UserPromptSubmit",
+        "elapsed_ms": 0,
+        "remaining_ms": 900,
+        "refreshed_once": False,
+        "publisher_enabled": True,
+        "snapshot_present": True,
+        "snapshot_enforcing": False,
+        "generation": 7,
+    }
+
+
+def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: {"fenced": None})
+    monkeypatch.setattr(
+        fence,
+        "hold_command_control_authority_lock",
+        lambda **_kwargs: pytest.fail("native refusal must not use the Python compatibility lock"),
+    )
+    with fence.native_review_fence(
+        policy_snapshot={"command_extensions_bound": True},
+        event_name="UserPromptSubmit",
+        recording_only=False,
+        guard_home=tmp_path,
+        deadline=None,
+    ) as fenced:
+        assert fenced is None
+
+
+def test_missing_resident_review_transport_keeps_the_legacy_lock_fallback(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: None)
+    calls = []
+
+    def legacy_lock(*_args, **kwargs):
+        calls.append(kwargs)
+        return nullcontext()
+
+    monkeypatch.setattr(fence, "hold_command_control_authority_lock", legacy_lock)
+    with fence.native_review_fence(
+        policy_snapshot={"command_extensions_bound": True},
+        event_name="PreToolUse",
+        recording_only=False,
+        guard_home=tmp_path,
+        deadline=None,
+    ) as fenced:
+        assert fenced is True
+
+    assert calls == [{"timeout_seconds": 0.0, "shared": True}]
 
 
 @pytest.mark.parametrize("failure", ["outage", "exhausted", "late_reply", "oversleep", "mismatched_id"])
