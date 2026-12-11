@@ -77,6 +77,11 @@ pub(super) fn leading_check(
             .segments
             .first()
             .is_some_and(|first| first.span == segment.span)
+        // A piped next stage starts with the check and could swap the file it reads.
+        && model
+            .segments
+            .get(1)
+            .is_none_or(|next| next.pipeline_index == 0)
         && segment
             .arguments
             .iter()

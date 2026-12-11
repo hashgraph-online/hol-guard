@@ -396,6 +396,8 @@ fn rustfmt_check_leads_a_chain_of_proven_steps() {
             format!("rustfmt --check {sibling}/README.md && echo ok"),
             format!("ln -sf {home}/.ssh/id_rsa {sibling}/src/lib.rs; rustfmt --check {sibling}/src/lib.rs"),
             format!("cat {sibling}/src/lib.rs | rustfmt --check {sibling}/src/lib.rs"),
+            // A piped stage starts with the check and could swap its file.
+            format!("rustfmt --check {sibling}/src/lib.rs | cat"),
         ],
     );
 }
