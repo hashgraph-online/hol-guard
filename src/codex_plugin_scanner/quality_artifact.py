@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
@@ -50,6 +49,34 @@ def _digest_plugin(plugin_dir: Path, exclusions: tuple[str, ...] = DEFAULT_EXCLU
     }
 
 
+def _shareable_verification(verification: VerificationResult) -> dict[str, object]:
+    """Project outcomes without embedding a local verification transcript."""
+
+    return {
+        "verify_pass": verification.verify_pass,
+        "workspace": ".",
+        "cases": [
+            {
+                "component": case.component,
+                "name": f"{case.component} {case.classification}",
+                "passed": case.passed,
+                "message": "",
+                "classification": case.classification,
+            }
+            for case in verification.cases
+        ],
+        "traces": [
+            {
+                "component": trace.component,
+                "transport": trace.transport if trace.transport in {"stdio", "streamable-http"} else None,
+                "returncode": trace.returncode,
+                "timed_out": trace.timed_out,
+            }
+            for trace in verification.traces
+        ],
+    }
+
+
 def build_quality_artifact(
     plugin_dir: Path,
     scan_result: ScanResult,
@@ -83,12 +110,7 @@ def build_quality_artifact(
             "trust": scan_payload["trust"],
             "universal": scan_payload["universal"],
         },
-        "verify": {
-            "verify_pass": verification.verify_pass,
-            "workspace": verification.workspace,
-            "cases": [asdict(case) for case in verification.cases],
-            "traces": [asdict(trace) for trace in verification.traces],
-        },
+        "verify": _shareable_verification(verification),
         "policy": {
             "policy_pass": policy.policy_pass,
             "severity_failures": list(policy.severity_failures),
