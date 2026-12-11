@@ -22,6 +22,7 @@ from ..native_runtime import NativeRuntimeStatus
 from .hook_native_review_approval import pause_native_pre_tool_for_approval
 from .hook_worker_native_evidence import (
     ReviewDelivery,
+    StructuredOutage,
     _record_native_pre_activity,
     _record_unavailable_native,
     final_pre_tool_handoff_supported,
@@ -283,20 +284,14 @@ class HookWorkerNativeMixin:
                 "PreToolUse": "native_pre_tool_unavailable",
             }.get(event_name, "native_hook_event_unavailable")
             return (
-                self._apply_structured_unavailable_overlay(
-                    _record_unavailable_native(
-                        self,
-                        payload,
-                        harness=harness,
-                        event_name=event_name,
-                        reason_code=reason_code,
-                        guard_home=guard_home,
-                    ),
+                _record_unavailable_native(
+                    self,
+                    payload,
                     harness=harness,
                     event_name=event_name,
+                    reason_code=reason_code,
                     guard_home=guard_home,
-                    workspace=workspace,
-                    deadline=deadline,
+                    structured_outage=StructuredOutage(workspace, deadline),
                 ),
                 False,
             )

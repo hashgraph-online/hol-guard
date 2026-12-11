@@ -312,6 +312,8 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Submission artifacts include verification outcomes and redacted receipts. Use `plugin-scanner verify` locally for the full diagnostics.
+
 Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
 `universal` object in `plugin-scanner scan --format json` output.
 
