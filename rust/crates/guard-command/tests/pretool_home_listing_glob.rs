@@ -184,6 +184,13 @@ fn crowded_home() -> PathBuf {
     write(home.join("shared/team/bin/tool"), "\n");
     write(home.join("team/open/bin/tool"), "\n");
     write(home.join("group/shared/bin/tool"), "\n");
+    write(home.join("open-root/projects/repo/rust/Cargo.toml"), "\n");
+    write(home.join("open-root/projects/notes.txt"), "\n");
+    std::fs::set_permissions(
+        home.join("open-root"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o777),
+    )
+    .unwrap();
     std::fs::set_permissions(
         home.join("group/shared"),
         std::os::unix::fs::PermissionsExt::from_mode(0o775),
@@ -235,6 +242,8 @@ fn a_crowded_glob_still_refuses_links_hidden_directories_and_shared_roots() {
         "ls ~/team/*/bin",
         // A matched directory its group may write.
         "ls ~/group/*/bin",
+        // A literal prefix directory anyone may write, above the pattern.
+        "ls ~/open-root/projects/*/rust",
     ] {
         assert_not_allowed(&home, &home, command);
     }

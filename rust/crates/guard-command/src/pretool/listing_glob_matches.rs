@@ -105,9 +105,11 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
         let mut next = Vec::new();
         for directory in &current {
             if !component.contains(['*', '?']) {
-                // Another user could swap this word for a link below a matched
-                // directory they may write, after this check.
-                if expanded && another_user_may_write(directory, home_owner) {
+                // Another user could swap this word for a link, or rename it
+                // and plant a replacement tree, in a directory they may write,
+                // after this check. That holds for the literal prefix as well
+                // as for the words below a matched entry.
+                if another_user_may_write(directory, home_owner) {
                     return None;
                 }
                 let path = directory.join(component);
