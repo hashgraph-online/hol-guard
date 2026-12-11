@@ -572,6 +572,14 @@ function NetworkEnrollmentPanel() {
     const version = ++enrollmentVersion;
     setBusy(true);
     setError("");
+    const saved = !statusMode && confirmation && !confirmation.runtime_id ? loadConfirmation() : void 0;
+    const recovered = saved?.runtime_id && saved.quote_id === confirmation?.quote_id ? saved : void 0;
+    const checkStatus = statusMode || recovered !== void 0;
+    if (recovered?.runtime_id) {
+      setConfirmation(recovered);
+      setRuntimeId(recovered.runtime_id);
+      setChecking(true);
+    }
     const exact = confirmation ?? (quote && fee != null ? {
       display_name: trimmedName,
       declared_provider: provider,
@@ -579,10 +587,11 @@ function NetworkEnrollmentPanel() {
       accepted_fee_credits: fee
     } : void 0);
     try {
-      if (statusMode) {
-        const current = await checkAgentNetworkEnrollment(ownerKey, runtimeId);
+      if (checkStatus) {
+        const current = await checkAgentNetworkEnrollment(ownerKey, recovered?.runtime_id ?? runtimeId);
         if (version !== enrollmentVersion) return;
-        if (current.runtime_id === confirmation?.runtime_id && current.registration !== "pending") clearConfirmation();
+        const confirmedRuntimeId = recovered?.runtime_id ?? confirmation?.runtime_id;
+        if (current.runtime_id === confirmedRuntimeId && current.registration !== "pending") clearConfirmation();
         showRegistration(current);
       } else if (exact) {
         if (!confirmation && quote && Date.parse(quote.expires_at) <= Date.now()) {
@@ -596,9 +605,9 @@ function NetworkEnrollmentPanel() {
         setQuote(void 0);
         const registered2 = await confirmAgentNetworkEnrollment(ownerKey, exact);
         if (version !== enrollmentVersion) {
-          const saved = loadConfirmation();
-          if (registered2.registration === "pending" && saved?.quote_id === exact.quote_id && !saved.runtime_id) {
-            saveConfirmation({ ...saved, runtime_id: registered2.runtime_id });
+          const saved2 = loadConfirmation();
+          if (registered2.registration === "pending" && saved2?.quote_id === exact.quote_id && !saved2.runtime_id) {
+            saveConfirmation({ ...saved2, runtime_id: registered2.runtime_id });
           }
           return;
         }
@@ -621,7 +630,7 @@ function NetworkEnrollmentPanel() {
       if (failure instanceof AgentNetworkEnrollmentConflictError) {
         setConfirmationRejected(true);
         setError("Broker rejected this confirmation. Check for an existing registration before starting over.");
-      } else if (!statusMode && exact) {
+      } else if (!checkStatus && exact) {
         setError("Guard could not confirm the outcome. Retry this saved registration with the same Broker account.");
       } else {
         setError("Guard could not complete this request. Check your Broker API key and try again.");

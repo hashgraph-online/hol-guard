@@ -54,6 +54,7 @@ async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | 
         return route.fulfill({ status: 202, json: { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: false } });
       } else if (action === "registration") {
         statusRequests += 1;
+        if (mode === "stale-pending") return route.fulfill({ status: 503, json: { error: "unavailable" } });
         if (statusRequests === 1 && mode !== "manual") json = { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: true };
         else json = { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false };
       } else if (action === "pair") {
@@ -188,6 +189,13 @@ for (const { mode, title } of [
       const delayed = page.waitForResponse((response) => response.url().endsWith("/broker/register") && response.status() === 202);
       releaseFirst();
       await (await delayed).finished();
+      if (mode === "stale-pending") {
+        await expect.poll(readSaved).toEqual({ ...confirmation, runtime_id: runtimeId });
+        await panel.getByRole("button", { name: "Retry saved registration" }).click();
+        await expect(panel.getByRole("alert")).toContainText("Guard could not complete this request");
+        expect(calls.at(-1)).toEqual({ action: "registration", body: { runtime_id: runtimeId, owner_key: ownerKey } });
+        expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
+      }
       await openTab("Activity");
       await openTab("Agents");
       if (mode === "stale") {

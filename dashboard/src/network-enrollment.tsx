@@ -97,15 +97,24 @@ export function NetworkEnrollmentPanel() {
     const version = ++enrollmentVersion;
     setBusy(true);
     setError("");
+    const saved = !statusMode && confirmation && !confirmation.runtime_id ? loadConfirmation() : undefined;
+    const recovered = saved?.runtime_id && saved.quote_id === confirmation?.quote_id ? saved : undefined;
+    const checkStatus = statusMode || recovered !== undefined;
+    if (recovered?.runtime_id) {
+      setConfirmation(recovered);
+      setRuntimeId(recovered.runtime_id);
+      setChecking(true);
+    }
     const exact = confirmation ?? (quote && fee != null ? {
       display_name: trimmedName, declared_provider: provider,
       quote_id: quote.quote_id, accepted_fee_credits: fee,
     } : undefined);
     try {
-      if (statusMode) {
-        const current = await checkAgentNetworkEnrollment(ownerKey, runtimeId);
+      if (checkStatus) {
+        const current = await checkAgentNetworkEnrollment(ownerKey, recovered?.runtime_id ?? runtimeId);
         if (version !== enrollmentVersion) return;
-        if (current.runtime_id === confirmation?.runtime_id && current.registration !== "pending") clearConfirmation();
+        const confirmedRuntimeId = recovered?.runtime_id ?? confirmation?.runtime_id;
+        if (current.runtime_id === confirmedRuntimeId && current.registration !== "pending") clearConfirmation();
         showRegistration(current);
       } else if (exact) {
         if (!confirmation && quote && Date.parse(quote.expires_at) <= Date.now()) {
@@ -144,7 +153,7 @@ export function NetworkEnrollmentPanel() {
       if (failure instanceof AgentNetworkEnrollmentConflictError) {
         setConfirmationRejected(true);
         setError("Broker rejected this confirmation. Check for an existing registration before starting over.");
-      } else if (!statusMode && exact) {
+      } else if (!checkStatus && exact) {
         setError("Guard could not confirm the outcome. Retry this saved registration with the same Broker account.");
       } else {
         setError("Guard could not complete this request. Check your Broker API key and try again.");
