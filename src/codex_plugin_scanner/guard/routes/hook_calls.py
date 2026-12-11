@@ -211,6 +211,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
+                worker_route=_text(args.get("worker_route")),
                 payload=_payload(args),
                 default_harness=default_harness,
                 runtime_harness=runtime_harness,
@@ -220,6 +221,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 deadline=deadline,
                 # The current Rust daemon already projected this event.
                 event_name=_text(args.get("event_name")),
+                workspace_policy_observed=args.get("workspace_policy_observed") is True,
             )
         except Exception as error:
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)
@@ -356,14 +358,28 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         authority_resolved=authority_resolved,
         prepared=prepared,
     )
+    relay_launch = {
+        "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
+        "home_dir": None if server.home_dir is None else str(server.home_dir),
+    }
+    review_admission = (
+        {**relay_launch, "payload": reviewed_payload}
+        if reviewed_payload is not None
+        and reviewed_response is not None
+        and reviewed_response.get("approval_reuse_status") == "accepted"
+        else None
+    )
     result = complete_codex_live_decision(
         store,
         request_id=request_id,
         now=datetime.now(timezone.utc).isoformat(),
         fresh_allow_authorized=fresh_allow_authorized,
+        review_admission=review_admission,
     )
+    admission_handled = result.pop("review_admission_handled", False)
     if (
-        result.get("completed") is True
+        admission_handled is not True
+        and result.get("completed") is True
         and result.get("action") == "allow"
         and reviewed_payload is not None
         and reviewed_response is not None
@@ -375,10 +391,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             harness="codex",
             payload=reviewed_payload,
             response=reviewed_response,
-            relay_launch={
-                "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
-                "home_dir": None if server.home_dir is None else str(server.home_dir),
-            },
+            relay_launch=relay_launch,
         )
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 

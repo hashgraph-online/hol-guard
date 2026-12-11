@@ -14,7 +14,7 @@ impl Hook<'_> {
         &self,
         workspace: Option<&str>,
         expires: f64,
-    ) -> Option<Map<String, Value>> {
+    ) -> Option<workspace_preparation::HookPreparation> {
         let remaining =
             Duration::from_secs_f64((expires - hook_scheduler::shared().now()).max(0.0));
         let deadline = Instant::now() + remaining;

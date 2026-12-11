@@ -316,7 +316,7 @@ def test_hook_review_uses_the_same_runtime_harness_for_review_and_unavailable_re
     result = hook_calls.hook_review(
         store,
         {
-            "payload": {"hook_event_name": "PermissionRequest"},
+            "payload": {"hook_event_name": "PermissionRequest", "workspace_policy_observed": True},
             "harness": "cursor",
             "query": "runtime-harness=claude-code",
             "remaining_seconds": 2,
@@ -327,6 +327,7 @@ def test_hook_review_uses_the_same_runtime_harness_for_review_and_unavailable_re
     assert result == {"answer": {"guard_permission_passthrough": True}}
     assert worker.review_http_payload.call_args.kwargs["default_harness"] == "cursor"
     assert worker.review_http_payload.call_args.kwargs["runtime_harness"] == runtime_harness
+    assert worker.review_http_payload.call_args.kwargs["workspace_policy_observed"] is False
     assert unavailable_event_response.call_args.kwargs["harness"] == (runtime_harness or "cursor")
 
 

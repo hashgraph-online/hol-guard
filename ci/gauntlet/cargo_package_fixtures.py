@@ -16,6 +16,7 @@ CARGO_HOME_BUILD_CASE = "omp-native-cargo-manifest-queries-below-a-home-build-se
 # rustfmt run on the package's own entry point after a `cd` into its source
 # folder, which formats the same file the workspace-root spelling does.
 CARGO_FORMAT_CASE = "omp-native-cd-source-folder-rustfmt"
+CARGO_HOME_CD_CASE = "omp-native-cargo-test-home-worktree-subdir"
 # grep and glob rooted in a crate cargo unpacked under the HOME registry,
 # outside the session's workspace, as an agent does to read a dependency.
 CARGO_REGISTRY_CRATE_CASE = "omp-native-grep-and-glob-in-a-registry-crate"
@@ -39,6 +40,7 @@ RUSTUP_HOME_CASES = frozenset(
         CARGO_MANIFEST_CASE,
         CARGO_TEST_NAME_CASE,
         CARGO_FORMAT_CASE,
+        CARGO_HOME_CD_CASE,
         CARGO_HOME_BUILD_CASE,
         "omp-native-shell-cargo-manifest-queries",
     }
@@ -103,7 +105,7 @@ def add_cargo_package(workspace: Path, scenario_id: str | None) -> None:
     """
     if scenario_id == CARGO_TEST_NAME_CASE:
         files = CARGO_TEST_PACKAGE_FILES
-    elif scenario_id in {CARGO_MANIFEST_CASE, CARGO_FORMAT_CASE, CARGO_HOME_BUILD_CASE}:
+    elif scenario_id in {CARGO_MANIFEST_CASE, CARGO_FORMAT_CASE, CARGO_HOME_BUILD_CASE, CARGO_HOME_CD_CASE}:
         files = CARGO_PACKAGE_FILES
     else:
         return

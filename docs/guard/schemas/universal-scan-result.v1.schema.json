@@ -93,6 +93,8 @@
         "pointsCovered": {"$ref": "#/$defs/nonNegativeInteger"},
         "pointsAvailable": {"$ref": "#/$defs/nonNegativeInteger"},
         "coveragePercent": {"$ref": "#/$defs/percent"},
+        "checkCoveragePercent": {"$ref": "#/$defs/percent"},
+        "coverageFingerprint": {"$ref": "#/$defs/sha256"},
         "analyzerGapCount": {"$ref": "#/$defs/nonNegativeInteger"},
         "analyzerGaps": {
           "type": "array",

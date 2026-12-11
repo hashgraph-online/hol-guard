@@ -10,6 +10,31 @@ fn payload(value: Value) -> Map<String, Value> {
 }
 
 #[test]
+fn a_codex_block_falls_back_when_the_store_gate_is_unavailable() {
+    let home = tempfile::tempdir().unwrap();
+    let gate = std::fs::File::create(
+        home.path()
+            .join(crate::hook_evidence_store_gate::STORAGE_GATE_FILE_NAME),
+    )
+    .unwrap();
+    fs2::FileExt::lock_exclusive(&gate).unwrap();
+    let handshake = json!({
+        "schema": "guard-daemon-edge-handshake.v1",
+        "auth_token": "fixture-token",
+        "guard_home": home.path(),
+        "store_path": home.path().join("guard.db"),
+        "source": "fixture-source",
+        "busy_timeout_ms": 10,
+    });
+    let config = ReadConfig::from_line(handshake.to_string().as_bytes()).unwrap();
+    let args = payload(json!({"request_id": "blocked-fixture"}));
+    assert_eq!(
+        codex_live_without_review(&args, &config, &NativeReads::new(None)),
+        None
+    );
+}
+
+#[test]
 fn routes_name_their_library_calls() {
     for (path, name) in [
         ("/v1/policy/resolve", "route.policy_resolve"),
