@@ -1,5 +1,37 @@
 use super::super::flatten;
 
+#[test]
+fn counted_polls_preserve_the_read_and_bound_all_waits() {
+    let body = r#"do s=$(gh run view 7 --json status,conclusion -q '.status'); case "$s" in completed*) break;; esac; sleep 60; done"#;
+    for range in ["$(seq 60)", "$(seq 1 60)", "$(seq 1 2 119)", "{1..60}"] {
+        assert_eq!(
+            flatten(&format!("for i in {range}; {body}")).as_deref(),
+            Some(r#"s=$(gh run view 7 --json status,conclusion -q '.status'); sleep 60"#),
+        );
+    }
+    for command in [
+        format!("for i in $(seq 61); {body}"),
+        format!("for i in {{1..61}}; {body}"),
+        format!("for i in $(seq 2) extra; {body}"),
+        format!("for path in $(seq 2); {body}"),
+        format!("for s in $(seq 2); {body}"),
+        format!("for i in $(seq 2); {body}; echo \"$s\""),
+        format!("for i in $(seq 2); {body}; cat input.txt"),
+        format!("for i in {{1..2}}; {body}; echo \"$i\""),
+        format!("for i in {{1..2}}; {}", body.replace("sleep 60", "sleep 0")),
+        format!(
+            "for i in {{1..2}}; {}",
+            body.replace("break", "touch x; break")
+        ),
+        format!(
+            "for i in {{1..2}}; {}",
+            body.replace("gh run view", "gh run rerun")
+        ),
+    ] {
+        assert_eq!(flatten(&command), None, "{command}");
+    }
+}
+
 /// A poll that reads the clock, asks one question, takes its step once and
 /// sleeps flattens to the pass that holds all of it.
 #[test]

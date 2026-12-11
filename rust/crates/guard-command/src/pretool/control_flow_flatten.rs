@@ -61,8 +61,18 @@ mod poll;
 const MAX_ITEMS: usize = 48;
 pub(super) const MAX_FLATTENED_BYTES: usize = 8192;
 
-/// The flattened command list for a top-level `if` construct or a bounded
-/// `while read` loop, or `None` when the command is anything else.
+/// A specific next step for status polls that did not pass the proof.
+pub(super) fn poll_review_reason(command: &str) -> Option<String> {
+    let rest = keyword(command.trim(), "for")?;
+    (rest.contains("$(seq ")
+        && rest.contains("sleep ")
+        && ["$(gh run view ", "$(gh pr view ", "$(gh pr checks "]
+            .iter()
+            .any(|read| rest.contains(read)))
+    .then(|| "Guard could not verify this polling loop. Print the status inside the loop after the lookup, since seq can return no values. Run any follow-up work separately.".to_owned())
+}
+
+/// The flattened command list for a supported conditional or loop.
 pub(super) fn flatten(command: &str) -> Option<String> {
     if command
         .chars()
@@ -73,6 +83,9 @@ pub(super) fn flatten(command: &str) -> Option<String> {
     let text = command.trim();
     if let Some(rest) = keyword(text, "if") {
         return flatten_conditional(rest);
+    }
+    if let Some(rest) = keyword(text, "for") {
+        return poll::counted_poll(rest);
     }
     if let Some(rest) = keyword(text, "while") {
         return loops::flatten_loop(rest).or_else(|| poll::flatten_poll(rest, false));

@@ -15,7 +15,7 @@ const MAX_SEQ_DIGITS: usize = 6;
 /// counts down, so a falling run keeps the review. So do options such as
 /// `-w` or `-s`, a leading zero, a sign, a fraction, and anything else inside
 /// the parentheses.
-pub(super) fn seq_words(text: &str, limit: usize) -> Option<(Vec<String>, usize)> {
+pub(in crate::pretool) fn seq_words(text: &str, limit: usize) -> Option<(Vec<String>, usize)> {
     const OPEN: &str = "$(seq ";
     let inner = text.strip_prefix(OPEN)?;
     let close = inner.find(')')?;
