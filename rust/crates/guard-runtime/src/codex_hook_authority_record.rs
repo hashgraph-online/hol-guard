@@ -35,6 +35,8 @@ use serde_json::{json, Map, Value};
 mod opening;
 #[path = "codex_hook_authority_json.rs"]
 pub(crate) mod python_json;
+#[path = "codex_hook_authority_review_request.rs"]
+mod review_request;
 
 use opening::*;
 use python_json::{parse_python_json, python_canonical_json};
@@ -288,43 +290,6 @@ fn secret(request: &Request) -> Result<Result<Secret, &'static str>, String> {
     }))
 }
 
-fn review_request_payload(
-    request: &Request,
-    kind: Kind,
-    secret: &Secret,
-) -> Result<Map<String, Value>, String> {
-    if !matches!(kind, Kind::RepairRequest | Kind::InverseRequest) {
-        return Err(invalid());
-    }
-    let fields = request.payload.as_ref().ok_or_else(invalid)?;
-    let plan = fields.get("plan").ok_or_else(invalid)?;
-    let subject = fields.get("subject").ok_or_else(invalid)?;
-    let signed_at = request.signed_at.as_deref().ok_or_else(invalid)?;
-    if fields.len() != 2 || plan.get("operation_id").and_then(Value::as_str) != Some(signed_at) {
-        return Err(invalid());
-    }
-    let home = request.guard_home.as_deref().ok_or_else(invalid)?;
-    let config = request.config_path.as_deref().ok_or_else(invalid)?;
-    let created = request
-        .now_monotonic
-        .filter(|now| now.is_finite())
-        .ok_or_else(invalid)?;
-    let expires = created + REVIEW_SECONDS;
-    let Value::Object(payload) = json!({
-        "schema": kind.schema(),
-        "guard_home": home,
-        "config_path": config,
-        "installation_id": secret.installation_id,
-        "created_monotonic": created,
-        "expires_monotonic": expires,
-        "plan": plan,
-        "subject": subject,
-    }) else {
-        unreachable!();
-    };
-    Ok(payload)
-}
-
 /// Sign `payload` and answer the record's exact bytes.
 fn seal(request: &Request) -> Result<Value, String> {
     let kind = kind(request)?;
@@ -333,7 +298,7 @@ fn seal(request: &Request) -> Result<Value, String> {
         Err(reason) => return Ok(refused(reason)),
     };
     let mut payload = if request.op == "seal_review_request" {
-        review_request_payload(request, kind, &secret)?
+        review_request::payload(request, kind, &secret)?
     } else {
         request.payload.clone().ok_or_else(invalid)?
     };
