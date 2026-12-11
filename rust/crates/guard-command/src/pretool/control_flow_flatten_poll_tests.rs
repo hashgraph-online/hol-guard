@@ -1,6 +1,25 @@
 use super::super::flatten;
 
 #[test]
+fn counted_polls_limit_attempts_independently_of_the_sleep_budget() {
+    let body =
+        r#"do s=$(gh pr view 12 --json state); case "$s" in OPEN) sleep 1;; *) break;; esac; done"#;
+    for range in ["$(seq 120)", "{1..120}"] {
+        assert!(flatten(&format!("for i in {range}; {body}")).is_some());
+    }
+    for range in ["$(seq 121)", "{1..121}"] {
+        assert!(flatten(&format!("for i in {range}; {body}")).is_none());
+    }
+}
+
+#[test]
+fn waits_in_separate_arms_share_the_budget() {
+    let command = r#"for i in {1..60}; do s=$(gh run view 7 --json status); case "$s" in queued) sleep 20;; pending) sleep 40;; *) break;; esac; done"#;
+    assert!(flatten(command).is_some());
+    assert!(flatten(&command.replace("sleep 40", "sleep 41")).is_none());
+}
+
+#[test]
 fn counted_polls_preserve_the_read_and_bound_all_waits() {
     let body = r#"do s=$(gh run view 7 --json status,conclusion -q '.status'); case "$s" in completed*) break;; esac; sleep 60; done"#;
     for range in ["$(seq 60)", "$(seq 1 60)", "$(seq 1 2 119)", "{1..60}"] {
