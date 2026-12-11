@@ -114,7 +114,10 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
 /// The absolute hook deadline includes time already spent reaching the client.
 /// Older envelopes carry only the ordinary relative timeout.
 pub(super) fn hook_adapter_time_left(value: &serde_json::Value) -> Option<Duration> {
-    if value["operation"] != "hook_adapter" {
+    if !matches!(
+        value["operation"].as_str(),
+        Some("hook_adapter" | "codex_live_input")
+    ) {
         return None;
     }
     let deadline = Duration::from_micros(value["deadline_at_unix_micros"].as_u64()?);

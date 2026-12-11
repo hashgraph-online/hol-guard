@@ -19,10 +19,11 @@ use guard_command::hook_adapter_prepare::{prepare_payload, AdapterError};
 use guard_command::hook_adapter_value::{OMap, OValue};
 use guard_command::package_intent_parser::parse_package_intent;
 use guard_contracts::{
-    ActionEnvelopeQueryV1, CodexLivePrecheckAdapterQueryV1, HookAdapterHostV1, HookAdapterQueryV1,
-    HookAdapterRequestV1, HookAdapterResultV1, HOOK_ADAPTER_REQUEST_SCHEMA,
-    HOOK_ADAPTER_RESULT_SCHEMA,
+    ActionEnvelopeQueryV1, CodexLiveAllowPrecheckQueryV1, CodexLivePrecheckAdapterQueryV1,
+    HookAdapterHostV1, HookAdapterQueryV1, HookAdapterRequestV1, HookAdapterResultV1,
+    HOOK_ADAPTER_REQUEST_SCHEMA, HOOK_ADAPTER_RESULT_SCHEMA,
 };
+use serde::Serialize;
 use serde_json::{json, Value};
 
 /// A typed failure: `code` plus an optional detail the Python side maps back
@@ -60,17 +61,28 @@ impl From<AdapterError> for Failure {
 pub(crate) fn evaluate_hook_adapter_request(
     request: &HookAdapterRequestV1,
 ) -> Result<Vec<u8>, String> {
+    evaluate_response(request, &request.schema, &request.request_id, || {
+        answer(&request.query)
+    })
+}
+
+fn evaluate_response(
+    request: &impl Serialize,
+    schema: &str,
+    request_id: &str,
+    operation: impl FnOnce() -> Result<Value, Failure>,
+) -> Result<Vec<u8>, String> {
     let request_sha256 = request_digest(request)?;
-    if request.schema != HOOK_ADAPTER_REQUEST_SCHEMA {
+    if schema != HOOK_ADAPTER_REQUEST_SCHEMA {
         return Err("native_hook_adapter_schema_mismatch".to_owned());
     }
-    let (status, code, payload) = match answer(&request.query) {
+    let (status, code, payload) = match operation() {
         Ok(payload) => ("ok", "ok".to_owned(), Some(payload)),
         Err(failure) => ("error", failure.code, failure.payload),
     };
     let result = |status: &str, code: String, payload: Option<Value>| HookAdapterResultV1 {
         schema: HOOK_ADAPTER_RESULT_SCHEMA.to_owned(),
-        request_id: request.request_id.clone(),
+        request_id: request_id.to_owned(),
         request_sha256: request_sha256.clone(),
         status: status.to_owned(),
         code,
@@ -86,7 +98,7 @@ pub(crate) fn evaluate_hook_adapter_request(
     }
 }
 
-fn request_digest(request: &HookAdapterRequestV1) -> Result<String, String> {
+fn request_digest(request: &impl Serialize) -> Result<String, String> {
     let invalid = || "native_hook_adapter_request_invalid".to_owned();
     let material = serde_json::to_value(request).map_err(|_| invalid())?;
     let mut bytes = Vec::new();
@@ -187,25 +199,20 @@ fn action_envelope(query: &ActionEnvelopeQueryV1) -> Result<Value, Failure> {
 }
 
 fn codex_live_precheck(query: &CodexLivePrecheckAdapterQueryV1) -> Result<Value, Failure> {
-    if query.adapter.harness != "codex" || query.adapter.event_name != "PreToolUse" {
-        return Err(Failure::code("native_hook_adapter_payload_invalid"));
-    }
     let payload = ordered_map(&query.adapter.payload)?;
-    if let Some(input) = &query.hook_input {
-        if !payload.is_empty() {
-            return Err(Failure::code("native_hook_adapter_payload_invalid"));
-        }
-        return codex_live_input::precheck(query, input);
-    }
-    codex_live_precheck_for(query, &payload)
+    codex_live_precheck_for(&query.adapter, &query.facts, &payload)
 }
 
 fn codex_live_precheck_for(
-    query: &CodexLivePrecheckAdapterQueryV1,
+    adapter: &ActionEnvelopeQueryV1,
+    facts: &CodexLiveAllowPrecheckQueryV1,
     payload: &OMap,
 ) -> Result<Value, Failure> {
-    let envelope = envelope_for(&query.adapter, payload)?;
-    let mut facts = query.facts.clone();
+    if adapter.harness != "codex" || adapter.event_name != "PreToolUse" {
+        return Err(Failure::code("native_hook_adapter_payload_invalid"));
+    }
+    let envelope = envelope_for(adapter, payload)?;
+    let mut facts = facts.clone();
     facts.hook_event_name = json!(payload.get("hook_event_name").and_then(OValue::as_str));
     facts.fresh_envelope = serde_json::from_str(&OValue::Map(envelope).compact_json())
         .map_err(|_| Failure::code("native_hook_adapter_payload_invalid"))?;
@@ -250,7 +257,7 @@ fn envelope_for(query: &ActionEnvelopeQueryV1, payload: &OMap) -> Result<OMap, F
 }
 
 #[path = "hook_adapter_codex_live_input.rs"]
-mod codex_live_input;
+pub(crate) mod codex_live_input;
 
 #[path = "hook_adapter_review_request.rs"]
 pub(crate) mod review_request;

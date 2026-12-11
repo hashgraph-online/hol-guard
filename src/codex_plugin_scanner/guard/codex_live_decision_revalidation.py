@@ -87,6 +87,7 @@ def _native_input(
             shape="json",
             runtime_status=status,
             required_feature=_INPUT_FEATURE,
+            operation="codex_live_input",
         )
     except NativeHookAdapterError as error:
         if error.code in _INPUT_COMPATIBILITY_CODES:

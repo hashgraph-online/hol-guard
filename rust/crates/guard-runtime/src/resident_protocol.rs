@@ -352,6 +352,7 @@ pub(crate) enum ResidentOperationV1 {
     DaemonRoute(DaemonRouteRequestV1),
     DaemonHandler(DaemonHandlerRequestV1),
     HookAdapter(HookAdapterRequestV1),
+    CodexLiveInput(crate::hook_adapter_op::codex_live_input::Request),
     HookArtifactCompose(HookArtifactComposeRequestV1),
     HookArtifactFacts(guard_contracts::HookArtifactFactsRequestV1),
     InventoryItemClassification(guard_contracts::InventoryItemClassificationRequestV1),

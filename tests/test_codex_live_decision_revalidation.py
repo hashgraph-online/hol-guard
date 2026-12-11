@@ -118,6 +118,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, 
         assert query["hook_input"] == hook_input
         assert _kwargs["runtime_status"] is runtime
         assert _kwargs["required_feature"] == revalidation_module._INPUT_FEATURE
+        assert _kwargs["operation"] == "codex_live_input"
         return {
             "hook_payload": tagger.tag(hook_payload),
             "precheck": {

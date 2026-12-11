@@ -205,6 +205,7 @@ def _call(
     shape: str,
     runtime_status: NativeRuntimeStatus | None = None,
     required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
 ) -> object:
     try:
         home = _resolve_digest_home(Path(guard_home) if guard_home is not None else None)
@@ -217,7 +218,7 @@ def _call(
     memo_key: str | None = None
     if memo is not None:
         try:
-            memo_request = {"shape": shape, "query": query}
+            memo_request = {"shape": shape, "operation": operation, "query": query}
             if runtime_status is not None and runtime_status.identity is not None:
                 memo_request["runtime_sha256"] = runtime_status.identity.sha256
             memo_key = _canonical_request_sha256(memo_request)
@@ -227,7 +228,9 @@ def _call(
             return copy.deepcopy(memo[memo_key])
     if not ensure_resident_prerequisite(home):
         raise NativeHookAdapterError(_UNAVAILABLE)
-    response, digest = _send(request, home, deadline, status=runtime_status, required_feature=required_feature)
+    response, digest = _send(
+        request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+    )
     if response is None:
         # Adapter calls have no side effects: a resident that dropped one round trip (a restart,
         # a busy socket) gets one more inside the caller's budget. A second miss fails closed.
@@ -235,7 +238,9 @@ def _call(
         if delay is not None:
             if delay > 0.0:
                 time.sleep(delay)
-            response, digest = _send(request, home, deadline, status=runtime_status, required_feature=required_feature)
+            response, digest = _send(
+                request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+            )
     if deadline is not None and time.monotonic() > deadline:
         # A late answer is as unusable as none: the caller's budget is spent.
         raise NativeHookAdapterError(_DEADLINE)
@@ -272,6 +277,7 @@ def _send(
     *,
     status: NativeRuntimeStatus | None = None,
     required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
 ) -> tuple[dict[str, object] | None, str]:
     request["request_id"] = f"hook-adapter-{uuid4().hex}"
     try:
@@ -283,7 +289,7 @@ def _send(
     timeout = _remaining_seconds(deadline)
     transport_deadline = time.monotonic() + timeout
     response = _resident_request(
-        operation="hook_adapter",
+        operation=operation,
         request=request,
         guard_home=home,
         timeout_seconds=timeout,

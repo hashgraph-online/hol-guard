@@ -1,10 +1,11 @@
 //! Decode the original Codex input and bind it to the stored approval.
 
 use guard_command::hook_adapter_value::{OMap, OValue};
-use guard_contracts::CodexLivePrecheckAdapterQueryV1;
+use guard_contracts::{ActionEnvelopeQueryV1, CodexLiveAllowPrecheckQueryV1};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{codex_live_precheck_for, Failure};
+use super::{codex_live_precheck_for, evaluate_response, ordered_map, Failure};
 use crate::pyjson::{
     float_repr, parse_marking_lone_surrogates, JsonFailure, PyVal, LONE_SURROGATE_MARK,
 };
@@ -13,10 +14,45 @@ use crate::pyjson::{
 const MAX_INPUT_DEPTH: usize = 96;
 const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
-pub(super) fn precheck(
-    query: &CodexLivePrecheckAdapterQueryV1,
+pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Request {
+    schema: String,
+    request_id: String,
+    query: Query,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Query {
+    CodexLivePrecheck {
+        adapter: ActionEnvelopeQueryV1,
+        facts: CodexLiveAllowPrecheckQueryV1,
+        hook_input: String,
+    },
+}
+
+pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
+    evaluate_response(request, &request.schema, &request.request_id, || {
+        let Query::CodexLivePrecheck {
+            adapter,
+            facts,
+            hook_input,
+        } = &request.query;
+        precheck(adapter, facts, hook_input)
+    })
+}
+
+fn precheck(
+    adapter: &ActionEnvelopeQueryV1,
+    facts: &CodexLiveAllowPrecheckQueryV1,
     input: &str,
 ) -> Result<Value, Failure> {
+    if !ordered_map(&adapter.payload)?.is_empty() {
+        return Err(Failure::code("native_hook_adapter_payload_invalid"));
+    }
     let parsed = match parse_marking_lone_surrogates(input) {
         Ok(payload @ PyVal::Dict(_)) => payload,
         Ok(_) | Err(JsonFailure::Syntax) => return Ok(json!({"hook_payload": null})),
@@ -25,7 +61,7 @@ pub(super) fn precheck(
     let Some(OValue::Map(payload)) = ordered(parsed, MAX_INPUT_DEPTH) else {
         return Err(Failure::code(INPUT_UNREPRESENTABLE));
     };
-    let precheck = codex_live_precheck_for(query, &payload)?;
+    let precheck = codex_live_precheck_for(adapter, facts, &payload)?;
     let hook_payload = if precheck["review_required"] == true {
         OValue::Map(payload).to_wire()
     } else {
@@ -48,17 +84,16 @@ fn ordered(value: PyVal, depth: usize) -> Option<OValue> {
                 .map(|item| ordered(item, child_depth))
                 .collect::<Option<_>>()?,
         ),
-        PyVal::Dict(entries) => OValue::Map(OMap::from_unique_entries(
-            entries
-                .into_iter()
-                .map(|(key, item)| {
-                    if key.contains(LONE_SURROGATE_MARK) {
-                        return None;
-                    }
-                    Some((key, ordered(item, child_depth)?))
-                })
-                .collect::<Option<_>>()?,
-        )),
+        PyVal::Dict(entries) => {
+            let mut map = OMap::new();
+            for (key, item) in entries {
+                if key.contains(LONE_SURROGATE_MARK) {
+                    return None;
+                }
+                map.insert(&key, ordered(item, child_depth)?);
+            }
+            OValue::Map(map)
+        }
         PyVal::Float(_) | PyVal::Str(_) => return None,
     })
 }

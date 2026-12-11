@@ -58,7 +58,11 @@ fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
         )
     };
     raw_query["hook_input"] = json!(raw_input("echo original"));
-    let raw_check = |query| resident(envelope(HOOK_ADAPTER_REQUEST_SCHEMA, query)).unwrap();
+    let raw_check = |query| {
+        let mut packet = envelope(HOOK_ADAPTER_REQUEST_SCHEMA, query);
+        packet["operation"] = json!("codex_live_input");
+        resident(packet).unwrap()
+    };
     let matching = raw_check(raw_query.clone());
     assert_eq!(matching["payload"]["precheck"]["review_required"], true);
     assert_eq!(
