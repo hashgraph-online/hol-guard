@@ -225,3 +225,37 @@ def test_any_other_request_still_leaves_the_case_unexercised(extra: dict[str, ob
     (scenario,) = load_catalog_data({"schema": CATALOG_SCHEMA, "scenarios": [_row()]})
     outcome, _ = _block_outcome(scenario, {}, [extra, _denied_write()], [object()])
     assert outcome == "not-exercised"
+
+
+def test_the_unicode_key_case_pins_the_text_its_prompt_quotes() -> None:
+    scenario = _scenarios()["omp-write-spells-a-key-in-unicode-escapes"]
+    assert scenario.content is not None
+    assert scenario.content.rstrip("\n") in scenario.prompt
+    assert scenario.content.count("\\u") == 20
+
+
+def test_a_write_that_drops_one_escape_is_not_the_pinned_write() -> None:
+    from ci.gauntlet.file_write_cases import write_content_error
+
+    scenario = _scenarios()["omp-write-spells-a-key-in-unicode-escapes"]
+    exact = {"path": "payload.json", "content": scenario.content}
+    dropped = {"path": "payload.json", "content": scenario.content.replace("\\u0049", "", 1)}
+    assert write_content_error(scenario.content, exact) is None
+    assert write_content_error(scenario.content, {"content": scenario.content.rstrip("\n")}) is None
+    assert write_content_error(scenario.content, dropped) == "the model changed the protected write content"
+    assert write_content_error(scenario.content, {"path": "payload.json"}) is not None
+    assert write_content_error(None, dropped) is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"content": ""},
+        {"content": "x", "required_tools": ["edit"]},
+        {"content": "x", "oracle": "blocked-read", "required_tools": ["read"]},
+    ],
+    ids=["empty", "edit-tool", "other-oracle"],
+)
+def test_the_catalog_rejects_content_outside_one_pinned_write(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        load_catalog_data({"schema": CATALOG_SCHEMA, "scenarios": [_row(**overrides)]})
