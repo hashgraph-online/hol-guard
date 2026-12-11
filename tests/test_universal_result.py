@@ -6,6 +6,9 @@ import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
+from codex_plugin_scanner import universal_result
 from codex_plugin_scanner.models import (
     CategoryResult,
     CheckResult,
@@ -133,7 +136,18 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
     assert "incomplete_integration" not in universal["decision"]["reasonCodes"]
 
 
-def test_universal_gate_uses_unsuppressed_findings() -> None:
+@pytest.mark.parametrize("missing_analyzer", [False, True])
+@pytest.mark.parametrize("score_version", [SECURITY_SCORE_VERSION, "security-score.test-next"])
+def test_universal_gate_uses_unsuppressed_findings(
+    missing_analyzer: bool, score_version: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if score_version != SECURITY_SCORE_VERSION:
+        monkeypatch.setattr(universal_result, "SECURITY_SCORE_VERSION", score_version)
+        monkeypatch.setattr(
+            universal_result,
+            "SCORE_DIMENSION_WEIGHTS",
+            {name: 100 if name == "packageProtocolConformance" else 0 for name in SCORE_DIMENSION_WEIGHTS},
+        )
     finding = Finding(
         rule_id="SEC-CRITICAL",
         severity=Severity.CRITICAL,
@@ -154,17 +168,32 @@ def test_universal_gate_uses_unsuppressed_findings() -> None:
         raw_result,
         score=100,
         grade="A",
+        categories=(
+            CategoryResult(
+                name="Best Practices",
+                checks=(CheckResult(name="README found", passed=True, points=100, max_points=100, message="Found"),),
+            ),
+        ),
         findings=(),
         severity_counts=build_severity_counts(()),
+        integrations=(IntegrationResult("optional", "unavailable", "Not installed"),) if missing_analyzer else (),
     )
+
+    control = build_json_payload(filtered_result, source_revision="fixture-revision", now=TEST_NOW)["universal"]
+    assert control["decision"]["weightedScore"] > 0
+    assert control["decision"]["safetyGate"] == ("review" if missing_analyzer else "pass")
 
     universal = build_json_payload(
         filtered_result,
         security_result=raw_result,
+        source_revision="fixture-revision",
         now=TEST_NOW,
     )["universal"]
-    assert universal["decision"]["safetyGate"] == "blocked"
-    assert "repository_policy_applied" in universal["decision"]["reasonCodes"]
+    decision = universal["decision"]
+    assert decision["scoreVersion"] == score_version
+    assert decision["weightedScore"] == 0
+    assert decision["safetyGate"] == decision["tier"] == "blocked"
+    assert {"critical_finding", "repository_policy_applied"} <= set(decision["reasonCodes"])
 
 
 def test_universal_gate_downgrades_failed_verification() -> None:
