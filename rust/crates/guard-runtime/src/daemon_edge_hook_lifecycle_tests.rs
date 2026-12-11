@@ -10,6 +10,82 @@ fn object(value: Value) -> Map<String, Value> {
 }
 
 #[test]
+fn a_keyless_permission_reply_requires_an_uncontested_absence_of_notices() {
+    use crate::hook_authority_state_op::claude_permission_without_notice;
+
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("guard.db");
+    let no_notice = |session| claude_permission_without_notice(&path, session);
+    assert!(no_notice(None));
+    assert!(!no_notice(Some("session")));
+
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer
+        .execute_batch("create table sync_state (state_key text primary key);")
+        .unwrap();
+    assert!(no_notice(Some("session")));
+
+    writer
+        .execute_batch(
+            "BEGIN IMMEDIATE;
+             insert into sync_state values ('claude_permission_notice:session:tool');",
+        )
+        .unwrap();
+    assert!(!no_notice(Some("session")));
+    writer.execute_batch("COMMIT").unwrap();
+    assert!(!no_notice(Some("session")));
+    assert!(no_notice(Some("another")));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_permission_request_without_a_notice_does_not_start_the_library_worker() {
+    use crate::daemon_edge::reads::{NativeReads, ReadConfig, HANDSHAKE_SCHEMA};
+
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("guard.db");
+    rusqlite::Connection::open(&store)
+        .unwrap()
+        .execute_batch("create table sync_state (state_key text primary key);")
+        .unwrap();
+    let marker = home.path().join("worker-started");
+    let config = ReadConfig::from_line(
+        &serde_json::to_vec(&json!({
+            "schema": HANDSHAKE_SCHEMA,
+            "auth_token": "lifecycle-test",
+            "guard_home": home.path(),
+            "store_path": store,
+            "source": "default",
+            "busy_timeout_ms": 1000,
+            "cli_command": ["/bin/sh", "-c", "touch \"$1\"", "sh", marker],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let reads = NativeReads::new(None);
+    let hook = super::Hook {
+        config: &config,
+        reads: &reads,
+        port: 4781,
+        daemon_pid: 0,
+        path: "/v1/hooks/claude-code",
+        query: "",
+        harness: "claude-code",
+    };
+    let expires = super::super::hook_scheduler::shared().now() + 5.0;
+    assert_eq!(
+        hook.lifecycle(
+            "claude-code",
+            "PermissionRequest",
+            &object(json!({"session_id": "session", "tool_name": "Bash"})),
+            expires,
+        ),
+        fallback(PERMISSION_REQUEST)
+    );
+    assert!(!marker.exists());
+}
+
+#[test]
 fn the_daemon_retains_the_permission_event_label_without_deciding_it() {
     for (harness, event) in [
         ("copilot", "copilotPermissionRequest"),

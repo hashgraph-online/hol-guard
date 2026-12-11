@@ -13,6 +13,7 @@
 //! own library operation, so a timed-out daemon call cannot write after the
 //! coordinator releases the first lock.
 
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use guard_contracts::{HookAuthorityStateRequestV1, HOOK_AUTHORITY_STATE_REQUEST_SCHEMA};
@@ -92,6 +93,14 @@ fn fallback(op: &str) -> Option<Value> {
     }
 }
 
+fn session_id(payload: &Map<String, Value>) -> Option<&str> {
+    payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(py_strip)
+        .filter(|value| !value.is_empty())
+}
+
 /// The op's request, as `hook_authority_state` built it.
 pub(super) fn request(
     store_path: &str,
@@ -121,12 +130,7 @@ pub(super) fn request(
         }
     }
     // `_optional_string(payload.get("session_id"))`.
-    if let Some(session_id) = payload
-        .get("session_id")
-        .and_then(Value::as_str)
-        .map(py_strip)
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(session_id) = session_id(payload) {
         fields.insert("session_id".to_owned(), session_id.into());
     }
     let recorded: Map<String, Value> = LIFECYCLE_FIELDS
@@ -240,6 +244,14 @@ impl Hook<'_> {
                 return self.settle_question(payload, expires);
             }
             if let Some(op) = claude_op(event, payload) {
+                if op == PERMISSION_REQUEST
+                    && crate::hook_authority_state_op::claude_permission_without_notice(
+                        Path::new(&self.config.store_path),
+                        session_id(payload),
+                    )
+                {
+                    return fallback(op);
+                }
                 return self
                     .authority_state(op, payload, expires)
                     .and_then(|reply| reply.get("harness_response").cloned())
