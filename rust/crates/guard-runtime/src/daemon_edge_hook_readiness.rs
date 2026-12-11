@@ -96,7 +96,10 @@ impl Hook<'_> {
 
     fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
         #[cfg(unix)]
-        let args = json!({ "workspace": workspace, "readiness_proof_version": 1 });
+        let args = json!({
+            "workspace": workspace,
+            "readiness_proof_version": super::library::readiness::PROOF_VERSION,
+        });
         #[cfg(not(unix))]
         let args = json!({ "workspace": workspace });
         self.call_within(

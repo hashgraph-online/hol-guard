@@ -10,6 +10,7 @@ use crate::hook_direct_readiness::{self, Proof};
 
 const MAX_WORKSPACE_PROOFS: usize = 64;
 const PROBE_WAIT: Duration = Duration::from_millis(100);
+pub(in crate::daemon_edge) const PROOF_VERSION: u64 = 1;
 
 pub(super) fn record(resident: &Resident, workspace: &str, result: Option<&Value>) {
     let proof = result.and_then(proof_from_reply);

@@ -246,7 +246,10 @@ fn call_resident_once(
     };
     let answer = answer.as_deref().map(decode);
     #[cfg(unix)]
-    if name == "hook.ready" {
+    if name == "hook.ready"
+        && args.get("readiness_proof_version").and_then(Value::as_u64)
+            == Some(readiness::PROOF_VERSION)
+    {
         if let Some(workspace) = args.get("workspace").and_then(Value::as_str) {
             readiness::record(
                 &resident,

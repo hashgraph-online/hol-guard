@@ -17,6 +17,9 @@ fn old_and_malformed_readiness_replies_cannot_prime_the_probe() {
     let mut malformed = reply(1);
     malformed["direct_lane_proof"]["policy_digest"] = json!("invalid");
     assert!(proof_from_reply(&malformed).is_none());
+    let mut malformed = reply(1);
+    malformed["direct_lane_proof"]["publication"] = json!("invalid");
+    assert!(proof_from_reply(&malformed).is_none());
     assert!(proof_from_reply(&reply(0)).is_none());
     assert!(proof_from_reply(&reply(1)).is_some());
 }
@@ -47,7 +50,7 @@ fn readiness_uses_an_exact_workspace_and_the_child_that_prepared_it() {
         call_resident_within(
             &config,
             "hook.ready",
-            json!({"workspace": "/work"}),
+            json!({"workspace": "/work", "readiness_proof_version": PROOF_VERSION}),
             Duration::from_secs(5),
         )
     };
