@@ -10,10 +10,15 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.cli.commands_support_hook_payload_loader import load_hook_payload, read_stdin_text
+from codex_plugin_scanner.guard.cli.commands_support_hook_payload_loader import (
+    load_hook_payload,
+    read_hook_payload_text,
+    read_stdin_text,
+)
 
 _PAYLOAD = {"hook_event_name": "PreToolUse", "tool_input": {"file_path": "C:/Users/zoë/café.txt"}}
 
@@ -51,3 +56,12 @@ def test_fallback_hook_payload_loader_decodes_utf8(monkeypatch: pytest.MonkeyPat
     payload = load_hook_payload(None)
 
     assert payload == _PAYLOAD
+
+
+def test_fallback_decodes_the_same_captured_file_contents(tmp_path: Path) -> None:
+    path = tmp_path / "hook.json"
+    path.write_text(json.dumps(_PAYLOAD, ensure_ascii=False), encoding="utf-8")
+    captured_text = read_hook_payload_text(str(path))
+    path.write_text("{}", encoding="utf-8")
+
+    assert load_hook_payload(str(path), captured_text=captured_text) == _PAYLOAD

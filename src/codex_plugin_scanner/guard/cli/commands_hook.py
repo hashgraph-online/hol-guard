@@ -5,17 +5,17 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..native_payload_facts import native_cli_hook_input
 from ._commands_shared import *
 from .commands_hook_native_authority import route_native_hook
 from .commands_support_hook_payload import _load_hook_payload
-from .commands_support_hook_payload_loader import read_stdin_text
+from .commands_support_hook_payload_loader import read_hook_payload_text
 
 if TYPE_CHECKING:
     import argparse
+    from pathlib import Path
     from typing import TextIO
 
     from ..config import GuardConfig
@@ -49,16 +49,11 @@ def _run_guard_hook_command(
     else:
         args.harness = resolve_runtime_hook_harness(args.harness)
     event_file = getattr(args, "event_file", None)
-    if not event_file and input_text is None:
-        input_text, _ = read_stdin_text()
+    captured_text = read_hook_payload_text(event_file, input_text=input_text)
     started_at = time.monotonic()
-    native_input = native_cli_hook_input(
-        event_file=Path(event_file) if event_file else None,
-        raw_text=input_text,
-        started_at=started_at,
-    )
+    native_input = native_cli_hook_input(raw_text=captured_text, started_at=started_at)
     if native_input is None:
-        payload = _load_hook_payload(event_file, input_text=input_text, harness=args.harness, normalize=False)
+        payload = _load_hook_payload(event_file, captured_text=captured_text, harness=args.harness, normalize=False)
         admission = None
     else:
         payload, admission = native_input

@@ -1,13 +1,10 @@
-//! Read and admit an explicit hook CLI request before the review starts.
+//! Decode and admit the CLI's captured hook input before the review starts.
 
-use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_env_stamp::HOOK_EXECUTION_ENVIRONMENT_KEY;
 use crate::hook_payload_facts_op::{
     cli_admission_result, cli_environment_projection, CLI_EVENT_KEYS, HINT_MILLISECONDS,
@@ -23,15 +20,8 @@ const MAX_REQUEST_BYTES: usize = 2 * MAX_PAYLOAD_BYTES + 512 * 1024;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
-    source: Source,
+    payload_json: String,
     execution_environment_inputs: Option<Value>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
-enum Source {
-    Stdin(String),
-    File(PathBuf),
 }
 
 pub(crate) fn run(input: impl Read) -> Result<Value, String> {
@@ -45,17 +35,10 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
     }
     let request: Request =
         serde_json::from_slice(&packet).map_err(|_| "hook_cli_input_request_invalid".to_owned())?;
-    let (raw, trim_stdin) = match request.source {
-        Source::Stdin(text) => (text, true),
-        Source::File(path) => match read_file(&path) {
-            Ok(text) => (text, false),
-            Err(input_error) => return Ok(json!({ "input_error": input_error })),
-        },
-    };
-    if raw.len() > MAX_PAYLOAD_BYTES {
+    let text = request.payload_json.as_str();
+    if text.len() > MAX_PAYLOAD_BYTES {
         return Ok(json!({ "input_error": "too_large" }));
     }
-    let text = if trim_stdin { py_strip(&raw) } else { &raw };
     let (parsed, mapped) = if text.is_empty() {
         (PyVal::Null, false)
     } else {
@@ -102,31 +85,15 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
     Ok(answer)
 }
 
-fn read_file(path: &Path) -> Result<String, &'static str> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| {
-            file.take((MAX_PAYLOAD_BYTES + 1) as u64)
-                .read_to_end(&mut bytes)
-        })
-        .map_err(|_| "unreadable")?;
-    if bytes.len() > MAX_PAYLOAD_BYTES {
-        return Err("too_large");
-    }
-    String::from_utf8(bytes).map_err(|_| "invalid")
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
 
     #[test]
     fn admits_the_raw_input_with_the_same_budget_and_event_precedence() {
         let raw = r#"{"event":"afterReadFile","event":"beforeShellExecution","hook_event_name":"Stop","guard_remaining_seconds":NaN,"guard_remaining_ms":800,"tool_input":{"text":"caf\u00e9"}}"#;
         let request = json!({
-            "source": { "kind": "stdin", "value": raw },
+            "payload_json": raw,
             "execution_environment_inputs": { "PATH": "/usr/bin" },
         });
         let response = run(request.to_string().as_bytes()).unwrap();
@@ -137,14 +104,11 @@ mod tests {
     }
 
     #[test]
-    fn admits_a_file_and_keeps_an_existing_environment() {
-        let root = tempfile::tempdir().unwrap();
-        let file = root.path().join("hook.json");
+    fn admits_a_capture_and_keeps_an_existing_environment() {
         let raw =
             r#"{"hook_event_name":"PreToolUse","guard_execution_environment":{"path":"/bin"}}"#;
-        fs::write(&file, raw).unwrap();
-        let request = json!({
-            "source": { "kind": "file", "value": file },
+        let mut request = json!({
+            "payload_json": raw,
             "execution_environment_inputs": { "PATH": "/usr/bin" },
         });
         let response = run(request.to_string().as_bytes()).unwrap();
@@ -154,7 +118,7 @@ mod tests {
         );
         assert!(response.get("execution_environment").is_none());
 
-        fs::write(file, "{").unwrap();
+        request["payload_json"] = json!("{");
         let unreadable_input = run(request.to_string().as_bytes()).unwrap();
         assert_eq!(unreadable_input["input_error"], "invalid");
     }

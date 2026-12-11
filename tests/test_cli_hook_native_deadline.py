@@ -156,18 +156,18 @@ def test_cli_input_returns_payload_and_admission_together(monkeypatch):
 
     def answer(feature, command, request, **kwargs):
         assert (feature, command) == ("native-hook-cli-input-v1", "hook-cli-input")
-        assert kwargs["deadline"] == start + 10.0
+        assert kwargs["deadline"] == start + 1.0
         encoded = request()
         assert isinstance(encoded, str)
         packet = json.loads(encoded)
-        assert packet["source"] == {"kind": "stdin", "value": raw}
+        assert packet["payload_json"] == raw
         inputs = packet["execution_environment_inputs"]
         assert "HOOK_FIXTURE_PRIVATE" not in inputs
         assert inputs["GIT_CONFIG_VALUE_0"] == ""
         return {"event_name": "PreToolUse", "budget_seconds": 0.75, "payload": json.loads(raw)}
 
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
-    assert native_cli_hook_input(event_file=None, raw_text=raw, started_at=start) == (
+    assert native_cli_hook_input(raw_text=raw, started_at=start) == (
         json.loads(raw),
         ("PreToolUse", 100.75, None),
     )
@@ -178,6 +178,22 @@ def test_cli_input_fallback_uses_the_existing_admission_window(monkeypatch, curr
     monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: current_time)
 
-    result = native_cli_hook_input(event_file=None, raw_text="{}", started_at=100.0)
+    result = native_cli_hook_input(raw_text="{}", started_at=100.0)
 
     assert result == (({}, ("PreToolUse", 110.0, None)) if current_time >= 110.0 else None)
+
+
+def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monkeypatch):
+    raw = r'{"hook_event_name":"PostToolUse","guard_remain\u0069ng_ms":300}'
+
+    def answer(_feature, _command, _request, **kwargs):
+        assert kwargs["deadline"] == 100.3
+        return None
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 100.4)
+
+    assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
+        json.loads(raw),
+        (None, 100.3, None),
+    )

@@ -144,10 +144,7 @@ def native_hook_facts(
     return NativePayloadFacts(event, command_only, command, tool_name, launch_target, artifact_id)
 
 
-def native_cli_hook_admission(
-    payload: Mapping[str, object], *, started_at: float, capture_environment: bool = False
-) -> CliAdmission:
-    """Read CLI admission facts before a resident is necessarily available."""
+def _cli_admission_wire(payload: Mapping[str, object]) -> tuple[dict[str, object], float]:
     wire: dict[str, object] = {key: value for key in _HOOK_EVENT_KEYS if isinstance(value := payload.get(key), str)}
     transport_seconds = None
     for key, scale in _HOOK_BUDGET_SCALES:
@@ -164,8 +161,16 @@ def native_cli_hook_admission(
             transport_seconds = min(scale * _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS, value) / scale
     if transport_seconds is None:
         transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    return wire, transport_seconds
+
+
+def native_cli_hook_admission(
+    payload: Mapping[str, object], *, started_at: float, capture_environment: bool = False
+) -> CliAdmission:
+    """Read CLI admission facts before a resident is necessarily available."""
     from .hook_execution_environment import cli_hook_environment_inputs
 
+    wire, transport_seconds = _cli_admission_wire(payload)
     environment_identity: dict[str, object] = {}
 
     def with_environment(features: tuple[str, ...]) -> Mapping[str, object] | str:
@@ -196,22 +201,27 @@ def native_cli_hook_admission(
     return _cli_admission_answer(facts, started_at, environment_identity)
 
 
-def native_cli_hook_input(
-    *, event_file: Path | None, raw_text: str | None, started_at: float
-) -> tuple[dict[str, object], CliAdmission] | None:
-    """Read and admit the hook in one native call when the executable supports it."""
+def native_cli_hook_input(*, raw_text: str, started_at: float) -> tuple[dict[str, object], CliAdmission] | None:
+    """Decode and admit the captured hook within the caller's lookup budget."""
     from .hook_execution_environment import cli_hook_environment_inputs
 
-    source = (
-        {"kind": "file", "value": str(event_file.absolute())}
-        if event_file is not None
-        else {"kind": "stdin", "value": raw_text or ""}
-    )
+    transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    hinted_payload = None
+    # The transport deadline must already apply to capability lookup. A JSON
+    # escape can spell a hint key without that key appearing verbatim.
+    if any(f'"{key}"' in raw_text for key, _scale in _HOOK_BUDGET_SCALES) or r"\u" in raw_text:
+        try:
+            candidate = cast("object", json.loads(raw_text))
+        except (ValueError, RecursionError):
+            return None
+        if isinstance(candidate, dict):
+            hinted_payload = cast("dict[str, object]", candidate)
+            _, transport_seconds = _cli_admission_wire(hinted_payload)
     identity: dict[str, object] = {}
 
     def request() -> Mapping[str, object] | str | None:
         capture = cli_hook_environment_inputs()
-        wire: dict[str, object] = {"source": source}
+        wire: dict[str, object] = {"payload_json": raw_text}
         if capture is not None:
             inputs, captured = capture
             if len(json.dumps(inputs)) <= _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES:
@@ -223,7 +233,7 @@ def native_cli_hook_input(
         except UnicodeEncodeError:
             return None
 
-    deadline = started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    deadline = started_at + transport_seconds
     facts = runtime_answer(
         _CLI_INPUT_FEATURE,
         "hook-cli-input",
@@ -235,6 +245,8 @@ def native_cli_hook_input(
         if time.monotonic() >= deadline:
             # The caller cannot inspect the input again after its admission
             # window. An unknown event takes the deciding fail-closed shape.
+            if hinted_payload is not None:
+                return hinted_payload, (None, deadline, None)
             return {}, ("PreToolUse", deadline, None)
         return None
     payload = facts.get("payload")
