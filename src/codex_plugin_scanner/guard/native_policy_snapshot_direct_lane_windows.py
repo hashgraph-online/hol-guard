@@ -60,10 +60,18 @@ class WindowsAckPublication:
         target: tuple[int, str] | None,
         *,
         publication: str | None = None,
+        previous_publication: str | None = None,
         deadline_monotonic: float | None = None,
     ) -> None:
         if publication is not None:
-            self._withdraw_evidence(guard_home, path, publication, deadline_monotonic=deadline_monotonic)
+            from .native_policy_snapshot_constants import NativePolicySnapshotError
+
+            try:
+                self._withdraw_evidence(guard_home, path, publication, deadline_monotonic=deadline_monotonic)
+            except NativePolicySnapshotError as error:
+                if previous_publication is None or str(error) != "direct_hook_evidence_consumer_stale":
+                    raise
+                self._withdraw_evidence(guard_home, path, previous_publication, deadline_monotonic=deadline_monotonic)
             return
         if self._attempted is None and self._written is None:
             if target is not None:

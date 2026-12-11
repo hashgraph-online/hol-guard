@@ -84,10 +84,16 @@ impl PolicySnapshotStore {
             .map_err(|_| STALE.to_owned())?
             .clone();
         let Some(binding) = binding.filter(|current| current.evidence_consumer.is_some()) else {
-            return if withdraw.is_some() {
-                Err(STALE.to_owned())
+            if withdraw.is_none() {
+                return mutate();
+            }
+            // A publication can lose its reply before it reaches this
+            // resident. The candidate drain still checks the generation and
+            // seals legacy producers before confirming shutdown.
+            return if self.windows_ack_missing() {
+                Ok(serde_json::json!({ "deleted": true }))
             } else {
-                mutate()
+                Err(STALE.to_owned())
             };
         };
         let mut state = binding
@@ -146,4 +152,33 @@ fn matches_binding(ack: &DirectLaneAckV1, binding: &DirectLaneBinding) -> bool {
     ack.generation == binding.generation
         && ack.policy_digest == binding.policy_digest
         && ack.evidence_consumer == binding.evidence_consumer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy_store::tests::{install_test_key, test_root};
+
+    #[test]
+    fn unaccepted_publication_can_withdraw_only_if_no_ack_exists() {
+        let root = test_root("windows-absent-evidence-ack");
+        install_test_key(&root, 9);
+        let store = PolicySnapshotStore::new(&root, &"a".repeat(64)).unwrap();
+        let publication = "b".repeat(32);
+        let withdraw = || {
+            store.mutate_windows_evidence_ack(None, false, Some(&publication), || {
+                panic!("an unaccepted publication cannot delete an ACK")
+            })
+        };
+
+        assert_eq!(withdraw().unwrap(), serde_json::json!({ "deleted": true }));
+        let directory = root.join(super::super::DIRECT_LANE_ACK_DIRECTORY);
+        std::fs::create_dir(&directory).unwrap();
+        let ack = directory.join(super::super::DIRECT_LANE_ACK_FILE_NAME);
+        std::fs::write(&ack, b"unverified ACK").unwrap();
+        assert_eq!(withdraw().unwrap_err(), STALE);
+        assert!(ack.exists());
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

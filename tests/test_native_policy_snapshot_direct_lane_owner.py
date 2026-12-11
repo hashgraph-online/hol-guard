@@ -313,10 +313,10 @@ def test_windows_evidence_withdrawal_uses_the_unconfirmed_publication(
 
     from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as lane
 
-    recorded: list[tuple[str, float]] = []
+    recorded: list[tuple[str, str | None, float]] = []
 
-    def withdraw(_home, _path, _target, *, publication, deadline_monotonic):
-        recorded.append((publication, deadline_monotonic))
+    def withdraw(_home, _path, _target, *, publication, previous_publication, deadline_monotonic):
+        recorded.append((publication, previous_publication, deadline_monotonic))
 
     publisher = _Publisher(tmp_path, 3)
     publisher._record_direct_evidence_consumer((17, "a" * 32))
@@ -325,7 +325,7 @@ def test_windows_evidence_withdrawal_uses_the_unconfirmed_publication(
     monkeypatch.setattr(lane, "WindowsAckPublication", lambda: SimpleNamespace(withdraw=withdraw))
     deadline = time.monotonic() + 1
     assert publisher._quiesce_windows_evidence_ack(deadline_monotonic=deadline)
-    assert recorded == [("b" * 32, deadline)]
+    assert recorded == [("b" * 32, "a" * 32, deadline)]
 
 
 def test_windows_evidence_shutdown_respects_the_ack_lock_deadline(tmp_path: Path) -> None:
@@ -354,7 +354,7 @@ def test_windows_evidence_shutdown_retries_before_stopping_after_withdrawal_fail
     attempts: list[str] = []
     stopped: list[bool] = []
 
-    def withdraw(_home, _path, _target, *, publication, deadline_monotonic):
+    def withdraw(_home, _path, _target, *, publication, previous_publication, deadline_monotonic):
         attempts.append(publication)
         if len(attempts) == 1:
             raise RuntimeError("fixture resident refused withdrawal")
