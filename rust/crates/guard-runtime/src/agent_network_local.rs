@@ -89,6 +89,16 @@ impl Drop for State {
 struct ContextProposal {
     package: AgentNetworkContextPackageV1,
     state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verified_source: Option<VerifiedContextSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifiedContextSource {
+    network_id: String,
+    sender_key_id: String,
+    ciphertext_digest: String,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -1,9 +1,19 @@
 use super::core::{gate, load, save};
+#[cfg(feature = "agent_network_mls")]
+use super::delivery::bounded_ascii;
+#[cfg(feature = "agent_network_mls")]
+use super::mls_lifecycle::{decode, encode, network_mut, restore_group};
 use super::*;
+#[cfg(feature = "agent_network_mls")]
+use crate::agent_network_mls::decrypt_application;
 
 pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
+    }
+    #[cfg(feature = "agent_network_mls")]
+    if body.get("mls_ciphertext").is_some() {
+        return quarantine_context(home, body);
     }
     let package: AgentNetworkContextPackageV1 = match serde_json::from_value(body.clone()) {
         Ok(value) => value,
@@ -16,7 +26,7 @@ pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
-    let (status, response, changed) = record_context(&mut state, package);
+    let (status, response, changed) = record_context(&mut state, package, None);
     if changed {
         if let Err(error) = save(home, &state) {
             return (500, json!({"error":error}));
@@ -28,6 +38,7 @@ pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
 pub(super) fn record_context(
     state: &mut State,
     package: AgentNetworkContextPackageV1,
+    verified_source: Option<VerifiedContextSource>,
 ) -> (u16, Value, bool) {
     let now = chrono::Utc::now();
     if !context_is_current(&package, now) {
@@ -38,7 +49,7 @@ pub(super) fn record_context(
         .iter()
         .find(|item| item.package.package_id == package.package_id)
     {
-        if existing.package != package {
+        if existing.package != package || existing.verified_source != verified_source {
             return (409, json!({"error":"context_package_conflict"}), false);
         }
         return (
@@ -57,6 +68,7 @@ pub(super) fn record_context(
     state.context_proposals.push(ContextProposal {
         package,
         state: "quarantined".into(),
+        verified_source,
     });
     (
         202,
@@ -80,4 +92,76 @@ pub(crate) fn list_context(home: &Path) -> (u16, Value) {
         200,
         json!({"items":load(home).context_proposals,"plaintext":false}),
     )
+}
+
+/// Stage one authenticated peer proposal and its MLS receive state together.
+/// The local caller has already passed the Network gate. The result is a
+/// quarantine receipt and can never admit CIGAR evidence or execute work.
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
+    let invalid = || (400, json!({"error":"validation_failed"}));
+    if !body.as_object().is_some_and(|body| body.len() == 3) {
+        return invalid();
+    }
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
+        return invalid();
+    };
+    let Some(sender_key_id) = bounded_ascii(body.get("sender_key_id"), 256) else {
+        return invalid();
+    };
+    let Some(ciphertext) = decode(body.get("mls_ciphertext"), 128 * 1024) else {
+        return invalid();
+    };
+    let source = VerifiedContextSource {
+        network_id,
+        sender_key_id,
+        ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
+    };
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    let mut group = match restore_group(&state, &source.network_id) {
+        Ok(group) => group,
+        Err(answer) => return answer,
+    };
+    let sender = source.sender_key_id.as_bytes();
+    if group.require_active().is_err() || !group.contains_peer(sender) {
+        return (403, json!({"error":"network_mls_sender_unavailable"}));
+    }
+    if let Some(record) = state.context_proposals.iter().find(|record| {
+        record.verified_source.as_ref() == Some(&source)
+            && context_is_current(&record.package, chrono::Utc::now())
+    }) {
+        return (
+            202,
+            json!({"package_id":record.package.package_id,"state":record.state,"deduplicated":true}),
+        );
+    }
+    let Ok(plaintext) = decrypt_application(&mut group, &ciphertext, Some(sender)) else {
+        return (403, json!({"error":"network_mls_context_unverified"}));
+    };
+    let plaintext = Zeroizing::new(plaintext);
+    let Ok(package) = serde_json::from_slice::<AgentNetworkContextPackageV1>(&plaintext) else {
+        return invalid();
+    };
+    if package.validate().is_err() {
+        return invalid();
+    }
+    let network_id = source.network_id.clone();
+    let (status, response, changed) = record_context(&mut state, package, Some(source));
+    if !changed {
+        return (status, response);
+    }
+    let Ok(snapshot) = group.snapshot() else {
+        return (500, json!({"error":"network_mls_snapshot_failed"}));
+    };
+    let Some(network) = network_mut(&mut state, &network_id) else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    network.mls_snapshot = Some(encode(&snapshot));
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (status, response)
 }
