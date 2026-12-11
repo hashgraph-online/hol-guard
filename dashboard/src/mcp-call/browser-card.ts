@@ -242,14 +242,14 @@ export function browserSiteLabel(origin: string | null): string | null {
 
 export function explainBrowserCard(
   card: GuardBrowserCardV1,
-  context: { connector: string; input: Record<string, unknown> | null },
+  context: { connector: string; input: Record<string, unknown> | null; inputUnread?: boolean },
 ): McpCallBody {
   const { title, effect } = VERBS[card.verb];
   const { input } = context;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...fact("On", card.detail.element_preview, "browser_element"),
-    ...cookieFacts(card.verb, input, card.site.origin),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true),
     ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),

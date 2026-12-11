@@ -67,3 +67,14 @@ assert(
 );
 
 console.log("browser-cookie-scope tests passed");
+
+const cline = cookieFacts("cookie_write", { server_name: "playwright", tool_name: "browser_cookie_set", arguments: { name: "sid", domain: "bank.example.test" } }, null);
+assert(value(cline, "browser_cookie_names") === "sid" && value(cline, "browser_cookie_sites") === "bank.example.test", "T-BCK-16: a Cline call's own arguments are read");
+const cdp = cookieFacts("cookie_write", { method: "Network.setCookie", params: { name: "sid", domain: "bank.example.test", value: "x" } }, null);
+assert(value(cdp, "browser_cookie_names") === "sid" && value(cdp, "browser_cookie_sites") === "bank.example.test", "T-BCK-17: a CDP call's params are read");
+const unread = cookieFacts("cookie_read", null, null, true);
+assert(unread.length === 1 && value(unread, "browser_cookie_sites") !== NO_COOKIE_SITE && /could not read/.test(value(unread, "browser_cookie_sites") ?? ""), "T-BCK-18: unread input is an unknown scope, not no site");
+const long = (c: string) => c.repeat(70);
+const odds = cookieFacts("cookie_read", { cookies: ["a", "b", "c", "d"].map((c) => ({ name: long(c) })) }, null);
+assert(value(odds, "browser_cookie_names") === "4 cookies with unusual names", "T-BCK-19: distinct unusual names keep their count");
+assert(!/aaaa/.test(JSON.stringify(odds)), "T-BCK-20: unusual names are never shown");

@@ -1,3 +1,4 @@
+import { driverArguments } from "../browser-call/browser-files";
 import type { GuardBrowserVerbV1 } from "../guard-types";
 import type { McpFact } from "./mcp-call-types";
 
@@ -20,6 +21,7 @@ const HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
 const SHOWN = 3;
 const WIDE_SUFFIX = " and its subdomains";
 export const NO_COOKIE_SITE = "None named, so it may cover every site";
+export const UNREAD_COOKIE_SITE = "Guard could not read which sites, so treat it as every site";
 export const UNUSUAL_COOKIE_NAME = "a cookie with an unusual name";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -32,8 +34,16 @@ function list(value: unknown): unknown[] {
 }
 
 function cookieName(value: unknown): string | null {
-  if (typeof value !== "string" || value.length === 0) return null;
-  return COOKIE_NAME.test(value) ? value : UNUSUAL_COOKIE_NAME;
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/** Names to show: plain names as they are, and unusual ones only as a count, never as text. */
+function nameItems(names: string[]): string[] {
+  const unique = [...new Set(names)];
+  const plain = unique.filter((name) => COOKIE_NAME.test(name));
+  const unusual = unique.length - plain.length;
+  if (unusual === 0) return plain;
+  return [...plain, unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`];
 }
 
 /** A cookie domain as a host. A leading dot also covers the subdomains. */
@@ -56,8 +66,7 @@ function urlSite(value: unknown): string | null {
   }
 }
 
-function joined(values: string[]): string {
-  const unique = [...new Set(values)];
+function joined(values: string[], unique = [...new Set(values)]): string {
   const more = unique.length - SHOWN;
   const shown = unique.slice(0, SHOWN).join(", ");
   return more > 0 ? `${shown} and ${more} more` : shown;
@@ -68,14 +77,27 @@ function pageHost(origin: string | null): string | null {
   return origin === null ? null : urlSite(origin);
 }
 
-/** The cookies and sites a cookie step names, as facts for the card. */
+/** The tool's own arguments: a Cline wrapper's `arguments`, or a CDP call's `params`, as Core reads them. */
+function cookieInput(input: Record<string, unknown>): Record<string, unknown> {
+  const inner = driverArguments(input) ?? input;
+  return typeof inner.method === "string" && isRecord(inner.params) ? inner.params : inner;
+}
+
+/**
+ * The cookies and sites a cookie step names, as facts for the card.
+ * `unread` is true when the call has input the dashboard does not decode, such as JSON text:
+ * the scope is then unknown, not empty.
+ */
 export function cookieFacts(
   verb: GuardBrowserVerbV1,
-  input: Record<string, unknown> | null,
+  record: Record<string, unknown> | null,
   origin: string | null,
+  unread = false,
 ): McpFact[] {
   if (!COOKIE_VERBS.has(verb)) return [];
-  const entries = [input ?? {}, ...list(input?.cookies).filter(isRecord)];
+  if (unread) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
+  const input = cookieInput(record ?? {});
+  const entries = [input, ...list(input.cookies).filter(isRecord)];
   const names: string[] = [];
   const sites: string[] = [];
   for (const entry of entries) {
@@ -93,8 +115,10 @@ export function cookieFacts(
     }
   }
   const facts: McpFact[] = [];
-  if (names.length > 0) {
-    facts.push({ label: names.length > 1 ? "Cookies" : "Cookie", value: joined(names), key: "browser_cookie_names" });
+  const items = nameItems(names);
+  if (items.length > 0) {
+    const many = items.length > 1 || /^\d+ cookies/.test(items[0]);
+    facts.push({ label: many ? "Cookies" : "Cookie", value: joined(items, items), key: "browser_cookie_names" });
   }
   facts.push({ label: "Cookie site", value: siteText(sites, pageHost(origin)), key: "browser_cookie_sites" });
   return facts;
