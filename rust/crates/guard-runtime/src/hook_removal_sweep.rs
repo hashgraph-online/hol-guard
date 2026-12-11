@@ -487,6 +487,8 @@ fn write_temporary(
 mod backup;
 #[path = "hook_removal_plan.rs"]
 mod plan;
+#[path = "hook_removal_progress.rs"]
+pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]
 mod scoped;
 

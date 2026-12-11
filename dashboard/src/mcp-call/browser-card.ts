@@ -183,9 +183,28 @@ const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, p
  * Unlike a tool read by its name, Guard knows what a profiled browser step
  * does, so the note says it plainly and is worded for the site it acts on.
  */
-export function browserConsequence(verb: GuardBrowserVerbV1, site: string | null, hasCode = true, inputShown = true): McpConsequence {
+export function browserConsequence(
+  verb: GuardBrowserVerbV1,
+  site: string | null,
+  hasCode = true,
+  inputShown = true,
+  runsCode = false,
+): McpConsequence {
   const on = site ?? "the page";
   switch (verb) {
+    case "navigate":
+      // A `javascript:` address runs code in the open page instead of opening a new one.
+      if (runsCode) {
+        return {
+          tone: "danger",
+          text: `Runs code from the address in ${on}. Page code can read what you see there and act as you. ${ACT_AS_YOU}`,
+        };
+      }
+      // A visit carries the user's sign-in, but opening a page does not itself buy, post or change settings.
+      return {
+        tone: "care",
+        text: `Opens ${site ?? "a page"} in the browser. Where you are signed in, the site sees the visit as you.`,
+      };
     case "read":
     case "screenshot":
       return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
@@ -269,7 +288,13 @@ export function explainBrowserCard(
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(card.verb, site, code !== null, !card.detail.input_masked),
+    consequence: browserConsequence(
+      card.verb,
+      site,
+      code !== null,
+      !card.detail.input_masked,
+      card.risk_chips.includes("script_eval"),
+    ),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,

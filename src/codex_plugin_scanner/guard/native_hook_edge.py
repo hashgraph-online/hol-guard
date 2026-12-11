@@ -10,7 +10,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
+from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
+from .native_payload_facts import current_hook_execution_environment
 from .native_resident_client import (
     native_resident_client_request,
     record_native_resident_client_failure_code,
@@ -228,10 +230,8 @@ def _encode_hook_envelope(
     native_sink: bool = False,
     native_envelope: bool = False,
 ) -> bytes | None:
-    from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
-
     raw_payload = dict(payload)
-    caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, ...)
+    caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
     envelope: dict[str, object] = {
         "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
         "request_id": request_id,
@@ -277,15 +277,10 @@ def _encode_hook_envelope(
         if native_sink and not native_envelope:
             sink["native_sink"] = True
         envelope["containment_sink"] = sink
-    if execution_context_supported:
-        # Direct CLI calls capture locally; daemon workers explicitly pass
-        # None when caller context is unavailable instead of using daemon env.
-        if caller_context is ...:
-            caller_context = collect_hook_execution_environment()
-        if caller_context is not None:
-            if not isinstance(caller_context, Mapping):
-                return None
-            cast(dict[str, Any], envelope["source"])["execution_environment"] = dict(caller_context)
+    if execution_context_supported and caller_context is not None:
+        if not isinstance(caller_context, Mapping):
+            return None
+        cast(dict[str, Any], envelope["source"])["execution_environment"] = dict(caller_context)
     try:
         encoded = json.dumps(
             envelope,
@@ -417,6 +412,13 @@ def review_raw_hook_native(
         from .contained_sink_command import contained_sink_command_prefix
 
         sink_command = contained_sink_command_prefix()
+    execution_context_supported = "git-execution-context-v1" in status.capabilities.features
+    # An absent stamp belongs to a local caller. A worker can explicitly relay
+    # None when it did not receive the caller's environment.
+    if execution_context_supported and HOOK_EXECUTION_ENVIRONMENT_KEY not in payload:
+        context = current_hook_execution_environment(deadline=deadline_monotonic)
+        payload = {**payload, HOOK_EXECUTION_ENVIRONMENT_KEY: context}
+        _, deadline_budget_ms = _capture_deadline(deadline_monotonic)
     encoded = _encode_hook_envelope(
         payload=payload,
         harness=harness,
@@ -427,7 +429,7 @@ def review_raw_hook_native(
         source_ref_external_allowed=source_ref_external_allowed,
         deadline_budget_ms=deadline_budget_ms,
         snapshot=snapshot,
-        execution_context_supported="git-execution-context-v1" in status.capabilities.features,
+        execution_context_supported=execution_context_supported,
         request_id=bound_request_id,
         recording_only=observe_mode,
         local_cli_rules=local_cli_rules,

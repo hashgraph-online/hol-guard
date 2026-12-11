@@ -136,7 +136,7 @@ const call = (server: string, tool: string, input: unknown) => request(envelope(
   );
   assert(open?.title === "Open a web page", "T-APP-24: a navigate card is opening a web page");
   assert(open?.headline === "Claude Code wants to open www.example-shop.com", "T-APP-25: the headline is Core's");
-  assert(open?.effect === "act-as-you" && open?.consequence.text.includes("as if it were you"), "T-APP-26: a browser step says it acts as you");
+  assert(open?.effect === "act-as-you" && open?.consequence.text.includes("sees the visit as you"), "T-APP-26: a browser visit says the site sees it as you");
   assert(open?.facts[0]?.label === "Web page" && open?.facts[0]?.value === "https://www.example-shop.com", "T-APP-27: the site is the first row, without its path");
   assert(open?.facts.some((fact) => fact.label === "Browser" && fact.value === "Your own browser profile") === true, "T-APP-28: the browser line names the profile");
   assert(open?.queueTitle.endsWith("· Open www.example-shop.com") === true, "T-APP-29: the row names the site");

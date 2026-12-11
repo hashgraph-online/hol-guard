@@ -581,7 +581,12 @@
         "comparable": {"type": "boolean"},
         "current": {"$ref": "#/$defs/releaseDiffArtifact"},
         "baseline": {"$ref": "#/$defs/releaseDiffArtifact"},
-        "scoreChange": {"type": ["integer", "null"], "minimum": -100, "maximum": 100},
+        "scoreChange": {
+          "description": "Current minus baseline security score when artifact kind, score version, and coverage basis match. For older reports without fingerprints, both recorded coverage percentages must match.",
+          "type": ["integer", "null"],
+          "minimum": -100,
+          "maximum": 100
+        },
         "findings": {"$ref": "#/$defs/releaseDiffFindings"},
         "capabilities": {"$ref": "#/$defs/releaseDiffCapabilities"}
       }
