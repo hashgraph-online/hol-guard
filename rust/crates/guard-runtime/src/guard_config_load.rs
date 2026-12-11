@@ -97,8 +97,21 @@ pub(crate) const RESIDENT_FEATURE: &str = "guard-config-load-resident-v1";
 /// this runs, so a resident only loads the configuration of the home it
 /// serves. The reads and trust checks are the one-shot command's own.
 pub(crate) fn evaluate_resident(request: &Value) -> Result<Vec<u8>, String> {
+    let size = serde_json::to_vec(request)
+        .map_err(|_| "guard_config_request_invalid".to_owned())?
+        .len();
+    if size as u64 > MAX_REQUEST_BYTES {
+        return Err("guard_config_request_too_large".to_owned());
+    }
     let request =
         LoadRequest::deserialize(request).map_err(|_| "guard_config_request_invalid".to_owned())?;
+    if request
+        .workspace
+        .as_ref()
+        .is_some_and(|path| !path.is_absolute())
+    {
+        return Err("guard_config_resident_workspace_not_absolute".to_owned());
+    }
     respond(&request)
 }
 

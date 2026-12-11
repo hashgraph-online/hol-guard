@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,7 @@ def resident_command_answer(
     guard_home: Path,
     request: Mapping[str, object],
     deadline_monotonic: float,
+    valid_success: Callable[[Mapping[str, object]], bool],
 ) -> dict[str, Any] | None:
     """Borrow a resident matching the caller's selected runtime, if idle."""
 
@@ -76,5 +77,7 @@ def resident_command_answer(
     # A command response always says whether it succeeded; a framed resident
     # refusal is ``{"error": code}`` alone and goes back to the command.
     if not isinstance(decoded, dict) or not isinstance(decoded.get("ok"), bool):
+        return None
+    if decoded["ok"] and not valid_success(decoded):
         return None
     return decoded

@@ -6,6 +6,24 @@ const FIXTURE: &str = include_str!(concat!(
     "/../../../tests/fixtures/guard_config_parity.json"
 ));
 
+#[test]
+fn resident_rejects_oversized_requests_and_relative_workspaces() {
+    let mut request = json!({
+        "schema": SCHEMA,
+        "guard_home": std::env::temp_dir(),
+        "workspace": "project",
+    });
+    assert_eq!(
+        evaluate_resident(&request).unwrap_err(),
+        "guard_config_resident_workspace_not_absolute"
+    );
+    request["workspace"] = json!("a".repeat(MAX_REQUEST_BYTES as usize));
+    assert_eq!(
+        evaluate_resident(&request).unwrap_err(),
+        "guard_config_request_too_large"
+    );
+}
+
 fn scratch(label: &str) -> PathBuf {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().join(format!(

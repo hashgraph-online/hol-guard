@@ -149,6 +149,7 @@ def _call(
             guard_home=guard_home,
             request=json.loads(text),
             deadline_monotonic=deadline,
+            valid_success=lambda reply: _has_policy_fields(reply, publish=op == "publish"),
         )
     if response is None:
         remaining = deadline - time.monotonic()
@@ -172,15 +173,17 @@ def _call(
     if response.get("ok") is not True:
         reason = response.get("error")
         raise NativePolicySnapshotError(reason if isinstance(reason, str) and reason else _INVALID)
-    if not isinstance(response.get("policy"), dict):
-        raise NativePolicySnapshotError(_INVALID)
-    if op == "publish" and not _publication_views(response.get("views")):
+    if not _has_policy_fields(response, publish=op == "publish"):
         raise NativePolicySnapshotError(_INVALID)
     with _MEMO_LOCK:
         _MEMO[memo_key] = copy.deepcopy(response)
         while len(_MEMO) > _MEMO_LIMIT:
             _MEMO.popitem(last=False)
     return cast("dict[str, Any]", response)
+
+
+def _has_policy_fields(response: Mapping[str, object], *, publish: bool) -> bool:
+    return isinstance(response.get("policy"), dict) and (not publish or _publication_views(response.get("views")))
 
 
 def _publication_views(views: object) -> bool:

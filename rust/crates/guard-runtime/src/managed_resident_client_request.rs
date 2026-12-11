@@ -44,17 +44,20 @@ fn startup_limit(payload: &[u8]) -> Duration {
     }
 }
 
-/// Operations that only observe a resident, and so must never cause one to
-/// exist. A resident that is not already serving answers nothing, and the
-/// caller reads that silence as the whole answer: starting one to produce a
-/// reply would make the diagnostic the event it is reporting on, and would
-/// spend restart budget that belongs to real work.
+/// Calls that may use an existing resident without spending its restart budget.
+/// Health reports a missing resident, and opportunistic config or policy work
+/// falls back to the corresponding command.
 fn observes_only(payload: &[u8]) -> bool {
     crate::strict_json_value(payload)
         .ok()
         .as_ref()
         .and_then(|value| value.get("operation")?.as_str())
-        .is_some_and(|operation| operation == "resident_health")
+        .is_some_and(|operation| {
+            matches!(
+                operation,
+                "resident_health" | "guard_config_load" | "policy_effective"
+            )
+        })
 }
 
 fn try_live_or_restart(
@@ -605,8 +608,10 @@ mod startup_limit_tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn only_the_health_question_observes_without_starting_anything() {
+    fn health_and_opportunistic_commands_do_not_start_the_resident() {
         assert!(observes_only(br#"{"operation":"resident_health"}"#));
+        assert!(observes_only(br#"{"operation":"guard_config_load"}"#));
+        assert!(observes_only(br#"{"operation":"policy_effective"}"#));
         assert!(!observes_only(br#"{"operation":"prompt_analyze"}"#));
         assert!(!observes_only(br"{}"));
         assert!(!observes_only(br"not json"));

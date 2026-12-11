@@ -313,7 +313,10 @@ def test_publication_takes_an_idle_resident_answer_without_spawning(monkeypatch)
     assert sent[0]["request"]["op"] == "publish"
 
 
-@pytest.mark.parametrize("reply", [None, b'{"error":"native_request_schema_unsupported"}', b"not json"])
+@pytest.mark.parametrize(
+    "reply",
+    [None, b'{"error":"native_request_schema_unsupported"}', b"not json", b'{"ok":true,"policy":{}}'],
+)
 def test_publication_spawns_when_the_resident_cannot_answer(monkeypatch, reply: bytes | None) -> None:
     spawned = _install(monkeypatch, _PUBLISHED, status=_status(features=_RESIDENT_STATUS))
     _resident(monkeypatch, reply)

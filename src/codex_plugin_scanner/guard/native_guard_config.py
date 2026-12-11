@@ -192,6 +192,7 @@ def _spawn(
         guard_home=guard_home,
         request=json.loads(request_text),
         deadline_monotonic=deadline_monotonic,
+        valid_success=lambda reply: isinstance(reply.get("config"), dict),
     ) or _run(GUARD_CONFIG_LOAD_COMMAND, request_text, path, deadline_monotonic)
     if response.get("ok") is not True:
         _raise_failure(response)

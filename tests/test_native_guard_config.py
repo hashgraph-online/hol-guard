@@ -382,7 +382,7 @@ def test_an_idle_resident_loads_the_config_without_a_spawn(tmp_path: Path, monke
     assert sent[0]["request"]["guard_home"] == str(tmp_path)
 
 
-@pytest.mark.parametrize("reply", [None, b'{"error":"native_guard_config_resident_required"}', b"[]"])
+@pytest.mark.parametrize("reply", [None, b'{"error":"native_guard_config_resident_required"}', b"[]", b'{"ok":true}'])
 def test_the_loader_spawns_when_the_resident_cannot_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: bytes | None
 ) -> None:
