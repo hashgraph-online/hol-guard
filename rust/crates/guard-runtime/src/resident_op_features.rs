@@ -347,6 +347,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-grok-executable-v1",
     "native-process-identity-v1",
     "daemon-manage-v1",
+    "daemon-manage-launcher-env-facts-v1",
     "daemon-recovery-v1",
     "daemon-recovery-store-v1",
     "daemon-client-v1",
