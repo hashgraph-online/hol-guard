@@ -11,7 +11,7 @@ import json
 import sqlite3
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -44,7 +44,7 @@ def resident_servers() -> Iterator[None]:
         server.server_close()
 
 
-def _call(guard_home: Path, args: dict[str, object]) -> dict[str, object]:
+def _call(guard_home: Path, args: Mapping[str, object]) -> dict[str, object]:
     request = json.dumps({"call": "hook.codex_live_decision", "args": args}).encode("utf-8")
     return run_library_call(guard_home, request)
 
@@ -55,8 +55,10 @@ def test_the_call_is_registered() -> None:
 
 def test_malformed_arguments_are_refused(tmp_path: Path) -> None:
     guard_home = tmp_path / "guard"
-    assert _call(guard_home, {"request_id": "r-1"})["error"]["message"] == "invalid_arguments"  # type: ignore[index]
-    assert _call(guard_home, {"request_id": "", "payload": {}})["error"]["message"] == "invalid_arguments"  # type: ignore[index]
+    for args in ({"request_id": "r-1"}, {"request_id": "", "payload": {}}):
+        error = _call(guard_home, args)["error"]
+        assert isinstance(error, Mapping)
+        assert error["message"] == "invalid_arguments"
 
 
 def test_native_live_decision_completes_and_replays_a_block_without_the_worker(
@@ -101,9 +103,9 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
     request_id = "request-native-fresh-review"
     store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="allow", with_exact_allow=True)
     payload = {"hook_input": '{"hook_event_name":"PreToolUse"}'}
-    calls: list[dict[str, object]] = []
+    calls: list[Mapping[str, object]] = []
 
-    def review(_store: GuardStore, args: dict[str, object]) -> dict[str, object]:
+    def review(_store: GuardStore, args: Mapping[str, object]) -> dict[str, object]:
         calls.append(args)
         return {"status": 409, "body": {"completed": False, "error": "fresh_review_fixture"}, "no_store": False}
 
