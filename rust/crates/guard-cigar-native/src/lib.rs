@@ -21,6 +21,9 @@ mod client;
 mod frames;
 mod graph;
 
+#[cfg(feature = "agent_network_context")]
+pub use broker_host::NETWORK_CONTEXT_CAPABILITY;
+
 /// Where a file's sections (definitions, headings, rows, keys, messages)
 /// start, so documents can be cut there instead of at byte counts.
 pub use cigar_context::{sections, Section, SectionKind, Sections};

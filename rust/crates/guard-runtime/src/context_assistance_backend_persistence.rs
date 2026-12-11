@@ -11,6 +11,53 @@ fn now_ms() -> u64 {
         .unwrap_or(u64::MAX)
 }
 impl Backend {
+    #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn can_admit_network_context(&self, runtime: &VerifiedRuntime) -> bool {
+        match &self.mode {
+            Some(Mode::Shared(domain)) if self.has_cache() => runtime
+                .can_quarantine_network_context(domain)
+                .unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn admit_network_context(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        home: &std::path::Path,
+        scope_id: &str,
+        package_id: &str,
+    ) -> Result<Value, RuntimeError> {
+        self.check_cache()?;
+        let Some(Mode::Shared(domain)) = &self.mode else {
+            return Err(RuntimeError::ScopeDenied);
+        };
+        if !self.can_admit_network_context(runtime) {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        crate::agent_network_local::admit_verified_context(
+            home,
+            package_id,
+            scope_id,
+            |package, eligible| {
+                let state = runtime.quarantine_network_context(domain, package)?;
+                if state == guard_context_assistance::BrokerNetworkContextReview::Admitted {
+                    return Ok(());
+                }
+                if !eligible {
+                    return Err(RuntimeError::ContextStale);
+                }
+                runtime.review_network_context(
+                    domain,
+                    package_id,
+                    guard_context_assistance::BrokerNetworkContextDecision::Admit,
+                )?;
+                Ok(())
+            },
+        )
+    }
+
     pub(in super::super) fn expire_cache(
         &mut self,
         runtime: &mut VerifiedRuntime,

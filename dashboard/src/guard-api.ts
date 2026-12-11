@@ -2680,6 +2680,8 @@ export type AgentNetworkContextProposal = {
     expires_at: string;
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
+  verified_source?: { network_id: string; sender_key_id: string };
+  cigar_scope_id?: string;
 };
 
 export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {

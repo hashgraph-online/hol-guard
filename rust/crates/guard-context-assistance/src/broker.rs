@@ -18,6 +18,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod clients;
 #[path = "broker_execution.rs"]
 mod execution;
+#[path = "broker_network_context.rs"]
+#[cfg(feature = "agent_network_context")]
+mod network_context;
+#[cfg(feature = "agent_network_context")]
+pub use network_context::{BrokerNetworkContextDecision, BrokerNetworkContextReview};
 #[path = "broker_note_transfer.rs"]
 mod note_transfer;
 pub use note_transfer::EphemeralReviewedNotes;
@@ -95,6 +100,8 @@ struct Domain {
     storage: Option<BrokerStorage>,
     restored: bool,
     execution_handoff: bool,
+    #[cfg(feature = "agent_network_context")]
+    network_context_quarantine: bool,
     private_execution: bool,
 }
 struct Pending {

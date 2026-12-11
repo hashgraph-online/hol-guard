@@ -107,6 +107,8 @@ struct ContextProposal {
     verified_source: Option<VerifiedContextSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     content_key: Option<ContextContentKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cigar_scope_id: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -300,6 +302,8 @@ pub(crate) use broker::{
     broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use context::admit_verified_context;
 pub(crate) use context::{list_context, propose_context};
 pub(crate) use core::{create, join};
 pub(crate) use delivery::{

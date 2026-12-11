@@ -14,6 +14,7 @@ export type ContextWorkspaceScope = {
   scope_id: string; workspace: string; app: string; policy_revision: string;
   sources: ContextSource[]; retained_contexts: number; revoked: boolean;
   native_policy_facts?: boolean;
+  network_context_admission?: boolean;
   sharing?: ContextSharing;
   receipt_window?: { enabled: boolean; retained: number; dropped: string; coverage: "bounded_recent_native_receipts" };
 };
@@ -44,6 +45,7 @@ export function parseContextScope(value: unknown): ContextWorkspaceScope {
       || !value.sources.every((source) => object(source) && text(source.source_id) && text(source.path)
         && digest(source.sha256) && count(source.documents))) invalid();
   if (value.native_policy_facts !== undefined && typeof value.native_policy_facts !== "boolean") invalid();
+  if (value.network_context_admission !== undefined && typeof value.network_context_admission !== "boolean") invalid();
   if (value.sharing !== undefined) {
     const sharing = value.sharing;
     if (!object(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object(sharing.notes)

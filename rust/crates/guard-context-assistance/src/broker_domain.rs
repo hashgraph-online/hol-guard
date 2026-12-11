@@ -117,6 +117,12 @@ impl VerifiedRuntime {
                 execution_handoff: cap["capabilities"].as_array().is_some_and(|values| {
                     values.iter().any(|value| value == "execution_handoff.v1")
                 }),
+                #[cfg(feature = "agent_network_context")]
+                network_context_quarantine: cap["capabilities"].as_array().is_some_and(|values| {
+                    values
+                        .iter()
+                        .any(|value| value == guard_cigar_native::NETWORK_CONTEXT_CAPABILITY)
+                }),
             },
         );
         Ok(BrokerDomainHandle {

@@ -1,6 +1,8 @@
 use super::*;
 use crate::agent_network_local::broker::membership_outbox::queue_configured_membership;
-use crate::agent_network_local::context::{apply_relay_context_enabled, quarantine_context};
+use crate::agent_network_local::context::{
+    admit_verified_context_enabled, apply_relay_context_enabled, quarantine_context,
+};
 
 #[test]
 fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
@@ -386,6 +388,27 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert!(!metadata.to_string().contains("Private source example"));
     owner = restore_group(&load(owner_home.path()), network_id).unwrap();
 
+    use guard_context_assistance::RuntimeError;
+    let result = admit_verified_context_enabled(
+        recipient_home.path(),
+        "context-example",
+        "one-workspace",
+        |package, eligible| {
+            assert!(eligible);
+            assert_eq!(package["network_id"], network_id);
+            assert_eq!(package["ciphertext"], "opaque-content");
+            Err(RuntimeError::StorageOutcomeUnknown)
+        },
+    );
+    assert_eq!(result, Err(RuntimeError::StorageOutcomeUnknown));
+    let result = admit_verified_context_enabled(
+        recipient_home.path(),
+        "context-example",
+        "another-workspace",
+        |_, _| panic!("a retry must not reach another workspace"),
+    );
+    assert_eq!(result, Err(RuntimeError::ContextConflict));
+
     let mut expired = load(recipient_home.path());
     expired.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
     save(recipient_home.path(), &expired).unwrap();
@@ -453,4 +476,15 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         apply_relay_context_enabled(recipient_home.path(), &altered).0,
         202
     );
+
+    let result = admit_verified_context_enabled(
+        recipient_home.path(),
+        "context-example",
+        "one-workspace",
+        |_, eligible| {
+            assert!(!eligible);
+            Ok(())
+        },
+    );
+    assert_eq!(result.unwrap()["state"], "admitted");
 }

@@ -28,6 +28,8 @@ pub(crate) const BROKER_ERRORS: [&str; 15] = [
     "Closed",
 ];
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+#[cfg(feature = "agent_network_context")]
+pub const NETWORK_CONTEXT_CAPABILITY: &str = "network_context_quarantine.v1";
 const HANDOFF: &str = "execution_handoff.v1";
 
 /// What a broker reply carries: a result, or a server error code. The reply's
@@ -138,9 +140,17 @@ impl Broker {
 
     /// Execution handoff commands need the worker to offer them.
     pub(crate) fn handoff_call(&mut self, command: Value) -> Result<Value, &'static str> {
+        self.capability_call(HANDOFF, command)
+    }
+
+    pub(crate) fn capability_call(
+        &mut self,
+        capability: &str,
+        command: Value,
+    ) -> Result<Value, &'static str> {
         let offered = self.capabilities()?["capabilities"]
             .as_array()
-            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(HANDOFF)));
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(capability)));
         if !offered {
             return Err("IncompatibleWorker");
         }

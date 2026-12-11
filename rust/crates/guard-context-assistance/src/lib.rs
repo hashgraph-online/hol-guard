@@ -28,6 +28,8 @@ pub use broker::{
     BrokerClientHandle, BrokerDomainHandle, BrokerExecutionHandoff, BrokerExecutionReview,
     BrokerProposal, BrokerReviewVerdict, BrokerRevision, BrokerSubmission, RetainedBrokerContext,
 };
+#[cfg(feature = "agent_network_context")]
+pub use broker::{BrokerNetworkContextDecision, BrokerNetworkContextReview};
 pub use broker_storage::BrokerStorage;
 pub use config::{
     ConfigError, ContextAssistanceConfig, Features, Limits, ResourceProfile, Sources, Storage,

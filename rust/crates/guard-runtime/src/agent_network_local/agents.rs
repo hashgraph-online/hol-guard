@@ -255,6 +255,13 @@ pub(crate) fn context_action(
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(256).collect::<String>());
     let mut state = load(home);
+    if state.context_proposals.iter().any(|proposal| {
+        proposal.package.package_id == package_id
+            && (proposal.cigar_scope_id.is_some()
+                || (next_state == "admitted" && proposal.verified_source.is_some()))
+    }) {
+        return (409, json!({"error":"context_workspace_review_required"}));
+    }
     if let Err(error) = transition_context(&mut state, package_id, next_state) {
         return error;
     }

@@ -165,6 +165,26 @@ impl Bridge {
                 broker.call(json!({"op": "reject_proposal", "proposal_id": field("proposal")?}))?;
                 Ok(json!({"rejected": true}))
             }
+            #[cfg(feature = "agent_network_context")]
+            "broker_network_context_submit" => broker.capability_call(
+                crate::broker_host::NETWORK_CONTEXT_CAPABILITY,
+                json!({"op":"network_context_submit","package":field("package")?}),
+            ),
+            #[cfg(feature = "agent_network_context")]
+            "broker_network_context_status" => broker.capability_call(
+                crate::broker_host::NETWORK_CONTEXT_CAPABILITY,
+                json!({"op":"network_context_status","package_id":field("package_id")?}),
+            ),
+            #[cfg(feature = "agent_network_context")]
+            "broker_network_context_review" => broker.capability_call(
+                crate::broker_host::NETWORK_CONTEXT_CAPABILITY,
+                json!({
+                    "op":"network_context_review",
+                    "package_id":field("package_id")?,
+                    "decision":field("decision")?,
+                    "reason":field("reason")?,
+                }),
+            ),
             "broker_submission" => {
                 broker.call(json!({"op": "submission", "ticket": field("ticket")?}))
             }
