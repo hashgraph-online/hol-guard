@@ -15112,7 +15112,7 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true) {
     case "evaluate":
       return {
         tone: "danger",
-        text: hasCode ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.` : inputShown ? `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.` : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so allow it only if you know what the agent is running.`
+        text: hasCode ? inputShown ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.` : `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below. Guard hid some values in it, so what runs can differ from what is shown.` : inputShown ? `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.` : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so allow it only if you know what the agent is running.`
       };
     case "upload":
       return { tone: "danger", text: `Sends a file from this computer to ${on}. Once sent, it may not be possible to take back.` };

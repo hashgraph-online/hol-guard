@@ -29,3 +29,6 @@ const hidden = browserConsequence("evaluate", "shop.example", false).text;
 assert(!/below/.test(hidden) && /exact input/.test(hidden), "T-BCQ-9: page code with no code panel points to the exact input instead");
 const withheld = browserConsequence("evaluate", "shop.example", false, false).text;
 assert(!/below|exact input/.test(withheld) && /could not show this code/.test(withheld), "T-BCQ-10: page code with its input withheld says the code is unavailable");
+const masked = browserConsequence("evaluate", "shop.example", true, false).text;
+assert(/check the code below/.test(masked) && /can differ/.test(masked), "T-BCQ-11: masked page code says the shown code can differ from what runs");
+assert(!/can differ/.test(browserConsequence("evaluate", "shop.example", true, true).text), "T-BCQ-12: unmasked page code keeps the plain note");

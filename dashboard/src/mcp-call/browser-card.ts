@@ -204,7 +204,9 @@ export function browserConsequence(verb: GuardBrowserVerbV1, site: string | null
       return {
         tone: "danger",
         text: hasCode
-          ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.`
+          ? inputShown
+            ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.`
+            : `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below. Guard hid some values in it, so what runs can differ from what is shown.`
           : inputShown
             ? `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.`
             : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so allow it only if you know what the agent is running.`,
