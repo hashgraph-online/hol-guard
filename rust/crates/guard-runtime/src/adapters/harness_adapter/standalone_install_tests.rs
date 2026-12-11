@@ -174,6 +174,85 @@ fn claude_refresh_owned_checks_for_a_transition_again_after_requesting_facts() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn claude_refresh_owned_writes_the_verified_daemon_url_and_declines_a_replaced_generation() {
+    use crate::claude_session_start_live::tests::{
+        live_home, serve, signed_text, Reply, CURRENT_HEALTH,
+    };
+
+    let home = Home::new();
+    let site = home.root.join("site");
+    let package = site.join("codex_plugin_scanner");
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join("__init__.py"), "# installed fixture\n").unwrap();
+    let version = crate::PACKAGE_VERSION;
+    let fingerprint =
+        crate::runtime_fingerprint::installed_fingerprint(site.to_str().unwrap(), version, None)
+            .unwrap();
+    let executable = home.root.join("fixture-python");
+    let settings = home.home().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let original = r#"{"theme":"kept","hooks":{"Stop":[{"hooks":[{"type":"command","command":"user-stop"}]}]}}"#;
+
+    for label in ["owned-refresh-current", "owned-refresh-replaced"] {
+        fs::write(&settings, original).unwrap();
+        let (daemon_home, listener, state) = live_home(label, |state| {
+            state.insert("executable".into(), json!(executable));
+            state.insert("source_root".into(), json!(site));
+            state.insert("runtime_fingerprint".into(), json!(fingerprint));
+        });
+        let replaced = label == "owned-refresh-replaced";
+        let rewrite = replaced.then(|| {
+            let mut replacement = state.clone();
+            replacement.insert("state_id".into(), json!("replacement-generation"));
+            (daemon_home.state_path.clone(), signed_text(&replacement))
+        });
+        let port = listener.local_addr().unwrap().port();
+        let daemon = serve(
+            listener,
+            state,
+            vec![
+                Reply::Challenge,
+                Reply::Health(200, CURRENT_HEALTH, rewrite),
+            ],
+        );
+        let mut context = home.context(json!({"PATH": ""}));
+        context["guard_home"] = json!(daemon_home.home);
+        context["caller"]["executable"] = json!(executable);
+        context["caller"]["executable_resolved"] = json!(executable);
+        context["caller"]["package_root"] = json!(site);
+        context["caller"]["version"] = json!(version);
+        let request = owned(json!({
+            "harness": "claude-code", "op": "claude_refresh_owned", "context": context,
+            "native_live_facts": true,
+        }));
+        let answer = crate::harness_adapter::dispatch(&request).unwrap();
+        let written = fs::read_to_string(&settings).unwrap();
+        if replaced {
+            assert_eq!(answer, json!({"reply": {"facts": null}}));
+            assert_eq!(written, original);
+        } else {
+            assert_eq!(answer["text"], json!(written));
+            assert!(
+                written.contains(&format!("http://127.0.0.1:{port}")),
+                "{written}"
+            );
+            assert!(written.contains("user-stop"), "{written}");
+        }
+        let (done, targets) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(daemon.join().unwrap());
+        });
+        assert_eq!(
+            targets
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap(),
+            ["/v1/daemon/identity-challenge", "/healthz"]
+        );
+    }
+}
+
 #[test]
 fn a_workspace_without_skills_scans_to_nothing() {
     let home = Home::new();

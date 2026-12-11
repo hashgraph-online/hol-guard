@@ -65,7 +65,7 @@ fn live_state(home: &GuardHome, port: u16) -> Map<String, Value> {
     state
 }
 
-fn signed_text(state: &Map<String, Value>) -> String {
+pub(crate) fn signed_text(state: &Map<String, Value>) -> String {
     let mut signed = state.clone();
     signed.insert("state_signature".to_owned(), json!(sign(state)));
     serde_json::to_string(&Value::Object(signed)).unwrap()
