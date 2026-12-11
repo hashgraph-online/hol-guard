@@ -125,6 +125,7 @@ mod tests {
             r#"sqlite3 catalog.db "select * from like 'password'""#,
             r#"sqlite3 catalog.db "select 'secret'; update rows set value = 'sample'""#,
             r#"sqlite3 catalog.db "select '$PASSWORD'""#,
+            r#"sqlite3 catalog.db "select * from rows where label = '"$((API_SECRET))"'""#,
         ] {
             assert!(sensitive(command), "{command}");
         }

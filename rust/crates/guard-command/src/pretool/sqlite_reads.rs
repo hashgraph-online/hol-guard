@@ -110,7 +110,12 @@ pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) 
         return None;
     }
     let (_, statement) = parse(&segment.arguments)?;
-    if statement.contains(['$', '`']) || !statement.contains('\'') {
+    // Tokenization can reduce shell arithmetic to a numeric placeholder.
+    // Refuse the exemption before that can hide an environment reference.
+    if segment.text.contains(['$', '`'])
+        || statement.contains(['$', '`'])
+        || !statement.contains('\'')
+    {
         return None;
     }
     let masked = checked_statement_mask(statement, true)?.join(";");
