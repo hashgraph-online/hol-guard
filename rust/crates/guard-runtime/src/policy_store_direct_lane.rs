@@ -243,6 +243,7 @@ impl PolicySnapshotStore {
             Ok(mut current) => {
                 #[cfg(windows)]
                 let next = windows_evidence::retain_ack_state(current.as_ref(), next);
+                self.keep_replaced_consumer(current.as_ref(), next.as_ref());
                 *current = next;
             }
             // A poisoned binding can never be read again, so the lane stays
@@ -374,7 +375,7 @@ impl PolicySnapshotStore {
         publication: &str,
         after_withdrawal: bool,
     ) -> Option<Arc<DirectLaneBinding>> {
-        let binding = self.direct_lane.lock().ok()?.as_ref()?.clone();
+        let binding = self.attested_direct_binding()?;
         if binding.evidence_consumer.as_deref() != Some(publication) {
             return None;
         }
@@ -464,10 +465,7 @@ impl PolicySnapshotStore {
         deadline: Option<Instant>,
     ) -> Result<(Arc<AdmittedPolicySnapshot>, Arc<DirectLaneBinding>), DirectLaneDefer> {
         let binding = self
-            .direct_lane
-            .lock()
-            .ok()
-            .and_then(|binding| binding.clone())
+            .attested_direct_binding()
             .ok_or(DirectLaneDefer::Unbound)?;
         let known = binding.workspaces.contains(workspace)
             || (file_less_covered
@@ -490,10 +488,7 @@ impl PolicySnapshotStore {
     /// policy input, such as the Claude permission notice lane.
     pub(crate) fn admit_direct_binding(&self) -> Result<Arc<DirectLaneBinding>, DirectLaneDefer> {
         let binding = self
-            .direct_lane
-            .lock()
-            .ok()
-            .and_then(|binding| binding.clone())
+            .attested_direct_binding()
             .ok_or(DirectLaneDefer::Unbound)?;
         self.admit_binding_lease(&binding, None)?;
         self.note_direct_lane_admitted(&binding);
@@ -508,11 +503,7 @@ impl PolicySnapshotStore {
         policy_digest: &str,
         deadline: Option<Instant>,
     ) -> Option<Option<Value>> {
-        let binding = self
-            .direct_lane
-            .lock()
-            .ok()
-            .and_then(|binding| binding.clone())?;
+        let binding = self.attested_direct_binding()?;
         if binding.generation != generation || binding.policy_digest != policy_digest {
             return None;
         }
@@ -723,6 +714,9 @@ fn filetime_ns(ticks: u64) -> Option<i64> {
 
 #[path = "policy_store_direct_lane_reopen.rs"]
 mod reopen;
+
+#[path = "policy_store_direct_lane_attested.rs"]
+mod attested;
 
 #[cfg(unix)]
 #[path = "policy_store_direct_lane_readiness_lease.rs"]

@@ -224,6 +224,9 @@ pub(crate) struct PolicySnapshotStore {
     authority_changed: Arc<AtomicBool>,
     state: Mutex<PolicyState>,
     direct_lane: Mutex<Option<Arc<policy_store_direct_lane::DirectLaneBinding>>>,
+    /// The binding a same-policy rebind replaced while it named another
+    /// evidence consumer (`policy_store_direct_lane_attested.rs`).
+    direct_lane_replaced: Mutex<Option<Arc<policy_store_direct_lane::DirectLaneBinding>>>,
     /// Serialize Windows ACK writes with binding changes without holding the
     /// binding read lock during file I/O.
     #[cfg(windows)]
@@ -387,6 +390,7 @@ impl PolicySnapshotStore {
                 verified: None,
             }),
             direct_lane: Mutex::new(None),
+            direct_lane_replaced: Mutex::new(None),
             #[cfg(windows)]
             windows_ack_publication: Mutex::new(()),
             direct_lane_admitted: Mutex::new(None),
