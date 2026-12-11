@@ -78,6 +78,27 @@ def test_worker_host_wakes_review_sync_for_new_outbox_generations(
         assert signal.generation() == expected
 
 
+def test_worker_host_discards_a_poll_that_raced_with_a_local_wake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = GuardStore(tmp_path)
+    host = WorkerHost(store, home_dir=tmp_path)
+    signal = ReviewEventWakeSignal()
+    monkeypatch.setattr(host, "_cloud_review_sync", SimpleNamespace(wake_signal=signal))
+
+    def take_state() -> tuple[None, int]:
+        signal.notify_if_outbox_changed(12)
+        return None, 11
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", take_state)
+    host.answer_refresh_request()
+    assert signal.generation() == 1
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, 13))
+    host.answer_refresh_request()
+    assert signal.generation() == 2
+
+
 def test_an_unanswered_refresh_reports_nothing_running(tmp_path: Path) -> None:
     answer = DurableWorkerRefresh(GuardStore(tmp_path), wait_seconds=0.0).refresh_command_queue_worker()
     assert answer == {"operation": "guard.review.resolveExact", "running": False, "sync_running": False}

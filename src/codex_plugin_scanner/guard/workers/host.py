@@ -134,10 +134,13 @@ class WorkerHost:
     def answer_refresh_request(self) -> None:
         """Pick up a queue refresh and Review outbox writes from other processes."""
 
-        nonce, outbox_generation = self.store.take_worker_refresh_state()
         sync = self._cloud_review_sync
-        if sync is not None and outbox_generation is not None:
-            sync.wake_signal.notify_if_outbox_changed(outbox_generation)
+        wake = sync.wake_signal if sync is not None else None
+        observed_wake_generation = wake.generation() if wake is not None else None
+        nonce, outbox_generation = self.store.take_worker_refresh_state()
+        if wake is not None and outbox_generation is not None:
+            # A local write may already have published a newer generation while the poll ran.
+            wake.notify_if_outbox_changed(outbox_generation, observed_wake_generation=observed_wake_generation)
         if nonce is None:
             return
         running, sync_running = self.refresh_queues()
