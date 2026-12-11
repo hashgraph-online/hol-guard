@@ -3,6 +3,8 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 
+from codex_plugin_scanner.checks.security import _resource_budget_failure
+from codex_plugin_scanner.checks.security_failures import unreadable_scan_input_failure
 from codex_plugin_scanner.models import CategoryResult, CheckResult, IntegrationResult, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
 
@@ -42,6 +44,19 @@ def test_unfinished_checks_lower_coverage_and_change_the_basis() -> None:
     assert universal["coverage"]["checkCoveragePercent"] == 50
     assert universal["coverage"]["coverageFingerprint"] != baseline["coverageFingerprint"]
     assert "check_coverage_incomplete" in universal["decision"]["reasonCodes"]
+
+
+def test_stopped_security_checks_do_not_count_as_complete() -> None:
+    stopped = (
+        _resource_budget_failure("Bounded file inspection", max_points=5, reason="the check reached its input limit"),
+        unreadable_scan_input_failure("File inspection", max_points=5),
+    )
+    result = replace(RESULT, categories=(CategoryResult("fixture", (MANIFEST, *stopped)),))
+    coverage = build_json_payload(result, now=NOW)["universal"]["coverage"]
+
+    assert coverage["applicableCheckCount"] == 3
+    assert coverage["completedCheckCount"] == 1
+    assert coverage["checkCoveragePercent"] == 33
 
 
 def test_either_analyzer_availability_or_successful_analyzer_selection_changes_the_basis() -> None:
