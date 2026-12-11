@@ -24,6 +24,7 @@ from .native_policy_snapshot_direct_lane import (
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
+from .native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE, WorkspaceReadinessLease
 from .native_policy_snapshot_direct_lane_review import recheckable_review_facts, with_review_facts
 from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, with_saved_decision_state
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
@@ -232,6 +233,7 @@ class NativePolicySnapshotPublicationMixin:
             if renew_after_generation is None:
                 renew_after_generation = publisher._renewal_after_generation
             publish_epoch = publisher._epoch
+        readiness_lease: WorkspaceReadinessLease | None = None
         try:
             # A cold verified read may itself migrate authenticated catalog
             # state and close the mutation barrier. Recapture once before IPC;
@@ -310,6 +312,10 @@ class NativePolicySnapshotPublicationMixin:
                 view=publisher._compiled_structured_output_view,
             )
             direct_lane = publisher._with_mcp_relay_view(direct_lane)
+            if direct_lane is not None and WORKSPACE_READINESS_LEASE_FEATURE in capabilities.features:
+                readiness_lease = publisher._new_workspace_readiness_lease()
+                if readiness_lease is not None:
+                    direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             try:
                 business_source = publisher._compiled_business_source()
@@ -323,6 +329,7 @@ class NativePolicySnapshotPublicationMixin:
                     client=client,
                     renew_after_generation=renew_after_generation,
                     direct_lane=direct_lane,
+                    **({"readiness_receipt": readiness_lease.confirm} if readiness_lease is not None else {}),
                     **(
                         {
                             "business_policy": cast(
@@ -432,7 +439,10 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._direct_lane_structured_output = bound_structured_output_view(direct_lane)
                         publisher._bind_relay_and_saved_state(direct_lane)
                         evidence_drain = isinstance(direct_lane, Mapping) and direct_lane.get("evidence_drain") is True
-                        publisher._publish_direct_lane_ack(snapshot, evidence_drain=evidence_drain)
+                        if publisher._publish_direct_lane_ack(
+                            snapshot, evidence_drain=evidence_drain, readiness_lease=readiness_lease
+                        ):
+                            readiness_lease = None
                     else:
                         # Daemon hooks read the persisted postures; a direct
                         # hook must never see a different Watch decision.
@@ -449,6 +459,9 @@ class NativePolicySnapshotPublicationMixin:
             publisher._record_error(str(error))
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
             publisher._record_error(type(error).__name__)
+        finally:
+            if readiness_lease is not None:
+                readiness_lease.close()
 
     def _publication_context(
         self,

@@ -1,10 +1,12 @@
 //! `POST /v1/hooks/<harness>/readiness`, kept beside the hook route it
 //! prepares for.
 
+use std::time::Instant;
+
 use serde_json::{json, Map, Value};
 
 use super::admission::{truthy, Rejection};
-use super::Hook;
+use super::{Hook, READINESS_WAIT};
 
 impl Hook<'_> {
     /// `POST /v1/hooks/<harness>/readiness`: prepares the workspace's policy
@@ -70,10 +72,13 @@ impl Hook<'_> {
                 true,
             );
         };
-        let Some(ready) = self.call("hook.ready", json!({ "workspace": workspace })) else {
-            return not_ready;
-        };
-        if ready.get("prepared") != Some(&Value::Bool(true)) {
+        let deadline = Instant::now() + READINESS_WAIT;
+        #[cfg(unix)]
+        let already_ready =
+            super::library::readiness::workspace_ready(self.config, &workspace, deadline);
+        #[cfg(not(unix))]
+        let already_ready = false;
+        if !already_ready && !self.prepare_workspace(&workspace, deadline) {
             return not_ready;
         }
         (
@@ -87,5 +92,18 @@ impl Hook<'_> {
             }),
             true,
         )
+    }
+
+    fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
+        #[cfg(unix)]
+        let args = json!({ "workspace": workspace, "readiness_proof_version": 1 });
+        #[cfg(not(unix))]
+        let args = json!({ "workspace": workspace });
+        self.call_within(
+            "hook.ready",
+            args,
+            deadline.saturating_duration_since(Instant::now()),
+        )
+        .is_some_and(|ready| ready.get("prepared") == Some(&Value::Bool(true)))
     }
 }

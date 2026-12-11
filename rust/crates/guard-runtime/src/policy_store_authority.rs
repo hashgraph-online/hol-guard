@@ -112,6 +112,7 @@ pub(super) fn encode_ack(
     snapshot: &PolicySnapshotV3,
     idempotent: bool,
     resident_generation: u64,
+    workspace_readiness_publication: Option<String>,
 ) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&PolicySnapshotAckV1 {
         status: "accepted".to_owned(),
@@ -119,6 +120,7 @@ pub(super) fn encode_ack(
         policy_digest: snapshot.policy_digest.clone(),
         idempotent,
         resident_generation,
+        workspace_readiness_publication,
     })
     .map_err(|_| "native_policy_snapshot_ack_encode_failed".to_owned())
 }
@@ -139,6 +141,7 @@ pub(super) fn encode_requires_new_generation(
         policy_digest: policy_digest.clone(),
         idempotent: false,
         resident_generation,
+        workspace_readiness_publication: None,
     })
     .map_err(|_| "native_policy_snapshot_ack_encode_failed".to_owned())
 }

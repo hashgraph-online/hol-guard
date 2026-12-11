@@ -234,11 +234,6 @@ impl Hook<'_> {
             .unwrap_or_default()
     }
 
-    /// Runs one library step in the resident process.
-    fn call(&self, name: &str, extra: Value) -> Option<Map<String, Value>> {
-        self.call_within(name, extra, READINESS_WAIT)
-    }
-
     /// A library step bounded by the hook's own deadline, plus the grace a
     /// review that finishes late is still answered within.
     fn call_by(&self, name: &str, extra: Value, expires: f64) -> Option<Map<String, Value>> {

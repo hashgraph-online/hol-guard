@@ -30,7 +30,9 @@ from pathlib import Path
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
 from .native_policy_snapshot_direct_lane_owner import (
+    WorkspaceReadinessLease,
     hold_liveness,
+    hold_workspace_readiness,
     names_target,
     prune_liveness,
     renewable,
@@ -286,6 +288,7 @@ class NativePolicySnapshotDirectLaneAck:
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
     _direct_lane_liveness_generation: int | None = None
+    _workspace_readiness_lease: WorkspaceReadinessLease | None = None
     _direct_lane_lease_expires_at_ms: int = 0
     # The custom command-line rule revision the open lane was bound against.
     _direct_lane_local_cli_revision: int | None = None
@@ -339,24 +342,77 @@ class NativePolicySnapshotDirectLaneAck:
                 self._direct_lane_lease_expires_at_ms = 0
                 self._unlink_direct_lane_ack()
 
-    def _publish_direct_lane_ack(self, snapshot: Mapping[str, object], *, evidence_drain: bool = False) -> None:
+    def _publish_direct_lane_ack(
+        self,
+        snapshot: Mapping[str, object],
+        *,
+        evidence_drain: bool = False,
+        readiness_lease: WorkspaceReadinessLease | None = None,
+    ) -> bool:
         """Open the lane for the snapshot whose ACK was just committed."""
 
         generation = snapshot.get("generation")
         policy_digest = snapshot.get("policy_digest")
         if isinstance(generation, bool) or not isinstance(generation, int) or not isinstance(policy_digest, str):
-            return
+            return False
         with _ACK_LOCK:
+            self._release_workspace_readiness_lease()
             if not self._acked_value:
-                return
+                return False
             # The binding was compiled while the drain was up. Writing the ACK
             # after the drain stopped would let the resident allow hooks whose
             # evidence nobody records.
             if evidence_drain and not self._direct_evidence_drain_enabled:
-                return
+                return False
             self._direct_lane_ack_target = (generation, policy_digest)
             self._direct_lane_evidence_bound = evidence_drain
             self._write_direct_lane_ack_locked()
+            if (
+                readiness_lease is not None
+                and readiness_lease.confirmed
+                and self._direct_lane_lease_expires_at_ms > _now_ms()
+            ):
+                self._workspace_readiness_lease = readiness_lease
+                return True
+            return False
+
+    def _new_workspace_readiness_lease(self) -> WorkspaceReadinessLease | None:
+        if os.name != "posix":
+            return None
+        path = self._direct_lane_ack_path()
+        try:
+            state = path.parent.parent
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(state, 0o700)
+            metadata = os.lstat(state)
+            if (
+                not stat.S_ISDIR(metadata.st_mode)
+                or metadata.st_uid != os.geteuid()
+                or stat.S_IMODE(metadata.st_mode) & 0o077
+            ):
+                return None
+            _ensure_private_directory(path.parent)
+            with _ack_file_lock(path):
+                return hold_workspace_readiness(path)
+        except (OSError, RuntimeError):
+            return None
+
+    def _release_workspace_readiness_lease(self) -> None:
+        lease = self._workspace_readiness_lease
+        self._workspace_readiness_lease = None
+        if lease is not None:
+            lease.close()
+
+    def _workspace_readiness_publication(self, target: tuple[object, object]) -> str | None:
+        with _ACK_LOCK:
+            lease = self._workspace_readiness_lease
+            if (
+                lease is not None
+                and target == self._direct_lane_ack_target == self._direct_lane_written_target
+                and self._direct_lane_lease_expires_at_ms > _now_ms()
+            ):
+                return lease.publication
+        return None
 
     def _renew_direct_lane_ack(self) -> None:
         """Extend the lease while the barrier stays acknowledged."""
@@ -466,6 +522,7 @@ class NativePolicySnapshotDirectLaneAck:
 
         owned = self._direct_lane_written_target
         self._direct_lane_written_target = None
+        self._release_workspace_readiness_lease()
         if owned is None:
             self._release_direct_lane_liveness()
             return
@@ -587,6 +644,7 @@ class NativePolicySnapshotDirectLaneAck:
         except (OSError, RuntimeError):
             # Without a fresh ACK file the resident defers every direct hook.
             self._direct_lane_lease_expires_at_ms = 0
+            self._release_workspace_readiness_lease()
             return
         self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
 
