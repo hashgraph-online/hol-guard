@@ -119,6 +119,11 @@ impl SearchFilter {
         if glob.is_empty() || glob.contains(char::is_whitespace) || has_top_level_comma(glob) {
             return None;
         }
+        // ripgrep reads a glob that starts with `#` as a comment and drops
+        // it, so the search would run without the narrowing.
+        if glob.starts_with('#') {
+            return None;
+        }
         let (negated, body) = match glob.strip_prefix('!') {
             Some(rest) => (true, rest),
             None => (false, glob),

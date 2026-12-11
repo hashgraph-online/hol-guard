@@ -106,3 +106,42 @@ fn a_path_shaped_grep_glob_that_can_select_a_credential_file_keeps_its_review() 
         }
     }
 }
+
+#[test]
+fn a_path_shaped_grep_glob_that_selects_a_root_secret_keeps_its_review() {
+    let f = Fixture::new("root-secret");
+    fs::write(f.repo.join(".env"), "API_TOKEN=sample-value\n").unwrap();
+    assert_eq!(
+        f.grep("claude-code", json!({"pattern": "API", "glob": "src/*.rs"})),
+        "allow"
+    );
+    // ripgrep may match a path-shaped glob from an ancestor of the root, and
+    // it drops a glob that starts with `#` as a comment.
+    for glob in ["*/.env", "**/.env", "#src/*.rs"] {
+        assert_ne!(
+            f.grep("claude-code", json!({"pattern": "API", "glob": glob})),
+            "allow",
+            "{glob}"
+        );
+    }
+}
+
+#[test]
+fn a_path_shaped_grep_glob_overrides_ignore_files_like_ripgrep() {
+    let f = Fixture::new("ignored-secret");
+    fs::write(f.repo.join(".env"), "API_TOKEN=sample-value\n").unwrap();
+    fs::write(f.repo.join(".gitignore"), ".env\nconfig/.env\n").unwrap();
+    // An inclusion that can select the ignored secret from any reading of
+    // the match base keeps its review, and one that cannot is proven.
+    for glob in ["**/.env", "*/.env", "**/.{env,npmrc}"] {
+        assert_ne!(
+            f.grep("claude-code", json!({"pattern": "API", "glob": glob})),
+            "allow",
+            "{glob} searches the gitignored secret in ripgrep"
+        );
+    }
+    assert_eq!(
+        f.grep("claude-code", json!({"pattern": "API", "glob": "src/*.rs"})),
+        "allow"
+    );
+}
