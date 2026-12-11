@@ -58,3 +58,16 @@ def test_maplestats_tool_review_requires_local_opt_in(mcp_policy_delivery, monke
     assert decision is not None
     assert decision[:2] == ("review", "catalog-mcp-extension")
     assert apply_contributed_mcp_decision(local, artifact, "block") is None
+
+    for tool_name in ("search_tools", "search-tools"):
+        inherited = build_tool_call_artifact(
+            harness="codex",
+            server_name="maplestats",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="http",
+            server_identity=identity,
+        )
+        assert apply_contributed_mcp_decision(local, inherited, "allow") is None
+        assert apply_contributed_mcp_decision(local, inherited, "block") is None
