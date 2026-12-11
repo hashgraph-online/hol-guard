@@ -1,0 +1,125 @@
+"""Check local Markdown references in standalone Agent Skills."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path, PureWindowsPath
+from urllib.parse import unquote, urlsplit
+
+from markdown_it import MarkdownIt
+
+from ..models import CheckResult, Finding, IntegrationResult, Severity
+from ..path_support import read_text_file_within_root
+from ..skill_frontmatter import skill_frontmatter_end
+
+_CHECK_NAME = "Local skill file references"
+_RULE_ID = "SKILL_LOCAL_REFERENCE_UNAVAILABLE"
+_MAX_LOCAL_TARGETS = 512
+_MAX_FINDINGS = 32
+_MARKDOWN = MarkdownIt("commonmark")
+
+
+def _local_path(target: str) -> str | None:
+    try:
+        parsed = urlsplit(target)
+        if parsed.netloc:
+            return None
+        if PureWindowsPath(target).drive:
+            return target
+        if not parsed.scheme and parsed.path:
+            return unquote(parsed.path, errors="strict")
+    except (ValueError, UnicodeError):
+        # The target is malformed and must not be passed to the filesystem.
+        return ""
+    return None
+
+
+def _local_markdown_targets(content: str) -> Iterator[tuple[str, int | None]]:
+    lines = content.splitlines()
+    closing = skill_frontmatter_end(lines)
+    body_start = closing + 1 if closing is not None else 0
+    for block in _MARKDOWN.parse("\n".join(lines[body_start:])):
+        if block.type != "inline":
+            continue
+        line = None
+        if block.map is not None and block.map[1] == block.map[0] + 1:
+            line = body_start + block.map[0] + 1
+        for child in block.children or ():
+            if child.type not in {"link_open", "image"}:
+                continue
+            target = child.attrGet("href" if child.type == "link_open" else "src")
+            if target is None:
+                continue
+            local = _local_path(target)
+            if local is not None:
+                yield local, line
+
+
+def _reference_issue(skill_root: Path, target: str) -> str | None:
+    if not target or "\0" in target:
+        return "A Markdown reference has an invalid local path."
+    path = Path(target)
+    windows_path = PureWindowsPath(target)
+    if path.is_absolute() or windows_path.drive or windows_path.root:
+        return "A Markdown reference must use a path relative to the skill directory."
+    if "\\" in target:
+        return "A Markdown reference must use forward slashes in its local path."
+    try:
+        resolved = (skill_root / path).resolve()
+        if not resolved.is_relative_to(skill_root):
+            return "A Markdown reference points outside the skill directory."
+        if not resolved.exists():
+            return "A Markdown reference points to an item missing from the skill directory."
+    except (OSError, RuntimeError, ValueError):
+        return "A Markdown reference could not be resolved inside the skill directory."
+    return None
+
+
+def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[CheckResult, IntegrationResult | None]:
+    """Check bounded local references without reading targets or fetching URLs."""
+    try:
+        skill_root = skill_root.resolve(strict=True)
+        content = read_text_file_within_root(skill_root, skill_root / "SKILL.md")
+    except (OSError, RuntimeError, UnicodeError):
+        message = "Local file references were not checked because SKILL.md could not be read within the scan limit."
+        return (
+            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message),
+            IntegrationResult(name=analyzer_name, status="unavailable", message=message),
+        )
+
+    findings: list[Finding] = []
+    seen: set[str] = set()
+    gap = None
+    for target, line in _local_markdown_targets(content):
+        if target in seen:
+            continue
+        if len(seen) >= _MAX_LOCAL_TARGETS or len(findings) >= _MAX_FINDINGS:
+            message = "Local file reference checks reached the scan limit."
+            gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
+            break
+        seen.add(target)
+        issue = _reference_issue(skill_root, target)
+        if issue:
+            findings.append(
+                Finding(
+                    rule_id=_RULE_ID,
+                    severity=Severity.LOW,
+                    category="best-practices",
+                    title="Local skill reference is unavailable",
+                    description=issue,
+                    remediation="Bundle the intended item in the skill and link to it with a relative path.",
+                    file_path="SKILL.md",
+                    line_number=line,
+                )
+            )
+    return (
+        CheckResult(
+            name=_CHECK_NAME,
+            passed=not findings and gap is None,
+            points=0,
+            max_points=0,
+            message=gap.message if gap else f"Checked {len(seen)} local Markdown reference(s).",
+            findings=tuple(findings),
+        ),
+        gap,
+    )

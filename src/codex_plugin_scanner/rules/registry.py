@@ -25,6 +25,9 @@ _PUBLISHED_RULE_LINKS_BY_ID = {
     "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
 }
 _SAFE_EXAMPLES = {
+    "SKILL_LOCAL_REFERENCE_UNAVAILABLE": (
+        "Bundle the referenced file inside the skill directory and link to it as references/guide.md."
+    ),
     "SKILL_FRONTMATTER_INVALID": (
         "Edit the reported SKILL.md. Use a name that matches its directory and provide a nonempty description. "
         "For example, use name: summarize for a skill in a summarize directory."
@@ -73,6 +76,7 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
     _rule("README_MISSING", "best-practices", Severity.LOW, 3, "readme-missing", fixable=True),
     _rule("SKILLS_DIR_MISSING", "best-practices", Severity.MEDIUM, 4, "skills-dir-missing"),
     _rule("SKILL_FRONTMATTER_INVALID", "best-practices", Severity.MEDIUM, 4, "skill-frontmatter-invalid"),
+    _rule("SKILL_LOCAL_REFERENCE_UNAVAILABLE", "best-practices", Severity.LOW, 0, "skill-local-reference-unavailable"),
     _rule("ENV_FILE_COMMITTED", "best-practices", Severity.HIGH, 5, "env-file-committed"),
     _rule("CODEXIGNORE_MISSING", "best-practices", Severity.LOW, 3, "codexignore-missing", fixable=True),
     _rule("SECURITY_MD_MISSING", "security", Severity.MEDIUM, 3, "security-md-missing", fixable=True),
