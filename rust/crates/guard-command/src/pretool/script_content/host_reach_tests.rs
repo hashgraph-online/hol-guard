@@ -399,6 +399,8 @@ roots = {r"\\": r"\u005c"}
 for root in roots:
     print(json.__spec__, root)
 "#,
+        // An import continued onto the next line is still read.
+        "import json, \\\n    fileinput\nroots = {r\"\\\\\": r\"\\u005c\"}\nfor root in roots:\n    print(root)\n",
         // Text that only looks like an escape sequence is no escape.
         r#"import os
 roots = {r"\\": "\\u005cx"}

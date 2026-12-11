@@ -269,13 +269,17 @@ pub(super) fn imports_beyond_text(code: &str) -> bool {
         } else if word(c) && start.is_none() {
             start = Some(index);
         }
-        if matches!(c, '\n' | ';') && state != State::FromNames {
-            state = State::Code;
-        }
-        if c == '\n'
-            && state == State::FromNames
-            && !code[..index].trim_end().ends_with(['(', ',', '\\'])
-        {
+        // A statement ends at `;` or at a line end that no `\` continues;
+        // a `from m import (` list also runs on after `(` or `,`.
+        let ends = match c {
+            ';' => state != State::FromNames,
+            '\n' if state != State::Code => {
+                let line = code[..index].trim_end();
+                !line.ends_with('\\') && (state != State::FromNames || !line.ends_with(['(', ',']))
+            }
+            _ => false,
+        };
+        if ends {
             state = State::Code;
         }
     }
