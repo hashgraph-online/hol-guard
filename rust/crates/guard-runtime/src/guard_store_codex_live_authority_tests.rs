@@ -181,3 +181,46 @@ fn the_op_reports_a_missing_binding_with_a_code_the_transport_passes_on() {
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte == b'_'));
 }
+
+#[test]
+fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
+    use crate::guard_store_approval_reads::tests::{seed, store_call};
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/approval_read_vectors.json"
+    ))
+    .unwrap();
+    let scenario = &vectors["scenarios"][0];
+    let request_id = scenario["rows"][0]["request_id"].as_str().unwrap();
+    let source = vectors["source"].as_str().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("guard.db");
+    seed(&path, &vectors, scenario);
+    let connection = Connection::open(&path).unwrap();
+    let resolution = |action: &str| {
+        connection
+            .execute(
+                "update approval_requests set status = 'resolved', resolution_action = ?1 where request_id = ?2",
+                rusqlite::params![action, request_id],
+            )
+            .unwrap();
+    };
+    let prepare = || {
+        store_call(
+            home.path(),
+            source,
+            "prepare_codex_live_decision",
+            json!({"request_id": request_id, "now": NOW}),
+        )
+    };
+    resolution("block");
+    let prepared = prepare().unwrap();
+    assert_eq!(prepared["request"]["request_id"], request_id);
+    assert_eq!(prepared["request"]["resolution_action"], "block");
+    assert_eq!(prepared["request"].as_object().unwrap().len(), 5);
+    assert_eq!(prepared["previous"], Value::Null);
+    assert_eq!(prepared["authority_resolved"], false);
+
+    resolution("allow");
+    let (_, reason) = prepare().expect_err("a missing publication must request authority evidence");
+    assert_eq!(reason, NATIVE_EVIDENCE_REQUIRED);
+}

@@ -266,13 +266,19 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
     now = datetime.now(timezone.utc).isoformat()
-    request = store.get_approval_request(request_id)
-    previous = store.get_request_resume(request_id)
-    authority_resolved = False
-    if isinstance(request, Mapping) and request.get("resolution_action") == "allow":
+    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now)
+    if prepared is None:
+        request = store.get_approval_request(request_id)
+        previous = store.get_request_resume(request_id)
         authority_resolved = (
-            resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
+            isinstance(request, Mapping)
+            and request.get("resolution_action") == "allow"
+            and resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
         )
+    else:
+        request = prepared.get("request")
+        previous = prepared.get("previous")
+        authority_resolved = prepared["authority_resolved"] is True
     server = _server(store, args)
     reviewed_payload: dict[str, object] | None = None
     reviewed_response: dict[str, object] | None = None
