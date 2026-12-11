@@ -79,9 +79,7 @@ def _read_command_prefix(command: list[str], *, drop_data: bool = False) -> tupl
     return _decode_command_prefix(command, reply)
 
 
-def _decode_command_prefix(
-    command: list[str], reply: Mapping[str, object]
-) -> tuple[list[str], dict[str, str], bool]:
+def _decode_command_prefix(command: list[str], reply: Mapping[str, object]) -> tuple[list[str], dict[str, str], bool]:
     index = reply.get("core_index")
     carried = reply.get("assignments")
     dropped = reply.get("dropped_data")
@@ -203,11 +201,12 @@ def read_program_kind(command: list[str], answer: dict[str, object] | None = Non
     from .contained_test_request import _reject
     from .restricted_package_test import KIND_NAMES
 
-    if answer is None:
-        answer = restricted_native("contained_kind", {"command": command}, dict)
-    failure = restricted_error(answer)
+    classification: dict[str, object] = (
+        restricted_native("contained_kind", {"command": command}, dict) if answer is None else answer
+    )
+    failure = restricted_error(classification)
     if failure is not None:
         raise failure
-    if set(answer) != KIND_NAMES or any(type(value) is not bool for value in answer.values()):
+    if set(classification) != KIND_NAMES or any(type(value) is not bool for value in classification.values()):
         raise _reject()
-    return {name: value is True for name, value in answer.items()}
+    return {name: value is True for name, value in classification.items()}
