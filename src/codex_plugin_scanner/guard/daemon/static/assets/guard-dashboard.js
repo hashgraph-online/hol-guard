@@ -14866,6 +14866,104 @@ function slugLabel(slug) {
   const { app, action } = splitToolSlug(slug);
   return app !== null ? `${app} · ${action}` : action;
 }
+const MASKED_VALUE = "•••• hidden";
+const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*", "g");
+const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
+const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
+const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
+const TEMPLATE_IN_USERINFO = /\$\{/;
+const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
+function opaque(word) {
+  return /[A-Za-z]/.test(word) && /\d/.test(word);
+}
+function keyShaped(word) {
+  if (!word.includes("-")) {
+    return word.length >= 12;
+  }
+  return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
+}
+function finder(text2, needle) {
+  let start = Number.POSITIVE_INFINITY;
+  let found = -1;
+  return (from) => {
+    if (from < start || found >= 0 && found < from) {
+      start = from;
+      found = text2.indexOf(needle, from);
+    }
+    return found;
+  };
+}
+function callChecker(text2) {
+  const closeComment = finder(text2, "*/");
+  const lineEnd = finder(text2, "\n");
+  return (end) => {
+    let at = end;
+    while (at < text2.length) {
+      if (/\s/.test(text2[at])) {
+        at += 1;
+      } else if (text2.startsWith("/*", at)) {
+        const close = closeComment(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 2;
+      } else if (text2.startsWith("//", at)) {
+        const close = lineEnd(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 1;
+      } else {
+        return text2[at] === "(";
+      }
+    }
+    return false;
+  };
+}
+function maskToken(token) {
+  const parts = token.split(".");
+  return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
+}
+function maskWords(text2) {
+  const mask = (pattern, keep) => (source) => {
+    const called = callChecker(source);
+    return source.replace(
+      pattern,
+      (word, at) => keep(word) && !called(at + word.length) ? MASKED_VALUE : word
+    );
+  };
+  const tokens = (source) => {
+    const called = callChecker(source);
+    return source.replace(
+      JWT,
+      (token, at) => called(at + token.length) ? token : maskToken(token)
+    );
+  };
+  const steps = [
+    tokens,
+    mask(PREFIXED_KEY, keyShaped),
+    mask(OPAQUE_WORD, opaque),
+    (source) => source.replace(CARD_DIGITS, MASKED_VALUE)
+  ];
+  return steps.reduce((source, step) => step(source), text2);
+}
+function maskAuthority(authority) {
+  const at = authority.lastIndexOf("@");
+  if (at < 0 || TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
+    return authority;
+  }
+  return `${MASKED_VALUE}${authority.slice(at)}`;
+}
+function maskScriptSecrets(code) {
+  let shown = "";
+  let last = 0;
+  for (const match of code.matchAll(URL_AUTHORITY)) {
+    const at = match.index ?? 0;
+    shown += maskWords(code.slice(last, at)) + match[1] + maskAuthority(match[2]);
+    last = at + match[0].length;
+  }
+  return shown + maskWords(code.slice(last));
+}
 const VERBS = {
   navigate: { title: "Open a web page", effect: "act-as-you" },
   read: { title: "Read the page", effect: "read" },
@@ -14975,6 +15073,7 @@ function browserInputSummary(card) {
   const { input_kind: kind, input_length: length, input_masked: masked } = card.detail;
   if (kind === null) return null;
   const size = length === null ? null : `${length} ${length === 1 ? "character" : "characters"}`;
+  if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
@@ -15007,7 +15106,8 @@ function explainBrowserCard(card, context) {
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
-  const code = card.verb === "evaluate" && card.detail.input_masked !== true ? scriptText(input) : null;
+  const script = card.verb === "evaluate" ? scriptText(input) : null;
+  const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
@@ -36431,7 +36531,7 @@ function BrowserInputPreview({ card, files = null }) {
     files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: summary }),
-      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard does not show what it types here." })
+      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: kind === "script" ? "Values that look like keys are hidden in the code below." : "Guard does not show what it types here." })
     ] })
   ] });
 }
@@ -36929,6 +37029,12 @@ function BrowserSiteLine({ site }) {
   ] });
 }
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
+const MASKED_SCRIPT_NOTE = "Guard hid values in this script that look like keys or card numbers. A hidden value can also be a path, part of a web address or encoded code, and a long script may be cut short, so what runs can differ from what is shown.";
+function withheldNote(card) {
+  if (!card.detail.input_masked) return void 0;
+  if (card.detail.input_kind === "script") return MASKED_SCRIPT_NOTE;
+  return MASKED_INPUT_NOTE;
+}
 function listedChip(files) {
   if (files === null) return null;
   if (files.direction === "sends") return "upload";
@@ -36976,7 +37082,7 @@ function BrowserCallCard(props) {
             item,
             explanation,
             reason: mcpCallReason(item, explanation),
-            withheldInput: card.detail.input_masked ? MASKED_INPUT_NOTE : void 0
+            withheldInput: withheldNote(card)
           }
         )
       ]

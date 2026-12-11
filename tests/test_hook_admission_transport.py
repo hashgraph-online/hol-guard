@@ -10,6 +10,42 @@ import pytest
 from codex_plugin_scanner.guard.routes import hook_calls
 
 
+def test_hook_readiness_returns_publisher_facts_to_the_native_edge(monkeypatch, tmp_path: Path) -> None:
+    facts = {"workspace_preparation": {"acknowledged": True, "covered_by_ack": False, "overlay_pending": True}}
+    worker = SimpleNamespace(
+        prepare_workspace_policy=Mock(),
+        workspace_readiness_facts=Mock(return_value=facts),
+    )
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    workspace = tmp_path / "workspace"
+    result = hook_calls.hook_ready(
+        Mock(),
+        {"workspace": str(workspace), "workspace_preparation_version": 1, "readiness_proof_version": 1},
+    )
+    assert result == facts
+    assert worker.workspace_readiness_facts.call_args.args == (workspace,)
+    assert worker.workspace_readiness_facts.call_args.kwargs["include_proof"] is True
+    worker.prepare_workspace_policy.assert_not_called()
+
+
+@pytest.mark.parametrize("version", [{}, {"readiness_proof_version": 1}, {"readiness_proof_version": True}])
+def test_hook_readiness_only_returns_a_publication_proof_to_the_negotiated_caller(
+    monkeypatch, tmp_path: Path, version: dict[str, object]
+) -> None:
+    proof = {"generation": 1, "policy_digest": "a" * 64, "publication": "a" * 32}
+    worker = SimpleNamespace(prepare_workspace_policy=Mock(return_value={"direct_lane_proof": proof}))
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    workspace = tmp_path / "workspace"
+    result = hook_calls.hook_ready(Mock(), {"workspace": str(workspace), **version})
+    assert worker.prepare_workspace_policy.call_args.args == (workspace,)
+    if type(version.get("readiness_proof_version")) is int:
+        assert worker.prepare_workspace_policy.call_args.kwargs["for_readiness"] is True
+        assert result == {"prepared": True, "direct_lane_proof": proof}
+    else:
+        assert "for_readiness" not in worker.prepare_workspace_policy.call_args.kwargs
+        assert result == {"prepared": True}
+
+
 @pytest.mark.parametrize("ready", [True, False])
 def test_hook_prepare_reports_publisher_readiness(monkeypatch, tmp_path: Path, ready: bool) -> None:
     worker = SimpleNamespace(

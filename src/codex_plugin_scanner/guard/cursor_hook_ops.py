@@ -50,6 +50,10 @@ def rebind_stale_cursor_hooks(guard_home: Path, *, home_dir: Path) -> dict[str, 
     if answer.get("install") is not True:
         return answer
     try:
+        if answer.get("owned_rebind") is True:
+            from .cli.native_managed_install import ask_managed
+
+            return ask_managed("cursor_hooks_rebind", context, [], actor="cursor-hook-rebind")
         install_cursor_hooks(context, actor="cursor-hook-rebind")
     except (OSError, RuntimeError, ValueError, TransitionError) as error:
         return {"rebound": False, "reason": "cursor_hook_script_rebind_failed", "error": str(error)}

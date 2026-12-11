@@ -188,6 +188,14 @@ def _entries(value: object, keys: frozenset[str]) -> list[dict[str, str]]:
 _BACKUP_KEYS = frozenset({"harness", "original_path", "backup_path"})
 
 
+def backup_entries(value: object) -> list[dict[str, str]]:
+    return _entries(value, _BACKUP_KEYS | {"sha256"})
+
+
+def retained_backups(entries: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]
+
+
 def backup_harness_files(
     backup_dir: Path, harness: str, context: HarnessContext, *, skip: Collection[str]
 ) -> list[dict[str, str]]:
@@ -215,7 +223,7 @@ def backup_harness_files(
         raise BackupError(str(answer.get("error", "backup_failed")))
     if answer.get("outcome") != "ok":
         raise SweepUnavailableError("native hook sweep answer malformed")
-    return _entries(answer.get("entries"), _BACKUP_KEYS | {"sha256"})
+    return backup_entries(answer.get("entries"))
 
 
 def finalize_backups(
@@ -234,7 +242,7 @@ def finalize_backups(
         answer = _runtime(request, feature=_BACKUP_FEATURE)
         kept = _entries(answer.get("files"), _BACKUP_KEYS)
     except SweepUnavailableError:
-        kept = [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]
+        kept = retained_backups(entries)
         return (backup_dir if kept else None), kept
     directory = answer.get("backup_dir")
     return (Path(directory) if isinstance(directory, str) else None), kept

@@ -31,6 +31,7 @@ use crate::guard_store_cmd_feedback as feedback;
 use crate::guard_store_cmd_lifecycle as lifecycle;
 use crate::guard_store_cmd_maintenance as maintenance;
 use crate::guard_store_cmd_privacy as privacy;
+use crate::guard_store_codex_live_authority as codex_live;
 use crate::guard_store_composio_catalog as composio_catalog;
 use crate::guard_store_connect as connect;
 use crate::guard_store_connector_context as connector_context;
@@ -386,9 +387,8 @@ pub(crate) fn dispatch(
         "finish_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)
         }
-        "codex_live_allow_authority" => {
-            crate::guard_store_codex_live_authority::op(connection, guard_home, args, owner)
-        }
+        "codex_live_allow_authority" => codex_live::op(connection, guard_home, args, owner),
+        "prepare_codex_live_decision" => codex_live::prepare(connection, guard_home, args, owner),
         "complete_codex_live_decision" => {
             crate::guard_store_codex_live_completion::complete(connection, guard_home, args, owner)
         }

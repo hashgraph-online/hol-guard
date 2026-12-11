@@ -284,6 +284,27 @@ fn an_escape_table_backslash_names_no_network_share() {
         "import json\nprint(\"\".join(\"\\x5c\"))\n",
         // Backslashes split on are text, raw or not.
         r#"print(r'a\\b'.split(r'\\'))"#,
+        // The escape sequence text an escape table writes, as JSON does.
+        r#"ESCAPES = {"\\\\": "\\u005c", "\\t": "\\u0009"}
+print(sorted(ESCAPES))
+"#,
+        r#"ESCAPES = {"\\\\": "\\x5c", "\\\"": "\\x22"}
+print(sorted(ESCAPES))
+"#,
+        // Text and data modules read no path.
+        r#"import json
+from collections import OrderedDict
+ESCAPES = OrderedDict({"\\\\": "\\u005c"})
+print(json.dumps(ESCAPES))
+"#,
+        r#"ESCAPES = {"\\\\": "\\u005c"}
+if __name__ == "__main__":
+    print(sorted(ESCAPES))
+"#,
+        // A string's own join is no path call.
+        r#"ESCAPES = {"\\\\": "\\u005c"}
+print("".join(sorted(ESCAPES)))
+"#,
     ] {
         assert!(!python_reaches_host(source), "{source}");
     }
@@ -312,6 +333,82 @@ print(os.listdir(roots["k"].replace(chr(92), "/")))
 "#,
         r#"import os
 roots = {r"\\": "k"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // An escape-table key is text only in a program that reads no path:
+        // otherwise its keys could be looked up and given to a path call.
+        r#"import os
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\n"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // A path function held through an alias or by name counts too.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+ls = os.listdir
+for root in roots:
+    print(ls(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(getattr(os, "listdir")(root.replace(chr(92), "/")))
+"#,
+        // An escaped name or a computed lookup counts as well.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(getattr(os, "\x6cistdir")(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(getattr(os, "list" + "dir")(root.replace(chr(92), "/")))
+"#,
+        // Any import beyond the in-memory text modules counts, so a path
+        // function missing from the named list is still covered.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(next(os.fwalk(root.replace(chr(92), "/")))[1:3])
+"#,
+        r#"import json as j, shutil
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(shutil.disk_usage(root.replace(chr(92), "/")))
+"#,
+        // A text module's re-exported attributes reach the rest.
+        r#"import typing
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(typing.sys.modules["o" + "s"].fwalk(root.replace(chr(92), "/")))
+"#,
+        r#"import json
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(json.__spec__, root)
+"#,
+        // An import continued onto the next line is still read.
+        "import json, \\\n    fileinput\nroots = {r\"\\\\\": r\"\\u005c\"}\nfor root in roots:\n    print(root)\n",
+        // Text that only looks like an escape sequence is no escape.
+        r#"import os
+roots = {r"\\": "\\u005cx"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\\q"}
 for root in roots:
     print(os.listdir(root.replace(chr(92), "/")))
 "#,

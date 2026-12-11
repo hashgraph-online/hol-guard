@@ -109,23 +109,23 @@ def submit_post_tool_edge_evidence(
     payload: Mapping[str, object] | None,
     receipt: Mapping[str, object] | None,
 ) -> bool:
-    from .resident_evidence_client import _POST_TOOL_EDGE_FEATURE, ResidentEvidenceUnavailableError
+    from .resident_evidence_client import (
+        _POST_TOOL_EDGE_FEATURE,
+        _POST_TOOL_EDGE_V2_FEATURE,
+        ResidentEvidenceUnavailableError,
+    )
 
-    if payload is None:
-        return receipt is not None and client.submit_native_decision_receipt(receipt)
     if receipt is None:
+        if payload is None:
+            return False
         return client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+    request: dict[str, object] = {"action": "submit_post_tool_activity", "receipt": dict(receipt)}
+    feature = _POST_TOOL_EDGE_V2_FEATURE
+    if payload is not None:
+        request.update(harness=harness, event="PostToolUse", payload=dict(payload))
+        feature = _POST_TOOL_EDGE_FEATURE
     try:
-        return client._queued(
-            {
-                "action": "submit_post_tool_activity",
-                "harness": harness,
-                "event": "PostToolUse",
-                "payload": dict(payload),
-                "receipt": dict(receipt),
-            },
-            required_feature=_POST_TOOL_EDGE_FEATURE,
-        )
+        return client._queued(request, required_feature=feature)
     except ResidentEvidenceUnavailableError as error:
         if error.reason not in {
             "resident_evidence_client_post_tool_edge_feature_missing",
@@ -134,6 +134,8 @@ def submit_post_tool_edge_evidence(
             raise
     # These refusals occur before transport. A lost reply may have recorded
     # evidence already, so it must never cause a split submission.
+    if payload is None:
+        return client.submit_native_decision_receipt(receipt)
     try:
         client.submit_native_decision_receipt(receipt)
     finally:

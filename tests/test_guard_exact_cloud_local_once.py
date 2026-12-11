@@ -335,6 +335,25 @@ _EVIDENCE_REQUIRED = {"completed": False, "error": "codex_live_evidence_required
 _BASE_ARGS = {"request_id", "now", "cwd", "fresh_allow_authorized", "native_evidence"}
 
 
+@pytest.mark.parametrize("needs_evidence", [False, True])
+def test_live_completion_by_id_reads_the_row_only_to_gather_evidence(needs_evidence: bool) -> None:
+    result = {"completed": True, "action": "allow"}
+    request = {"request_id": "r1", "harness": "codex", "artifact_id": "codex:bash"}
+    store = _OneCallStore(replies=[_EVIDENCE_REQUIRED, request, result] if needs_evidence else [result])
+
+    completed = store.complete_codex_live_decision("r1", now="2026-10-30T00:00:00+00:00", fresh_allow_authorized=True)
+    assert completed == result
+    calls = [
+        step[0]
+        for step in store.steps
+        if isinstance(step, tuple) and step[0] in {"get_approval_request", "complete_codex_live_decision"}
+    ]
+    expected = ["complete_codex_live_decision"]
+    if needs_evidence:
+        expected.extend(["get_approval_request", "complete_codex_live_decision"])
+    assert calls == expected
+
+
 def _completion_calls(store: _OneCallStore) -> list[dict[str, object]]:
     return [step[1] for step in store.steps if isinstance(step, tuple) and step[0] == "complete_codex_live_decision"]
 

@@ -65,11 +65,13 @@ struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HarnessScope {
-    harness: String,
-    home: String,
-    workspace: Option<String>,
+pub(crate) struct HarnessScope {
+    pub(crate) harness: String,
+    pub(crate) home: String,
+    pub(crate) workspace: Option<String>,
 }
+
+pub(crate) use scoped::remove_target;
 
 impl HarnessScope {
     fn candidates(&self) -> Result<(Candidates, Vec<PathBuf>), String> {

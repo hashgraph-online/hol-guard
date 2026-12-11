@@ -53,6 +53,7 @@ if TYPE_CHECKING:
 HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
 _POST_TOOL_EDGE_FEATURE: Final = "hook-post-tool-edge-evidence-v1"
+_POST_TOOL_EDGE_V2_FEATURE: Final = "hook-post-tool-edge-evidence-v2"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
 _FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
 _EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
@@ -161,7 +162,8 @@ class ResidentEvidenceClient:
                 prerequisite_unavailable_code("resident_evidence_client_prerequisite_unavailable", self._guard_home)
             )
         edge_status = None
-        if required_feature == _POST_TOOL_EDGE_FEATURE:
+        post_tool_edge = required_feature in (_POST_TOOL_EDGE_FEATURE, _POST_TOOL_EDGE_V2_FEATURE)
+        if post_tool_edge:
             edge_status = native_runtime_status()
             capabilities = edge_status.capabilities
             if capabilities is not None and required_feature not in capabilities.features:
@@ -179,7 +181,7 @@ class ResidentEvidenceClient:
         }
         try:
             digest = "sha256:" + _canonical_request_sha256(request)
-            if required_feature == _POST_TOOL_EDGE_FEATURE:
+            if post_tool_edge:
                 envelope = {
                     "operation": "hook_evidence_writer",
                     "request": request,

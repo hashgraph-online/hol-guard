@@ -1731,6 +1731,14 @@
    "body": "65b14e7d9154"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The warm probe requires a POSIX file lock. The Windows route awaits the worker's workspace preparation response before acknowledging readiness.",
+   "file": "rust/crates/guard-runtime/src/daemon_edge_hook_readiness.rs",
+   "item": "fn readiness -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "c3c5b0aec95d"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "The lifecycle journal is private on Unix by file mode; on Windows the files inherit the Guard home's ACL, as the Python journal's files did. Nothing reads the mode back, so the record and its readers behave the same.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_lifecycle.rs",
@@ -2195,6 +2203,14 @@
    "body": "4928f1f2006e"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "The backup and recovery record are both flushed with sync_all before uninstall on all platforms. Directory fsync is POSIX-only and is skipped on Windows, matching the removal evidence writer. The platform-neutral managed_target_skips_failed_backups_and_sweeps_after_adapter_failure test reopens both files before uninstall.",
+   "file": "rust/crates/guard-runtime/src/hook_removal_backup.rs",
+   "item": "fn sync_directory -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "4792471c9913"
+  },
+  {
    "verdict": "other-platform",
    "note": "Unix turns echo off with termios and Windows clears the console echo flag in their own arms; a platform Guard does not ship for refuses to read a key rather than echo it.",
    "file": "rust/crates/guard-runtime/src/integrations_providers_cli_hidden.rs",
@@ -2641,6 +2657,14 @@
    "note": "Opens the snapshot read-only without the POSIX open flags; the file is under the account's own private state root.",
    "cfg": "not(unix)",
    "body": "5dfaf7ec07bc"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows acknowledges the published snapshot with the legacy wire fields. A publication receipt requires the POSIX lock path.",
+   "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
+   "item": "fn push_locked_with_admission -- cfg! expression",
+   "cfg": "unix",
+   "body": "3f741de7a7c7"
   },
   {
    "verdict": "posix-primitive",

@@ -181,3 +181,56 @@ fn the_op_reports_a_missing_binding_with_a_code_the_transport_passes_on() {
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte == b'_'));
 }
+
+#[test]
+fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
+    use crate::guard_store_cmd_vectors_tests::{insert_rows, run_step};
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/approval_read_vectors.json"
+    ))
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let mut row = vectors["scenarios"][0]["rows"][0].clone();
+    row["workspace"] = json!(home.path());
+    let request_id = row["request_id"].as_str().unwrap();
+    let source = vectors["source"].as_str().unwrap();
+    let connection = Connection::open(home.path().join("guard.db")).unwrap();
+    for statement in vectors["schema_sql"].as_array().unwrap() {
+        connection
+            .execute_batch(statement.as_str().unwrap())
+            .unwrap();
+    }
+    insert_rows(&connection, "approval_requests", &json!([row]));
+    let resolution = |action: &str| {
+        connection
+            .execute(
+                "update approval_requests set status = 'resolved', resolution_action = ?1 where request_id = ?2",
+                rusqlite::params![action, request_id],
+            )
+            .unwrap();
+    };
+    let prepare = || {
+        run_step(
+            home.path(),
+            source,
+            &json!({
+                "method": "prepare_codex_live_decision",
+                "wire_args": {"request_id": request_id, "now": NOW},
+            }),
+        )
+    };
+    resolution("block");
+    let reply = prepare();
+    assert_eq!(reply["status"], "ok", "{reply}");
+    let prepared = &reply["payload"];
+    assert_eq!(prepared["request"]["request_id"], request_id);
+    assert_eq!(prepared["request"]["resolution_action"], "block");
+    assert_eq!(prepared["request"].as_object().unwrap().len(), 5);
+    assert_eq!(prepared["previous"], Value::Null);
+    assert_eq!(prepared["authority_resolved"], false);
+
+    resolution("allow");
+    let reply = prepare();
+    assert_eq!(reply["status"], "error", "{reply}");
+    assert_eq!(reply["payload"]["message"], NATIVE_EVIDENCE_REQUIRED);
+}

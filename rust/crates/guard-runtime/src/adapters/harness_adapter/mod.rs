@@ -120,6 +120,7 @@ mod isolated_python;
 mod kimi;
 mod launch_default;
 mod live_hook_verification;
+mod managed_hook_removal;
 mod managed_install;
 mod managed_install_target;
 mod managed_record;
