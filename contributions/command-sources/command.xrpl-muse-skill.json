@@ -2,9 +2,9 @@
   "schema": "guard.command-extension-source.v1",
   "extension": {
     "extension_id": "command.xrpl-muse-skill",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "name": "XRPL Muse Skill protection",
-    "description": "Guards the xrpl-muse-skill ceremony: xrpl-trade builds unsigned transaction proposals and never signs; xrpl-sign --approve is the sole hash-bound, policy-gated signer; fresh installs stay read-only until the typed xrpl-trade live ceremony. Proposal, signing, and gate-transition commands review; read-only queries stay inert.",
+    "description": "Guards the xrpl-muse-skill ceremony: xrpl-trade builds unsigned transaction proposals and never signs; xrpl-sign --approve is the sole hash-bound, policy-gated signer; fresh installs stay read-only until the typed xrpl-trade live ceremony. Proposal, signing, and gate-transition commands review; read-only queries stay inert. Batch proposals and destination-allowlist changes are guarded the same way.",
     "action_classes": [
       "xrpl transaction proposal",
       "xrpl transaction signing",
@@ -105,6 +105,30 @@
         "example_command": "xrpl-trade nft-list --token-id 0008132E2A679C62B6FA2429A58B5D56F1"
       },
       {
+        "permission_id": "command.xrpl-muse-skill.permission.propose-batch",
+        "implementation_version": "1.1.0",
+        "label": "Propose XRPL batch transactions",
+        "description": "xrpl-trade batch builds one unsigned Batch proposal (XLS-56) bundling 2-4 inner OfferCreate, OfferCancel, or Payment transactions, all-or-nothing. It never signs or submits; the single proposal hash needs human approval via xrpl-sign, and the signer re-checks every inner transaction against policy before signing.",
+        "risk_tier": "high",
+        "baseline_floor": "review",
+        "default_enabled": true,
+        "configurable": true,
+        "typed_capabilities": [],
+        "action_classes": [
+          "xrpl transaction proposal"
+        ],
+        "dependencies": [],
+        "conflicts": [],
+        "implied_permissions": [],
+        "introduced_version": "1.1.0",
+        "deprecated": false,
+        "safer_guidance": [
+          "Review the proposal hash and every inner transaction before approving.",
+          "Stay in read-only mode until ready to transact."
+        ],
+        "example_command": "xrpl-trade batch --inner '{\"action\":\"send\",\"amount\":\"5\"}' --inner '{\"action\":\"cancel\"}'"
+      },
+      {
         "permission_id": "command.xrpl-muse-skill.permission.propose-faucet",
         "implementation_version": "1.0.0",
         "label": "Claim testnet faucet funds",
@@ -174,6 +198,30 @@
           "Re-enter read-only mode with xrpl-trade read-only when done."
         ],
         "example_command": "xrpl-trade live"
+      },
+      {
+        "permission_id": "command.xrpl-muse-skill.permission.allowlist",
+        "implementation_version": "1.1.0",
+        "label": "Change the payment destination allowlist",
+        "description": "xrpl-trade allowlist manages the signer's payment destination allowlist through its own two-step ceremony: add and remove record one pending change and write nothing; approve applies exactly the change named by its full change hash. list shows the current allowlist and cancel discards the pending change; both are inert.",
+        "risk_tier": "high",
+        "baseline_floor": "review",
+        "default_enabled": true,
+        "configurable": true,
+        "typed_capabilities": [],
+        "action_classes": [
+          "signing-gate transition"
+        ],
+        "dependencies": [],
+        "conflicts": [],
+        "implied_permissions": [],
+        "introduced_version": "1.1.0",
+        "deprecated": false,
+        "safer_guidance": [
+          "Verify the address and destination tag out-of-band before approving a change.",
+          "A destination added today cannot be paid until the 24-hour new-destination window passes."
+        ],
+        "example_command": "xrpl-trade allowlist add --address r9e34ga9YxYHYoCe7UtWWpuLjp4iKs3gkB"
       },
       {
         "permission_id": "command.xrpl-muse-skill.permission.read",
@@ -746,6 +794,94 @@
                     ],
                     "subcommands": [
                       "nft-send"
+                    ],
+                    "allow_leading_options": false,
+                    "required_flags": [
+                      "-h"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "rule_id": "command.xrpl-muse-skill.propose-batch",
+        "rule_version": "1.0.0",
+        "permission_id": "command.xrpl-muse-skill.permission.propose-batch",
+        "title": "XRPL batch transaction proposal",
+        "description": "Matches xrpl-trade batch: one unsigned Batch proposal bundling 2-4 inner transactions (all-or-nothing) awaiting hash-bound human approval. The batch fee is set by the proposer's rule; the command takes no fee override flags.",
+        "severity": "high",
+        "risk_classes": [
+          "financial_transaction"
+        ],
+        "action_classes": [
+          "xrpl transaction proposal"
+        ],
+        "safer_alternatives": [
+          "Inspect the proposal and every inner transaction before approving its hash."
+        ],
+        "default_mode": "review",
+        "matcher": {
+          "op": "any.v1",
+          "config": {},
+          "matchers": [
+            {
+              "op": "executable.v1",
+              "config": {
+                "executables": [
+                  "xrpl-trade"
+                ],
+                "subcommands": [
+                  "batch"
+                ],
+                "allow_leading_options": false
+              }
+            }
+          ]
+        },
+        "safe_variants": [
+          {
+            "variant_id": "help",
+            "title": "xrpl-trade batch command help (--help)",
+            "matcher": {
+              "op": "any.v1",
+              "config": {},
+              "matchers": [
+                {
+                  "op": "executable.v1",
+                  "config": {
+                    "executables": [
+                      "xrpl-trade"
+                    ],
+                    "subcommands": [
+                      "batch"
+                    ],
+                    "allow_leading_options": false,
+                    "required_flags": [
+                      "--help"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "variant_id": "short-help",
+            "title": "xrpl-trade batch command help (-h)",
+            "matcher": {
+              "op": "any.v1",
+              "config": {},
+              "matchers": [
+                {
+                  "op": "executable.v1",
+                  "config": {
+                    "executables": [
+                      "xrpl-trade"
+                    ],
+                    "subcommands": [
+                      "batch"
                     ],
                     "allow_leading_options": false,
                     "required_flags": [
@@ -1372,6 +1508,101 @@
                   "xrpresso"
                 ],
                 "allow_leading_options": false
+              }
+            }
+          ]
+        },
+        "safe_variants": []
+      },
+      {
+        "rule_id": "command.xrpl-muse-skill.allowlist-change",
+        "rule_version": "1.0.0",
+        "permission_id": "command.xrpl-muse-skill.permission.allowlist",
+        "title": "Payment destination allowlist change",
+        "description": "Matches xrpl-trade allowlist add and remove (record one pending change; write nothing) and allowlist approve (applies exactly the change named by its full change hash to the signer's policy). The list, cancel, and help forms are outside this rule.",
+        "severity": "high",
+        "risk_classes": [
+          "financial_transaction"
+        ],
+        "action_classes": [
+          "signing-gate transition"
+        ],
+        "safer_alternatives": [
+          "Review the rendered diff and the full change hash before running approve.",
+          "Use allowlist list to inspect the current allowlist without changing it."
+        ],
+        "default_mode": "review",
+        "matcher": {
+          "op": "any.v1",
+          "config": {},
+          "matchers": [
+            {
+              "op": "leading-subcommand.v1",
+              "config": {
+                "executables": [
+                  "xrpl-trade"
+                ],
+                "forbidden_flags": [],
+                "forbidden_flags_before_delimiter": [
+                  "--help",
+                  "-h"
+                ],
+                "interleaved_options_with_values": [],
+                "options_with_values": [
+                  "--address",
+                  "--destination-tag",
+                  "--label"
+                ],
+                "required_flags_anywhere": [],
+                "subcommands": [
+                  "allowlist",
+                  "add"
+                ]
+              }
+            },
+            {
+              "op": "leading-subcommand.v1",
+              "config": {
+                "executables": [
+                  "xrpl-trade"
+                ],
+                "forbidden_flags": [],
+                "forbidden_flags_before_delimiter": [
+                  "--help",
+                  "-h"
+                ],
+                "interleaved_options_with_values": [],
+                "options_with_values": [
+                  "--address",
+                  "--destination-tag"
+                ],
+                "required_flags_anywhere": [],
+                "subcommands": [
+                  "allowlist",
+                  "remove"
+                ]
+              }
+            },
+            {
+              "op": "leading-subcommand.v1",
+              "config": {
+                "executables": [
+                  "xrpl-trade"
+                ],
+                "forbidden_flags": [],
+                "forbidden_flags_before_delimiter": [
+                  "--help",
+                  "-h"
+                ],
+                "interleaved_options_with_values": [],
+                "options_with_values": [
+                  "--hash"
+                ],
+                "required_flags_anywhere": [],
+                "subcommands": [
+                  "allowlist",
+                  "approve"
+                ]
               }
             }
           ]
