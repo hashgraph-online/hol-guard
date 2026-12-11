@@ -23,10 +23,10 @@ use guard_contracts::{canonical_utc_timestamp, utc_timestamp_micros};
 use regex::Regex;
 use rusqlite::Connection;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
-use crate::guard_store_db::{exec, query_all, StoreError, StoreResult};
+use crate::guard_store_db::{query_all, StoreError, StoreResult};
+use crate::guard_store_native_review_effect::{delete_effect, effect_key, insert_effect};
 
 /// How long an Allow once covers the next identical try. An hour, so an
 /// answer given after the agent stopped waiting still lets the user say "try
@@ -36,7 +36,6 @@ const ALLOW_WINDOW_MICROS: i64 = 60 * 60 * 1_000_000;
 /// minutes: a refusal only stops a retry loop, and a later try is a new
 /// question the user should see again.
 const BLOCK_WINDOW_MICROS: i64 = 5 * 60 * 1_000_000;
-const EVENT_NAME: &str = "native-review.once-consumed";
 
 pub(crate) fn binding_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
@@ -142,6 +141,14 @@ pub(crate) fn matching_block(connection: &Connection, args: &Args) -> StoreResul
 /// harness has stopped waiting for.
 pub(crate) fn unspent_allow(connection: &Connection, args: &Args) -> StoreResult<Value> {
     matching_decision(connection, args, "allow", Use::Peek)
+}
+
+/// `refund_native_review_reuse` — takes back the Allow once a settle spent at
+/// `now` for this identity, when the answer it was spent on never reached the
+/// hook. Only the effect that spend wrote goes: the same approval spent at
+/// any other instant stays spent.
+pub(crate) fn refund(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    matching_decision(connection, args, "allow", Use::Refund)
 }
 
 /// `settle_native_review_reuse` — a retry's block check and, when the caller
@@ -361,35 +368,6 @@ pub(crate) fn spend_for_live_resume(
     Ok(true)
 }
 
-fn effect_key(artifact_hash: &str, approved_iso: &str) -> String {
-    hex::encode(Sha256::digest(
-        format!("native-review-once-v3\0{artifact_hash}\0{approved_iso}").as_bytes(),
-    ))
-}
-
-fn insert_effect(
-    connection: &Connection,
-    artifact_hash: &str,
-    approved_iso: &str,
-    request_id: &str,
-    current_iso: &str,
-) -> StoreResult<bool> {
-    let inserted = exec(
-        connection,
-        "insert or ignore into guard_continuation_effects \
-         (effect_key, request_id, evidence_id, event_name, created_at) \
-         values (?, ?, ?, ?, ?)",
-        &[
-            Value::from(effect_key(artifact_hash, approved_iso)),
-            Value::from(request_id),
-            Value::from(artifact_hash),
-            Value::from(EVENT_NAME),
-            Value::from(current_iso),
-        ],
-    )?;
-    Ok(inserted == 1)
-}
-
 /// What `matching_decision` does with a matching decision.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Use {
@@ -399,6 +377,8 @@ enum Use {
     Peek,
     /// Spend it, reporting whether this call did.
     Spend,
+    /// Take back the spend made at `now`, reporting whether there was one.
+    Refund,
 }
 
 fn matching_decision(
@@ -479,6 +459,10 @@ fn matching_decision(
     }
     // All equivalent decisions at this instant are spent as one capability.
     let approved_iso = &latest[0].1;
+    if use_ == Use::Refund {
+        let refunded = delete_effect(connection, artifact_hash, approved_iso, &current_iso)?;
+        return Ok(json!(refunded));
+    }
     if use_ == Use::Peek {
         let spent = query_all(
             connection,

@@ -229,6 +229,7 @@ pub(crate) fn dispatch(
         "matching_native_review_block" => native_review_consume::matching_block(connection, args),
         "settle_native_review_reuse" => native_review_consume::settle(connection, args),
         "spend_native_review_live_resume" => native_review_consume::live_resume(connection, args),
+        "refund_native_review_reuse" => native_review_consume::refund(connection, args),
         crate::native_admitted_call::RECORD_METHOD | crate::native_admitted_call::REVIEW_METHOD => {
             crate::native_admitted_call::record_method(connection, guard_home, method, args)
         }

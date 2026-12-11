@@ -19,6 +19,7 @@ use crate::local_store_read::STORE_FILE_NAME;
 use guard_command::hook_responses::Object;
 use guard_contracts::{GuardStoreRequestV1, NativeExactActionQueryV1, GUARD_STORE_REQUEST_SCHEMA};
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
 use std::fs::File;
 use std::path::Path;
 
@@ -94,8 +95,59 @@ pub(super) fn answer(
     match settled {
         Ok(Value::Null) => Ok(None),
         Ok(Value::String(outcome)) if outcome == "blocked" => Ok(Some(blocked_response)),
-        Ok(Value::String(outcome)) if outcome == "allowed" => Ok(Some(response)),
+        Ok(Value::String(outcome)) if outcome == "allowed" => {
+            SPENT.with(|spent| *spent.borrow_mut() = Some(request));
+            Ok(Some(response))
+        }
         _ => Err(HookDirectDefer::SavedDecision),
+    }
+}
+
+/// The refund of a spend, made from the spend's own request.
+const REFUND_METHOD: &str = "refund_native_review_reuse";
+
+thread_local! {
+    /// The settle that spent an Allow once for the hook this thread answers.
+    static SPENT: RefCell<Option<GuardStoreRequestV1>> = const { RefCell::new(None) };
+}
+
+/// The Allow once a direct answer spent, until that answer is known to reach
+/// the hook.
+///
+/// Steps after the spend (the custom rule check, the deadline, the evidence
+/// offer) can still hand the hook to the daemon. The daemon settles the same
+/// retry again; with the approval already spent it queues a fresh review, so
+/// the user approves and is asked again for the identical call. A deferred
+/// answer therefore takes its spend back, leaving the approval for the
+/// daemon's own settle.
+pub(crate) struct SpendLedger(());
+
+impl SpendLedger {
+    pub(crate) fn begin() -> Self {
+        SPENT.with(|spent| spent.borrow_mut().take());
+        Self(())
+    }
+
+    /// The answer reached the hook, so its spend stands.
+    pub(crate) fn answered(self) {
+        SPENT.with(|spent| spent.borrow_mut().take());
+    }
+
+    /// The answer deferred to the daemon: refund the spend it made, if any.
+    /// A refund that cannot run leaves the approval spent, as before.
+    pub(crate) fn deferred(self) {
+        let Some(mut request) = SPENT.with(|spent| spent.borrow_mut().take()) else {
+            return;
+        };
+        request.method = REFUND_METHOD.to_owned();
+        request.request_id = "direct-hook-review-refund".to_owned();
+        request.args.remove("spend");
+        let guard_home = std::path::PathBuf::from(&request.guard_home);
+        let Ok(_gate) = storage_gate(&guard_home) else {
+            return;
+        };
+        let _ = crate::guard_store_op::evaluate(&request);
+        repair_store_permissions(&guard_home);
     }
 }
 

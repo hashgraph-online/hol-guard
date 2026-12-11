@@ -153,6 +153,7 @@ fn consume_with(
     tag: &str,
     seed: bool,
     block: bool,
+    between: impl FnOnce(),
 ) -> (
     Result<Value, HookDirectDefer>,
     Result<Value, HookDirectDefer>,
@@ -188,16 +189,34 @@ fn consume_with(
         binding: &full,
         hint: None,
     };
-    (
-        super::super::answer(&edge, &context),
-        super::super::answer(&edge, &context),
-    )
+    let first = super::super::answer(&edge, &context);
+    between();
+    (first, super::super::answer(&edge, &context))
+}
+
+/// A spend whose answer then deferred to the daemon goes back, so the retry
+/// the daemon settles is still allowed instead of asked about again; an
+/// answer that reached the hook keeps its spend.
+#[cfg(unix)]
+#[test]
+fn a_deferred_answer_refunds_its_approve_once() {
+    let ledger = SpendLedger::begin();
+    let (first, second) = consume_with("consume-refund", true, false, move || ledger.deferred());
+    for answer in [first, second] {
+        let answered = answer.unwrap_or_else(|_| panic!("the refunded approval was lost"));
+        let response = &answered["harness_response"];
+        assert_eq!(response["approval_reuse_status"], json!("accepted"));
+    }
+    let ledger = SpendLedger::begin();
+    let (first, second) = consume_with("consume-kept", true, false, move || ledger.answered());
+    assert!(first.is_ok());
+    assert!(matches!(second, Err(HookDirectDefer::ReviewQueue)));
 }
 
 #[cfg(unix)]
 #[test]
 fn an_approve_once_answers_one_retry() {
-    let (first, second) = consume_with("consume-once", true, false);
+    let (first, second) = consume_with("consume-once", true, false, || ());
     let answered = first.unwrap_or_else(|_| panic!("the approve-once retry deferred"));
     let response = &answered["harness_response"];
     assert_eq!(response["approval_reuse_status"], json!("accepted"));
@@ -213,7 +232,7 @@ fn an_approve_once_answers_one_retry() {
 #[cfg(unix)]
 #[test]
 fn a_review_without_an_approval_defers() {
-    let (first, second) = consume_with("consume-none", false, false);
+    let (first, second) = consume_with("consume-none", false, false, || ());
     assert!(matches!(first, Err(HookDirectDefer::SavedDecision)));
     assert!(matches!(second, Err(HookDirectDefer::SavedDecision)));
 }
@@ -221,7 +240,7 @@ fn a_review_without_an_approval_defers() {
 #[cfg(unix)]
 #[test]
 fn a_keep_blocked_answers_repeated_retries_without_queueing() {
-    let (first, second) = consume_with("consume-block", true, true);
+    let (first, second) = consume_with("consume-block", true, true, || ());
     for answer in [first, second] {
         let response = answer.expect("a matching refusal must not defer");
         let response = &response["harness_response"];
