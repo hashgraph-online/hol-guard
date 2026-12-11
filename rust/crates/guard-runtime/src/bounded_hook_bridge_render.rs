@@ -344,10 +344,14 @@ fn zcode_exit_blocks(policy_action: &str, event_name: &str) -> bool {
     RESTRICTIVE.contains(&policy_action)
 }
 
-/// `_should_exit_block`. Grok, Pi and OMP reach it from the `hol-guard hook`
+/// Grok, Pi and OMP reach this from the `hol-guard hook`
 /// command and from the Python bridge's daemon answer; Grok's own bridge
 /// answers through `bounded_hook_bridge_grok`.
-fn should_exit_block(harness: &str, event_name: &str, policy_action: &str) -> bool {
+fn verdict_exit_code(harness: &str, event_name: &str, policy_action: &str) -> i32 {
+    if harness == "opencode" && event_name == "PreToolUse" {
+        let action = GuardAction::from_canonical(policy_action).unwrap_or(GuardAction::Review);
+        return crate::hook_decision_directive::exit_code(harness, action, event_name).unwrap_or(1);
+    }
     let compact = compact(event_name);
     let blocking = matches!(
         compact.as_str(),
@@ -358,12 +362,12 @@ fn should_exit_block(harness: &str, event_name: &str, policy_action: &str) -> bo
         "grok" | "kimi" | "hermes" | "pi" | "omp" | "zcode" | "devin"
     ) || !blocking
     {
-        return false;
+        return 0;
     }
     if harness == "zcode" {
-        return zcode_exit_blocks(policy_action, event_name);
+        return i32::from(zcode_exit_blocks(policy_action, event_name)) * 2;
     }
-    RESTRICTIVE.contains(&policy_action)
+    i32::from(RESTRICTIVE.contains(&policy_action)) * 2
 }
 
 /// A recognized decision: `value.strip().lower()` within the four words.
@@ -658,7 +662,8 @@ pub(crate) fn daemon_response_to_native(
     if has_key(daemon_response, "hookSpecificOutput") || has_key(daemon_response, "decision") {
         let (mut response, action) =
             consistent_native_response(daemon_response, harness, event_name);
-        let blocks = should_exit_block(harness, event_name, &action);
+        let exit_code = verdict_exit_code(harness, event_name, &action);
+        let blocks = exit_code != 0;
         let mut stderr = String::new();
         if blocks && matches!(harness, "kimi" | "devin" | "zcode") {
             let mut reason = match member(&response, "reason") {
@@ -687,12 +692,7 @@ pub(crate) fn daemon_response_to_native(
                 set_member(&mut response, "reason", text(&stderr));
             }
         }
-        return Some(rendered(
-            &response,
-            stderr,
-            if blocks { 2 } else { 0 },
-            unmap,
-        ));
+        return Some(rendered(&response, stderr, exit_code, unmap));
     }
 
     let action = policy_action_from_daemon(daemon_response, event_name);
@@ -773,7 +773,8 @@ pub(crate) fn daemon_response_to_native(
         }
     }
 
-    let blocks = should_exit_block(harness, event_name, &action);
+    let exit_code = verdict_exit_code(harness, event_name, &action);
+    let blocks = exit_code != 0;
     if blocks && harness == "devin" {
         set_member(&mut payload, "decision", text("block"));
         if !member(&payload, "reason").is_some_and(py_truthy) {
@@ -799,10 +800,5 @@ pub(crate) fn daemon_response_to_native(
     } else {
         String::new()
     };
-    Some(rendered(
-        &payload,
-        stderr,
-        if blocks { 2 } else { 0 },
-        unmap,
-    ))
+    Some(rendered(&payload, stderr, exit_code, unmap))
 }
