@@ -40788,6 +40788,38 @@
       "expect": "allow"
     },
     {
+      "id": "queue-rustfmt-check-of-workspace-file-leads-a-chain",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --edition 2021 --check ${PARENT}/src/main.rs && echo ok"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-list-check-of-workspace-file-or-echo-then-ls",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rustfmt --check -l ${PARENT}/src/main.rs || echo needs-format; ls ${PARENT}/src"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
       "id": "queue-rustfmt-write-after-cd-into-workspace-source",
       "fix_area": "queue",
       "harnesses": [
