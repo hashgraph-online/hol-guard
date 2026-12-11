@@ -77,6 +77,13 @@ def write_org_repos(org: Path, home: Path) -> None:
             _write(repository / "contracts" / "commands.json", '{"commands": []}\n')
             _write(repository / "validation" / "schema.json", '{"type": "object"}\n')
             _write(repository / "rust" / "crates" / "catalog" / "src" / "lib.rs", "pub fn catalog_read() {}\n")
+            # A module with plain out-of-line children, and one whose child is
+            # redirected to the repository's `.env` by a `#[path]` attribute.
+            catalog_src = repository / "rust" / "crates" / "catalog" / "src"
+            _write(catalog_src / "routes.rs", "mod health;\npub mod admin;\n")
+            _write(catalog_src / "routes" / "health.rs", "pub fn health() {}\n")
+            _write(catalog_src / "routes" / "admin" / "mod.rs", "pub fn admin() {}\n")
+            _write(catalog_src / "settings.rs", '#[path = "../../../../.env"]\nmod values;\n')
             _write(repository / "src" / "daemon" / "read.py", "print('daemon read')\n")
             # A real target, so the sibling `.env` negative controls prove a refusal.
             _write(repository / ".env", "TOKEN=synthetic-not-a-secret\n")

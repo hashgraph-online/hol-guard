@@ -38,21 +38,28 @@ pub(super) struct BackupEntry {
 pub(super) fn backup(request: &Request) -> Result<Value, String> {
     let directory = backup_directory(request)?;
     let harness = request.harness.as_deref().ok_or_else(invalid)?;
-    if !valid_harness(harness)
-        || request.candidates.len() > MAX_BACKUP_FILES
-        || !request.entries.is_empty()
-        || request.stamp.is_some()
-    {
+    if !request.entries.is_empty() || request.stamp.is_some() {
+        return Err(invalid());
+    }
+    copy_candidates(&directory, harness, &request.candidates, &request.skip)
+}
+
+pub(super) fn copy_candidates(
+    directory: &Path,
+    harness: &str,
+    candidates: &[String],
+    skip: &[String],
+) -> Result<Value, String> {
+    if !valid_harness(harness) || candidates.len() > MAX_BACKUP_FILES {
         return Err(invalid());
     }
     // Every path is checked before the first copy, so a refused request
     // leaves nothing behind.
-    let candidates = request
-        .candidates
+    let candidates = candidates
         .iter()
         .map(|text| Ok((text.as_str(), absolute(text)?)))
         .collect::<Result<Vec<_>, String>>()?;
-    let mut seen: BTreeSet<&str> = request.skip.iter().map(String::as_str).collect();
+    let mut seen: BTreeSet<&str> = skip.iter().map(String::as_str).collect();
     let mut entries: Vec<BackupEntry> = Vec::new();
     for (text, path) in candidates {
         // A file named twice, or already copied for an earlier harness,
@@ -60,7 +67,7 @@ pub(super) fn backup(request: &Request) -> Result<Value, String> {
         if !seen.insert(text) {
             continue;
         }
-        match copy_one(&directory, harness, text, &path) {
+        match copy_one(directory, harness, text, &path) {
             Ok(Some(entry)) => entries.push(entry),
             Ok(None) => {}
             Err(error) => {

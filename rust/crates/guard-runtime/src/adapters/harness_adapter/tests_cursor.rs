@@ -8,6 +8,9 @@ use serde_json::{json, Map, Value};
 use super::{after, caller, dispatch, Home};
 use crate::runner_authority_op::KindResult;
 
+#[path = "tests_cursor_rebind.rs"]
+mod cursor_rebind_tests;
+
 /// A frozen caller stamp whose launcher is a real executable in `home`, so
 /// the attestation reads its identity, and whose native runtime is `bridge`,
 /// or has none when null.

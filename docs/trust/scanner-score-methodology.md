@@ -1,0 +1,35 @@
+# How to read the scanner's security score
+
+Run `plugin-scanner scan . --format json` and find `universal.decision` in the result. Start with `safetyGate`, `freshness`, and `confidence`. Use `weightedScore` to compare runs with the same `scoreVersion` and comparable evidence. The report lists check coverage under `universal.coverage` and records when each piece of evidence expires under `universal.evidence`.
+
+## Security score v3
+
+The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.
+
+| Input | Weight | What the scanner measures |
+| --- | --- | --- |
+| Security behavior | 30% | The effective scanner score from its checks and policy. |
+| Package and protocol conformance | 20% | Points earned on applicable checks, as a percentage of available points. |
+| Source and dependency provenance | 15% | Whether a source revision or package digest was supplied. Verify that identity against the artifact you plan to install. |
+| Runtime behavior | 15% | A recorded local stdio behavior receipt and an overall passing verification run. The dimension scores zero if the receipt is missing or any required verification check fails. An HTTP reachability receipt has its own evidence entry. |
+| Maintenance reliability | 10% | Whether applicable scanner integrations completed. This measures the run's integrations. |
+| Transparency | 10% | Whether the redacted report carries a source revision or package digest. |
+
+Critical findings and a failed policy set the weighted score to zero and block the safety gate. A high-severity finding caps the weighted score at 69 if the gate has not already blocked the result. Check the finding list and reason codes to see what triggered the decision.
+
+## Check the evidence before relying on a result
+
+- Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
+- Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable expiry leaves that entry's age unverified. The report can still show fresh static evidence after a runtime check times out.
+- Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
+- Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
+
+## Measure changes against the offline fixture set
+
+From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. Comparisons require the same fixture set and report schema. Check `scoreVersion` before interpreting a score change.
+
+Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. The fixtures use reserved domains, and the run performs no runtime or remote checks.
+
+The initial set measures the insecure MCP URL rule in standalone MCP configuration and Codex plugins. The Agent Skills fixture exercises ambiguous evidence. Ecosystem-wide accuracy and appeal outcomes require additional labeled cases and reviewed maintainer reports.
+
+The [version and weights](../../src/codex_plugin_scanner/score_registry.py) and [decision logic](../../src/codex_plugin_scanner/universal_result.py) are available in source.

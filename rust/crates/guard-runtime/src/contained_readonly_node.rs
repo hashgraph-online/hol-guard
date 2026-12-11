@@ -190,9 +190,8 @@ fn transform(plan: &ReadonlyPlan) -> bool {
 /// Whether the resident allows the help outright or, for a run that starts
 /// a transform image, reads it as a capability of a read-only Vitest run.
 fn allowed(response: &Map<String, Value>, transform: bool) -> bool {
-    let text = |name: &str| response.get(name).and_then(Value::as_str);
     response.get("observe_mode") != Some(&Value::Bool(true))
-        && ((text("decision") == Some("allow") && text("policy_action") == Some("allow"))
+        && (super::super::split::proven(response)
             || (transform && readonly_route(response) == Some(VITEST_ROUTE)))
 }
 

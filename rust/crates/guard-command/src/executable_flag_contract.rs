@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::command_option_parsing::valid_variadic_options;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExecutableFlagContract {
@@ -21,6 +23,8 @@ pub(crate) struct ExecutableFlagContract {
     pub(crate) leading_options_with_values: BTreeSet<String>,
     #[serde(default)]
     pub(crate) interspersed_options_with_values: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) interspersed_variadic_options: BTreeSet<String>,
     #[serde(default)]
     pub(crate) interspersed_flags: BTreeSet<String>,
     #[serde(default)]
@@ -42,6 +46,16 @@ impl ExecutableFlagContract {
         }
         if !self.required_flags.is_disjoint(&self.forbidden_flags) {
             return Err("native_command_required_forbidden_flag_conflict");
+        }
+        if !valid_variadic_options(
+            &self.interspersed_variadic_options,
+            &self.interspersed_options_with_values,
+        ) {
+            return Err("native_command_variadic_options_invalid");
+        }
+        // The conservative unknown-option proof models fixed option arities.
+        if self.fail_secure_unknown_options && !self.interspersed_variadic_options.is_empty() {
+            return Err("native_command_variadic_options_require_known_arity");
         }
         let mut inverse_names = BTreeSet::new();
         for (positive, negative) in &self.inverse_flag_pairs {

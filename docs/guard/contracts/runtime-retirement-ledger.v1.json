@@ -1186,28 +1186,28 @@
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_hook_payload_reference_hydrates_full_payload_for_runtime_review",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_review_tests.rs::reviews_a_large_tool_result_through_its_encrypted_reference"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_hook_payload_reference_rejects_digest_mismatch",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_tests.rs::a_reference_whose_file_changed_is_refused"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_hook_payload_reference_rejects_authentication_failure",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_tests.rs::a_reference_under_the_wrong_key_is_refused"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_path_outside_temp_root",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported",
+    "rust/crates/guard-runtime/src/edge_payload_reference_tests.rs::a_reference_outside_a_payload_directory_is_refused",
     "rust/crates/guard-runtime/src/directory_trust_tests.rs::a_payload_reference_is_read_only_where_guards_writer_put_it"
    ],
    "status": "native_behavior_ported_requires_ci"
@@ -1215,7 +1215,7 @@
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_wrong_prefix_temp_dir",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported",
+    "rust/crates/guard-runtime/src/edge_payload_reference_tests.rs::a_reference_outside_a_payload_directory_is_refused",
     "rust/crates/guard-runtime/src/directory_trust_tests.rs::a_payload_reference_is_read_only_where_guards_writer_put_it"
    ],
    "status": "native_behavior_ported_requires_ci"
@@ -1223,7 +1223,7 @@
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_directory_instead_of_file",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported",
+    "rust/crates/guard-runtime/src/edge_payload_reference_review_tests.rs::rejects_encrypted_payload_reference_before_a_tool_runs",
     "rust/crates/guard-runtime/src/daemon_edge_hook_admission_tests.rs::a_payload_reference_needs_version_one_a_path_and_a_digest"
    ],
    "status": "native_behavior_ported_requires_ci"
@@ -1231,35 +1231,35 @@
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_payload_over_5mb",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_review_tests.rs::rejects_encrypted_payload_reference_before_a_tool_runs"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_payload_growth_after_descriptor_size_check",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_review_tests.rs::rejects_encrypted_payload_reference_before_a_tool_runs"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_fifo_replacing_validated_reference",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_tests.rs::a_pipe_swapped_in_after_the_path_check_is_refused_without_waiting"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_invalid_aes_key_length",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_tests.rs::a_reference_with_a_short_key_or_nonce_is_refused"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_reject_invalid_nonce_length",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_tests.rs::a_reference_with_a_short_key_or_nonce_is_refused"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
@@ -1273,14 +1273,14 @@
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_hook_payload_reference_survives_sanitized_daemon_temp_environment",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_review_tests.rs::rejects_encrypted_payload_reference_before_a_tool_runs"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "tests/test_guard_hook_payload_reference.py::test_hook_payload_reference_reports_bounded_bytes_before_hydration",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/edge_tests.rs::rejects_encrypted_payload_reference_until_supported"
+    "rust/crates/guard-runtime/src/edge_payload_reference_review_tests.rs::rejects_encrypted_payload_reference_before_a_tool_runs"
    ],
    "status": "native_behavior_ported_requires_ci"
   },

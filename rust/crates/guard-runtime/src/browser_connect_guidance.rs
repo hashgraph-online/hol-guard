@@ -19,30 +19,92 @@ const DRIVER_WORDS: [&str; 6] = [
     "devtools mcp",
     "browser mcp",
 ];
-/// Browser work, or setting up browser tools, when the prompt also says "browser".
-const BROWSER_TASKS: [&str; 15] = [
-    "automate",
-    "navigate",
-    "click",
-    "screenshot",
-    "open ",
-    "test ",
-    "e2e",
-    "scrape",
-    "log in",
-    "fill",
-    "set up",
-    "setup",
-    "connect",
-    "install",
-    "enable",
+/// Browser work, or setting up browser tools, when the same sentence also
+/// says "browser". Each entry is whole words; a single word also matches its
+/// longer forms ("click" matches "clicking"), except where `EXACT_TASKS`
+/// lists it.
+const BROWSER_TASKS: [&[&str]; 15] = [
+    &["automate"],
+    &["navigate"],
+    &["click"],
+    &["screenshot"],
+    &["open"],
+    &["test"],
+    &["e2e"],
+    &["scrape"],
+    &["log", "in"],
+    &["fill"],
+    &["set", "up"],
+    &["setup"],
+    &["connect"],
+    &["install"],
+    &["enable"],
 ];
+/// Task words that match only as written: "open" must not match "openssl",
+/// "test" must not match "tests" in a description of a unit-test change.
+const EXACT_TASKS: [&str; 2] = ["open", "test"];
 
 /// Whether the prompt asks for work that needs browser tools.
+///
+/// A driver name anywhere is enough. Otherwise "browser" and a browser task
+/// must share a sentence, so a bug report that mentions how browsers read a
+/// URL in one sentence and "an open redirect" in the next is not browser work.
 pub(crate) fn asks_for_browser(prompt: &str) -> bool {
     let prompt = prompt.to_ascii_lowercase();
     DRIVER_WORDS.iter().any(|word| prompt.contains(word))
-        || (prompt.contains("browser") && BROWSER_TASKS.iter().any(|task| prompt.contains(task)))
+        || sentences(&prompt).any(sentence_asks_for_browser)
+}
+
+/// Sentences, split where a line ends or `!`, `?` or `;` falls, and at a `.`
+/// followed by whitespace, so `example.com` and `v1.2` stay in one sentence.
+fn sentences(text: &str) -> impl Iterator<Item = &str> {
+    let mut chars = text.char_indices().peekable();
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        while let Some((at, c)) = chars.next() {
+            let ends = match c {
+                '!' | '?' | ';' | '\n' => true,
+                '.' => chars.peek().is_some_and(|(_, next)| next.is_whitespace()),
+                _ => false,
+            };
+            if ends {
+                let sentence = &text[start..at];
+                start = at + c.len_utf8();
+                return Some(sentence);
+            }
+        }
+        (start <= text.len()).then(|| {
+            let sentence = &text[start..];
+            start = text.len() + 1;
+            sentence
+        })
+    })
+}
+
+fn sentence_asks_for_browser(sentence: &str) -> bool {
+    // `-` and `_` join a compound into one word, so `browser-note` or
+    // `browser_connect` (names of things) do not count as "browser". Edge
+    // `-`/`_` are trimmed, so Markdown `_browser_` still reads as the word.
+    let words: Vec<&str> = sentence
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .map(|word| word.trim_matches(['-', '_']))
+        .filter(|word| !word.is_empty())
+        .collect();
+    words
+        .iter()
+        .any(|word| matches!(*word, "browser" | "browsers"))
+        && BROWSER_TASKS
+            .iter()
+            .any(|task| (0..words.len()).any(|at| task_at(&words[at..], task)))
+}
+
+fn task_at(words: &[&str], task: &[&str]) -> bool {
+    match task {
+        [single] if !EXACT_TASKS.contains(single) => {
+            words.first().is_some_and(|word| word.starts_with(single))
+        }
+        _ => words.len() >= task.len() && words.iter().zip(task).all(|(word, part)| word == part),
+    }
 }
 
 /// The note for the agent, or `None` when the prompt is not browser work,
