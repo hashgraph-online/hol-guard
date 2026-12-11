@@ -41,6 +41,12 @@ def native_live_allow(
         "native_hook_compose",
         lambda kind, fields, *, guard_home: compose(kind, fields, guard_home=_native_context_home),
     )
+    precheck = revalidation_module._native_precheck
+
+    def session_precheck(facts, hook_payload, *, workspace, home_dir, guard_home):
+        return precheck(facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
+
+    monkeypatch.setattr(revalidation_module, "_native_precheck", session_precheck)
     return _native_context_home
 
 
@@ -97,6 +103,7 @@ def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(
     """
 
     request, hook_payload, home_dir = _fixture(tmp_path)
+    monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: False)
 
     def unavailable(**_kwargs: object) -> None:
         raise NativeHookAdapterError("native_hook_adapter_unavailable")
