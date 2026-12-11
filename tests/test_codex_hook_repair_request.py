@@ -4,6 +4,7 @@ import hashlib
 import json
 import random
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -122,6 +123,20 @@ def test_existing_request_is_never_overwritten(captured):
     with pytest.raises(FileExistsError):
         _write(plan, path)
     assert path.read_bytes() == b"foreign existing request"
+
+
+def test_review_artifact_refuses_a_manifest_outside_its_retained_receipt(captured):
+    _context, _config, manifest, plan, path = captured
+    other_manifest = replace(plan.manifest_change, after=b"another captured manifest")
+    other_plan = replace(
+        plan,
+        manifest_change=other_manifest,
+        files=tuple(other_manifest if item == plan.manifest_change else item for item in plan.files),
+    )
+    with pytest.raises(TransitionError, match="authority_repair_request_plan_invalid"):
+        _write(other_plan, path)
+    assert not path.exists()
+    assert not manifest.exists()
 
 
 @pytest.mark.parametrize("mutation", ["bytes", "public", "symlink", "public-parent", "digest", "oversized"])
@@ -251,7 +266,7 @@ def test_nonfinite_unsigned_body_is_a_typed_authentication_failure(captured):
 
 def test_request_capacity_failure_does_not_create_or_modify_authority(captured, monkeypatch):
     _context, _config, manifest, plan, path = captured
-    monkeypatch.setattr(requests, "seal_authority_record", lambda *_args, **_kwargs: b"x" * (8 * 1024 * 1024 + 1))
+    monkeypatch.setattr(requests, "seal_review_request", lambda *_args, **_kwargs: b"x" * (8 * 1024 * 1024 + 1))
     with pytest.raises(TransitionError, match="request_too_large"):
         _write(plan, path)
     assert not path.exists()

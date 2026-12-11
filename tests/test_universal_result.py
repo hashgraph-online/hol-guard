@@ -14,6 +14,7 @@ from codex_plugin_scanner.models import (
     CheckResult,
     Finding,
     IntegrationResult,
+    PackageSummary,
     ScanResult,
     Severity,
     build_severity_counts,
@@ -89,6 +90,58 @@ def test_universal_result_includes_declared_capabilities_without_behavior() -> N
     assert snapshot["observed"] == []
     assert len(snapshot["digest"]) == 64
     assert universal["drift"]["status"] == "observed"
+
+
+def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -> None:
+    result = ScanResult(
+        score=88,
+        grade="B",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="/private/worktree/source",
+        packages=(
+            PackageSummary(
+                ecosystem="mcp",
+                package_kind="mcp-server",
+                root_path="/private/worktree/source/mcp",
+                manifest_path="/private/worktree/source/mcp/server.json",
+                name="acme/weather",
+                version="1.0.0",
+                components=("mcp_servers", "mcp_files"),
+                declared_capabilities=("tools:forecast",),
+            ),
+            PackageSummary(
+                ecosystem="skill",
+                package_kind="skill",
+                root_path="/private/worktree/source/skills/weather",
+                manifest_path="/private/worktree/source/skills/weather/SKILL.md",
+                name="weather",
+                components=("skills",),
+            ),
+            PackageSummary(
+                ecosystem="claude",
+                package_kind="plugin",
+                root_path="/private/worktree/source/claude",
+                manifest_path="/private/worktree/source/claude/plugin.json",
+                name="/private/worktree/source/secret-name",
+                version="v" * 181,
+                components=("commands",),
+                declared_capabilities=("skills:/private/worktree/source/skill",),
+            ),
+        ),
+    )
+
+    universal = build_json_payload(result, now=TEST_NOW)["universal"]
+    graph = universal["artifactGraph"]
+
+    assert graph["schemaVersion"] == "artifact-graph.v1"
+    assert {node["kind"] for node in graph["nodes"]} == {"artifact", "package", "surface", "capability"}
+    assert {node.get("ecosystem") for node in graph["nodes"] if node["kind"] == "package"} == {"claude", "mcp", "skill"}
+    assert {edge["type"] for edge in graph["edges"]} == {"contains", "exposes", "declares"}
+    serialized = json.dumps(universal)
+    assert "/private/worktree/source" not in serialized
+    assert all(len(str(node.get("name", ""))) <= 180 for node in graph["nodes"])
+    assert all(len(str(node.get("version", ""))) <= 180 for node in graph["nodes"])
 
 
 def test_universal_result_marks_missing_identity_as_low_confidence() -> None:

@@ -218,7 +218,6 @@
    "rust/crates/guard-command/src/hook_evidence_journal_batch.rs",
    "src/codex_plugin_scanner/guard/resident_evidence_client.py",
    "src/codex_plugin_scanner/guard/route_metrics.py",
-   "src/codex_plugin_scanner/guard/native_route_receipt.py",
    "src/codex_plugin_scanner/guard/native_decision_receipt.py",
    "src/codex_plugin_scanner/guard/store_native_decision_receipts.py"
   ]
@@ -503,6 +502,7 @@
    "paths": [
     "src/codex_plugin_scanner/guard/native_resident_client.py",
     "src/codex_plugin_scanner/guard/native_resident_client_pool.py",
+    "src/codex_plugin_scanner/guard/native_resident_command.py",
     "src/codex_plugin_scanner/guard/native_resident_health.py",
     "src/codex_plugin_scanner/guard/native_resident_prerequisite_reason.py",
     "src/codex_plugin_scanner/guard/native_resident_update_lock.py",
@@ -525,7 +525,6 @@
     "src/codex_plugin_scanner/guard/native_secret_execution.py",
     "src/codex_plugin_scanner/guard/native_prompt.py",
     "src/codex_plugin_scanner/guard/native_rich_command_model.py",
-    "src/codex_plugin_scanner/guard/native_route_receipt.py",
     "src/codex_plugin_scanner/guard/native_runtime_resilience.py",
     "src/codex_plugin_scanner/guard/native_runtime_environment.py",
     "src/codex_plugin_scanner/guard/native_runtime_durable.py",

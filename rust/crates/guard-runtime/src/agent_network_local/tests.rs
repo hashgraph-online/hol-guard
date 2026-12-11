@@ -31,7 +31,7 @@ fn unreadable_existing_state_requires_recovery_instead_of_reset() {
 #[test]
 fn capability_discovery_is_hidden_until_the_experimental_toggle_is_enabled() {
     let dir = tempdir().unwrap();
-    let (code, response) = super::core::capability(dir.path());
+    let (code, response) = super::capability(dir.path());
     assert_eq!(code, 404, "{response}");
     assert_eq!(response["error"], "not_found");
 }
@@ -102,7 +102,7 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
         ciphertext: "opaque".into(),
         provenance_signature: "sig".into(),
     };
-    let (status, _, changed) = super::context::record_context(&mut state, package.clone());
+    let (status, _, changed) = super::context::record_context(&mut state, package.clone(), None);
     assert_eq!(status, 202);
     assert!(changed);
     save(dir.path(), &state).unwrap();
@@ -115,13 +115,15 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
     );
     save(dir.path(), &state).unwrap();
     let mut restored = load(dir.path());
-    let (status, receipt, changed) = super::context::record_context(&mut restored, package.clone());
+    let (status, receipt, changed) =
+        super::context::record_context(&mut restored, package.clone(), None);
     assert_eq!(status, 202);
     assert_eq!(receipt["state"], "admitted");
     assert!(!changed);
     let mut different = package.clone();
     different.ciphertext = "different".into();
-    let (status, response, changed) = super::context::record_context(&mut restored, different);
+    let (status, response, changed) =
+        super::context::record_context(&mut restored, different, None);
     assert_eq!(status, 409);
     assert_eq!(response["error"], "context_package_conflict");
     assert!(!changed);
@@ -135,7 +137,7 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
     );
     transition_context(&mut restored, "pkg-1", "rejected").unwrap();
     let expired = restored.context_proposals[0].package.clone();
-    let (_, response, changed) = super::context::record_context(&mut restored, expired);
+    let (_, response, changed) = super::context::record_context(&mut restored, expired, None);
     assert_eq!(response["error"], "context_expired");
     assert!(!changed);
     let fresh_package = AgentNetworkContextPackageV1 {
@@ -143,7 +145,7 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
         ..package
     };
     assert_eq!(
-        super::context::record_context(&mut restored, fresh_package).0,
+        super::context::record_context(&mut restored, fresh_package, None).0,
         202
     );
     assert_eq!(restored.context_proposals.len(), 1);

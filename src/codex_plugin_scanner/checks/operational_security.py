@@ -8,7 +8,7 @@ from pathlib import Path
 from ..models import CheckResult, Finding, Severity
 
 USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", re.MULTILINE)
-WRITE_ALL_RE = re.compile(r"^\s*permissions:\s*write-all\b", re.MULTILINE)
+WRITE_ALL_RE = re.compile(r"^\s*(?P<permissions>permissions):\s*write-all\b", re.MULTILINE)
 PRIVILEGED_TRIGGER_RE = re.compile(r"\bpull_request_target\b|\bworkflow_run\s*:", re.MULTILINE)
 UNTRUSTED_REF_RE = re.compile(
     r"github\.event\.pull_request\.head\.(?:sha|ref)|github\.event\.workflow_run\.head_(?:sha|branch)",
@@ -139,10 +139,12 @@ def check_no_write_all_permissions(plugin_dir: Path) -> CheckResult:
     if not workflow_files:
         return _not_applicable("No write-all GitHub Actions permissions", "No GitHub Actions workflows found.")
 
-    issues: list[str] = []
+    issues: list[tuple[str, int]] = []
     for workflow, content in _read_workflow_text(workflow_files):
-        if WRITE_ALL_RE.search(content):
-            issues.append(str(workflow.relative_to(plugin_dir)))
+        match = WRITE_ALL_RE.search(content)
+        if match:
+            line = content.count("\n", 0, match.start("permissions")) + 1
+            issues.append((str(workflow.relative_to(plugin_dir)), line))
 
     if not issues:
         return CheckResult(
@@ -158,7 +160,7 @@ def check_no_write_all_permissions(plugin_dir: Path) -> CheckResult:
         passed=False,
         points=0,
         max_points=4,
-        message=f"Broad workflow permissions found in: {', '.join(issues)}",
+        message=f"Broad workflow permissions found in: {', '.join(path for path, _ in issues)}",
         findings=tuple(
             Finding(
                 rule_id="GITHUB_ACTIONS_WRITE_ALL",
@@ -168,9 +170,10 @@ def check_no_write_all_permissions(plugin_dir: Path) -> CheckResult:
                 description=f"{path} requests write-all permissions for the workflow token.",
                 remediation="Replace write-all with the narrowest required permissions block.",
                 file_path=path,
+                line_number=line,
                 source="native",
             )
-            for path in issues
+            for path, line in issues
         ),
     )
 

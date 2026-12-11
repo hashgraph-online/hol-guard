@@ -30,6 +30,21 @@ class _NativeStoreOwner(Protocol):
 
 
 class StoreExactCloudLocalOnceMixin:
+    def prepare_codex_live_decision(self: _NativeStoreOwner, *, request_id: str, now: str) -> dict[str, object] | None:
+        """Read the resident's bound review facts, including its authority check."""
+        try:
+            result = self._native_store_call(
+                "prepare_codex_live_decision",
+                {"request_id": request_id, "now": now, "cwd": _process_directory(), "precheck_projection": True},
+            )
+        except NativeGuardStoreUnavailable as error:
+            if error.reason in {_NATIVE_EVIDENCE_REQUIRED, "native_guard_store_method_unknown"}:
+                return None
+            raise
+        if not isinstance(result, dict) or not isinstance(result.get("authority_resolved"), bool):
+            raise NativeGuardStoreUnavailable("The native Codex decision preparation reply was invalid.")
+        return result
+
     def codex_live_allow_authority(
         self: _NativeStoreOwner, request: Mapping[str, object], *, now: str
     ) -> dict[str, object] | None:
@@ -58,7 +73,7 @@ class StoreExactCloudLocalOnceMixin:
 
     def complete_codex_live_decision(
         self: _NativeStoreOwner,
-        request: Mapping[str, object],
+        request: Mapping[str, object] | str,
         *,
         now: str,
         fresh_allow_authorized: bool,
@@ -68,8 +83,9 @@ class StoreExactCloudLocalOnceMixin:
         # spends it and records the waiting hook's continuation. Only when it
         # cannot read that evidence does this gather it and ask again, so a
         # replay never reads the policy store or the keyring.
+        request_id = request if isinstance(request, str) else request["request_id"]
         args: dict[str, object] = {
-            "request_id": request["request_id"],
+            "request_id": request_id,
             "now": now,
             "cwd": _process_directory(),
             "fresh_allow_authorized": fresh_allow_authorized,
@@ -78,6 +94,11 @@ class StoreExactCloudLocalOnceMixin:
         result = self._native_store_call("complete_codex_live_decision", args)
         evidence_error: Exception | None = None
         if isinstance(result, Mapping) and result.get("error") == _EVIDENCE_REQUIRED:
+            if isinstance(request, str):
+                stored = self._native_store_call("get_approval_request", {"request_id": request_id})
+                if not isinstance(stored, Mapping):
+                    return {"completed": False, "error": "request_not_found"}
+                request = stored
             args, evidence_error = _live_authority_args(self, request, now=now)
             args["fresh_allow_authorized"] = fresh_allow_authorized
             args["authority_gathered"] = True

@@ -12,8 +12,7 @@ from __future__ import annotations
 
 import base64
 import os
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -103,17 +102,6 @@ def hook_secret_file(guard_home: Path) -> Path:
     return _named(_paths_answer(guard_home, None), "key_path")
 
 
-@contextmanager
-def _ordinary_hook_writer(guard_home: Path, target: Path, *, actor: str) -> Iterator[None]:
-    from .native_owned import codex_install_transaction
-    from .runtime_transition import assert_transition_mutation_allowed
-
-    assert_transition_mutation_allowed(guard_home)
-    with codex_install_transaction(guard_home, target, actor=actor):
-        assert_transition_mutation_allowed(guard_home)
-        yield
-
-
 def load_hook_secret(guard_home: Path) -> HookSecretMaterial:
     return _hook_key("key_identity", guard_home)
 
@@ -166,21 +154,17 @@ def load_authenticated_hook_manifest_path(
     path: Path,
 ) -> dict[str, object]:
     """Authenticate an explicit private manifest path without creating state."""
+    from .codex_hook_authority_record import AuthorityRecordRefusedError, authenticated_manifest
 
-    return _authenticated(guard_home, path=os.path.abspath(path))
-
-
-def authenticate_hook_manifest_text(
-    guard_home: Path,
-    raw: str,
-    *,
-    _secret: HookSecretMaterial | None = None,
-) -> dict[str, object]:
-    """Authenticate captured text; the runtime refuses more than 1 MiB. This does not validate its file or package."""
-
-    if _secret is None:
-        return _authenticated(guard_home, text=raw)
-    return _authenticated(_secret.guard_home, text=raw, key_id=_secret.key_id, installation_id=_secret.installation_id)
+    path_text = os.path.abspath(path)
+    check_hook_validation_deadline()
+    try:
+        manifest = authenticated_manifest(_home_text(guard_home), path=path_text)
+    except AuthorityRecordRefusedError as exc:
+        check_hook_validation_deadline()
+        raise manifest_refusal(exc.reason) from exc
+    check_hook_validation_deadline()
+    return manifest
 
 
 _REPAIR = "run `hol-guard install codex` to repair it."
@@ -203,19 +187,6 @@ _MANIFEST_MESSAGES = {
     "codex_hook_manifest_mac_invalid": f"The Codex hook manifest authentication failed; {_REPAIR}",
     "codex_hook_manifest_secret_missing": _KEY_MISSING_MESSAGE,
 }
-
-
-def _authenticated(guard_home: Path, **request: str | None) -> dict[str, object]:
-    from .codex_hook_authority_record import AuthorityRecordRefusedError, authenticated_manifest
-
-    check_hook_validation_deadline()
-    try:
-        manifest = authenticated_manifest(_home_text(guard_home), **request)
-    except AuthorityRecordRefusedError as exc:
-        check_hook_validation_deadline()
-        raise manifest_refusal(exc.reason) from exc
-    check_hook_validation_deadline()
-    return manifest
 
 
 def manifest_refusal(reason: str) -> CodexHookIntegrityError:

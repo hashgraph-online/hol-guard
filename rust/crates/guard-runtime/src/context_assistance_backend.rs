@@ -74,6 +74,10 @@ pub(super) struct Backend {
     note_expires: Option<Instant>,
     proposal_owners: BTreeMap<String, String>,
     cache: Option<guard_context_assistance::EvidenceSlot>,
+    #[cfg(feature = "agent_network_mls")]
+    network_workspace_id: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    network_sources: BTreeSet<String>,
     restored: bool,
     deferred_scope: Option<(
         std::sync::Arc<guard_context_assistance::PreparedEvidenceGeneration>,
@@ -125,6 +129,10 @@ impl Backend {
             note_expires: None,
             proposal_owners: BTreeMap::new(),
             cache: None,
+            #[cfg(feature = "agent_network_mls")]
+            network_workspace_id: None,
+            #[cfg(feature = "agent_network_mls")]
+            network_sources: BTreeSet::new(),
             restored: false,
             deferred_scope: None,
         }
@@ -310,9 +318,17 @@ impl Backend {
                         .map(|t| t.saturating_duration_since(Instant::now()))
                         .unwrap_or(Duration::from_secs(300))
                         .min(Duration::from_secs(300));
+                    #[cfg(feature = "agent_network_mls")]
+                    let sources = if view == "action" {
+                        sources.clone()
+                    } else {
+                        sources.union(&self.network_sources).cloned().collect()
+                    };
+                    #[cfg(not(feature = "agent_network_mls"))]
+                    let sources = sources.clone();
                     *client = Some(runtime.grant_broker_client_with_deadline(
                         domain,
-                        sources.clone(),
+                        sources,
                         writable.clone(),
                         policy,
                         lease,

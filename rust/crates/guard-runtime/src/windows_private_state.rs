@@ -12,6 +12,8 @@
 //!   private temporary beside the file and replaces the file with it, so a
 //!   reader sees the old content or the new, never a partial one.
 //! - `delete` removes one owner-private file through its verified handle.
+//! - `delete_if_content` compares bounded bytes on the same handle it deletes.
+//! - `prune_direct_lane_ack` withdraws an ACK when its publisher has exited.
 //! - `ensure` creates `directory` and any missing ancestors, and creates or
 //!   repairs the private ACL on each directory from `private_root` down. A
 //!   missing ancestor above `private_root` is created private too.
@@ -26,14 +28,24 @@ use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::policy_store::policy_store_direct_lane::{
+    windows_ack_owner, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
+    DIRECT_LANE_ACK_MAX_BYTES,
+};
+
 const SCHEMA: &str = "windows-private-state.v1";
+pub(crate) const COMPARE_DELETE_FEATURE: &str = "native-windows-private-state-compare-delete-v1";
+pub(crate) const DIRECT_LANE_ACK_OWNER_FEATURE: &str = "native-windows-direct-lane-ack-owner-v1";
+#[cfg(windows)]
+pub(crate) const STOPPED_ACK_PRUNE_FEATURE: &str =
+    "native-windows-stopped-direct-lane-ack-prune-v1";
 /// Above the business-source record bound (one 1 MiB document plus its envelope).
 const MAX_CONTENT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_REQUEST_BYTES: u64 = 2 * MAX_CONTENT_BYTES;
 const MAX_NAME_CHARS: usize = 200;
 const MAX_PATH_CHARS: usize = 32_767;
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     schema: String,
@@ -47,6 +59,8 @@ pub(crate) struct Request {
     maximum_bytes: Option<u64>,
     #[serde(default)]
     content_b64: Option<String>,
+    #[serde(default)]
+    evidence_publication: Option<String>,
 }
 
 /// The file operations the answers are built from.
@@ -65,7 +79,13 @@ trait PrivateStore {
         content: &[u8],
         private_root: &str,
     ) -> Result<(), String>;
-    fn delete(&self, directory: &str, name: &str, private_root: &str) -> Result<bool, String>;
+    fn delete(
+        &self,
+        directory: &str,
+        name: &str,
+        private_root: &str,
+        expected: Option<&[u8]>,
+    ) -> Result<bool, String>;
     fn ensure(&self, directory: &str, private_root: &str) -> Result<(), String>;
 }
 
@@ -81,7 +101,7 @@ impl PrivateStore for SystemStore {
         Err(unsupported())
     }
 
-    fn delete(&self, _: &str, _: &str, _: &str) -> Result<bool, String> {
+    fn delete(&self, _: &str, _: &str, _: &str, _: Option<&[u8]>) -> Result<bool, String> {
         Err(unsupported())
     }
 
@@ -117,8 +137,14 @@ impl PrivateStore for SystemStore {
         system::write(directory, name, content, private_root)
     }
 
-    fn delete(&self, directory: &str, name: &str, private_root: &str) -> Result<bool, String> {
-        system::delete(directory, name, private_root)
+    fn delete(
+        &self,
+        directory: &str,
+        name: &str,
+        private_root: &str,
+        expected: Option<&[u8]>,
+    ) -> Result<bool, String> {
+        system::delete(directory, name, private_root, expected)
     }
 
     fn ensure(&self, directory: &str, private_root: &str) -> Result<(), String> {
@@ -151,6 +177,7 @@ fn invalid() -> String {
 
 fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String> {
     if request.schema != SCHEMA
+        || request.evidence_publication.is_some()
         || !is_absolute(&request.directory)
         || request
             .private_root
@@ -198,7 +225,7 @@ fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String
                     None => Ok(json!({ "content_b64": null })),
                 })
         }
-        "write" => {
+        "write" | "delete_if_content" => {
             let limit = maximum_bytes()?;
             let content = base64::engine::general_purpose::STANDARD
                 .decode(request.content_b64.as_deref().ok_or_else(invalid)?)
@@ -206,16 +233,125 @@ fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String
             if content.is_empty() || content.len() as u64 > limit {
                 return Err(invalid());
             }
-            store
-                .write(directory, name, &content, private_root)
-                .map(|()| json!({ "written": true }))
+            if request.op == "write" {
+                store
+                    .write(directory, name, &content, private_root)
+                    .map(|()| json!({ "written": true }))
+            } else {
+                store
+                    .delete(directory, name, private_root, Some(&content))
+                    .map(|deleted| json!({ "deleted": deleted }))
+            }
         }
         "delete" if request.content_b64.is_none() && request.maximum_bytes.is_none() => store
-            .delete(directory, name, private_root)
+            .delete(directory, name, private_root, None)
             .map(|deleted| json!({ "deleted": deleted })),
+        "prune_direct_lane_ack" | "prune_stopped_direct_lane_ack"
+            if request.content_b64.is_none()
+                && request.maximum_bytes.is_none()
+                && request.private_root.is_some()
+                && name == DIRECT_LANE_ACK_FILE_NAME
+                && fold(directory)
+                    == format!(
+                        r"{}\native-runtime\{DIRECT_LANE_ACK_DIRECTORY}",
+                        fold(private_root)
+                    ) =>
+        {
+            let owner_is_gone: fn(u32, &str) -> bool =
+                if request.op == "prune_stopped_direct_lane_ack" {
+                    wait_for_windows_owner_exit
+                } else {
+                    windows_owner_is_gone
+                };
+            prune_direct_lane_ack(store, directory, private_root, owner_is_gone)
+                .map(|deleted| json!({ "deleted": deleted }))
+        }
         _ => return Err(invalid()),
     };
     Ok(outcome.unwrap_or_else(|code| json!({ "error": code })))
+}
+
+fn prune_direct_lane_ack(
+    store: &impl PrivateStore,
+    directory: &str,
+    private_root: &str,
+    owner_is_gone: impl FnOnce(u32, &str) -> bool,
+) -> Result<bool, String> {
+    let Some(bytes) = store.read(
+        directory,
+        DIRECT_LANE_ACK_FILE_NAME,
+        DIRECT_LANE_ACK_MAX_BYTES,
+        None,
+    )?
+    else {
+        return Ok(false);
+    };
+    let Some((pid, token)) = windows_ack_owner(&bytes) else {
+        return Ok(false);
+    };
+    if !owner_is_gone(pid, &token) {
+        return Ok(false);
+    }
+    // A peer may have published since the read. Delete only those exact bytes.
+    store.delete(
+        directory,
+        DIRECT_LANE_ACK_FILE_NAME,
+        private_root,
+        Some(&bytes),
+    )
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_owner_is_gone(pid: u32, token: &str) -> bool {
+    token
+        .strip_prefix("windows:")
+        .and_then(|creation_time| creation_time.parse::<u64>().ok())
+        .is_some_and(|creation_time| {
+            guard_runtime_windows_process::process_is_gone_or_replaced(pid, creation_time)
+                .unwrap_or(false)
+        })
+}
+
+#[cfg(windows)]
+fn wait_for_windows_owner_exit(pid: u32, token: &str) -> bool {
+    wait_for_windows_owner_exit_within(pid, token, std::time::Duration::from_secs(8))
+}
+
+#[cfg(windows)]
+fn wait_for_windows_owner_exit_within(pid: u32, token: &str, wait: std::time::Duration) -> bool {
+    token
+        .strip_prefix("windows:")
+        .and_then(|creation_time| creation_time.parse::<u64>().ok())
+        .is_some_and(|creation_time| {
+            guard_runtime_windows_process::wait_for_process_exit_or_replacement(
+                pid,
+                creation_time,
+                wait,
+            )
+            .unwrap_or(false)
+        })
+}
+
+#[cfg(windows)]
+pub(crate) fn prune_stopped_ack_for_home(home: &std::path::Path, time_left: std::time::Duration) {
+    let directory = home.join("native-runtime").join(DIRECT_LANE_ACK_DIRECTORY);
+    let (Some(directory), Some(home)) = (directory.to_str(), home.to_str()) else {
+        return;
+    };
+    let wait = time_left.min(std::time::Duration::from_secs(8));
+    let _ = prune_direct_lane_ack(&SystemStore, directory, home, |pid, token| {
+        wait_for_windows_owner_exit_within(pid, token, wait)
+    });
+}
+
+#[cfg(not(windows))]
+fn windows_owner_is_gone(_pid: u32, _token: &str) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+fn wait_for_windows_owner_exit(_pid: u32, _token: &str) -> bool {
+    false
 }
 
 fn is_separator(character: char) -> bool {
@@ -270,8 +406,9 @@ mod system {
     use std::path::Path;
 
     use crate::resident_state::{
-        ensure_private_directory_under, open_private_read, private_file,
-        remove_windows_private_file, replace_windows_private_file, verify_windows_private_file,
+        bind_windows_existing_directory, ensure_private_directory_under, open_private_read,
+        private_file, remove_windows_private_file, replace_windows_private_file,
+        verify_windows_private_file,
     };
 
     fn invalid() -> String {
@@ -366,14 +503,25 @@ mod system {
         committed
     }
 
-    pub(super) fn delete(directory: &str, name: &str, private_root: &str) -> Result<bool, String> {
+    pub(super) fn delete(
+        directory: &str,
+        name: &str,
+        private_root: &str,
+        expected: Option<&[u8]>,
+    ) -> Result<bool, String> {
         let directory = Path::new(directory);
         if std::fs::symlink_metadata(directory)
             .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
         {
             return Ok(false);
         }
-        remove_windows_private_file(&directory.join(name), Path::new(private_root))
+        let private_root = Path::new(private_root);
+        match expected {
+            Some(content) => bind_windows_existing_directory(directory, private_root)?
+                .delete_private_file_if_content(OsStr::new(name), content)
+                .map_err(|_| "native_windows_private_state_delete_failed".to_owned()),
+            None => remove_windows_private_file(&directory.join(name), private_root),
+        }
     }
 
     /// Bind the directory privately from `private_root` down, after moving
@@ -398,3 +546,7 @@ pub(crate) mod resident;
 #[cfg(test)]
 #[path = "windows_private_state_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "windows_private_state_ack_tests.rs"]
+mod ack_tests;

@@ -56,10 +56,11 @@ pub use windows::{
     links_stay_in_package_stores, mark_handle_for_delete, open_bound_executable_file,
     open_bound_regular_file, open_bound_replaceable_file, open_private_directory,
     open_private_file, open_skill_directory, path_is_within, path_stat, process_ids,
-    process_liveness, process_parent_ids, process_start_marker, regular_file_id,
-    remove_file_if_same, rename_into_directory, rename_no_replace, running_process_image_path,
-    running_process_start_marker, runs_emulated, terminate_process, terminate_process_verified,
-    wait_for_process_exit, FileId, PackageStores, PathStat, PrivateDirectoryBinding, ProcessQuery,
+    process_is_gone_or_replaced, process_liveness, process_parent_ids, process_start_marker,
+    regular_file_id, remove_file_if_same, rename_into_directory, rename_no_replace,
+    running_process_image_path, running_process_start_marker, runs_emulated, terminate_process,
+    terminate_process_verified, wait_for_process_exit, wait_for_process_exit_or_replacement,
+    FileId, PackageStores, PathStat, PrivateDirectoryBinding, ProcessQuery,
 };
 
 #[cfg(windows)]

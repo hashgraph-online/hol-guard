@@ -20,6 +20,23 @@ impl PolicySnapshotStore {
         } else {
             None
         };
+        let windows_evidence_publication = if cfg!(windows) {
+            direct_lane
+                .as_ref()
+                .filter(|binding| binding.workspace_readiness_lease.is_none())
+                .and_then(|binding| binding.evidence_consumer.clone())
+        } else {
+            None
+        };
+        if direct_lane
+            .as_ref()
+            .is_some_and(|binding| binding.evidence_consumer.is_some())
+            && (self.resident_generation == 0
+                || (workspace_readiness_publication.is_none()
+                    && windows_evidence_publication.is_none()))
+        {
+            return Err("direct_hook_evidence_consumer_unavailable".to_owned());
+        }
         let _command_lease = self.command_authority_lease(&request.snapshot)?;
         let snapshot_bytes = snapshot_bytes(&request.snapshot).map_err(snapshot_error)?;
         let now = now_ms()?;
@@ -68,6 +85,7 @@ impl PolicySnapshotStore {
                     true,
                     self.resident_generation,
                     workspace_readiness_publication,
+                    windows_evidence_publication,
                 );
             }
         } else if request.snapshot.generation <= state.generation_floor {
@@ -162,6 +180,7 @@ impl PolicySnapshotStore {
             false,
             self.resident_generation,
             workspace_readiness_publication,
+            windows_evidence_publication,
         )
     }
 }

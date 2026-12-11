@@ -74,11 +74,37 @@ class TestCheckSkillFrontmatter:
             skill_dir = Path(tmpdir) / "weather-skill"
             skill_dir.mkdir()
             (skill_dir / "SKILL.md").write_text(
-                "---\nname: weather-skill # skill ID\ndescription: |\n  ---\n  Read weather safely.\n--- \n# Skill\n",
+                "---\nname: weather-skill # skill ID\ndescription: |\n  ---\n  Read weather safely.\n"
+                'license: MIT\nmetadata: {version: "1.0"}\nallowed-tools: Read\ncompatibility: '
+                + "a" * 500
+                + "\n--- \n# Skill\n",
                 encoding="utf-8",
             )
             result = check_skill_frontmatter(skill_dir)
             assert result.passed and result.points == 3
+
+    @pytest.mark.parametrize(
+        ("field", "expected_reason"),
+        [
+            ("license: [MIT]", "license must be a string"),
+            ("compatibility: '  '", "compatibility must be a non-empty string"),
+            ("compatibility: " + "a" * 501, "compatibility must be at most 500 characters"),
+            ("metadata: {version: 1.0}", "metadata must map strings to strings"),
+            ("metadata: {2: example}", "metadata must map strings to strings"),
+            ("allowed-tools: [Read]", "allowed-tools must be a string"),
+        ],
+    )
+    def test_validates_optional_fields_in_standalone_skills(self, tmp_path, field, expected_reason):
+        skill_dir = tmp_path / "weather-skill"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text(
+            f"---\nname: weather-skill\ndescription: Read weather safely.\n{field}\n---\n# Skill\n",
+            encoding="utf-8",
+        )
+        result = check_skill_frontmatter(skill_dir)
+        assert not result.passed
+        assert [finding.rule_id for finding in result.findings] == ["SKILL_FRONTMATTER_INVALID"]
+        assert expected_reason in result.findings[0].description
 
     def test_rejects_standalone_skill_name_that_does_not_match_directory(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -102,7 +128,7 @@ class TestCheckSkillFrontmatter:
             skill_dir = root / "skills" / "weather"
             skill_dir.mkdir(parents=True)
             (skill_dir / "SKILL.md").write_text(
-                "---\nname: weather-tool\ndescription: Read weather safely.\n---\n# Skill\n",
+                "---\nname: weather-tool\ndescription: Read weather safely.\nallowed-tools: [Read]\n---\n# Skill\n",
                 encoding="utf-8",
             )
             result = check_skill_frontmatter(root)

@@ -47,7 +47,7 @@ from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_
 from ..resident_route_counters import ResidentRouteCounterSnapshot
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
-from .hook_worker_readiness import prepare_workspace_policy
+from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
 from .hook_worker_unavailable import unavailable_event_response
 
 if TYPE_CHECKING:
@@ -238,7 +238,10 @@ class HookWorker(HookWorkerNativeMixin):
         from ..resident_evidence_drain import ResidentEvidenceDrain
 
         self._direct_evidence_drain = ResidentEvidenceDrain(self)
-        enable(True)
+        if callable(getattr(self.activity_writer, "recover_drain_store_fatal", None)):
+            enable(True, native_consumer=True)
+        else:
+            enable(True)
         self._direct_evidence_drain.start()
 
     def _stop_direct_evidence_drain(self, *, deadline_monotonic: float | None = None) -> bool:
@@ -246,14 +249,22 @@ class HookWorker(HookWorkerNativeMixin):
         if drain is None:
             return True
         # Close the lane first, then collect what the resident already queued.
-        enable = getattr(self.policy_snapshot_publisher, "enable_direct_evidence_drain", None)
-        if callable(enable):
-            with suppress(Exception):
-                enable(False)
-        if deadline_monotonic is None:
-            stopped = drain.stop()
+        quiesce = getattr(self.policy_snapshot_publisher, "quiesce_direct_evidence", None)
+        if callable(quiesce):
+            deadline = time.monotonic() + 1.0
+            if deadline_monotonic is not None:
+                deadline = min(deadline, deadline_monotonic)
+            stopped = quiesce(drain.stop, deadline_monotonic=deadline)
         else:
-            stopped = drain.stop(timeout_seconds=min(1.0, max(0.0, deadline_monotonic - time.monotonic())))
+            enable = getattr(self.policy_snapshot_publisher, "enable_direct_evidence_drain", None)
+            if callable(enable):
+                with suppress(Exception):
+                    enable(False)
+            stopped = (
+                drain.stop()
+                if deadline_monotonic is None
+                else drain.stop(timeout_seconds=min(1.0, max(0.0, deadline_monotonic - time.monotonic())))
+            )
         if stopped is not True:
             return False
         self._direct_evidence_drain = None
@@ -284,6 +295,11 @@ class HookWorker(HookWorkerNativeMixin):
     ) -> dict[str, object] | None:
         return prepare_workspace_policy(
             self, workspace, deadline=deadline, now=time.monotonic(), for_readiness=for_readiness
+        )
+
+    def workspace_readiness_facts(self, workspace: Path, *, deadline: float, include_proof: bool) -> dict[str, object]:
+        return workspace_readiness_facts(
+            self, workspace, deadline=deadline, now=time.monotonic(), include_proof=include_proof
         )
 
     def _native_policy_snapshot(

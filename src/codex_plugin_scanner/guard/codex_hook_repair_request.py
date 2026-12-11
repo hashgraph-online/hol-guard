@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
-from .codex_hook_authority_record import AuthorityRecordRefusedError, open_authority_record, seal_authority_record
+from .codex_hook_authority_record import AuthorityRecordRefusedError, open_authority_record, seal_review_request
 from .codex_hook_file_integrity import hook_validation_deadline
 from .codex_hook_integrity import load_hook_secret
 from .codex_hook_manifest import (
@@ -35,10 +35,6 @@ from .runtime_transition import (
     inverse_recovery_budget,
 )
 
-_SCHEMA = "hol-guard.codex-authority-repair-request.v1"
-_PURPOSE = "codex-authority-repair-request"
-_INVERSE_SCHEMA = "hol-guard.codex-publication-inverse-request.v1"
-_INVERSE_PURPOSE = "codex-publication-inverse-request"
 RepairPlan = PreparedCodexHookRepair | PreparedCodexPublicationInverse
 
 
@@ -109,13 +105,16 @@ def _compare(plan: RepairPlan, deadline: float) -> None:
             plan.compare_before()
             require_deadline(deadline)
             return
-        RuntimeTransition._compare(plan.payload(), "before")
-        load_hook_authority_receipt(
-            plan.guard_home,
-            plan.config_path,
-            require_manifest=(plan.manifest_change.after, "authority_repair_request_plan_invalid"),
-        )
-        RuntimeTransition._compare(plan.payload(), "before")
+        payload, verified = plan.checked_before()
+        if not verified:
+            # Older runtimes understand the plan but leave verification to the caller.
+            RuntimeTransition._compare(payload, "before")
+            load_hook_authority_receipt(
+                plan.guard_home,
+                plan.config_path,
+                require_manifest=(plan.manifest_change.after, "authority_repair_request_plan_invalid"),
+            )
+            RuntimeTransition._compare(plan.payload(), "before")
     require_deadline(deadline)
 
 
@@ -144,20 +143,15 @@ def write_codex_hook_repair_request(
         plan = _plan_from_payload(plan.payload(), home=plan.guard_home, config=plan.config_path)
     _compare(plan, deadline_monotonic)
     material = load_hook_secret(plan.guard_home)
-    stamp = request_policy("stamp", now=time.monotonic())
-    payload: dict[str, object] = {
-        "schema": _INVERSE_SCHEMA if inverse else _SCHEMA,
-        "guard_home": str(plan.guard_home),
-        "config_path": str(plan.config_path),
-        "installation_id": material.installation_id,
-        "created_monotonic": stamp["created"],
-        "expires_monotonic": stamp["expires"],
-        "plan": plan.payload(),
-        "subject": plan.subject(),
-    }
     try:
-        encoded = seal_authority_record(
-            "inverse_request" if inverse else "repair_request", payload, material, signed_at=plan.operation_id
+        encoded = seal_review_request(
+            "inverse_request" if inverse else "repair_request",
+            material,
+            guard_home=str(plan.guard_home),
+            config_path=str(plan.config_path),
+            operation_id=plan.operation_id,
+            plan=plan.payload(),
+            subject=plan.subject(),
         )
     except AuthorityRecordRefusedError as exc:
         raise TransitionError(f"authority_repair_request_{exc.reason}") from exc

@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.hook_removal import remove_all_guard_hooks
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
+
+
+@pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report"])
+def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_mode: str
+) -> None:
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep
+
+    context = _context(tmp_path)
+    plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex", "cursor")]
+    copy = tmp_path / "settings.backup"
+    copy.write_text("original")
+    copied = {
+        "harness": "claude-code",
+        "original_path": str(tmp_path / "settings"),
+        "backup_path": str(copy),
+        "sha256": "a" * 64,
+    }
+    calls: list[tuple[str, list[str]]] = []
+    legacy_reports = []
+
+    def target(_context, _store, harness: str, *, skip: list[str], **_kwargs):
+        calls.append((harness, skip))
+        if harness == "codex":
+            raise TimeoutError("native reply lost")
+        assert harness == "claude-code"
+        return {"adapter_uninstall": "ok", "swept_hook_count": 1, "sweep_errors": []}, [copied]
+
+    def report(_context, outcomes: list[dict[str, object]]) -> dict[str, object]:
+        legacy_reports.append(outcomes)
+        assert [outcome["adapter_uninstall"] for outcome in outcomes] == ["ok", "error", "skipped"]
+        return {"status": "partial", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []}
+
+    def native_report(feature, command, request, **_kwargs):
+        assert feature == "native-hook-removal-full-report-v1"
+        assert command == "hook-removal-sweep"
+        if report_mode == "older-peer":
+            return None
+        assert request["op"] == "report"
+        report_input = request["report"]
+        assert [outcome["adapter_uninstall"] for outcome in report_input["outcomes"]] == ["ok", "error", "skipped"]
+        full = report_input["full"]
+        assert full["retain_existing"] is True
+        answer = {
+            "dry_run": False,
+            "status": "partial",
+            "removed_hook_count": 1,
+            "affected_harness_count": 1,
+            "remaining": [],
+            "harnesses": full["harnesses"],
+            "backup_dir": full["backup_dir"],
+            "backups": full["backups"],
+            "reinstall_command": hook_removal.REINSTALL_COMMAND,
+        }
+        if report_mode == "malformed-report":
+            answer["backups"] = [{}]
+        return answer
+
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
+    monkeypatch.setattr(hook_removal, "_native_target", target)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", native_report)
+    monkeypatch.setattr(hook_removal, "removal_report", report)
+    monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
+    monkeypatch.setattr(hook_removal, "finalize_backups", lambda *_a, **_k: pytest.fail("backups pruned"))
+
+    result = remove_all_guard_hooks(context=context, store=cast("GuardStore", object()))
+
+    assert result["status"] == "partial"
+    assert result["removed_hook_count"] == 1
+    assert result["backups"] == [{key: value for key, value in copied.items() if key != "sha256"}]
+    assert calls == [("claude-code", []), ("codex", [copied["original_path"]])]
+    assert bool(legacy_reports) is (report_mode != "full-report")
+
+
+def test_native_target_preserves_managed_uninstall_fields_and_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import hook_removal, native_harness_client, native_install_facts, native_owned
+
+    context = _context(tmp_path)
+    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    monkeypatch.setattr(native_owned, "owner_request", lambda *_a, **_k: {"client_pid": 17})
+    monkeypatch.setattr(
+        native_install_facts,
+        "install_facts",
+        lambda *_a, **_k: {"source": "default", "now": "delegated", "delegates": {"codex": True}},
+    )
+
+    def ask(op: str, received: HarnessContext, **fields: object) -> dict[str, object]:
+        assert (op, received, fields["harness"]) == ("hook_removal_target", context, "paseo")
+        assert fields["client_pid"] == 17
+        assert fields["delegates"] == {"codex": True}
+        assert fields["source"] == "caller"
+        assert fields["now"] == "2026-11-18T00:00:00+00:00"
+        return {
+            "result": {
+                "adapter_uninstall": "error",
+                "adapter_failure": {"kind": "transition", "reason": "pending_transition"},
+            },
+            "backups": [],
+        }
+
+    monkeypatch.setattr(native_harness_client, "ask", ask)
+    result, backups = hook_removal._native_target(
+        context, store, "paseo", stamp="20261118T000000Z", now="2026-11-18T00:00:00+00:00", skip=[]
+    )
+    assert result == {
+        "adapter_uninstall": "error",
+        "adapter_error": "TransitionError: Runtime transition requires recovery: pending_transition",
+    }
+    assert backups == []
+
+
+def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import hook_removal
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not hook_removal._supports_native_targets():
+        pytest.skip("runtime does not support the native removal target")
+    if runtime_offers("native-hook-removal-full-report-v1"):
+        native_report = hook_removal._full_native_report
+
+        def require_full_report(*args, **kwargs):
+            answer = native_report(*args, **kwargs)
+            assert answer is not None
+            return answer
+
+        monkeypatch.setattr(hook_removal, "_full_native_report", require_full_report)
+    context = _context(tmp_path)
+    config = context.home_dir / ".claude" / "settings.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps(_claude_settings()))
+    original = config.read_bytes()
+    store = GuardStore(context.guard_home)
+    store.set_managed_install("claude-code", True, None, {}, "2026-11-18T00:00:00+00:00")
+    revision = store.managed_install_revision()
+    monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_args, **_kwargs: pytest.fail("legacy path invoked"))
+
+    report = remove_all_guard_hooks(context=context, store=store)
+
+    assert report["status"] == "removed"
+    assert report["remaining"] == []
+    assert store.managed_install_revision() == revision + 1
+    assert store.list_managed_installs()[0]["active"] is False
+    journal = context.guard_home / "managed/codex/authority-mutations.jsonl"
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    uninstall = [event for event in events if event["actor"] == "managed.uninstall"]
+    assert uninstall[0]["operation"] == "begin"
+    assert uninstall[-1]["operation"] == "committed"
+    assert uninstall[0]["operation_id"] == uninstall[-1]["operation_id"]
+    assert GUARD_COMMAND not in config.read_text()
+    assert USER_COMMAND in config.read_text()
+    backups = report["backups"]
+    assert isinstance(backups, list) and len(backups) == 1
+    copy = Path(str(backups[0]["backup_path"]))
+    assert copy.read_bytes() == original
+    records = list(copy.parent.glob(".recovery-*.json"))
+    assert len(records) == 1
+    mapping = json.loads(records[0].read_text())
+    assert mapping["original_path"] == str(config)
+    assert mapping["backup_path"] == str(copy)

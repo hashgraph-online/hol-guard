@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_pretool as pretool
-from codex_plugin_scanner.guard import native_route_receipt as routes
 from codex_plugin_scanner.guard import native_runtime as runtime
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
@@ -47,7 +46,7 @@ def test_decode_pre_tool_rejects_unbound_command_model() -> None:
     assert pretool._decode_pre_tool(payload, command="pwd") is None
 
 
-def test_unavailable_native_pretool_records_fail_safe_provenance(
+def test_unavailable_native_pretool_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -60,7 +59,6 @@ def test_unavailable_native_pretool_records_fail_safe_provenance(
             reason="missing",
         ),
     )
-    routes.reset_native_hook_route()
 
     assert (
         pretool.review_pre_tool_native(
@@ -71,7 +69,6 @@ def test_unavailable_native_pretool_records_fail_safe_provenance(
         )
         is None
     )
-    assert routes.native_hook_route() == "native_fail_safe"
 
 
 def test_missing_pretool_feature_records_fail_safe_provenance(
@@ -103,7 +100,6 @@ def test_missing_pretool_feature_records_fail_safe_provenance(
             ),
         ),
     )
-    routes.reset_native_hook_route()
 
     assert (
         pretool.review_pre_tool_native(
@@ -114,7 +110,6 @@ def test_missing_pretool_feature_records_fail_safe_provenance(
         )
         is None
     )
-    assert routes.native_hook_route() == "native_fail_safe"
 
 
 def test_hook_worker_fails_closed_when_forced_native_is_missing(
@@ -273,7 +268,6 @@ def _sent_request(
         "codex_plugin_scanner.guard.native_pretool.native_resident_client_request",
         capture,
     )
-    routes.reset_native_hook_route()
     with pytest.raises(SentError):
         pretool.review_pre_tool_native(
             "rg -n fixture ../service-api",
@@ -393,7 +387,6 @@ def test_a_command_review_keeps_a_reapproval_or_containment_floor(
         "codex_plugin_scanner.guard.native_pretool.native_resident_client_request",
         lambda **_: json.dumps(answer).encode(),
     )
-    routes.reset_native_hook_route()
 
     reviewed = pretool.review_pre_tool_native(
         "git status",

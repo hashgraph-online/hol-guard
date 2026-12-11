@@ -7,12 +7,30 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{record, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1, Paged, RECEIPT_VALID};
+use crate::hook_evidence_writer_op::{drained_writer_health, DrainedWriterHealth};
 use crate::mcp_relay_receipt;
 
+#[path = "hook_direct_evidence_batch.rs"]
+mod batch_outcome;
+#[cfg(test)]
+use batch_outcome::commit_batch;
+use batch_outcome::{commit_while, CommittedPage};
+
+#[path = "hook_direct_evidence_consumer.rs"]
+mod consumer;
+#[cfg(any(unix, windows))]
+pub(crate) use consumer::start_native_consumer;
+pub(crate) use consumer::NativeEvidenceConsumer;
+
 const DEFAULT_DRAIN_RECORDS: usize = 256;
-const PAGES_PER_WAKE: usize = 8;
 const MAX_BATCH_MS: u64 = 2_000;
 const UNHANDLED: &str = "direct_hook_evidence_unhandled";
+pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
+#[cfg(any(unix, windows))]
+pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
+#[cfg(windows)]
+pub(crate) const WINDOWS_EVIDENCE_CONSUMER_FEATURE: &str =
+    "hook-direct-evidence-consumer-windows-v1";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,12 +44,48 @@ pub(crate) struct HookDirectEvidenceCommitRequestV1 {
 struct Batch {
     budget_ms: u64,
     shutdown: bool,
+    #[serde(default)]
+    store_fatal_ack: Option<FatalAcknowledgement>,
+    #[serde(default)]
+    consumer: Option<ConsumerPublication>,
+    #[serde(default)]
+    consumer_candidates: Option<ConsumerCandidates>,
 }
 
-struct CommittedPage {
-    record_count: usize,
-    remaining: usize,
-    store_fatal: Option<Value>,
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsumerPublication {
+    resident_generation: u64,
+    publication: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsumerCandidates {
+    attempted: String,
+    #[serde(default)]
+    previous: Option<String>,
+    #[serde(default)]
+    resident_generation: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FatalAcknowledgement {
+    epoch: String,
+    id: String,
+}
+
+pub(crate) fn drain_managed(
+    request: &HookDirectEvidenceDrainRequestV1,
+    store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Vec<u8>, String> {
+    let queue = store.direct_evidence();
+    let _consumer = queue.consumer.legacy_exclusive()?;
+    if store.evidence_consumer_publication().is_some() {
+        return Err("direct_hook_evidence_native_consumer".to_owned());
+    }
+    drain(request, queue, store.direct_lane_writer_source().as_deref())
 }
 
 pub(crate) fn drain(
@@ -83,67 +137,118 @@ pub(crate) fn commit_page(
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
     }
     let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
-    let result = commit_batch(queue, batch.shutdown, deadline, || {
+    if let Some(candidates) = &batch.consumer_candidates {
+        store.require_guard_home(&request.guard_home)?;
+        if !batch.shutdown || batch.consumer.is_some() {
+            return Err("direct_hook_evidence_consumer_candidates_invalid".to_owned());
+        }
+        if let Some(publication) = store.evidence_consumer_publication() {
+            if publication != candidates.attempted
+                && candidates.previous.as_deref() != Some(publication.as_str())
+            {
+                return Err("direct_hook_evidence_consumer_stale".to_owned());
+            }
+            let accepted = ConsumerPublication {
+                resident_generation: store.evidence_consumer_generation(),
+                publication,
+            };
+            return queue.consumer.request(store, &accepted, batch, deadline);
+        }
+        if candidates.resident_generation != Some(store.evidence_consumer_generation()) {
+            return Err("direct_hook_evidence_consumer_stale".to_owned());
+        }
+    }
+    if let Some(publication) = &batch.consumer {
+        store.require_guard_home(&request.guard_home)?;
+        return queue.consumer.request(store, publication, batch, deadline);
+    }
+    if batch.store_fatal_ack.is_some() {
+        store.require_guard_home(&request.guard_home)?;
+    }
+    let _consumer = queue.consumer.exclusive_until(deadline)?;
+    let native = store.evidence_consumer_publication().is_some();
+    if native && batch.shutdown {
+        return Err("direct_hook_evidence_native_consumer".to_owned());
+    }
+    let legacy_seal = if batch.consumer_candidates.is_some() {
+        Some(
+            store
+                .seal_legacy_evidence_for_shutdown()
+                .map_err(|error| error.code().to_owned())?,
+        )
+    } else {
+        None
+    };
+    let acknowledged = if native {
+        None
+    } else {
+        acknowledge(store, batch)
+    };
+    // A relay's response-to-inbox barrier settles already queued evidence
+    // even if a refresh has withdrawn the publication. It shares the gate
+    // with the scheduler and final flush.
+    let result = commit_while(batch.shutdown, deadline, || {
+        if legacy_seal
+            .as_ref()
+            .is_some_and(|seal| !store.legacy_evidence_seal_holds(seal.as_ref()))
+        {
+            return Ok(None);
+        }
+        if batch.shutdown && store.evidence_consumer_publication().is_some() {
+            return Ok(None);
+        }
         commit_queued(
             &request.guard_home,
             queue,
             store.direct_lane_writer_source().as_deref(),
         )
+        .map(Some)
+    })
+    .and_then(|mut outcome| {
+        outcome.legacy_quiesced = legacy_seal.as_ref().map(|seal| {
+            let observed = match drained_writer_health(store.guard_home()) {
+                DrainedWriterHealth::Observed(fatal) => {
+                    if outcome.store_fatal.is_none() {
+                        outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
+                    }
+                    true
+                }
+                DrainedWriterHealth::Busy => false,
+            };
+            observed
+                && outcome.failure.is_none()
+                && outcome.store_fatal.is_none()
+                && !queue.has_unsettled_work()
+                && store.legacy_evidence_seal_holds(seal.as_ref())
+        });
+        outcome.native_totals = queue.consumer.legacy_totals();
+        outcome.into_wire(queue, acknowledged)
     });
     if result.is_ok() {
-        crate::daemon_edge::note_resident_hook_counters(
-            Path::new(&request.guard_home),
-            &queue.epoch,
-            &queue.counters.snapshot(),
-        );
+        note_counters(Path::new(&request.guard_home), queue);
     }
     result
 }
 
-fn commit_batch(
-    queue: &DirectEvidenceQueue,
-    shutdown: bool,
-    deadline: Instant,
-    mut next: impl FnMut() -> Result<CommittedPage, String>,
-) -> Result<Vec<u8>, String> {
-    let mut pages = 0;
-    let mut record_count = 0usize;
-    let mut remaining = 0;
-    let mut failed = false;
-    let mut failure = None;
-    let mut store_fatal = None;
-    while Instant::now() < deadline && (shutdown || pages < PAGES_PER_WAKE) {
-        match next() {
-            Ok(page) => {
-                pages += 1;
-                record_count = record_count.saturating_add(page.record_count);
-                remaining = page.remaining;
-                store_fatal = page.store_fatal.filter(|fatal| !fatal.is_null());
-                if remaining == 0 || store_fatal.is_some() {
-                    break;
-                }
-            }
-            Err(error) if pages == 0 => return Err(error),
-            Err(error) => {
-                failed = true;
-                failure = Some(error);
-                break;
-            }
-        }
+fn acknowledge<'a>(
+    store: &crate::policy_store::PolicySnapshotStore,
+    batch: &'a Batch,
+) -> Option<&'a str> {
+    let queue = store.direct_evidence();
+    if let Some(ack) = &batch.store_fatal_ack {
+        (ack.epoch == queue.epoch
+            && crate::hook_evidence_writer_op::acknowledge_drained_fatal(
+                store.guard_home(),
+                &ack.id,
+            ))
+        .then_some(ack.id.as_str())
+    } else {
+        None
     }
-    encode(
-        json!({
-            "schema": "guard-hook-direct-evidence-batch.v1",
-            "epoch": queue.epoch,
-            "pages": pages,
-            "record_count": record_count,
-            "more": pages > 0 && remaining > 0 && !failed,
-            "failed": failed,
-            "failure": failure,
-            "counters": queue.counters.batch_snapshot(),
-        }),
-        store_fatal,
-    )
+}
+
+fn note_counters(home: &Path, queue: &DirectEvidenceQueue) {
+    crate::daemon_edge::note_resident_hook_counters(home, &queue.epoch, &queue.counters.snapshot());
 }
 
 #[cfg(test)]
@@ -153,11 +258,11 @@ pub(crate) fn commit_test_batch(
     writer_source: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     commit_batch(
-        queue,
         false,
         Instant::now() + Duration::from_millis(MAX_BATCH_MS),
         || commit_queued(home, queue, writer_source),
     )
+    .and_then(|outcome| outcome.into_wire(queue, None))
 }
 
 fn commit_queued(
@@ -425,75 +530,16 @@ mod tests {
         for sequence in 0..=DEFAULT_DRAIN_RECORDS {
             assert!(queue.offer(json!({ "test_sequence": sequence })));
         }
-        let bytes = commit_batch(
-            &queue,
-            false,
-            Instant::now() + Duration::from_secs(2),
-            || commit_queued(home, &queue, None),
-        )
+        let bytes = commit_batch(false, Instant::now() + Duration::from_secs(2), || {
+            commit_queued(home, &queue, None)
+        })
+        .and_then(|outcome| outcome.into_wire(&queue, None))
         .unwrap();
         let batch: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(batch["pages"], 2);
         assert_eq!(batch["record_count"], DEFAULT_DRAIN_RECORDS + 1);
         assert_eq!(batch["more"], false);
         assert_eq!(commit_queued(home, &queue, None).unwrap().record_count, 0);
-    }
-
-    #[test]
-    fn a_poll_stops_at_the_page_limit_and_shutdown_finishes_the_queue() {
-        let queue = DirectEvidenceQueue::default();
-        let mut remaining = 10;
-        let mut next = || {
-            remaining -= 1;
-            Ok(CommittedPage {
-                record_count: 2,
-                remaining,
-                store_fatal: Some(Value::Null),
-            })
-        };
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let batch: Value =
-            serde_json::from_slice(&commit_batch(&queue, false, deadline, &mut next).unwrap())
-                .unwrap();
-        assert_eq!(batch["pages"], 8);
-        assert_eq!(batch["record_count"], 16);
-        assert_eq!(batch["more"], true);
-
-        let batch: Value =
-            serde_json::from_slice(&commit_batch(&queue, true, deadline, next).unwrap()).unwrap();
-        assert_eq!(batch["pages"], 2);
-        assert_eq!(batch["record_count"], 4);
-        assert_eq!(batch["more"], false);
-    }
-
-    #[test]
-    fn a_failed_page_preserves_the_diagnostics_of_earlier_commits() {
-        let queue = DirectEvidenceQueue::default();
-        let mut calls = 0;
-        let bytes = commit_batch(
-            &queue,
-            false,
-            Instant::now() + Duration::from_secs(1),
-            || {
-                calls += 1;
-                if calls == 1 {
-                    Ok(CommittedPage {
-                        record_count: 3,
-                        remaining: 1,
-                        store_fatal: None,
-                    })
-                } else {
-                    Err(UNHANDLED.to_owned())
-                }
-            },
-        )
-        .unwrap();
-        let batch: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(calls, 2);
-        assert_eq!(batch["record_count"], 3);
-        assert_eq!(batch["pages"], 1);
-        assert_eq!(batch["failed"], true);
-        assert_eq!(batch["more"], false);
     }
 
     /// A page the store took only part of still settles the queue: the

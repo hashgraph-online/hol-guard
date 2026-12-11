@@ -189,6 +189,51 @@ const call = (server: string, tool: string, input: unknown) => request(envelope(
   );
   assert(code?.effect === "run-code" && code?.code?.text === "() => document.title", "T-APP-35: page code is shown as code");
 
+  assert(code?.consequence.tone === "danger" && / on www\.example-shop\.com\b/.test(code.consequence.text), "T-APP-35b: page code is a danger note naming the site");
+  assert(!(shot?.consequence.text ?? "").includes("By its name"), "T-APP-35c: a carded step is never explained by its tool name");
+
+  const cookies = explainMcpCall(
+    carded("playwright", "browser_get_cookies", {}, card({ headline: "Claude Code wants to read cookies on www.example-shop.com", verb: "cookie_read", risk_chips: ["cookies"] })),
+  );
+  assert(cookies?.effect === "act-as-you", "T-APP-35d: reading cookies is not shown as a lookup");
+  assert(cookies?.consequence.tone === "danger" && cookies.consequence.text.includes("sign-in"), "T-APP-35e: reading cookies warns about sign-ins");
+
+  const cookieCall = carded(
+    "playwright",
+    "browser_cookie_set",
+    { name: "session_id", value: "sample-cookie-value", domain: "bank.example.test" },
+    card({
+      headline: "Claude Code wants to change cookies in the browser",
+      verb: "cookie_write",
+      site: { origin: null, first_visit_in_task: false, left_granted_site: false },
+      risk_chips: ["cookies"],
+    }),
+  );
+  const cookie = explainMcpCall(cookieCall);
+  assert(
+    cookie?.facts.some((fact) => fact.label === "Cookie" && fact.value === "session_id") === true &&
+      cookie?.facts.some((fact) => fact.label === "Cookie site" && fact.value === "bank.example.test") === true,
+    "T-APP-35k: a cookie card names the cookie and the site it is for",
+  );
+  const cookieMarkup = renderToStaticMarkup(PrimaryActionCard({ item: cookieCall }));
+  const cookieRows = cookieMarkup.split("<details")[0];
+  assert(
+    /data-browser-fact="browser_cookie_sites"/.test(cookieRows) && /\bbank\.example\.test\b/.test(cookieRows) && /\bsession_id\b/.test(cookieRows),
+    "T-APP-35l: the card shows the cookie and its site as rows, outside the exact input",
+  );
+  const encodedCookie = explainMcpCall(
+    carded("playwright", "browser_cookie_set", '{"name":"session_id","domain":"bank.example.test"}', card({
+      headline: "Claude Code wants to change cookies in the browser",
+      verb: "cookie_write",
+      site: { origin: null, first_visit_in_task: false, left_granted_site: false },
+      risk_chips: ["cookies"],
+    })),
+  );
+  assert(
+    encodedCookie?.facts.some((fact) => fact.key === "browser_cookie_sites" && /could not read/.test(fact.value)) === true,
+    "T-APP-35n: cookie input sent as text reads as an unknown scope, not as no site",
+  );
+
   const uncarded = explainMcpCall(call("playwright", "browser_navigate", { url: "https://example.com" }));
   assert(uncarded?.effect !== "act-as-you" && uncarded?.title !== "Open a web page", "T-APP-36: without a card a browser-named tool reads as an ordinary tool");
   const malformed = explainMcpCall({ ...call("playwright", "browser_click", {}), browser_card: { headline: "x", verb: "fly" } as unknown as GuardBrowserCardV1 });
