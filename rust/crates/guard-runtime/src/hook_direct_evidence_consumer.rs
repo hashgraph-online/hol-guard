@@ -191,7 +191,7 @@ impl NativeEvidenceConsumer {
         if state.retired.as_deref() == Some(&publication)
             || !matches!(
                 drained_writer_health(store.guard_home()),
-                DrainedWriterHealth::Observed(fatal) if fatal.is_none_or(|fatal| fatal.is_null())
+                DrainedWriterHealth::Observed(fatal) if fatal.as_ref().is_none_or(Value::is_null)
             )
         {
             return false;
