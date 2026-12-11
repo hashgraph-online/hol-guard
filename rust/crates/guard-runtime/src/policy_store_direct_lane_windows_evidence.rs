@@ -3,8 +3,7 @@
 use serde_json::Value;
 
 use super::{
-    live_publisher_ack, Arc, DirectLaneAckV1, DirectLaneBinding, DirectLaneDefer, Instant,
-    PolicySnapshotStore,
+    Arc, DirectLaneAckV1, DirectLaneBinding, DirectLaneDefer, Instant, PolicySnapshotStore,
 };
 
 const STALE: &str = "direct_hook_evidence_consumer_stale";
@@ -41,8 +40,8 @@ impl PolicySnapshotStore {
         if binding.evidence_consumer.as_deref() != Some(publication) {
             return None;
         }
-        let mut state = binding.windows_evidence_ack.try_lock().ok()?;
         if after_withdrawal {
+            let mut state = binding.windows_evidence_ack.try_lock().ok()?;
             if *state == AckState::Published || !self.windows_ack_missing() {
                 return None;
             }
@@ -50,20 +49,9 @@ impl PolicySnapshotStore {
             // reply was lost before the publisher could write its ACK.
             *state = AckState::Withdrawn;
         } else {
-            if *state != AckState::Published {
-                return None;
-            }
             self.admit_binding_lease(&binding, Some(Instant::now()))
                 .ok()?;
-            let ack = self.read_direct_lane_ack().ok()?;
-            if !matches_binding(&ack, &binding)
-                || !live_publisher_ack(&ack)
-                || !ack.windows_owner_is_live()
-            {
-                return None;
-            }
         }
-        drop(state);
         self.direct_lane
             .lock()
             .ok()?

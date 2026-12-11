@@ -553,6 +553,15 @@ impl PolicySnapshotStore {
         if ack.lease_expires_at_ms <= now {
             return Err(DirectLaneDefer::AckExpired);
         }
+        #[cfg(windows)]
+        if binding.evidence_consumer.is_some()
+            && !binding
+                .windows_evidence_ack
+                .try_lock()
+                .is_ok_and(|state| *state == windows_evidence::AckState::Published)
+        {
+            return Err(DirectLaneDefer::AckMismatch);
+        }
         if waited {
             let current = self
                 .current_admitted_snapshot()

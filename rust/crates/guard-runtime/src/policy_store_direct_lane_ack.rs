@@ -126,7 +126,13 @@ impl PolicySnapshotStore {
         let ack: DirectLaneAckV1 =
             serde_json::from_value(value).map_err(|_| DirectLaneDefer::AckMismatch)?;
         #[cfg(windows)]
-        ack.check_windows_owner(crate::windows_private_state::windows_owner_is_gone)?;
+        if ack.evidence_consumer.is_some() {
+            if !ack.windows_owner_is_live() {
+                return Err(DirectLaneDefer::AckMismatch);
+            }
+        } else {
+            ack.check_windows_owner(crate::windows_private_state::windows_owner_is_gone)?;
+        }
         Ok(ack)
     }
 }
