@@ -238,6 +238,8 @@ export function NetworkContextPanel({ proposals, networkId, recipients, onUpdate
           </ActionButton>
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, "report")}>Report</ActionButton>
         </div> : null}
+        {proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope &&
+          <p className="mt-2 text-sm text-slate-600">Reopen the original CIGAR project to retry admission.</p>}
         {shown && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Evidence provided by this agent</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
