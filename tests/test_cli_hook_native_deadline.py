@@ -194,6 +194,23 @@ def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monke
     monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 100.4)
 
     assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
-        json.loads(raw),
+        {"hook_event_name": "PostToolUse"},
         (None, 100.3, None),
+    )
+
+
+@pytest.mark.parametrize("event", ["Stop", "PreToolUse"])
+def test_cli_lookup_timeout_retains_the_event_without_a_budget_hint(monkeypatch, event):
+    raw = json.dumps({"hook_event_name": event, "tool_input": {"command": "git status"}})
+
+    def answer(_feature, _command, _request, **kwargs):
+        assert kwargs["deadline"] == 110.0
+        return None
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 110.0)
+
+    assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
+        {"hook_event_name": event},
+        (None, 110.0, None),
     )

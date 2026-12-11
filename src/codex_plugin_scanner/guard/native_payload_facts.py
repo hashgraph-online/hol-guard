@@ -29,6 +29,7 @@ _RESULT_SCHEMA = "guard-hook-payload-facts-result.v1"
 _PAYLOAD_FACTS_MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _HOOK_EVENT_KEYS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 1000.0))
+_CLI_TRANSPORT_FIELDS = (*_HOOK_EVENT_KEYS, *(key for key, _scale in _HOOK_BUDGET_SCALES))
 _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
 _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
@@ -206,17 +207,17 @@ def native_cli_hook_input(*, raw_text: str, started_at: float) -> tuple[dict[str
     from .hook_execution_environment import cli_hook_environment_inputs
 
     transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
-    hinted_payload = None
-    # The transport deadline must already apply to capability lookup. A JSON
-    # escape can spell a hint key without that key appearing verbatim.
-    if any(f'"{key}"' in raw_text for key, _scale in _HOOK_BUDGET_SCALES) or r"\u" in raw_text:
+    outage_fields: dict[str, object] = {}
+    # Keep enough transport metadata to render a lifecycle response even when
+    # capability lookup consumes the deadline. JSON can escape field names.
+    if any(f'"{key}"' in raw_text for key in _CLI_TRANSPORT_FIELDS) or r"\u" in raw_text:
         try:
             candidate = cast("object", json.loads(raw_text))
         except (ValueError, RecursionError):
             return None
         if isinstance(candidate, dict):
-            hinted_payload = cast("dict[str, object]", candidate)
-            _, transport_seconds = _cli_admission_wire(hinted_payload)
+            transport, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
+            outage_fields = {key: transport[key] for key in _HOOK_EVENT_KEYS if key in transport}
     identity: dict[str, object] = {}
 
     def request() -> Mapping[str, object] | str | None:
@@ -245,8 +246,8 @@ def native_cli_hook_input(*, raw_text: str, started_at: float) -> tuple[dict[str
         if time.monotonic() >= deadline:
             # The caller cannot inspect the input again after its admission
             # window. An unknown event takes the deciding fail-closed shape.
-            if hinted_payload is not None:
-                return hinted_payload, (None, deadline, None)
+            if outage_fields:
+                return outage_fields, (None, deadline, None)
             return {}, ("PreToolUse", deadline, None)
         return None
     payload = facts.get("payload")
