@@ -59,9 +59,7 @@ def run_native_workflow(
         results = report.get("harnesses")
         if report.get("status") not in ("removed", "partial") or not isinstance(results, list):
             raise SweepUnavailableError("native hook removal report malformed")
-        for row in results:
-            if isinstance(row, dict) and "adapter_failure" in row:
-                row["adapter_error"] = _error_text(failure_from_answer({"failure": row.pop("adapter_failure")}))
+        report["harnesses"] = _display_results(results)
         return report
 
     try:
@@ -74,14 +72,37 @@ def run_native_workflow(
                 pass
     # Preserve the recovery copies when a native write or finalization could
     # have happened without a reply.
+    results = _display_results(workflow.get("results"))
+    confirmed = {row.get("harness") for row in results}
+    for plan in plans:
+        if plan.harness in confirmed:
+            continue
+        row: dict[str, object] = {"harness": plan.harness, "reasons": plan.reasons}
+        if error is not None and plan.harness == harness:
+            row.update(adapter_uninstall="error", adapter_error=error)
+        else:
+            row.update(adapter_uninstall="skipped", backup_error="previous native hook removal result unavailable")
+        results.append(row)
     return {
         "dry_run": False,
         "status": "partial",
-        "harnesses": workflow.get("results", []),
+        "harnesses": results,
         "reinstall_command": REINSTALL_COMMAND,
         "removed_hook_count": 0,
-        "affected_harness_count": 0,
+        "affected_harness_count": sum(row.get("adapter_uninstall") == "ok" for row in results),
         "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
         "backup_dir": str(context.guard_home / "backups" / f"hook-removal-{stamp}"),
         "backups": retained_backups(backup_entries(workflow.get("entries", []))),
     }
+
+
+def _display_results(value: object) -> list[dict[str, object]]:
+    results: list[dict[str, object]] = []
+    for item in value if isinstance(value, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("harness"), str):
+            continue
+        row = dict(item)
+        if "adapter_failure" in row:
+            row["adapter_error"] = _error_text(failure_from_answer({"failure": row.pop("adapter_failure")}))
+        results.append(row)
+    return results

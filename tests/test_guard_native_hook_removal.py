@@ -14,7 +14,10 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
-def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(tmp_path, monkeypatch):
+@pytest.mark.parametrize("lost_on,finish_lost", [("claude-code", True), ("codex", True), ("codex", False)])
+def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
+    tmp_path, monkeypatch, lost_on, finish_lost
+):
     from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
 
     context = _context(tmp_path)
@@ -25,15 +28,19 @@ def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(tmp_
     def step(op, _context, *, harness, workflow, **_kwargs):
         assert op == "hook_removal_workflow"
         calls.append(harness)
-        if harness == "claude-code":
+        if harness != lost_on:
+            assert harness == "claude-code"
             return {"workflow": acknowledged, "next_harness": "codex"}
-        assert harness == "codex"
-        assert workflow == acknowledged
+        if harness == "codex":
+            assert workflow == acknowledged
         raise TimeoutError("native reply lost")
 
     def finish(_context, workflow, *, transport_error):
-        assert workflow == acknowledged
+        if lost_on == "codex":
+            assert workflow == acknowledged
         assert transport_error == "TimeoutError: native reply lost"
+        if finish_lost:
+            raise TimeoutError("native report lost")
         return {"status": "partial", "harnesses": acknowledged["results"]}
 
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
@@ -46,7 +53,11 @@ def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(tmp_
     store = cast("GuardStore", SimpleNamespace(guard_source="default"))
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == "partial"
-    assert calls == ["claude-code", "codex"]
+    assert calls == (["claude-code"] if lost_on == "claude-code" else ["claude-code", "codex"])
+    if finish_lost:
+        expected = ["error", "skipped", "skipped"] if lost_on == "claude-code" else ["ok", "error", "skipped"]
+        assert [row["adapter_uninstall"] for row in report["harnesses"]] == expected
+        assert report["affected_harness_count"] == expected.count("ok")
 
 
 @pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report", "finish-report"])
