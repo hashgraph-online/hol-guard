@@ -244,7 +244,7 @@ pub(crate) fn context_action(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     #[cfg(feature = "agent_network_mls")]
     if action == "preview" {
-        return super::context::preview_verified_context(&load(home), package_id);
+        return super::context_workspace::preview_verified_context(&load(home), package_id);
     }
     let next_state = match action {
         "admit" => "admitted",

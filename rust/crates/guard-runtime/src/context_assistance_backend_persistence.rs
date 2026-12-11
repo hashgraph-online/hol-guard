@@ -12,11 +12,84 @@ fn now_ms() -> u64 {
 }
 impl Backend {
     #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn bind_network_workspace(
+        &mut self,
+        scope: &guard_context_assistance::EvidenceScope,
+    ) {
+        self.network_workspace_id = Some(scope.namespace_sha256().into());
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn network_workspace_id(&self) -> Option<&str> {
+        self.network_workspace_id.as_deref()
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn refresh_network_sources(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        home: &std::path::Path,
+    ) -> Result<bool, RuntimeError> {
+        let (Some(Mode::Shared(domain)), Some(workspace)) =
+            (&self.mode, self.network_workspace_id.as_deref())
+        else {
+            return Ok(false);
+        };
+        let mut sources = BTreeSet::new();
+        if self.can_admit_network_context(runtime) {
+            for (source, approved) in
+                crate::agent_network_local::reviewed_workspace_sources(home, workspace)
+            {
+                if !self.network_sources.contains(&source) {
+                    match runtime.restore_network_context_source(
+                        domain,
+                        &approved.package_id,
+                        &source,
+                        &approved.source_digest,
+                    ) {
+                        Ok(()) => {}
+                        Err(
+                            RuntimeError::WorkerRejected
+                            | RuntimeError::ContextStale
+                            | RuntimeError::ScopeDenied,
+                        ) => continue,
+                        Err(error) => return Err(error),
+                    }
+                }
+                sources.insert(source);
+            }
+        }
+        if sources == self.network_sources {
+            return Ok(false);
+        }
+        let removed = !self.network_sources.is_subset(&sources);
+        for view in self.views.values_mut() {
+            if let View::Shared { client, .. } = view {
+                if let Some(handle) = client.take() {
+                    match runtime.revoke_broker_client(&handle) {
+                        Ok(()) | Err(RuntimeError::ScopeDenied) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        self.network_sources = sources;
+        Ok(removed)
+    }
+
+    #[cfg(feature = "agent_network_mls")]
     pub(in super::super) fn can_admit_network_context(&self, runtime: &VerifiedRuntime) -> bool {
         match &self.mode {
-            Some(Mode::Shared(domain)) if self.has_cache() => runtime
-                .can_quarantine_network_context(domain)
-                .unwrap_or(false),
+            Some(Mode::Shared(domain))
+                if self.has_cache() && self.network_workspace_id.is_some() =>
+            {
+                runtime
+                    .can_quarantine_network_context(domain)
+                    .unwrap_or(false)
+                    && runtime
+                        .can_install_network_context_source(domain)
+                        .unwrap_or(false)
+            }
             _ => false,
         }
     }
@@ -26,7 +99,6 @@ impl Backend {
         &mut self,
         runtime: &mut VerifiedRuntime,
         home: &std::path::Path,
-        scope_id: &str,
         package_id: &str,
     ) -> Result<Value, RuntimeError> {
         self.check_cache()?;
@@ -36,10 +108,14 @@ impl Backend {
         if !self.can_admit_network_context(runtime) {
             return Err(RuntimeError::ScopeDenied);
         }
+        let workspace_id = self
+            .network_workspace_id
+            .as_deref()
+            .ok_or(RuntimeError::ScopeDenied)?;
         crate::agent_network_local::admit_verified_context(
             home,
             package_id,
-            scope_id,
+            workspace_id,
             |admission| {
                 use guard_context_assistance::{
                     BrokerNetworkContextDecision, BrokerNetworkContextReview,

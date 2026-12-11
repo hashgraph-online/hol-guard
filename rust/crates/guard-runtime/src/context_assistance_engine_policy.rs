@@ -54,6 +54,11 @@ pub(super) fn policy_current(
         return Err(RuntimeError::ScopeDenied);
     }
     if effective(home, &scope.root).is_ok_and(|config| config == scope.policy) {
+        #[cfg(feature = "agent_network_mls")]
+        if scope.graph.refresh_network_sources(runtime, home)? {
+            scope.clear_contexts();
+            return Err(RuntimeError::ContextStale);
+        }
         return Ok(());
     }
     scope.revoked = true;

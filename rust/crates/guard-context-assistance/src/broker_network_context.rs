@@ -53,6 +53,82 @@ fn receipt(value: &Value, package_id: &str) -> Option<BrokerNetworkContextReview
 }
 
 impl VerifiedRuntime {
+    /// Restore the local verifier's copy from the worker's exact reviewed source.
+    pub fn restore_network_context_source(
+        &mut self,
+        handle: &BrokerDomainHandle,
+        package_id: &str,
+        source: &str,
+        expected_digest: &str,
+    ) -> Result<(), RuntimeError> {
+        self.require_network_context(handle, package_id)?;
+        if !self.can_install_network_context_source(handle)? || !valid_id(source) {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let epoch = self.brokers.domain(handle)?.epoch.clone();
+        let result = self.rpc(
+            json!({
+                "op":"broker_network_context_read_source","domain":handle.id,
+                "package_id":package_id,"source":source,
+            }),
+            TIMEOUT,
+        )?;
+        let current = revision(&result["revision"], &epoch)?;
+        let values = result["documents"]
+            .as_array()
+            .ok_or(RuntimeError::TransportFailed)?;
+        if values.is_empty() || values.len() > 32 {
+            return Err(RuntimeError::ContextStale);
+        }
+        let ordered: Vec<ContextDocument> = values
+            .iter()
+            .map(|value| {
+                if value["source"] != source {
+                    return Err(RuntimeError::ContextStale);
+                }
+                Ok(ContextDocument {
+                    id: value["id"]
+                        .as_str()
+                        .ok_or(RuntimeError::ContextStale)?
+                        .into(),
+                    text: value["text"]
+                        .as_str()
+                        .ok_or(RuntimeError::ContextStale)?
+                        .into(),
+                    start_line: value["start_line"]
+                        .as_u64()
+                        .and_then(|line| u32::try_from(line).ok())
+                        .ok_or(RuntimeError::ContextStale)?,
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        let docs = documents(ordered, 32 * 1024)?;
+        let exact: Vec<_> = docs
+            .values()
+            .map(|doc| (&doc.id, &doc.text, doc.start_line))
+            .collect();
+        let mut hash = Sha256::new();
+        hash.update(b"guard-agent-network-context-source/v1\0");
+        hash.update(serde_json::to_vec(&exact).map_err(|_| RuntimeError::ContextStale)?);
+        if format!("{:x}", hash.finalize()) != expected_digest {
+            return Err(RuntimeError::ContextStale);
+        }
+        self.brokers
+            .domains
+            .get_mut(&handle.id)
+            .ok_or(RuntimeError::ScopeDenied)?
+            .sources
+            .insert(
+                source.into(),
+                Source {
+                    revision: current,
+                    documents: docs,
+                    basis: BTreeMap::new(),
+                },
+            );
+        Ok(())
+    }
+
     /// Install documents only through the worker's exact reviewed-source CAS.
     pub fn install_network_context_source(
         &mut self,

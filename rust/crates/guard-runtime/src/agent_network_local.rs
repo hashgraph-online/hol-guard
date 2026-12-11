@@ -109,6 +109,8 @@ struct ContextProposal {
     content_key: Option<ContextContentKey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cigar_scope_id: Option<String>,
+    #[serde(default)]
+    cigar_source_installed: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -287,6 +289,8 @@ mod broker;
 mod context;
 #[cfg(feature = "agent_network_mls")]
 mod context_documents;
+#[cfg(feature = "agent_network_mls")]
+mod context_workspace;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
@@ -302,9 +306,9 @@ pub(crate) use broker::{
     broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
-#[cfg(feature = "agent_network_mls")]
-pub(crate) use context::admit_verified_context;
 pub(crate) use context::{list_context, propose_context};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use context_workspace::{admit_verified_context, reviewed_workspace_sources};
 pub(crate) use core::{create, join};
 pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,

@@ -324,12 +324,12 @@ impl Engine {
                     .get_mut(&scope_id)
                     .ok_or(RuntimeError::ScopeDenied)?;
                 policy_current(&self.home, scope, runtime)?;
-                if scope.revoked || scope.app != "dashboard" {
+                if scope.revoked {
                     return Err(RuntimeError::ScopeDenied);
                 }
                 scope
                     .graph
-                    .admit_network_context(runtime, &self.home, &scope_id, &package_id)
+                    .admit_network_context(runtime, &self.home, &package_id)
             }
             Request::List => {
                 for scope in self.scopes.values_mut().filter(|scope| !scope.revoked) {
@@ -352,6 +352,8 @@ impl Engine {
                             result["network_context_admission"] = json!(
                                 !scope.revoked && scope.graph.can_admit_network_context(runtime)
                             );
+                            result["network_context_workspace_id"] =
+                                json!(scope.graph.network_workspace_id());
                             return result;
                         }
                         result

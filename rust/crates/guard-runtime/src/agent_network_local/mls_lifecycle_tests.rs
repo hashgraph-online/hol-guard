@@ -1,7 +1,8 @@
 use super::*;
 use crate::agent_network_local::broker::membership_outbox::queue_configured_membership;
-use crate::agent_network_local::context::{
-    admit_verified_context_enabled, apply_relay_context_enabled, quarantine_context,
+use crate::agent_network_local::context::{apply_relay_context_enabled, quarantine_context};
+use crate::agent_network_local::context_workspace::{
+    admit_verified_context_enabled, preview_verified_context, reviewed_sources,
 };
 
 #[test]
@@ -386,8 +387,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert!(metadata.get("content_key").is_none());
     assert!(metadata["package"].get("ciphertext").is_none());
     assert!(!metadata.to_string().contains("Private source example"));
-    let (status, preview) =
-        super::super::context::preview_verified_context(&received, "sealed-context");
+    let (status, preview) = preview_verified_context(&received, "sealed-context");
     assert_eq!(status, 200);
     assert_eq!(preview["documents"][0]["text"], "Private source example");
 
@@ -410,6 +410,11 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     )
     .unwrap();
     assert_eq!(admission["state"], "admitted");
+    let admitted = load(recipient_home.path());
+    let scoped = reviewed_sources(&admitted, "reviewed-workspace");
+    assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped.values().next().unwrap().package_id, "sealed-context");
+    assert!(reviewed_sources(&admitted, "different-workspace").is_empty());
     assert!(load(recipient_home.path())
         .context_proposals
         .iter()
@@ -419,11 +424,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
                 && proposal.content_key.is_none()
         }));
     assert_eq!(
-        super::super::context::preview_verified_context(
-            &load(recipient_home.path()),
-            "sealed-context"
-        )
-        .0,
+        preview_verified_context(&load(recipient_home.path()), "sealed-context").0,
         404,
     );
     owner = restore_group(&load(owner_home.path()), network_id).unwrap();
@@ -504,6 +505,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     );
 
     expired.networks.clear();
+    assert!(reviewed_sources(&expired, "reviewed-workspace").is_empty());
     save(recipient_home.path(), &expired).unwrap();
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),

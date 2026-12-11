@@ -55,10 +55,11 @@ fn source_digest(documents: &[ContextDocument]) -> Result<String, &'static str> 
     if ids.len() != documents.len() {
         return Err("network_context_documents_invalid");
     }
-    let exact = documents
+    let mut exact = documents
         .iter()
         .map(|d| (&d.id, &d.text, d.start_line))
         .collect::<Vec<_>>();
+    exact.sort_unstable_by_key(|(id, _, _)| *id);
     let canonical = Zeroizing::new(
         serde_json::to_vec(&exact).map_err(|_| "network_context_documents_invalid")?,
     );

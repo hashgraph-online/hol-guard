@@ -32,7 +32,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
     const controller = new AbortController();
     void Promise.all([listContextWorkspaces(controller.signal), fetchSettings()]).then(([workspaces, settings]) => {
       if (controller.signal.aborted) return;
-      setScopes(workspaces.filter((scope) => !scope.revoked && scope.app === "dashboard" && scope.network_context_admission === true));
+      setScopes(workspaces.filter((scope) => !scope.revoked && scope.network_context_admission === true));
       setGate(settings.settings.approval_gate ?? null);
     }).catch(() => {
       if (!controller.signal.aborted) setError("Start CIGAR and open a saved project to admit a package.");
@@ -106,13 +106,16 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
         disabled={busy !== null || confirm !== null}
         className="mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark">
         <option value="">Choose a saved project</option>
-        {scopes.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
+        {scopes.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace} · {scope.app}</option>)}
       </select>
     </div> : hasQuarantine && !error ? <p className="text-sm text-slate-600">Open a saved CIGAR project to admit a package.</p> : null}
     {error ? <p role="alert" className="text-sm text-amber-800">{error}</p> : null}
     {visible.map((proposal) => {
       const id = proposal.package.package_id;
-      const destination = proposal.cigar_scope_id ?? scopeId;
+      const restoredScope = proposal.cigar_scope_id
+        ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id)
+        : null;
+      const destination = proposal.cigar_scope_id ? restoredScope?.scope_id ?? "" : scopeId;
       const canAdmit = destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const shown = preview?.networkId === networkId && preview.packageId === id && !expired
@@ -147,7 +150,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
-      detail="Import the approved evidence and keep its review receipt in the selected local CIGAR project."
+      detail="Import evidence into this local CIGAR project. Agents with access to the project can use the evidence while the sender remains in the Network and the package is current."
       confirmLabel="Admit to CIGAR" pending={busy !== null} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => { if (confirm) void admit(confirm.packageId, confirm.scopeId, proof); }} />
