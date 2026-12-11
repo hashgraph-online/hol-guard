@@ -282,11 +282,7 @@ pub(crate) fn transition_context(
     if proposal.state != "quarantined" {
         return Err((409, json!({"error":"context_state_conflict"})));
     }
-    if next_state == "admitted"
-        && chrono::DateTime::parse_from_rfc3339(&proposal.package.expires_at)
-            .map(|expires| expires.with_timezone(&chrono::Utc) <= chrono::Utc::now())
-            .unwrap_or(true)
-    {
+    if !super::delivery::context_is_current(&proposal.package, chrono::Utc::now()) {
         return Err((409, json!({"error":"context_expired"})));
     }
     proposal.state = next_state.into();

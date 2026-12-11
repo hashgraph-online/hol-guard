@@ -167,31 +167,60 @@ pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
-    if state
+    let (status, response, changed) = record_context(&mut state, package);
+    if changed {
+        if let Err(error) = save(home, &state) {
+            return (500, json!({"error":error}));
+        }
+    }
+    (status, response)
+}
+
+pub(super) fn record_context(
+    state: &mut State,
+    package: AgentNetworkContextPackageV1,
+) -> (u16, Value, bool) {
+    let now = chrono::Utc::now();
+    if !context_is_current(&package, now) {
+        return (409, json!({"error":"context_expired"}), false);
+    }
+    if let Some(existing) = state
         .context_proposals
         .iter()
-        .any(|item| item.package.package_id == package.package_id)
+        .find(|item| item.package.package_id == package.package_id)
     {
+        if existing.package != package {
+            return (409, json!({"error":"context_package_conflict"}), false);
+        }
         return (
             202,
-            json!({"package_id":package.package_id,"state":"quarantined","deduplicated":true}),
+            json!({"package_id":package.package_id,"state":existing.state,"deduplicated":true}),
+            false,
         );
     }
+    state
+        .context_proposals
+        .retain(|proposal| context_is_current(&proposal.package, now));
     if state.context_proposals.len() >= MAX_CONTEXT_PROPOSALS {
-        return (429, json!({"error":"context_quota"}));
+        return (429, json!({"error":"context_quota"}), false);
     }
     let package_id = package.package_id.clone();
     state.context_proposals.push(ContextProposal {
         package,
         state: "quarantined".into(),
     });
-    if let Err(error) = save(home, &state) {
-        return (500, json!({"error":error}));
-    }
     (
         202,
         json!({"package_id":package_id,"state":"quarantined","deduplicated":false}),
+        true,
     )
+}
+
+pub(super) fn context_is_current(
+    package: &AgentNetworkContextPackageV1,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    chrono::DateTime::parse_from_rfc3339(&package.expires_at).is_ok_and(|expiry| expiry > now)
 }
 
 pub(crate) fn list_context(home: &Path) -> (u16, Value) {

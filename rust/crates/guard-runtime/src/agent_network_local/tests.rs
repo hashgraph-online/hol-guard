@@ -92,19 +92,19 @@ fn legacy_encrypted_state_restarts_with_empty_replay_indexes() {
 fn context_proposal_transitions_are_restart_safe_and_terminal() {
     let dir = tempdir().unwrap();
     let mut state = fresh();
-    state.context_proposals.push(ContextProposal {
-        package: AgentNetworkContextPackageV1 {
-            schema_version: guard_contracts::AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1.into(),
-            package_id: "pkg-1".into(),
-            source_digest: "a".repeat(64),
-            revision: 1,
-            disclosure_class: "summary".into(),
-            expires_at: "2099-01-01T00:00:00Z".into(),
-            ciphertext: "opaque".into(),
-            provenance_signature: "sig".into(),
-        },
-        state: "quarantined".into(),
-    });
+    let package = AgentNetworkContextPackageV1 {
+        schema_version: guard_contracts::AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1.into(),
+        package_id: "pkg-1".into(),
+        source_digest: "a".repeat(64),
+        revision: 1,
+        disclosure_class: "summary".into(),
+        expires_at: "2099-01-01T00:00:00Z".into(),
+        ciphertext: "opaque".into(),
+        provenance_signature: "sig".into(),
+    };
+    let (status, _, changed) = super::delivery::record_context(&mut state, package.clone());
+    assert_eq!(status, 202);
+    assert!(changed);
     save(dir.path(), &state).unwrap();
     transition_context(&mut state, "pkg-1", "admitted").unwrap();
     assert_eq!(
@@ -114,7 +114,32 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
         409
     );
     save(dir.path(), &state).unwrap();
-    assert_eq!(load(dir.path()).context_proposals[0].state, "admitted");
+    let mut restored = load(dir.path());
+    let (status, receipt, changed) =
+        super::delivery::record_context(&mut restored, package.clone());
+    assert_eq!(status, 202);
+    assert_eq!(receipt["state"], "admitted");
+    assert!(!changed);
+    let mut different = package.clone();
+    different.ciphertext = "different".into();
+    let (status, response, changed) = super::delivery::record_context(&mut restored, different);
+    assert_eq!(status, 409);
+    assert_eq!(response["error"], "context_package_conflict");
+    assert!(!changed);
+    restored.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
+    let expired = restored.context_proposals[0].package.clone();
+    let (_, response, changed) = super::delivery::record_context(&mut restored, expired);
+    assert_eq!(response["error"], "context_expired");
+    assert!(!changed);
+    let fresh_package = AgentNetworkContextPackageV1 {
+        package_id: "pkg-2".into(),
+        ..package
+    };
+    assert_eq!(
+        super::delivery::record_context(&mut restored, fresh_package).0,
+        202
+    );
+    assert_eq!(restored.context_proposals.len(), 1);
 }
 
 #[test]
