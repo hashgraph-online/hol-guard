@@ -103,7 +103,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::edge_structured::DIRECT_LANE_FEATURE.into(),
         "git-execution-context-v1".into(),
         "native-resident-client-v1".into(),
-        "hook-adapter-restart-wait-v1".into(),
         "shell-helpers-v1".into(),
         "native-resident-lifecycle-v1".into(),
         "secrets-cli-v1".into(),

@@ -465,9 +465,7 @@ def _resident_client_request(
             return None
     else:
         pool = _client_pool_for(executable, guard_home / "native-runtime", environment)
-    send = pool.request
-    if native_restart_wait:
-        send = partial(send, native_restart_wait=True)
+    send = partial(pool.request, native_restart_wait=True) if native_restart_wait else pool.request
     return send(
         payload,
         deadline_monotonic=deadline,

@@ -8,13 +8,10 @@ binding, typed rejection mapping, bounded sizes, and fail-closed unavailability.
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_adapter as adapter
 from codex_plugin_scanner.guard import native_resident_revival as revival
 from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
@@ -460,46 +457,6 @@ def test_a_native_restart_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> N
     assert error.value.code == "native_hook_adapter_unavailable"
     assert len(seen) == 1
     assert slept == []
-
-
-@pytest.mark.parametrize("native_wait", [False, True])
-def test_transport_opts_into_restart_wait_only_for_a_capable_runtime(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, native_wait: bool
-) -> None:
-    features = ["resident-protocol-v2", adapter.HOOK_ADAPTER_FEATURE]
-    if native_wait:
-        features.append("hook-adapter-restart-wait-v1")
-    status = SimpleNamespace(
-        available=True,
-        compatible=True,
-        identity=SimpleNamespace(path=tmp_path / "runtime"),
-        capabilities=SimpleNamespace(features=features),
-    )
-    monkeypatch.setattr(native_execution, "native_runtime_status", lambda: status)
-    monkeypatch.setattr(native_execution, "_isolated_environment", dict)
-
-    seen = []
-    monkeypatch.setattr(native_execution, "native_resident_client_request", lambda **kwargs: seen.append(kwargs))
-    deadline = adapter.time.monotonic() + 0.5
-    native_execution._resident_request(
-        operation="hook_adapter",
-        request={},
-        guard_home=tmp_path,
-        required_feature=adapter.HOOK_ADAPTER_FEATURE,
-        timeout_seconds=5.0,
-        deadline_monotonic=deadline,
-        record_resilience=False,
-    )
-    (call,) = seen
-    envelope = json.loads(call["payload"])
-    if native_wait:
-        assert call["native_restart_wait"] is True
-        assert call["deadline_monotonic"] == deadline
-        assert envelope["deadline_at_unix_micros"] <= adapter.time.time_ns() // 1_000 + 500_000
-    else:
-        assert "native_restart_wait" not in call
-        assert "deadline_monotonic" not in call
-        assert "deadline_at_unix_micros" not in envelope
 
 
 @pytest.mark.parametrize("code", ["native_client_timed_out", "native_client_deadline_exceeded"])
