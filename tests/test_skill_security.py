@@ -8,12 +8,15 @@ from types import ModuleType
 import pytest
 
 from codex_plugin_scanner.checks.skill_security import run_skill_security_checks
+from codex_plugin_scanner.integrations import cisco_skill_scanner
 from codex_plugin_scanner.integrations.cisco_skill_scanner import (
     CiscoIntegrationStatus,
     CiscoSkillScanSummary,
     run_cisco_skill_scan,
 )
+from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
 from codex_plugin_scanner.models import Finding, ScanOptions, Severity
+from codex_plugin_scanner.reporting import format_json, format_markdown, format_sarif
 from codex_plugin_scanner.scanner import scan_plugin
 from tests.skill_fixture_support import materialize_malicious_skill_plugin
 
@@ -111,6 +114,22 @@ def test_run_cisco_skill_scan_on_mode_requires_cisco_dependency_when_missing(mon
 
     assert summary.status == CiscoIntegrationStatus.UNAVAILABLE
     assert "Ensure package dependencies are installed" in summary.message
+
+
+@pytest.mark.parametrize("stdout,stderr", [("private analyzer diagnostic", ""), ("", "private analyzer diagnostic")])
+def test_failed_skill_analyzer_output_is_absent_from_reports(monkeypatch, stdout, stderr):
+    monkeypatch.setattr(cisco_skill_scanner, "_validate_skill_scanner_import", lambda: None)
+    monkeypatch.setattr(
+        cisco_skill_scanner,
+        "run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(7, stdout, stderr),
+    )
+
+    result = scan_plugin(FIXTURES / "good-plugin", ScanOptions(cisco_skill_scan="on", cisco_mcp_scan="off"))
+
+    assert any(integration.status == CiscoIntegrationStatus.FAILED for integration in result.integrations)
+    for output in (format_json(result), format_markdown(result), format_sarif(result)):
+        assert "private analyzer diagnostic" not in output
 
 
 def test_scan_plugin_includes_cisco_findings(monkeypatch):
