@@ -65,6 +65,21 @@ pub(super) fn safe_rustfmt_arguments(
         })
 }
 
+/// `rustfmt --check` as the first step of a chain. Nothing runs before it, so
+/// the files its proof screened are the files it reads, and it writes none of
+/// them. A rewrite (no `--check`) still has to be the whole command.
+pub(super) fn leading_check(
+    model: &crate::CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+) -> bool {
+    segment.pipeline_index == 0
+        && model
+            .segments
+            .first()
+            .is_some_and(|first| first.span == segment.span)
+        && segment.arguments.iter().any(|argument| argument == "--check")
+}
+
 /// An in-place format refuses any out-of-line child, which it would rewrite
 /// without a write proof. `--check` writes nothing, so its children only need
 /// to be local, plain Rust sources it may read.
