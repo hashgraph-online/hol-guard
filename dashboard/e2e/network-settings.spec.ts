@@ -134,6 +134,48 @@ for (const width of [375, 1280]) {
   });
 }
 
+test("a focus read cannot restore a revoked agent or report a failed read as empty", async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  await page.getByText("Browse Networks", { exact: true }).click();
+  let releaseWrite!: () => void;
+  const writing = new Promise<void>(resolve => { releaseWrite = resolve; });
+  let releaseRead!: () => void;
+  const reading = new Promise<void>(resolve => { releaseRead = resolve; });
+  let reads = 0;
+  let revoked = false;
+  await page.route("**/v1/agent-network/agents/agent-0/revoke", async route => {
+    await writing;
+    revoked = true;
+    await route.fulfill({ json: { agent_id: "agent-0", state: "revoked" } });
+  });
+  await page.route("**/v1/agent-network/agents", async route => {
+    const state = revoked ? "revoked" : "paired";
+    if (++reads === 2) await reading;
+    await route.fulfill({ json: { items: [{ agent_id: "agent-0", display_name: "Planner", state }] } });
+  });
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
+  const revoke = page.getByRole("button", { name: "Revoke" });
+  const submitted = page.waitForRequest("**/v1/agent-network/agents/agent-0/revoke");
+  await revoke.click();
+  await submitted;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBe(2);
+  await expect(page.getByText("Loading registered runtimes…")).toBeVisible();
+  releaseWrite();
+  await expect(page.getByText("revoked", { exact: true })).toBeVisible();
+  const received = page.waitForResponse("**/v1/agent-network/agents");
+  releaseRead();
+  await received;
+  await expect(revoke).toHaveCount(0);
+  await page.route("**/v1/agent-network/agents", route => route.abort());
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Guard could not read the live agent roster.")).toBeVisible();
+  await expect(page.getByText("No runtimes are registered on this device.")).toHaveCount(0);
+});
+
 test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
   const { toggle, save, networks } = await settingsFixture(page, true);
   await toggle.click();

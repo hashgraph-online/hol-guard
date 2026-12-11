@@ -1,4 +1,4 @@
-import { r as reactExports, o as fetchAgentNetworkWork, j as jsxRuntimeExports, A as ActionButton, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as connectAgentNetworkEnrollment, z as checkAgentNetworkEnrollment, C as confirmAgentNetworkEnrollment, D as quoteAgentNetworkEnrollment, E as AgentNetworkEnrollmentConflictError, F as createAgentNetworkJoinRequest, G as joinAgentNetwork, I as prepareAgentNetworkInvite, J as refreshAgentNetworkKeys, K as listAgentNetworkMembershipUpdates, L as applyAgentNetworkMembershipUpdate, M as connectAgentNetworkRelay, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as EmptyState, W as WorkspacePageHeader, V as HiMiniBeaker, X as HiMiniLockClosed, Y as HiMiniShieldCheck, Z as SectionLabel, $ as registerAgentNetworkAgent, a0 as updateAgentNetworkAgent, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork } from "../guard-dashboard.js";
+import { r as reactExports, o as fetchAgentNetworkWork, j as jsxRuntimeExports, A as ActionButton, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as connectAgentNetworkEnrollment, z as checkAgentNetworkEnrollment, C as confirmAgentNetworkEnrollment, D as quoteAgentNetworkEnrollment, E as AgentNetworkEnrollmentConflictError, F as createAgentNetworkJoinRequest, G as joinAgentNetwork, I as prepareAgentNetworkInvite, J as refreshAgentNetworkKeys, K as listAgentNetworkMembershipUpdates, L as applyAgentNetworkMembershipUpdate, M as connectAgentNetworkRelay, N as fetchAgentNetworkStatus, O as fetchAgentNetworkContextProposals, P as fetchAgentNetworkAgents, Q as fetchAgentNetworkAudit, R as fetchAgentNetworkRecovery, U as EmptyState, W as WorkspacePageHeader, V as HiMiniBeaker, X as HiMiniLockClosed, Y as HiMiniShieldCheck, Z as SectionLabel, $ as registerAgentNetworkAgent, a0 as acknowledgeAgentNetworkRecovery, a1 as updateAgentNetworkAgent, a2 as createAgentNetwork } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-NkBxSRHd.js";
 const controls = {
   awaiting_approval: ["cancel"],
@@ -1369,7 +1369,7 @@ function NetworkWorkspace(props) {
   const [destination, setDestination] = reactExports.useState("");
   const registrationNetwork = localNetworks.find((network) => network.network_id === destination);
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
-  const rosterVisible = activeTab === "agents" || activeTab === "swarm" && !!selectedNetwork;
+  const rosterVisible = status?.enabled !== false && (activeTab === "agents" || activeTab === "swarm" && !!selectedNetwork);
   const [rosterState, setRosterState] = reactExports.useState("loading");
   const [rosterRevision, setRosterRevision] = reactExports.useState(0);
   const refreshNetworkStatus = reactExports.useCallback(() => {
@@ -1503,7 +1503,17 @@ function NetworkWorkspace(props) {
       if (request === collectionRequests.current.recovery) setRecovery(value);
     }).catch(() => setMessage("Guard could not read Network recovery state."));
   }, [props.alphaEligible, props.enabled]);
-  if (!props.alphaEligible || !props.enabled) return /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyState, { title: props.alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build", body: props.alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.", tone: "teach", action: props.alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0 });
+  const changeAgent = async (agentId, action) => {
+    try {
+      await updateAgentNetworkAgent(agentId, action);
+    } catch {
+      setMessage("Guard could not confirm the update. Check the refreshed roster.");
+    } finally {
+      collectionRequests.current.agents++;
+      setRosterRevision((value) => value + 1);
+    }
+  };
+  if (!props.alphaEligible || !props.enabled || status?.enabled === false) return /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyState, { title: props.alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build", body: props.alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.", tone: "teach", action: props.alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0 });
   const tabs = routeNetworkId ? [["swarm", "Swarm"], ["context", "Context"]] : [
     ["activity", "Activity"],
     ["agents", "Agents"],
@@ -1609,7 +1619,7 @@ function NetworkWorkspace(props) {
           }).catch(() => setMessage("Guard rejected the agent registration. Check every digest and public key.")), children: "Register securely" }) })
         ] }) : null
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: agents.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No runtimes are registered on this device." }) : agents.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl border border-slate-200 p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading registered runtimes…" }) : rosterState !== "ready" ? null : agents.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No runtimes are registered on this device." }) : agents.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl border border-slate-200 p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: agent.display_name }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs text-slate-500", children: [
@@ -1624,8 +1634,8 @@ function NetworkWorkspace(props) {
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex gap-2", children: [
           agent.state === "pending_pairing" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-slate-500", children: "Compare the full fingerprint locally before approval." }) : null,
-          agent.state === "paused" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-slate-500", children: "Resume requires full fingerprint confirmation." }) : agent.state !== "revoked" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void updateAgentNetworkAgent(agent.agent_id, "pause").then(() => setAgents((items) => items.map((item) => item.agent_id === agent.agent_id ? { ...item, state: "paused" } : item))), children: "Pause" }) : null,
-          agent.state !== "revoked" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void updateAgentNetworkAgent(agent.agent_id, "revoke").then(() => setAgents((items) => items.map((item) => item.agent_id === agent.agent_id ? { ...item, state: "revoked" } : item))), children: "Revoke" }) : null
+          agent.state === "paused" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-slate-500", children: "Resume requires full fingerprint confirmation." }) : agent.state !== "revoked" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void changeAgent(agent.agent_id, "pause"), children: "Pause" }) : null,
+          agent.state !== "revoked" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void changeAgent(agent.agent_id, "revoke"), children: "Revoke" }) : null
         ] })
       ] }) }, agent.agent_id)) })
     ] }) : null,
