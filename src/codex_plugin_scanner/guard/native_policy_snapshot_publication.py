@@ -38,7 +38,7 @@ from .native_policy_snapshot_harness_postures import (
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
-from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE, EVIDENCE_CONSUMER_FEATURE
+from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE, EVIDENCE_CONSUMER_FEATURE, EVIDENCE_HEALTH_FEATURE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -317,7 +317,12 @@ class NativePolicySnapshotPublicationMixin:
                 readiness_lease = publisher._new_workspace_readiness_lease()
                 if readiness_lease is not None:
                     direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
-                    if evidence_owned and EVIDENCE_CONSUMER_FEATURE in features:
+                    if (
+                        evidence_owned
+                        and EVIDENCE_CONSUMER_FEATURE in features
+                        and EVIDENCE_HEALTH_FEATURE in features
+                        and publisher.native_evidence_consumer_enabled()
+                    ):
                         direct_lane["evidence_consumer"] = readiness_lease.publication
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             try:

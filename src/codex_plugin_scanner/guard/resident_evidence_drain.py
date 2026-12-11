@@ -12,7 +12,7 @@ from typing import Protocol, cast
 
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
 EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
-_HEALTH_HANDOFF_FEATURE = "hook-direct-evidence-health-v1"
+EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 _DRAIN_SCHEMA = "guard-hook-direct-evidence-batch.v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
@@ -280,7 +280,7 @@ class ResidentEvidenceDrain:
             _ = stats()
 
     def _supports_health_handoff(self, executable: Path) -> bool:
-        return self._supports_feature(executable, _HEALTH_HANDOFF_FEATURE) and callable(
+        return self._supports_feature(executable, EVIDENCE_HEALTH_FEATURE) and callable(
             getattr(self._host.activity_writer, "recover_drain_store_fatal", None)
         )
 
@@ -320,4 +320,4 @@ class ResidentEvidenceDrain:
         return min(max(previous * 2, self._interval_seconds), max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds))
 
 
-__all__ = ["EVIDENCE_BATCH_FEATURE", "ResidentEvidenceDrain"]
+__all__ = ["EVIDENCE_BATCH_FEATURE", "EVIDENCE_CONSUMER_FEATURE", "EVIDENCE_HEALTH_FEATURE", "ResidentEvidenceDrain"]

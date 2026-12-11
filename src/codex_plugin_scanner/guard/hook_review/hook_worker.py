@@ -238,7 +238,10 @@ class HookWorker(HookWorkerNativeMixin):
         from ..resident_evidence_drain import ResidentEvidenceDrain
 
         self._direct_evidence_drain = ResidentEvidenceDrain(self)
-        enable(True)
+        if callable(getattr(self.activity_writer, "recover_drain_store_fatal", None)):
+            enable(True, native_consumer=True)
+        else:
+            enable(True)
         self._direct_evidence_drain.start()
 
     def _stop_direct_evidence_drain(self, *, deadline_monotonic: float | None = None) -> bool:

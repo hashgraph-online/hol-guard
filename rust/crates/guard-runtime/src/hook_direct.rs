@@ -291,6 +291,7 @@ fn answer(
     let candidate = workspace_candidate(&payload, request.workspace.as_deref(), &request_home)?
         .ok_or(HookDirectDefer::WorkspaceMissing)?;
     let workspace = settled_directory(&candidate)?;
+    let _producer = policy_store.direct_evidence().track_producer();
     // A bridge that has seen the daemon fail asks only about the ratified
     // emergency-safe profile; nothing else is answered on that pass. The
     // home and workspace are settled first so a call the profile continues

@@ -263,6 +263,17 @@ impl PolicySnapshotStore {
         })
     }
 
+    /// Emergency answers also need an active drain. A retired native owner
+    /// cannot collect a new answer once the publication has been withdrawn.
+    pub(crate) fn direct_lane_accepts_emergency_evidence(&self) -> bool {
+        match self.evidence_consumer_publication() {
+            Some(publication) => self
+                .evidence_consumer_binding(&publication, false)
+                .is_some(),
+            None => self.direct_lane_evidence_drain(),
+        }
+    }
+
     /// The store source the bound daemon's evidence writer runs with, when
     /// that daemon drains the evidence queue. The drain starts the writer
     /// with it to record what direct answers left behind.

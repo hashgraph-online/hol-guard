@@ -335,6 +335,7 @@ pub(crate) fn evaluate(
     request: McpRelayDecideRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
+    let _producer = policy_store.direct_evidence().track_producer();
     encode(decide(&request, policy_store))
 }
 

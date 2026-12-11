@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use super::batch_outcome::{commit_while, CommittedBatch};
 use super::{acknowledge, commit_queued, note_counters, Batch, ConsumerPublication};
-use crate::hook_evidence_writer_op::drained_fatal;
+use crate::hook_evidence_writer_op::{drained_fatal, drained_writer_health, DrainedWriterHealth};
 use crate::policy_store::PolicySnapshotStore;
 
 #[cfg(unix)]
@@ -59,8 +59,12 @@ impl NativeEvidenceConsumer {
         deadline: Instant,
     ) -> Result<MutexGuard<'_, ConsumerState>, String> {
         loop {
+            if Instant::now() >= deadline {
+                return Err(BUSY.to_owned());
+            }
             match self.gate.try_lock() {
-                Ok(guard) => return Ok(guard),
+                Ok(guard) if Instant::now() < deadline => return Ok(guard),
+                Ok(_) => return Err(BUSY.to_owned()),
                 Err(TryLockError::Poisoned(_)) => return Err(BUSY.to_owned()),
                 Err(TryLockError::WouldBlock) => {
                     let remaining = deadline.saturating_duration_since(Instant::now());
@@ -105,10 +109,17 @@ impl NativeEvidenceConsumer {
         state.retired = Some(publication.to_owned());
         let acknowledged = acknowledge(store, batch);
         let mut outcome = self.commit(store, publication, true, deadline)?;
-        if outcome.store_fatal.is_none() {
-            outcome.store_fatal = pending_fatal(store);
-        }
-        let quiesced = outcome.failure.is_none()
+        let observed = match drained_writer_health(store.guard_home()) {
+            DrainedWriterHealth::Observed(fatal) => {
+                if outcome.store_fatal.is_none() {
+                    outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
+                }
+                true
+            }
+            DrainedWriterHealth::Busy => false,
+        };
+        let quiesced = observed
+            && outcome.failure.is_none()
             && outcome.store_fatal.is_none()
             && !queue.has_unsettled_work()
             && store.evidence_consumer_binding(publication, true).is_some();
@@ -177,7 +188,12 @@ impl NativeEvidenceConsumer {
         let Some(publication) = store.evidence_consumer_publication() else {
             return false;
         };
-        if state.retired.as_deref() == Some(&publication) || pending_fatal(store).is_some() {
+        if state.retired.as_deref() == Some(&publication)
+            || !matches!(
+                drained_writer_health(store.guard_home()),
+                DrainedWriterHealth::Observed(fatal) if fatal.is_none_or(|fatal| fatal.is_null())
+            )
+        {
             return false;
         }
         let outcome = self.commit(store, &publication, false, Instant::now() + POLL);

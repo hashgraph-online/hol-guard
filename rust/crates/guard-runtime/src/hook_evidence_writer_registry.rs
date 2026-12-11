@@ -289,10 +289,26 @@ pub(crate) fn record_drained<T>(
 /// A slot busy starting or draining a writer is not waited on, and no writer
 /// is started.
 pub(crate) fn drained_fatal(guard_home: &Path) -> Option<Value> {
-    with_drained_writer(guard_home, |writer| {
+    match drained_writer_health(guard_home) {
+        DrainedWriterHealth::Observed(fatal) => fatal,
+        DrainedWriterHealth::Busy => None,
+    }
+}
+
+pub(crate) enum DrainedWriterHealth {
+    Observed(Option<Value>),
+    Busy,
+}
+
+/// A drain that is about to confirm shutdown must distinguish inability to
+/// inspect the writer from an observed clear slot.
+pub(crate) fn drained_writer_health(guard_home: &Path) -> DrainedWriterHealth {
+    match with_drained_writer(guard_home, |writer| {
         writer.map(|writer| writer.fatal.peek())
-    })
-    .flatten()
+    }) {
+        Some(fatal) => DrainedWriterHealth::Observed(fatal),
+        None => DrainedWriterHealth::Busy,
+    }
 }
 
 /// Apply the ACK without starting a writer or waiting on a busy slot.

@@ -42,8 +42,8 @@ def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
 ) -> None:
     first, second = _Publisher(tmp_path, 3), _Publisher(tmp_path, 3)
     snapshot = {"generation": 3, "policy_digest": "3" * 64}
-    first.enable_direct_evidence_drain(True)
-    second.enable_direct_evidence_drain(True)
+    first.enable_direct_evidence_drain(True, native_consumer=True)
+    second.enable_direct_evidence_drain(True, native_consumer=True)
     first._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "a" * 32))
     second._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "b" * 32))
     clock[0] += DIRECT_LANE_ACK_LEASE_MS
@@ -63,7 +63,7 @@ def test_consumer_publication_yields_the_existing_workspace_readiness_proof(tmp_
     assert lease is not None
     try:
         lease.confirm(lease.publication)
-        publisher.enable_direct_evidence_drain(True)
+        publisher.enable_direct_evidence_drain(True, native_consumer=True)
         assert publisher._publish_direct_lane_ack(
             {"generation": 3, "policy_digest": digest},
             evidence_drain=True,
@@ -72,10 +72,24 @@ def test_consumer_publication_yields_the_existing_workspace_readiness_proof(tmp_
         )
         assert publisher._workspace_readiness_publication((3, digest)) == lease.publication
         assert publisher._workspace_readiness_publication((4, digest)) is None
-        publisher.enable_direct_evidence_drain(False)
+        publisher.enable_direct_evidence_drain(True)
+        assert publisher.direct_evidence_bound()
         assert publisher._workspace_readiness_publication((3, digest)) is None
     finally:
         lease.close()
+
+
+def test_writerless_daemon_keeps_the_legacy_evidence_binding(tmp_path: Path, clock: list[int]) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    publisher.enable_direct_evidence_drain(True)
+    assert publisher.direct_evidence_bound()
+    assert not publisher.native_evidence_consumer_enabled()
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    assert not publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "a" * 32))
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True)
+    assert publisher.direct_evidence_consumer() is None
+    assert "evidence_consumer" not in _ack(publisher)
+    publisher.enable_direct_evidence_drain(False)
 
 
 @pytest.mark.parametrize("readiness,consumer", [(False, False), (True, False), (True, True)])

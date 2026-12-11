@@ -68,8 +68,8 @@ mod registry;
 #[cfg(test)]
 pub(crate) use registry::while_slot_busy;
 pub(crate) use registry::{
-    acknowledge_drained_fatal, drained_fatal, record_direct, record_drained, record_edge_activity,
-    record_edge_receipt,
+    acknowledge_drained_fatal, drained_fatal, drained_writer_health, record_direct, record_drained,
+    record_edge_activity, record_edge_receipt, DrainedWriterHealth,
 };
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
 

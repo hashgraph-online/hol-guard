@@ -296,6 +296,7 @@ class NativePolicySnapshotDirectLaneAck:
     _direct_lane_local_cli_revision: int | None = None
     # Set while the daemon drains direct-answer evidence from the resident.
     _direct_evidence_drain_enabled: bool = False
+    _native_evidence_consumer_enabled: bool = False
     # The open ACK was published for a resident that queues evidence.
     _direct_lane_evidence_bound: bool = False
     # Retained after withdrawal so shutdown can name the exact former owner.
@@ -368,6 +369,8 @@ class NativePolicySnapshotDirectLaneAck:
             # after the drain stopped would let the resident allow hooks whose
             # evidence nobody records.
             if evidence_drain and not self._direct_evidence_drain_enabled:
+                return False
+            if consumer is not None and not self._native_evidence_consumer_enabled:
                 return False
             target = (generation, policy_digest)
             self._direct_lane_ack_target = (*target, consumer[1]) if consumer is not None else target
@@ -457,18 +460,26 @@ class NativePolicySnapshotDirectLaneAck:
             self._direct_lane_evidence_bound = False
             self._unlink_direct_lane_ack()
 
-    def enable_direct_evidence_drain(self, enabled: bool) -> None:
+    def enable_direct_evidence_drain(self, enabled: bool, *, native_consumer: bool = False) -> None:
         """Advertise the evidence drain in the next binding, or stop direct hooks."""
 
         with _ACK_LOCK:
             self._direct_evidence_drain_enabled = enabled
-        if not enabled:
+            self._native_evidence_consumer_enabled = enabled and native_consumer
+            target = self._direct_lane_ack_target
+            withdraw_consumer = target is not None and len(target) == 3 and not native_consumer
+        if not enabled or withdraw_consumer:
             self._close_direct_lane_ack()
 
     def direct_evidence_bound(self) -> bool:
         """Whether the next push may bind the drain."""
 
         return self._direct_evidence_drain_enabled
+
+    def native_evidence_consumer_enabled(self) -> bool:
+        """Whether the daemon can recover a fatal from a native-owned drain."""
+
+        return self._native_evidence_consumer_enabled
 
     def direct_evidence_consumer(self) -> tuple[int, str] | None:
         """Return the latest accepted native consumer, including after withdrawal."""

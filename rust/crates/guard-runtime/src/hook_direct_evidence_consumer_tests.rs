@@ -255,3 +255,50 @@ fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
     assert_eq!(flush["record_count"], 0);
     assert_eq!(count(home, "runtime_receipts"), before + 1);
 }
+
+#[test]
+fn an_expired_budget_cannot_take_an_idle_gate() {
+    let consumer = NativeEvidenceConsumer::default();
+    assert!(matches!(
+        consumer.exclusive_until(Instant::now()),
+        Err(error) if error == BUSY
+    ));
+}
+
+#[test]
+fn final_flush_waits_for_a_busy_writer_health_slot() {
+    let fixture = managed_fixture("native-evidence-writer-health");
+    let lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&lease).unwrap();
+    crate::hook_evidence_writer_op::while_slot_busy(fixture.store.guard_home(), || {
+        let reply = request(&fixture, GENERATION, FIRST, true).unwrap();
+        assert_eq!(reply["consumer"]["quiesced"], false);
+    });
+    let reply = request(&fixture, GENERATION, FIRST, true).unwrap();
+    assert_eq!(reply["consumer"]["quiesced"], true);
+}
+
+#[test]
+fn final_flush_waits_for_an_admitted_decision_that_has_not_offered_its_record() {
+    let fixture = managed_fixture("native-evidence-admitted-producer");
+    let lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let queue = fixture.store.direct_evidence();
+    let producer = queue.track_producer();
+    assert!(fixture.store.direct_lane_accepts_emergency_evidence());
+
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&lease).unwrap();
+    assert!(!fixture.store.direct_lane_accepts_emergency_evidence());
+    assert_eq!(queue.pending_len(), 0);
+    let pending = request(&fixture, GENERATION, FIRST, true).unwrap();
+    assert_eq!(pending["consumer"]["quiesced"], false);
+
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    drop(producer);
+    let complete = request(&fixture, GENERATION, FIRST, true).unwrap();
+    assert_eq!(complete["consumer"]["quiesced"], true);
+    assert_eq!(complete["record_count"], 1);
+}

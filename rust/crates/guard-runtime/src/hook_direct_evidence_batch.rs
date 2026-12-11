@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use super::{encode, DirectEvidenceQueue};
 
 const PAGES_PER_WAKE: usize = 8;
+const BATCH_EXPIRED: &str = "direct_hook_evidence_batch_deadline";
 
 pub(super) struct CommittedPage {
     pub(super) record_count: usize,
@@ -76,7 +77,13 @@ pub(super) fn commit_while(
     mut next: impl FnMut() -> Result<Option<CommittedPage>, String>,
 ) -> Result<CommittedBatch, String> {
     let mut outcome = CommittedBatch::default();
-    while Instant::now() < deadline && (shutdown || outcome.pages < PAGES_PER_WAKE) {
+    while shutdown || outcome.pages < PAGES_PER_WAKE {
+        if Instant::now() >= deadline {
+            if outcome.pages == 0 {
+                return Err(BATCH_EXPIRED.to_owned());
+            }
+            break;
+        }
         match next() {
             Ok(Some(page)) => {
                 outcome.pages += 1;
@@ -104,6 +111,14 @@ mod tests {
 
     use super::super::UNHANDLED;
     use super::*;
+
+    #[test]
+    fn an_expired_batch_does_not_report_an_unattempted_commit() {
+        assert!(matches!(
+            commit_batch(false, Instant::now(), || panic!("the budget has elapsed")),
+            Err(error) if error == BATCH_EXPIRED
+        ));
+    }
 
     #[test]
     fn a_poll_stops_at_the_page_limit_and_shutdown_finishes_the_queue() {
