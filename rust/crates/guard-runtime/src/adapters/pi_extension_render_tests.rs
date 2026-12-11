@@ -81,6 +81,7 @@ fn native_live_recovery_is_optional_and_active_only() {
         "package_version": "1.0.0",
         "size": 1024,
         "sha256": "a".repeat(64),
+        "dll_path": "C:\\Guard;C:\\Windows\\System32",
     });
     let mut active = case_args("active_omp_posix");
     assert!(!source(&active).contains("recover_live"));

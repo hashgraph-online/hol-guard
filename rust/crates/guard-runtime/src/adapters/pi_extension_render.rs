@@ -205,7 +205,13 @@ fn placeholder_values(
         );
         if let Some(recovery) = fields.get("native_live_recovery") {
             let facts = recovery.as_object().ok_or(ERR_INVALID)?;
-            let keys = ["command", "executable", "source_root", "package_version"];
+            let keys = [
+                "command",
+                "executable",
+                "source_root",
+                "package_version",
+                "dll_path",
+            ];
             let valid_hash = facts
                 .get("sha256")
                 .and_then(Value::as_str)

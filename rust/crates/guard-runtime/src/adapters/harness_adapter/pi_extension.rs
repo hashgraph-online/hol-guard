@@ -195,21 +195,7 @@ fn render_request(
             windows_recovery_bootstrap(root, &guard_home, &path_text(&ctx.home)),
         ]);
         if variant == "active" && !caller::frozen(ctx)? {
-            if let Some(command) = proxy_launch::bridge(
-                ctx,
-                crate::daemon_manage::LIVE_RECOVERY_FEATURE,
-                Some(&ctx.guard_home),
-            )? {
-                let identity = &ctx.caller["native_runtime"];
-                request["native_live_recovery"] = json!({
-                    "command": command,
-                    "executable": python,
-                    "source_root": root,
-                    "package_version": caller::version(ctx)?,
-                    "size": identity["size"],
-                    "sha256": identity["sha256"],
-                });
-            }
+            add_native_live_recovery(ctx, &mut request, python, root)?;
         }
         request["taskkill_path"] = windows.get("taskkill").cloned().unwrap_or(Value::Null);
         (
@@ -244,6 +230,42 @@ fn render_request(
         request["contained_request_root"] = json!(request_root);
     }
     Ok(request)
+}
+
+fn add_native_live_recovery(ctx: &Ctx, request: &mut Value, python: &str, root: &str) -> Step<()> {
+    let Some(base_prefix) = ctx.caller["windows_base_prefix"]
+        .as_str()
+        .map(Path::new)
+        .filter(|path| path.is_absolute())
+    else {
+        return Ok(());
+    };
+    let Some(command) = proxy_launch::bridge(
+        ctx,
+        crate::daemon_manage::LIVE_RECOVERY_FEATURE,
+        Some(&ctx.guard_home),
+    )?
+    else {
+        return Ok(());
+    };
+    let dll_path = crate::native_runtime_admission::windows_native_dll_directories(
+        Some(base_prefix),
+        Path::new(&command),
+    )
+    .join(";");
+    if !dll_path.is_empty() {
+        let identity = &ctx.caller["native_runtime"];
+        request["native_live_recovery"] = json!({
+            "command": command,
+            "executable": python,
+            "source_root": root,
+            "package_version": caller::version(ctx)?,
+            "size": identity["size"],
+            "sha256": identity["sha256"],
+            "dll_path": dll_path,
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn render_source(

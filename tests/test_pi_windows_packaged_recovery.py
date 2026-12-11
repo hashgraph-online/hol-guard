@@ -23,13 +23,27 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RUN_RECOVERY = """
+const childProcess = (await import('node:child_process')).default;
+const { syncBuiltinESMExports } = await import('node:module');
+const originalSpawn = childProcess.spawn;
+const spawns = [];
+childProcess.spawn = (command, args, options) => {
+  const pathEntries = Object.entries(options?.env ?? process.env).filter(([key]) => key.toUpperCase() === 'PATH');
+  spawns.push({
+    native: args[0] === 'daemon-manage', isolated: options?.env !== undefined, pathEntries, cwd: options?.cwd,
+  });
+  return originalSpawn(command, args, options);
+};
+syncBuiltinESMExports();
 const runOriginal = runGuardCliCommand;
 const calls = [];
-runGuardCliCommand = async (command, args, body, timeout, readOnlyRecovery) => {
+runGuardCliCommand = async (command, args, body, timeout, recoveryDllPath) => {
   const isNative = args[0] === 'daemon-manage';
   const result = isNative && process.argv.includes('--expire-probe')
-    ? await runOriginal(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], '', 100, readOnlyRecovery)
-    : await runOriginal(command, args, body, timeout, readOnlyRecovery);
+    ? await runOriginal(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], '', 100, recoveryDllPath)
+    : isNative && process.argv.includes('--dll-missing')
+      ? { status: -1073741515, stdout: '', stderr: '' }
+      : await runOriginal(command, args, body, timeout, recoveryDllPath);
   calls.push({
     isNative, timeout, status: result.status, errorCode: guardCliProcessErrorCode(result.error),
     outcome: isNative && result.status === 0 ? JSON.parse(result.stdout).outcome : null,
@@ -38,7 +52,7 @@ runGuardCliCommand = async (command, args, body, timeout, readOnlyRecovery) => {
   return result;
 };
 const recovered = await recoverGuardDaemon(GUARD_DAEMON_READINESS_TIMEOUT_MS, 'transport-failure');
-console.log(JSON.stringify({ recovered, calls, budget: GUARD_DAEMON_READINESS_TIMEOUT_MS }));
+console.log(JSON.stringify({ recovered, calls, spawns, budget: GUARD_DAEMON_READINESS_TIMEOUT_MS }));
 """
 _BINDING_PREFIX = "const GUARD_NATIVE_LIVE_RECOVERY = "
 
@@ -56,15 +70,31 @@ def _extension(home: Path, guard_home: Path, harness: str) -> str:
 
 def _attempt(source: str, fixture: Path, *options: str) -> tuple[dict[str, object], str]:
     fixture.write_text(source + "\n" + _RUN_RECOVERY, encoding="utf-8")
+    node = shutil.which("node")
+    assert node is not None
+    ambient_path = str(fixture.parent / "ambient-path-fixture")
+    environment = {key: value for key, value in os.environ.items() if key.upper() != "PATH"}
+    environment["Path"] = ambient_path
     result = subprocess.run(
-        ["node", "--experimental-strip-types", str(fixture), *options],
+        [node, "--experimental-strip-types", str(fixture), *options],
+        env=environment,
         capture_output=True,
         text=True,
         timeout=35,
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout), result.stderr
+    outcome = json.loads(result.stdout)
+    binding_line = next(line for line in source.splitlines() if line.startswith(_BINDING_PREFIX))
+    binding = json.loads(binding_line.removeprefix(_BINDING_PREFIX).removesuffix(";"))
+    for spawn in outcome["spawns"]:
+        if spawn["native"] or spawn["isolated"]:
+            assert spawn["pathEntries"] == [["PATH", binding["dll_path"]]]
+        else:
+            assert [value for _, value in spawn["pathEntries"]] == [ambient_path]
+        if spawn["native"]:
+            assert Path(spawn["cwd"]) == Path(binding["command"]).parent
+    return outcome, result.stderr
 
 
 def _recover(tmp_path: Path, home: Path, guard_home: Path, harness: str) -> tuple[dict[str, object], dict[str, object]]:
@@ -88,7 +118,7 @@ def test_packaged_windows_pi_recovery_refuses_a_changed_executable(tmp_path: Pat
     binding["command"] = str(replacement)
     checked = source.replace(binding_line, f"{_BINDING_PREFIX}{json.dumps(binding)};", 1)
     outcome, stderr = _attempt(checked, tmp_path / "changed-recovery.mts")
-    assert outcome["recovered"] is False and outcome["calls"] == [], (outcome, stderr)
+    assert outcome["recovered"] is False and outcome["calls"] == [] and outcome["spawns"] == [], (outcome, stderr)
 
 
 @pytest.mark.parametrize(("harness", "display_name"), [("pi", "Pi"), ("omp", "Oh My Pi")])
@@ -147,12 +177,17 @@ def test_packaged_windows_pi_recovery_starts_and_then_retains_the_daemon(
         assert live["isNative"] is True and live["outcome"] == "retained"
         assert (second_state["pid"], second_state["state_id"]) == (first_state["pid"], first_state["state_id"])
 
-        recovered, stderr = _attempt(
-            _extension(home, guard_home, "pi"), tmp_path / "expired-recovery.mts", "--expire-probe"
-        )
-        assert recovered["recovered"] is True, (recovered, stderr)
-        expired, legacy = recovered["calls"]
-        assert expired["isNative"] is True and expired["errorCode"] == "ETIMEDOUT"
-        assert legacy["isNative"] is False and legacy["status"] == 0 and 0 < legacy["timeout"] < recovered["budget"]
+        for reason in ("--expire-probe", "--dll-missing"):
+            recovered, stderr = _attempt(
+                _extension(home, guard_home, "pi"), tmp_path / f"{reason}-recovery.mts", reason
+            )
+            assert recovered["recovered"] is True, (recovered, stderr)
+            probe, legacy = recovered["calls"]
+            assert probe["isNative"] is True
+            if reason == "--expire-probe":
+                assert probe["errorCode"] == "ETIMEDOUT"
+            else:
+                assert probe["status"] == -1073741515
+            assert legacy["isNative"] is False and legacy["status"] == 0 and 0 < legacy["timeout"] < recovered["budget"]
     finally:
         retire_all_guard_daemons_for_home(guard_home)

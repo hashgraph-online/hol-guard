@@ -130,6 +130,7 @@ def caller_identity() -> dict[str, object]:
         "cli_executable": prune_safe_cli_executable(absolute) if frozen else absolute,
         "package_root": str(Path(__file__).resolve().parents[2]),
         "version": __version__,
+        "windows_base_prefix": sys.base_prefix if sys.platform == "win32" else None,
         "native_runtime": _native_runtime(),
         "attest_facts": None if frozen else _attest_facts(),
     }
