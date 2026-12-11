@@ -142,18 +142,21 @@ fn claude_refresh_owned_checks_for_a_transition_again_after_requesting_facts() {
     assert_eq!(ask(json!({})), json!({"reply": {"facts": null}}));
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
 
+    let current = original.replace("user-stop", "updated-stop");
+    fs::write(&path, &current).unwrap();
     let fields = json!({"facts": r#"{"daemon_url":"http://127.0.0.1:43123"}"#});
     pending(&home);
     let refused = ask(fields.clone());
     assert_eq!(refused["ok"], false);
     assert_eq!(refused["failure"]["reason"], "pending_transition");
-    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(fs::read_to_string(&path).unwrap(), current);
 
     fs::remove_file(home.guard().join("managed/runtime-transition.json")).unwrap();
     let published = ask(fields);
     let written = fs::read_to_string(path).unwrap();
     assert_eq!(published["text"], json!(written));
-    assert!(written.contains("user-stop"), "{written}");
+    assert!(written.contains("updated-stop"), "{written}");
+    assert!(!written.contains("user-stop"), "{written}");
     assert!(written.contains("43123"), "{written}");
     assert_eq!(
         operations(&home),
