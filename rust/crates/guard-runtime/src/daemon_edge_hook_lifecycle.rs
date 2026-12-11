@@ -92,6 +92,14 @@ fn fallback(op: &str) -> Option<Value> {
     }
 }
 
+fn session_id(payload: &Map<String, Value>) -> Option<&str> {
+    payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(py_strip)
+        .filter(|value| !value.is_empty())
+}
+
 /// The op's request, as `hook_authority_state` built it.
 pub(super) fn request(
     store_path: &str,
@@ -121,12 +129,7 @@ pub(super) fn request(
         }
     }
     // `_optional_string(payload.get("session_id"))`.
-    if let Some(session_id) = payload
-        .get("session_id")
-        .and_then(Value::as_str)
-        .map(py_strip)
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(session_id) = session_id(payload) {
         fields.insert("session_id".to_owned(), session_id.into());
     }
     let recorded: Map<String, Value> = LIFECYCLE_FIELDS
@@ -266,11 +269,7 @@ impl Hook<'_> {
     /// `_settle_claude_guard_question`: `{}` once the question settled the
     /// session's pending review, `None` when the hook goes on to the review.
     fn settle_question(&self, payload: &Map<String, Value>, expires: f64) -> Option<Value> {
-        let session_id = payload
-            .get("session_id")
-            .and_then(Value::as_str)
-            .map(py_strip)
-            .filter(|value| !value.is_empty())?;
+        let session_id = session_id(payload)?;
         let question = question(payload)?;
         let reply = self.authority_op(QUESTION_SETTLE, payload, expires, |request| {
             request.payload = Some(Value::Object(question));
@@ -332,6 +331,23 @@ impl Hook<'_> {
         payload: &Map<String, Value>,
         expires: f64,
     ) -> Option<Value> {
+        if super::budget_left(expires) >= Duration::from_millis(1) {
+            let keyless = request(
+                &self.config.store_path,
+                &self.config.guard_home,
+                op,
+                &now_isoformat()?,
+                None,
+                payload,
+            )?;
+            if serde_json::to_vec(&keyless).ok()?.len() <= MAX_REQUEST_BYTES {
+                if let Some(reply) =
+                    crate::hook_authority_state_op::evaluate_keyless_claude_lifecycle(&keyless)
+                {
+                    return Some(reply);
+                }
+            }
+        }
         self.authority_op(op, payload, expires, |_| {})
     }
 
