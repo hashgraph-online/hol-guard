@@ -193,7 +193,74 @@ const DYNAMIC_LOOKUPS: &[&str] = &[
     "operator",
     "attrgetter",
     "methodcaller",
+    "__builtins__",
+    "builtins",
 ];
+
+/// Modules that only work on text and data in memory: they read no path.
+const TEXT_MODULES: &[&str] = &[
+    "json",
+    "re",
+    "string",
+    "textwrap",
+    "unicodedata",
+    "html",
+    "collections",
+    "itertools",
+    "functools",
+    "math",
+    "typing",
+    "dataclasses",
+    "enum",
+    "pprint",
+];
+
+/// Whether `code` imports a module beyond the in-memory text and data
+/// modules in `TEXT_MODULES`. Every path function other than `open` needs
+/// such an import, so an escape-table key is let through only in a program
+/// that makes none: a fixed list of path functions alone would always miss
+/// some. The names `from m import` binds and the alias after `as` are not
+/// modules and are skipped.
+pub(super) fn imports_beyond_text(code: &str) -> bool {
+    #[derive(PartialEq)]
+    enum State {
+        Code,
+        Modules,
+        FromModule,
+        FromNames,
+        Alias,
+    }
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut start, mut state) = (None, State::Code);
+    for (index, c) in code.char_indices().chain([(code.len(), '\n')]) {
+        if let (false, Some(begin)) = (word(c), start) {
+            start = None;
+            let name = &code[begin..index];
+            state = match (name, state) {
+                ("from", _) => State::FromModule,
+                ("import", State::FromModule) => State::FromNames,
+                ("import", _) => State::Modules,
+                ("as", State::Modules) => State::Alias,
+                (_, State::Alias) => State::Modules,
+                (_, state @ (State::Code | State::FromNames)) => state,
+                (_, state) if TEXT_MODULES.contains(&name) => state,
+                _ => return true,
+            };
+        } else if word(c) && start.is_none() {
+            start = Some(index);
+        }
+        if matches!(c, '\n' | ';') && state != State::FromNames {
+            state = State::Code;
+        }
+        if c == '\n'
+            && state == State::FromNames
+            && !code[..index].trim_end().ends_with(['(', ',', '\\'])
+        {
+            state = State::Code;
+        }
+    }
+    false
+}
 
 /// Whether `code` names a function that reads or walks a path anywhere, as
 /// a call, an alias (`ls = os.listdir`) or a string (`"listdir"`), or names

@@ -72,7 +72,8 @@ mod workspace;
 use super::{code_line_views, Language};
 use literals::{format_template, literal_value, spec_fill};
 use paths::{
-    backslashes, literal_reaches, names_a_path_call, path_call_before, root_alone, text_use,
+    backslashes, imports_beyond_text, literal_reaches, names_a_path_call, path_call_before,
+    root_alone, text_use,
 };
 use shell::git_config_list_writes;
 use signals::signals_processes;
@@ -356,6 +357,7 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
             }
             let partner = entry_partner(code, &found, position).filter(|_| {
                 !names_a_path_call(code)
+                    && !imports_beyond_text(code)
                     && !found
                         .iter()
                         .filter_map(|literal| literal.value.as_deref())

@@ -291,6 +291,12 @@ print(sorted(ESCAPES))
         r#"ESCAPES = {"\\\\": "\\x5c", "\\\"": "\\x22"}
 print(sorted(ESCAPES))
 "#,
+        // Text and data modules read no path.
+        r#"import json
+from collections import OrderedDict
+ESCAPES = OrderedDict({"\\\\": "\\u005c"})
+print(json.dumps(ESCAPES))
+"#,
         // A string's own join is no path call.
         r#"ESCAPES = {"\\\\": "\\u005c"}
 print("".join(sorted(ESCAPES)))
@@ -365,6 +371,18 @@ for root in roots:
 roots = {r"\\": r"\u005c"}
 for root in roots:
     print(getattr(os, "list" + "dir")(root.replace(chr(92), "/")))
+"#,
+        // Any import beyond the in-memory text modules counts, so a path
+        // function missing from the named list is still covered.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(next(os.fwalk(root.replace(chr(92), "/")))[1:3])
+"#,
+        r#"import json as j, shutil
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(shutil.disk_usage(root.replace(chr(92), "/")))
 "#,
         // Text that only looks like an escape sequence is no escape.
         r#"import os
